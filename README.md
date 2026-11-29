@@ -22,9 +22,11 @@ npm run dev
 
 Then open http://localhost:5173 in your browser. The page reloads automatically when you save a file.
 
-**Controls:** arrow keys or WASD to walk.
+**Controls:** arrow keys or WASD to walk. Face someone and press Space (or E / Enter) to talk and to advance dialogue.
 
 **Editing the map:** the test map is plain text in `src/world/testMap.ts`. Change the characters and save to see the result.
+
+**Editing NPCs:** NPCs, including what they say, are defined in `src/npc/npcs.ts`.
 
 **Debugging:** in development, the Phaser game is available as `game` in the browser console.
 
@@ -45,9 +47,11 @@ Then open http://localhost:5173 in your browser. The page reloads automatically 
 index.html             Page that hosts the game canvas
 src/main.ts            Phaser game configuration and startup
 src/scenes/            Game scenes (Boot -> World, with a UI overlay)
-src/entities/          Things in the world, such as the player
-src/input/             Input handling (no Phaser dependency)
-src/world/             Map data and tile definitions
+src/entities/          Phaser sprites: the player and NPCs
+src/npc/               NPC definitions, state, and dialogue rules (no Phaser)
+src/dialogue/          Conversation flow (no Phaser)
+src/input/             Input handling (no Phaser)
+src/world/             Map data, tiles, directions, interaction geometry (no Phaser)
 docs/                  Design and architecture documents
 ```
 

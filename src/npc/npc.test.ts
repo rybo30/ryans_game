@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+import { createNpcState, dialogueFor, recordConversation, type NpcDefinition } from './npc';
+
+const npc: NpcDefinition = {
+  id: 'test',
+  name: 'Test Person',
+  occupation: 'Tester',
+  home: { x: 0, y: 0 },
+  facing: 'down',
+  appearance: { skin: 0, hair: 0, shirt: 0, legs: 0 },
+  dialogue: {
+    firstMeeting: ['Nice to meet you.'],
+    returning: [['Hello again.'], ['You again!']],
+  },
+};
+
+const afterTalks = (n: number) => {
+  let state = createNpcState();
+  for (let i = 0; i < n; i++) state = recordConversation(state);
+  return state;
+};
+
+describe('NPC state', () => {
+  it('starts having never talked to the player', () => {
+    expect(createNpcState().timesTalkedTo).toBe(0);
+  });
+
+  it('counts conversations without changing the previous state', () => {
+    const before = createNpcState();
+    const after = recordConversation(before);
+    expect(after.timesTalkedTo).toBe(1);
+    expect(before.timesTalkedTo).toBe(0);
+  });
+});
+
+describe('dialogueFor', () => {
+  it('uses the first-meeting lines the first time', () => {
+    expect(dialogueFor(npc, afterTalks(0))).toEqual(['Nice to meet you.']);
+  });
+
+  it('uses the returning lines in order afterwards', () => {
+    expect(dialogueFor(npc, afterTalks(1))).toEqual(['Hello again.']);
+    expect(dialogueFor(npc, afterTalks(2))).toEqual(['You again!']);
+  });
+
+  it('repeats the last returning lines once they run out', () => {
+    expect(dialogueFor(npc, afterTalks(3))).toEqual(['You again!']);
+    expect(dialogueFor(npc, afterTalks(50))).toEqual(['You again!']);
+  });
+
+  it('falls back to the first-meeting lines if there are no returning lines', () => {
+    const quiet = { ...npc, dialogue: { firstMeeting: ['Hm.'], returning: [] } };
+    expect(dialogueFor(quiet, afterTalks(5))).toEqual(['Hm.']);
+  });
+});

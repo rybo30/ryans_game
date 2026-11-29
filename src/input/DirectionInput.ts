@@ -1,4 +1,4 @@
-export type Direction = 'up' | 'down' | 'left' | 'right';
+import type { Direction } from '../world/direction';
 
 /** Keyboard codes (KeyboardEvent.code) for each direction. */
 export const KEY_DIRECTIONS: Readonly<Record<string, Direction>> = {

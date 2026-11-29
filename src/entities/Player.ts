@@ -1,12 +1,14 @@
 import * as Phaser from 'phaser';
-import type { Direction } from '../input/DirectionInput';
-import { playerTextureKey } from '../scenes/BootScene';
+import type { CharacterAppearance } from '../world/appearance';
+import { DIRECTION_VECTORS, type Direction } from '../world/direction';
+import { addCharacterBody, characterTextureKey } from './character';
 
-const VELOCITY: Record<Direction, [number, number]> = {
-  up: [0, -1],
-  down: [0, 1],
-  left: [-1, 0],
-  right: [1, 0],
+export const PLAYER_ID = 'player';
+export const PLAYER_APPEARANCE: CharacterAppearance = {
+  skin: 0xf1c27d,
+  hair: 0x4a2f1b,
+  shirt: 0xd94f3d,
+  legs: 0x2b2b3a,
 };
 
 /** The player character: a physics sprite that moves in four directions. */
@@ -14,18 +16,21 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
   /** Walking speed in pixels per second. */
   static readonly SPEED = 90;
 
-  private facing: Direction = 'down';
+  private _facing: Direction = 'down';
 
   constructor(scene: Phaser.Scene, x: number, y: number) {
-    super(scene, x, y, playerTextureKey('down'));
+    super(scene, x, y, characterTextureKey(PLAYER_ID, 'down'));
     scene.add.existing(this);
-    scene.physics.add.existing(this);
+    addCharacterBody(this).setCollideWorldBounds(true);
+  }
 
-    const body = this.body as Phaser.Physics.Arcade.Body;
-    // Collide using only the feet, so the head can overlap walls above,
-    // which reads naturally in a top-down view.
-    body.setSize(10, 6).setOffset(1, 10);
-    body.setCollideWorldBounds(true);
+  get facing(): Direction {
+    return this._facing;
+  }
+
+  /** Centre of the player's feet (their collision box). */
+  get feetCenter(): Phaser.Math.Vector2 {
+    return (this.body as Phaser.Physics.Arcade.Body).center;
   }
 
   /** Move in a direction, or stop if null. Call once per frame. */
@@ -34,12 +39,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
       this.setVelocity(0, 0);
       return;
     }
-    const [vx, vy] = VELOCITY[dir];
-    this.setVelocity(vx * Player.SPEED, vy * Player.SPEED);
+    const v = DIRECTION_VECTORS[dir];
+    this.setVelocity(v.x * Player.SPEED, v.y * Player.SPEED);
 
-    if (dir !== this.facing) {
-      this.facing = dir;
-      this.setTexture(playerTextureKey(dir));
+    if (dir !== this._facing) {
+      this._facing = dir;
+      this.setTexture(characterTextureKey(PLAYER_ID, dir));
     }
   }
 }

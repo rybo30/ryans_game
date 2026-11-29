@@ -32,15 +32,15 @@ Do not begin a later phase merely because it is listed here. First make the curr
 
 **Done when:** The browser shows a small world and the player can reliably walk around it.
 
-## Phase 2 — A living place
+## Phase 2 — A living place ✅
 
 **Goal:** Make the world feel inhabited.
 
-- [ ] Add one NPC with a visible identity.
-- [ ] Add simple interaction (for example, talk/interact).
-- [ ] Add a small amount of NPC state.
-- [ ] Add a simple time-of-day or schedule concept only if needed.
-- [ ] Keep the first map small and readable.
+- [x] Add one NPC with a visible identity.
+- [x] Add simple interaction (for example, talk/interact).
+- [x] Add a small amount of NPC state.
+- [ ] Add a simple time-of-day or schedule concept only if needed. *(Not needed yet; skipped.)*
+- [x] Keep the first map small and readable.
 
 **Done when:** The player can explore and interact with at least one NPC.
 
@@ -127,4 +127,4 @@ Multiplayer should begin only after the core game and world-state model are stab
 
 ## Current priority
 
-Phases 0 and 1 are complete: the game loads in the browser and the player can walk around a small test map with collision and a following camera. Next is **Phase 2** (a living place: the first NPC and interaction).
+Phases 0–2 are complete: the player can walk around a small test map and talk to Marta Quill, an NPC who remembers how many times they have spoken. Next is **Phase 3** (core creature prototype).
