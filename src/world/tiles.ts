@@ -13,6 +13,9 @@ export const TILE = {
 
 export type TileId = (typeof TILE)[keyof typeof TILE];
 
+/** Number of tile types, and so the number of tiles in the tileset. */
+export const TILE_COUNT = Object.keys(TILE).length;
+
 /** Size of one tile in pixels. */
 export const TILE_SIZE = 16;
 

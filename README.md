@@ -7,6 +7,7 @@ An original top-down 2D open-world sandbox RPG with a retro pixel-art feel, buil
 - [Phaser 4](https://phaser.io/) — 2D rendering, input, cameras, scenes
 - [Vite](https://vite.dev/) — dev server and production build
 - [TypeScript](https://www.typescriptlang.org/) — all game code
+- [Vitest](https://vitest.dev/) — automated tests (`*.test.ts` files next to the code they test)
 
 ## Getting started
 
@@ -33,6 +34,8 @@ Then open http://localhost:5173 in your browser. The page reloads automatically 
 | ------------------- | ---------------------------------------------------- |
 | `npm run dev`       | Start the local development server                   |
 | `npm run typecheck` | Check the TypeScript code for type errors            |
+| `npm test`          | Run the automated tests once                         |
+| `npm run test:watch`| Re-run tests automatically as files change           |
 | `npm run build`     | Type-check, then build the production site to `dist/` |
 | `npm run preview`   | Serve the production build locally                   |
 

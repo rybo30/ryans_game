@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { TILE, TILE_SIZE } from '../world/tiles';
+import { TILE, TILE_COUNT, TILE_SIZE } from '../world/tiles';
 import type { Direction } from '../input/DirectionInput';
 
 export const TILESET_KEY = 'tiles';
@@ -58,7 +58,7 @@ export class BootScene extends Phaser.Scene {
     for (const y of [3, 7, 11, 15]) g.fillRect(at(TILE.WALL), y, S, 1);
     for (const [px, py] of [[4, 0], [12, 4], [4, 8], [12, 12]]) g.fillRect(at(TILE.WALL) + px, py, 1, 3);
 
-    g.generateTexture(TILESET_KEY, S * 6, S);
+    g.generateTexture(TILESET_KEY, S * TILE_COUNT, S);
     g.destroy();
   }
 
