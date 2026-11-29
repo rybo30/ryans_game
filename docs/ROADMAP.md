@@ -6,16 +6,16 @@ This is a sequence of milestones, not a promise to implement everything immediat
 
 Do not begin a later phase merely because it is listed here. First make the current phase stable and playable.
 
-## Phase 0 — Project foundation
+## Phase 0 — Project foundation ✅
 
 **Goal:** A clean repository and a working browser development environment.
 
-- [ ] Review repository and Git status.
-- [ ] Agree on the initial architecture and package versions.
-- [ ] Set up the smallest viable TypeScript + Vite + Phaser project.
-- [ ] Confirm the development server starts and the game loads in a browser.
-- [ ] Add basic build/type-check scripts.
-- [ ] Record setup instructions in the README.
+- [x] Review repository and Git status.
+- [x] Agree on the initial architecture and package versions.
+- [x] Set up the smallest viable TypeScript + Vite + Phaser project.
+- [x] Confirm the development server starts and the game loads in a browser.
+- [x] Add basic build/type-check scripts.
+- [x] Record setup instructions in the README.
 
 **Done when:** A developer can clone the repository, install dependencies, start the development server, and see the game load.
 
@@ -127,4 +127,4 @@ Multiplayer should begin only after the core game and world-state model are stab
 
 ## Current priority
 
-Start with **Phase 0**, then proceed directly to **Phase 1**. The first target is not the autonomous society simulation, careers, or multiplayer. It is a browser game that loads and lets the player walk around a small map.
+Phase 0 is complete. Next is **Phase 1**. The first target is not the autonomous society simulation, careers, or multiplayer. It is a browser game that loads and lets the player walk around a small map.

@@ -1,2 +1,42 @@
 # ryans_game
-This is the repo for an unnamed game.
+
+An original top-down 2D open-world sandbox RPG with a retro pixel-art feel, built for the browser. See [`docs/GAME_VISION.md`](docs/GAME_VISION.md) for the concept and [`docs/ROADMAP.md`](docs/ROADMAP.md) for current progress.
+
+## Tech stack
+
+- [Phaser 4](https://phaser.io/) — 2D rendering, input, cameras, scenes
+- [Vite](https://vite.dev/) — dev server and production build
+- [TypeScript](https://www.typescriptlang.org/) — all game code
+
+## Getting started
+
+Requires [Node.js](https://nodejs.org/) 22.12 or newer and git.
+
+```sh
+git clone https://github.com/rybo30/ryans_game.git
+cd ryans_game
+npm install
+npm run dev
+```
+
+Then open http://localhost:5173 in your browser. The page reloads automatically when you save a file.
+
+## Scripts
+
+| Command             | What it does                                         |
+| ------------------- | ---------------------------------------------------- |
+| `npm run dev`       | Start the local development server                   |
+| `npm run typecheck` | Check the TypeScript code for type errors            |
+| `npm run build`     | Type-check, then build the production site to `dist/` |
+| `npm run preview`   | Serve the production build locally                   |
+
+## Project layout
+
+```text
+index.html        Page that hosts the game canvas
+src/main.ts       Phaser game configuration and startup
+src/scenes/       Game scenes
+docs/             Design and architecture documents
+```
+
+New folders are added only when the code needs them.

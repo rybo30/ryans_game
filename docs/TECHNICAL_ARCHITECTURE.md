@@ -117,3 +117,7 @@ Use deterministic seeds for simulation tests. Add browser-level or manual playte
 - Prefer small modules with clear inputs and outputs.
 - Do not add a database, networking layer, or complex entity framework until a milestone needs it.
 - Document meaningful architectural decisions and the reason behind them.
+
+## Decisions log
+
+- **2026-11-29 — Initial stack (Phase 0).** Phaser 4.2.1, Vite 8.4.0, TypeScript 7.0.2, pinned to exact versions. Phaser 4 was chosen over Phaser 3 because it is the current stable major line and its core scene/input/camera API matches what this project needs. The project starts as a single package at the repository root (`src/`); it will be split into `client/`, `shared/`, and `server/` when simulation or multiplayer code needs that separation. The game renders at a 640×360 internal resolution with `pixelArt` enabled and scales to fit the window.
