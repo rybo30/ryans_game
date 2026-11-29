@@ -1,0 +1,50 @@
+/**
+ * Tile types used by world maps. The numeric id is the tile's index in the
+ * tileset texture, so the order here must match the tileset drawing order.
+ */
+export const TILE = {
+  GRASS: 0,
+  FLOWERS: 1,
+  PATH: 2,
+  TREE: 3,
+  WATER: 4,
+  WALL: 5,
+} as const;
+
+export type TileId = (typeof TILE)[keyof typeof TILE];
+
+/** Size of one tile in pixels. */
+export const TILE_SIZE = 16;
+
+/** Tiles the player cannot walk through. */
+export const SOLID_TILES: readonly TileId[] = [TILE.TREE, TILE.WATER, TILE.WALL];
+
+const CHAR_TO_TILE: Record<string, TileId> = {
+  '.': TILE.GRASS,
+  ',': TILE.FLOWERS,
+  '=': TILE.PATH,
+  T: TILE.TREE,
+  '~': TILE.WATER,
+  '#': TILE.WALL,
+};
+
+/**
+ * Convert an ASCII map into a grid of tile ids.
+ * Throws if rows differ in length or contain unknown characters, so map
+ * typos fail loudly instead of rendering strangely.
+ */
+export function parseAsciiMap(rows: readonly string[]): TileId[][] {
+  if (rows.length === 0) throw new Error('Map has no rows');
+  const width = rows[0].length;
+
+  return rows.map((row, y) => {
+    if (row.length !== width) {
+      throw new Error(`Map row ${y} has length ${row.length}, expected ${width}`);
+    }
+    return [...row].map((ch, x) => {
+      const tile = CHAR_TO_TILE[ch];
+      if (tile === undefined) throw new Error(`Unknown map character '${ch}' at (${x}, ${y})`);
+      return tile;
+    });
+  });
+}

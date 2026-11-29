@@ -19,16 +19,16 @@ Do not begin a later phase merely because it is listed here. First make the curr
 
 **Done when:** A developer can clone the repository, install dependencies, start the development server, and see the game load.
 
-## Phase 1 — First playable slice
+## Phase 1 — First playable slice ✅
 
 **Goal:** Walk around a small world.
 
-- [ ] Display a simple top-down tile map or temporary test arena.
-- [ ] Add a controllable player placeholder.
-- [ ] Implement four-directional movement.
-- [ ] Add camera follow.
-- [ ] Add basic world boundaries and collision.
-- [ ] Verify movement feels responsive.
+- [x] Display a simple top-down tile map or temporary test arena.
+- [x] Add a controllable player placeholder.
+- [x] Implement four-directional movement.
+- [x] Add camera follow.
+- [x] Add basic world boundaries and collision.
+- [x] Verify movement feels responsive.
 
 **Done when:** The browser shows a small world and the player can reliably walk around it.
 
@@ -127,4 +127,4 @@ Multiplayer should begin only after the core game and world-state model are stab
 
 ## Current priority
 
-Phase 0 is complete. Next is **Phase 1**. The first target is not the autonomous society simulation, careers, or multiplayer. It is a browser game that loads and lets the player walk around a small map.
+Phases 0 and 1 are complete: the game loads in the browser and the player can walk around a small test map with collision and a following camera. Next is **Phase 2** (a living place: the first NPC and interaction).

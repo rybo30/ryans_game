@@ -1,5 +1,7 @@
 import * as Phaser from 'phaser';
 import { BootScene } from './scenes/BootScene';
+import { UIScene } from './scenes/UIScene';
+import { WorldScene } from './scenes/WorldScene';
 
 // Low internal resolution scaled up with crisp pixels, for a retro handheld feel.
 const config: Phaser.Types.Core.GameConfig = {
@@ -9,11 +11,22 @@ const config: Phaser.Types.Core.GameConfig = {
   height: 360,
   backgroundColor: '#1d2b1f',
   pixelArt: true,
+  roundPixels: true,
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
-  scene: [BootScene],
+  physics: {
+    default: 'arcade',
+    arcade: { debug: false },
+  },
+  scene: [BootScene, WorldScene, UIScene],
 };
 
-new Phaser.Game(config);
+const game = new Phaser.Game(config);
+
+// In development, expose the game for debugging from the browser console
+// and for automated checks. Not included in production builds.
+if (import.meta.env.DEV) {
+  (window as unknown as { game: Phaser.Game }).game = game;
+}

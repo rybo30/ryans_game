@@ -21,6 +21,12 @@ npm run dev
 
 Then open http://localhost:5173 in your browser. The page reloads automatically when you save a file.
 
+**Controls:** arrow keys or WASD to walk.
+
+**Editing the map:** the test map is plain text in `src/world/testMap.ts`. Change the characters and save to see the result.
+
+**Debugging:** in development, the Phaser game is available as `game` in the browser console.
+
 ## Scripts
 
 | Command             | What it does                                         |
@@ -33,10 +39,13 @@ Then open http://localhost:5173 in your browser. The page reloads automatically 
 ## Project layout
 
 ```text
-index.html        Page that hosts the game canvas
-src/main.ts       Phaser game configuration and startup
-src/scenes/       Game scenes
-docs/             Design and architecture documents
+index.html             Page that hosts the game canvas
+src/main.ts            Phaser game configuration and startup
+src/scenes/            Game scenes (Boot -> World, with a UI overlay)
+src/entities/          Things in the world, such as the player
+src/input/             Input handling (no Phaser dependency)
+src/world/             Map data and tile definitions
+docs/                  Design and architecture documents
 ```
 
 New folders are added only when the code needs them.
