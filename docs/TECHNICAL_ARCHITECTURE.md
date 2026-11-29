@@ -1,0 +1,119 @@
+# Technical Architecture
+
+## Architectural goal
+
+Build a browser-playable 2D game with a clean separation between presentation, game rules, world simulation, persistence, and (later) multiplayer networking.
+
+The architecture should support gradual growth. Do not build a distributed production platform before there is a playable prototype.
+
+## Initial technology direction
+
+Proposed starting stack:
+- **TypeScript** for shared game and application code.
+- **Phaser** for 2D rendering, input, cameras, tile maps, and game scenes.
+- **Vite** for the browser development server and frontend build.
+- **Tiled** as a possible map editor when hand-authored tile maps become useful.
+- **Node.js** for a future dedicated multiplayer server.
+- **SQLite** as a possible initial persistence option, with a later path to PostgreSQL if scale or hosting needs justify it.
+
+These are recommendations to validate, not irreversible decisions. Confirm current package compatibility and choose versions when initializing the project. Avoid adding multiplayer frameworks until there is a concrete networking milestone.
+
+## Separation of responsibilities
+
+### Client
+The browser client handles:
+- Rendering the world and interface.
+- Keyboard/controller input.
+- Animations, camera, audio, and visual effects.
+- Sending player commands to the local simulation or multiplayer server.
+- Displaying state received from the simulation.
+
+The client should not own authoritative shared-world decisions in multiplayer.
+
+### Shared game logic
+Shared modules should contain reusable rules such as:
+- Entity and world-state types.
+- Movement and collision rules where appropriate.
+- Creature stats and abilities.
+- Combat calculations.
+- NPC decision logic.
+- Economy and faction rules.
+- Simulation time and event definitions.
+
+Keep this logic independent of Phaser wherever practical. That makes it easier to test and reuse in both local single-player and server environments.
+
+### Local single-player runtime
+A browser cannot directly launch a Node.js server process on the player's computer. For browser-only single-player, run the game simulation in the browser using the shared game logic and save world data locally, likely with IndexedDB.
+
+This avoids requiring players to install a separate server just to play alone.
+
+### Multiplayer server (later)
+Multiplayer requires a server process that:
+- Owns and validates shared world state.
+- Receives player commands.
+- Runs authoritative simulation and important game rules.
+- Synchronizes updates to connected clients.
+- Saves persistent world data.
+
+A Node.js server using WebSockets is a reasonable direction. A framework such as Colyseus can be evaluated when multiplayer is actually being built; it is not required for the first prototype.
+
+## Suggested repository layout
+
+The exact layout should be kept small at first. A possible future monorepo layout:
+
+```text
+ryans_game/
+  CLAUDE.md
+  docs/
+  client/
+    src/
+      game/
+      scenes/
+      ui/
+      assets/
+  server/
+    src/
+  shared/
+    src/
+      world/
+      entities/
+      creatures/
+      simulation/
+      combat/
+  database/
+  tools/
+```
+
+Do not create empty folders or placeholder abstractions merely to match this diagram. Introduce folders as code requires them.
+
+## Persistence and world ownership
+
+Long-term goals:
+- Save a private single-player world locally.
+- Persist multiplayer worlds on their host server.
+- Support world export, backup, and restore.
+- Keep world data distinct from the rendering client.
+- Make it possible to move a private world to a hosted server later.
+
+The exact save format and migration strategy should be designed when the first persistent world state exists. Avoid premature database complexity.
+
+## Testing and reliability
+
+Use automated tests for important rules that can be tested without rendering:
+- Creature calculations.
+- Combat outcomes.
+- NPC decisions.
+- Economy changes.
+- Simulation tick behavior.
+- Save/load behavior.
+
+Use deterministic seeds for simulation tests. Add browser-level or manual playtesting for movement, collisions, camera, and user interaction.
+
+## Architecture rules
+
+- Keep rendering separate from domain rules.
+- Keep shared logic free of browser-only or server-only dependencies where possible.
+- Avoid putting all game behavior into one scene or one giant simulation function.
+- Prefer small modules with clear inputs and outputs.
+- Do not add a database, networking layer, or complex entity framework until a milestone needs it.
+- Document meaningful architectural decisions and the reason behind them.
