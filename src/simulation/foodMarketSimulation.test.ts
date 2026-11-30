@@ -1,0 +1,187 @@
+import { describe, expect, it } from 'vitest';
+import {
+  affordableRestock,
+  applyMarketAction,
+  createFoodMarket,
+  createMartasMarket,
+  creditLimit,
+  dailyRent,
+  decideMarketAction,
+  expectedCustomers,
+  FOOD_MARKET_RULES,
+  maxPrice,
+  minPrice,
+  restockCost,
+  scoreMarketActions,
+  settleWithOwner,
+  supplierCost,
+  tradeOneDay,
+  workingReserve,
+  type DaySales,
+  type FoodMarketState,
+} from './foodMarketSimulation';
+
+function market(overrides: Partial<FoodMarketState> = {}): FoodMarketState {
+  return { ...createMartasMarket(), ...overrides };
+}
+
+function sales(overrides: Partial<DaySales> = {}): DaySales {
+  return { customers: 10, sold: 10, turnedAway: 0, takings: 80, ...overrides };
+}
+
+describe("Marta's market", () => {
+  it('sells its average product for 8 coins', () => {
+    expect(createMartasMarket()).toMatchObject({ basePrice: 8, price: 8, ownerId: 'marta' });
+  });
+
+  it('pays rent of twice the average product price, and 25% of it per item to the supplier', () => {
+    expect(dailyRent(market())).toBe(16);
+    expect(supplierCost(market())).toBe(2);
+  });
+
+  it('needs only 3 sales a day to cover the rent', () => {
+    const marginPerItem = 8 - supplierCost(market());
+    expect(2 * marginPerItem).toBeLessThan(dailyRent(market()));
+    expect(3 * marginPerItem).toBeGreaterThan(dailyRent(market()));
+  });
+});
+
+describe('the rules are shared by every food market', () => {
+  it("work out a market's costs from its base price", () => {
+    const big = createFoodMarket('big', 'someone', 20);
+    expect(dailyRent(big)).toBe(40);
+    expect(supplierCost(big)).toBe(5);
+    expect(minPrice(big)).toBe(10);
+    expect(maxPrice(big)).toBe(40);
+    expect(creditLimit(big)).toBe(40 * FOOD_MARKET_RULES.creditLimitDaysOfRent);
+  });
+
+  it('round restock bills up to whole coins when the supplier cost is fractional', () => {
+    const cheap = createFoodMarket('cheap', 'someone', 5); // 1.25 coins per item
+    expect(restockCost(cheap, 3)).toBe(4);
+  });
+});
+
+describe('expectedCustomers', () => {
+  it('is the base number at the base price, and drops as the price rises', () => {
+    expect(expectedCustomers(market({ price: 8 }))).toBe(FOOD_MARKET_RULES.baseCustomers);
+    expect(expectedCustomers(market({ price: 16 }))).toBe(FOOD_MARKET_RULES.baseCustomers / 4);
+    expect(expectedCustomers(market({ price: 6 }))).toBeGreaterThan(FOOD_MARKET_RULES.baseCustomers);
+  });
+});
+
+describe('tradeOneDay', () => {
+  it('sells to customers, takes the money, and pays rent', () => {
+    // random() = 0.5 is an average day: exactly the expected customers.
+    const result = tradeOneDay(market({ cash: 40, stock: 20, price: 8 }), () => 0.5);
+    expect(result.sales).toEqual({ customers: 10, sold: 10, turnedAway: 0, takings: 80 });
+    expect(result.market).toMatchObject({ stock: 10, cash: 40 + 80 - 16 });
+  });
+
+  it('turns customers away once the shelves are empty', () => {
+    const result = tradeOneDay(market({ cash: 0, stock: 4 }), () => 0.5);
+    expect(result.sales).toMatchObject({ sold: 4, turnedAway: 6, takings: 32 });
+    expect(result.market.stock).toBe(0);
+  });
+
+  it('still charges rent on a day with no sales, which can mean debt', () => {
+    expect(tradeOneDay(market({ cash: 5, stock: 0 }), () => 0.5).market.cash).toBe(5 - 16);
+  });
+});
+
+describe('affordableRestock', () => {
+  it('spends cash but keeps a day of rent aside', () => {
+    expect(affordableRestock(market({ cash: 16 + 10 * 2, stock: 0 }))).toBe(10);
+  });
+
+  it('never overfills the shelves', () => {
+    expect(affordableRestock(market({ cash: 1000, stock: FOOD_MARKET_RULES.maxStock - 2 }))).toBe(2);
+  });
+
+  it('allows a small order on credit when money is tight', () => {
+    expect(affordableRestock(market({ cash: 0, stock: 0 }))).toBe(FOOD_MARKET_RULES.emergencyOrder);
+  });
+
+  it('allows nothing more once the credit limit is reached', () => {
+    expect(affordableRestock(market({ cash: -creditLimit(market()), stock: 0 }))).toBe(0);
+  });
+});
+
+describe('scoreMarketActions', () => {
+  it('strongly favours restocking when the shelves will not last a day', () => {
+    const scores = scoreMarketActions(market({ cash: 100, stock: 2 }), sales());
+    expect(scores.restock).toBeGreaterThan(scores['carry-on']);
+    expect(scores.restock).toBeGreaterThan(scores['lower-price']);
+  });
+
+  it('considers a price rise after selling out', () => {
+    expect(scoreMarketActions(market({ stock: 0 }), sales({ turnedAway: 3 }))['raise-price']).toBeGreaterThan(0);
+  });
+
+  it('considers a price cut after a slow day', () => {
+    expect(scoreMarketActions(market({ cash: 100, stock: 20 }), sales({ sold: 3 }))['lower-price']).toBeGreaterThan(0);
+  });
+
+  it('respects the price limits', () => {
+    const m = market();
+    expect(scoreMarketActions(market({ price: minPrice(m), stock: 20 }), sales({ sold: 0 }))['lower-price']).toBe(0);
+    expect(scoreMarketActions(market({ price: maxPrice(m), stock: 0 }), sales({ turnedAway: 5 }))['raise-price']).toBe(0);
+  });
+
+  it('does not consider restocking when nothing can be bought', () => {
+    expect(scoreMarketActions(market({ cash: -creditLimit(market()), stock: 0 }), sales()).restock).toBe(0);
+  });
+});
+
+describe('decideMarketAction', () => {
+  it('turns the chosen kind into a concrete action', () => {
+    // Only restocking and carrying on are possible here; a roll of 0 picks the first (restock).
+    const m = market({ cash: 100, stock: 2, price: minPrice(market()) });
+    expect(decideMarketAction(m, sales(), () => 0)).toEqual({ kind: 'restock', amount: affordableRestock(m) });
+  });
+});
+
+describe('applyMarketAction', () => {
+  it('restocking adds stock and costs money', () => {
+    expect(applyMarketAction(market({ cash: 50, stock: 5 }), { kind: 'restock', amount: 10 })).toMatchObject({
+      cash: 50 - 20,
+      stock: 15,
+    });
+  });
+
+  it('price changes set the new price', () => {
+    expect(applyMarketAction(market(), { kind: 'raise-price', amount: 9 }).price).toBe(9);
+    expect(applyMarketAction(market(), { kind: 'lower-price', amount: 7 }).price).toBe(7);
+  });
+
+  it('carrying on changes nothing', () => {
+    const m = market();
+    expect(applyMarketAction(m, { kind: 'carry-on', amount: 0 })).toBe(m);
+  });
+});
+
+describe('settleWithOwner', () => {
+  const reserve = workingReserve(market());
+
+  it("banks cash above the working reserve as the owner's profit", () => {
+    const result = settleWithOwner(market({ cash: reserve + 30 }), 100);
+    expect(result).toMatchObject({ transfer: 30, ownerBank: 130 });
+    expect(result.market.cash).toBe(reserve);
+  });
+
+  it('leaves the till alone when there is nothing spare and no debt', () => {
+    expect(settleWithOwner(market({ cash: reserve - 1 }), 100)).toMatchObject({ transfer: 0, ownerBank: 100 });
+  });
+
+  it("covers the till's debt from savings", () => {
+    const result = settleWithOwner(market({ cash: -20 }), 100);
+    expect(result).toMatchObject({ transfer: -20, ownerBank: 80 });
+    expect(result.market.cash).toBe(0);
+  });
+
+  it('covers only what savings allow', () => {
+    const result = settleWithOwner(market({ cash: -20 }), 5);
+    expect(result).toMatchObject({ transfer: -5, ownerBank: 0 });
+    expect(result.market.cash).toBe(-15);
+  });
+});

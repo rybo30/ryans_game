@@ -127,8 +127,8 @@ Multiplayer should begin only after the core game and world-state model are stab
 
 ## Current priority
 
-Phases 0–5 are complete. The player can walk around a small test map, talk to Marta Quill, choose a starter creature from her, battle and recruit (with food scraps) wild creatures in the empty lot, and use a creature's big move outside battle to destroy nearby map tiles. The game saves automatically. Since Phase 5, the world runs on its own: every 2 minutes of play is a world day in which Marta's shop trades and she decides what to do next, recorded in the Town news. Next is **Phase 6** (interconnected society prototype).
+Phases 0–5 are complete. The player can walk around a small test map, talk to Marta Quill, choose a starter creature from her, battle and recruit (with food scraps) wild creatures in the empty lot, and use a creature's big move outside battle to destroy nearby map tiles. The game saves automatically. Since Phase 5, the world runs on its own: every 2 minutes of play is a world day in which Marta's shop trades and she decides what to do next, recorded in the Town news. Her shop follows the shared food market rules (rent = 2× her average product price, supplier cost = 25% of it), and her profits go into her own bank account. With nothing taking money from her yet, she steadily gets richer; Phase 6's extortion is meant to be the counterweight. Next is **Phase 6** (interconnected society prototype).
 
 Open questions for Phase 6:
-- What happens when a shop fails? In a minority of long runs, Marta ends up past her supplier's credit limit with empty shelves and can't recover. Closing, selling the building, or being bailed out are all possible directions.
+- What happens when a shop fails? Past her supplier's credit limit, with empty shelves and no savings, Marta can't recover. Selling to the politician is the planned direction.
 - The player can't yet affect the shop (for example, buying from it or damaging the building).

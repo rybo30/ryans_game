@@ -1,7 +1,7 @@
 import { STARTER_IDS, getSpecies } from '../creatures/creatures';
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { hasStarter, partyNeedsHealing, type PlayerState } from '../player/playerState';
-import type { ShopActionKind } from '../simulation/shop';
+import type { MarketActionKind } from '../simulation/foodMarketSimulation';
 import type { WorldEvent } from '../simulation/world';
 import type { CharacterAppearance } from '../world/appearance';
 import type { Direction } from '../world/direction';
@@ -38,12 +38,12 @@ export interface NpcDefinition {
 }
 
 /** The kinds of news an NPC can talk about: what they last decided, or being in debt. */
-export type NewsKind = ShopActionKind | 'in-debt';
+export type NewsKind = MarketActionKind | 'in-debt';
 
 /** What kind of news an NPC's latest world event is, if they have one. */
 export function newsKindFor(event: WorldEvent | null): NewsKind | null {
   if (!event) return null;
-  return event.money < 0 ? 'in-debt' : event.action;
+  return event.cash < 0 ? 'in-debt' : event.action;
 }
 
 export interface NpcDialogue {

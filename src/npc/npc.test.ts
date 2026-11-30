@@ -161,18 +161,20 @@ describe('news from the world simulation', () => {
 
   it('treats debt as bigger news than the latest decision', () => {
     const event = {
-      type: 'shop-day',
+      type: 'market-day',
       day: 1,
-      shopId: 's',
+      marketId: 's',
       ownerId: 'test',
       sold: 0,
       turnedAway: 0,
       action: 'lower-price',
       amount: 4,
-      money: -5,
+      banked: 0,
+      cash: -5,
+      ownerBank: 0,
     } as const;
     expect(newsKindFor(event)).toBe('in-debt');
-    expect(newsKindFor({ ...event, money: 5 })).toBe('lower-price');
+    expect(newsKindFor({ ...event, cash: 5 })).toBe('lower-price');
     expect(newsKindFor(null)).toBeNull();
   });
 });

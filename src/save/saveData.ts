@@ -3,15 +3,15 @@ import { getSpecies } from '../creatures/creatures';
 import type { NpcState } from '../npc/npc';
 import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
 import { DIRECTIONS, type Direction } from '../world/direction';
-import type { ShopState } from '../simulation/shop';
-import { createWorldState, type WorldEvent, type WorldState } from '../simulation/world';
+import type { FoodMarketState } from '../simulation/foodMarketSimulation';
+import { createWorldState, type PersonState, type WorldEvent, type WorldState } from '../simulation/world';
 import { parseAsciiMap, type TileId } from '../world/tiles';
 
 /**
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -31,7 +31,7 @@ export interface SaveData {
   playerState: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
-  /** The world simulation: day, shops, event history. Added in v2. */
+  /** The world simulation: day, people, food markets, event history. Added in v2; reshaped in v3. */
   world: WorldState;
 }
 
@@ -47,6 +47,18 @@ export const MIGRATED_WORLD_SEED = 1;
 const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Record<string, unknown>>> = {
   // v2 added the world simulation; older games start it fresh on day 1.
   1: (old) => ({ ...old, version: 2, world: createWorldState(MIGRATED_WORLD_SEED) }),
+  // v3 replaced the shop with the food market simulation (new prices, rent,
+  // and bank accounts). The day and random seed carry over; the market starts
+  // fresh under the new rules, and the old shop's news is dropped.
+  2: (old) => {
+    const world = asObject(old.world, 'world');
+    const fresh = createWorldState(asWholeNumber(world.rngSeed, 'world.rngSeed', 0));
+    return {
+      ...old,
+      version: 3,
+      world: { ...fresh, day: world.day, msIntoDay: world.msIntoDay },
+    };
+  },
 };
 
 /**
@@ -119,15 +131,23 @@ function asWorldState(value: unknown): WorldState {
   const msIntoDay = asFiniteNumber(world.msIntoDay, 'world.msIntoDay');
   if (msIntoDay < 0) throw new Error('world.msIntoDay is negative');
 
-  const shops: Record<string, ShopState> = {};
-  for (const [id, raw] of Object.entries(asObject(world.shops, 'world.shops'))) {
-    const shop = asObject(raw, `world.shops.${id}`);
-    shops[id] = {
+  const people: Record<string, PersonState> = {};
+  for (const [id, raw] of Object.entries(asObject(world.people, 'world.people'))) {
+    const person = asObject(raw, `world.people.${id}`);
+    people[id] = { bank: asWholeNumber(person.bank, `world.people.${id}.bank`, 0) };
+  }
+
+  const markets: Record<string, FoodMarketState> = {};
+  for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
+    const market = asObject(raw, `world.markets.${id}`);
+    const what = `world.markets.${id}`;
+    markets[id] = {
       id,
-      ownerId: asString(shop.ownerId, `world.shops.${id}.ownerId`),
-      money: asInteger(shop.money, `world.shops.${id}.money`),
-      stock: asWholeNumber(shop.stock, `world.shops.${id}.stock`, 0),
-      price: asWholeNumber(shop.price, `world.shops.${id}.price`, 1),
+      ownerId: asString(market.ownerId, `${what}.ownerId`),
+      basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
+      price: asWholeNumber(market.price, `${what}.price`, 1),
+      stock: asWholeNumber(market.stock, `${what}.stock`, 0),
+      cash: asInteger(market.cash, `${what}.cash`),
     };
   }
 
@@ -135,28 +155,31 @@ function asWorldState(value: unknown): WorldState {
     day: asWholeNumber(world.day, 'world.day', 1),
     msIntoDay,
     rngSeed,
-    shops,
+    people,
+    markets,
     events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
 }
 
-const SHOP_ACTIONS: readonly string[] = ['restock', 'lower-price', 'raise-price', 'carry-on'];
+const MARKET_ACTIONS: readonly string[] = ['restock', 'lower-price', 'raise-price', 'carry-on'];
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);
-  if (e.type !== 'shop-day') throw new Error(`${what}.type is not a known event type`);
+  if (e.type !== 'market-day') throw new Error(`${what}.type is not a known event type`);
   const action = asString(e.action, `${what}.action`);
-  if (!SHOP_ACTIONS.includes(action)) throw new Error(`${what}.action is not a known shop action`);
+  if (!MARKET_ACTIONS.includes(action)) throw new Error(`${what}.action is not a known market action`);
   return {
-    type: 'shop-day',
+    type: 'market-day',
     day: asWholeNumber(e.day, `${what}.day`, 1),
-    shopId: asString(e.shopId, `${what}.shopId`),
+    marketId: asString(e.marketId, `${what}.marketId`),
     ownerId: asString(e.ownerId, `${what}.ownerId`),
     sold: asWholeNumber(e.sold, `${what}.sold`, 0),
     turnedAway: asWholeNumber(e.turnedAway, `${what}.turnedAway`, 0),
     action: action as WorldEvent['action'],
     amount: asWholeNumber(e.amount, `${what}.amount`, 0),
-    money: asInteger(e.money, `${what}.money`),
+    banked: asInteger(e.banked, `${what}.banked`),
+    cash: asInteger(e.cash, `${what}.cash`),
+    ownerBank: asWholeNumber(e.ownerBank, `${what}.ownerBank`, 0),
   };
 }
 

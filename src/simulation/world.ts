@@ -1,12 +1,13 @@
-import { SeededRandom } from './random';
 import {
-  applyShopAction,
-  createMartasShop,
-  decideShopAction,
+  applyMarketAction,
+  createMartasMarket,
+  decideMarketAction,
+  settleWithOwner,
   tradeOneDay,
-  type ShopActionKind,
-  type ShopState,
-} from './shop';
+  type FoodMarketState,
+  type MarketActionKind,
+} from './foodMarketSimulation';
+import { SeededRandom } from './random';
 
 /** How long one world day lasts in real time while the game is open. */
 export const DAY_LENGTH_MS = 2 * 60 * 1000;
@@ -17,6 +18,10 @@ export const MAX_EVENTS = 50;
 /**
  * Everything the world simulation owns. Plain JSON-friendly data with no
  * Phaser code, so it can be saved and later run on a server.
+ *
+ * This is the coordinator: it keeps the clock, the random seed, the people
+ * and the event history, and runs each simulation system (for now, just
+ * the food markets) once per world day.
  */
 export interface WorldState {
   /** The current world day, starting at 1. */
@@ -25,10 +30,18 @@ export interface WorldState {
   msIntoDay: number;
   /** Seed for the simulation's random choices; changes as they are made. */
   rngSeed: number;
-  /** Shops by id. */
-  shops: Record<string, ShopState>;
+  /** The simulation's view of each NPC, by NPC id. */
+  people: Record<string, PersonState>;
+  /** Food markets by id. */
+  markets: Record<string, FoodMarketState>;
   /** What has happened, oldest first. */
   events: WorldEvent[];
+}
+
+/** What the simulation tracks about one NPC. Will grow as systems need it. */
+export interface PersonState {
+  /** Personal money, kept apart from any business they run. */
+  bank: number;
 }
 
 /**
@@ -36,27 +49,38 @@ export interface WorldState {
  * so the wording can change without touching saves; `describeWorldEvent`
  * turns it into a sentence.
  */
-export interface ShopDayEvent {
-  type: 'shop-day';
+export interface MarketDayEvent {
+  type: 'market-day';
   /** The day the trading happened. */
   day: number;
-  shopId: string;
+  marketId: string;
   ownerId: string;
   sold: number;
   turnedAway: number;
   /** What the owner decided afterwards. */
-  action: ShopActionKind;
+  action: MarketActionKind;
   /** Items bought, or the new price, depending on the action. */
   amount: number;
-  /** The shop's money after the day and the decision. */
-  money: number;
+  /** Coins moved into the owner's bank at the end of the day (negative: taken out to cover debt). */
+  banked: number;
+  /** The market's cash after the day. Below zero means it is in debt. */
+  cash: number;
+  /** The owner's bank balance after the day. */
+  ownerBank: number;
 }
 
-export type WorldEvent = ShopDayEvent;
+export type WorldEvent = MarketDayEvent;
 
 export function createWorldState(seed: number): WorldState {
-  const shop = createMartasShop();
-  return { day: 1, msIntoDay: 0, rngSeed: seed >>> 0, shops: { [shop.id]: shop }, events: [] };
+  const market = createMartasMarket();
+  return {
+    day: 1,
+    msIntoDay: 0,
+    rngSeed: seed >>> 0,
+    people: { [market.ownerId]: { bank: 0 } },
+    markets: { [market.id]: market },
+    events: [],
+  };
 }
 
 /**
@@ -76,31 +100,38 @@ export function advanceTime(world: WorldState, ms: number): { world: WorldState;
 }
 
 /**
- * Finishes the current day: every shop trades, and each owner decides what
- * to do next. The day counter then moves on.
+ * Finishes the current day: every food market trades, its owner decides
+ * what to do next and settles up with their bank account. The day counter
+ * then moves on.
  */
 export function endDay(world: WorldState): { world: WorldState; events: WorldEvent[] } {
   const random = new SeededRandom(world.rngSeed);
   const roll = () => random.next();
-  const shops: Record<string, ShopState> = {};
+  const markets: Record<string, FoodMarketState> = {};
+  const people: Record<string, PersonState> = { ...world.people };
   const events: WorldEvent[] = [];
 
   // Sorted so the order of random rolls never depends on object key order.
-  for (const id of Object.keys(world.shops).sort()) {
-    const traded = tradeOneDay(world.shops[id], roll);
-    const action = decideShopAction(traded.shop, traded.sales, roll);
-    const shop = applyShopAction(traded.shop, action);
-    shops[id] = shop;
+  for (const id of Object.keys(world.markets).sort()) {
+    const traded = tradeOneDay(world.markets[id], roll);
+    const action = decideMarketAction(traded.market, traded.sales, roll);
+    const acted = applyMarketAction(traded.market, action);
+    const owner = people[acted.ownerId] ?? { bank: 0 };
+    const settled = settleWithOwner(acted, owner.bank);
+    markets[id] = settled.market;
+    people[acted.ownerId] = { ...owner, bank: settled.ownerBank };
     events.push({
-      type: 'shop-day',
+      type: 'market-day',
       day: world.day,
-      shopId: id,
-      ownerId: shop.ownerId,
+      marketId: id,
+      ownerId: acted.ownerId,
       sold: traded.sales.sold,
       turnedAway: traded.sales.turnedAway,
       action: action.kind,
       amount: action.amount,
-      money: shop.money,
+      banked: settled.transfer,
+      cash: settled.market.cash,
+      ownerBank: settled.ownerBank,
     });
   }
 
@@ -109,7 +140,8 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       ...world,
       day: world.day + 1,
       rngSeed: random.seed,
-      shops,
+      people,
+      markets,
       events: [...world.events, ...events].slice(-MAX_EVENTS),
     },
     events,
@@ -126,9 +158,10 @@ export function latestEventFor(world: WorldState, npcId: string): WorldEvent | n
 
 /**
  * A one-line summary of an event, e.g. for the town news panel:
- * "Marta's shop: Sold out, turned away 3 customers. Price raised to 6 coins."
+ * "Marta's shop: Sold out, turned away 3 customers. Price raised to 9 coins. Banked 20 coins."
  */
 export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) => string): string {
+  const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
   const items = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
   const sales =
     event.turnedAway > 0
@@ -136,12 +169,18 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       : event.sold === 0
         ? 'Nobody bought anything.'
         : `Sold ${items(event.sold)}.`;
-  const decision: Record<ShopActionKind, string> = {
+  const decision: Record<MarketActionKind, string> = {
     restock: `Restocked with ${items(event.amount)}.`,
-    'lower-price': `Price lowered to ${event.amount} coins.`,
-    'raise-price': `Price raised to ${event.amount} coins.`,
+    'lower-price': `Price lowered to ${coins(event.amount)}.`,
+    'raise-price': `Price raised to ${coins(event.amount)}.`,
     'carry-on': 'No changes.',
   };
-  const debt = event.money < 0 ? ` Now ${-event.money} coins in debt.` : '';
-  return `${nameOf(event.ownerId)}'s shop: ${sales} ${decision[event.action]}${debt}`;
+  const money =
+    event.banked > 0
+      ? ` Banked ${coins(event.banked)}.`
+      : event.banked < 0
+        ? ` Took ${coins(-event.banked)} from savings to cover debts.`
+        : '';
+  const debt = event.cash < 0 ? ` Now ${coins(-event.cash)} in debt.` : '';
+  return `${nameOf(event.ownerId)}'s shop: ${sales} ${decision[event.action]}${money}${debt}`;
 }

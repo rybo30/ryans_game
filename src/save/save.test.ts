@@ -70,7 +70,9 @@ describe('parseSave', () => {
     ['a missing world', (s) => delete s.world],
     ['a world day of 0', (s) => (s.world.day = 0)],
     ['a fractional random seed', (s) => (s.world.rngSeed = 1.5)],
-    ['negative shop stock', (s) => (s.world.shops['marta-shop'].stock = -1)],
+    ['negative market stock', (s) => (s.world.markets['marta-shop'].stock = -1)],
+    ['a negative bank balance', (s) => (s.world.people.marta.bank = -1)],
+    ['a missing base price', (s) => delete s.world.markets['marta-shop'].basePrice],
     ['an unknown event type', (s) => (s.world.events[0].type = 'alien-invasion')],
     ['an unknown shop action', (s) => (s.world.events[0].action = 'burn-it-down')],
   ];
@@ -82,10 +84,26 @@ describe('parseSave', () => {
     });
   }
 
-  it('allows a shop to be in debt', () => {
+  it('allows a market to be in debt', () => {
     const save = structuredClone(validSave());
-    save.world.shops['marta-shop'].money = -25;
+    save.world.markets['marta-shop'].cash = -25;
     expect(parseSave(save)).toEqual({ ok: true, save });
+  });
+
+  it('upgrades a v2 save (old shop) to the food market, keeping the day and seed', () => {
+    const { world: _, ...rest } = validSave();
+    const oldWorld = {
+      day: 9,
+      msIntoDay: 1234,
+      rngSeed: 555,
+      shops: { 'marta-shop': { id: 'marta-shop', ownerId: 'marta', money: -20, stock: 3, price: 6 } },
+      events: [{ type: 'shop-day', day: 8, shopId: 'marta-shop', ownerId: 'marta', sold: 2, turnedAway: 0, action: 'carry-on', amount: 0, money: -20 }],
+    };
+    const result = parseSave({ ...rest, version: 2, world: oldWorld });
+    expect(result).toEqual({
+      ok: true,
+      save: { ...rest, version: SAVE_VERSION, world: { ...createWorldState(555), day: 9, msIntoDay: 1234 } },
+    });
   });
 
   it('upgrades a v1 save (from before the world simulation) to a fresh world', () => {

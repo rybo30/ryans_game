@@ -7,7 +7,7 @@ import {
   endDay,
   latestEventFor,
   MAX_EVENTS,
-  type ShopDayEvent,
+  type MarketDayEvent,
   type WorldState,
 } from './world';
 
@@ -17,10 +17,11 @@ function runDays(world: WorldState, days: number): WorldState {
 }
 
 describe('createWorldState', () => {
-  it("starts on day 1 with Marta's shop and no history", () => {
+  it("starts on day 1 with Marta's market, an empty bank account, and no history", () => {
     const world = createWorldState(1);
     expect(world.day).toBe(1);
-    expect(world.shops['marta-shop']).toMatchObject({ ownerId: 'marta' });
+    expect(world.markets['marta-shop']).toMatchObject({ ownerId: 'marta' });
+    expect(world.people.marta).toEqual({ bank: 0 });
     expect(world.events).toEqual([]);
   });
 });
@@ -30,13 +31,21 @@ describe('endDay', () => {
     const { world, events } = endDay(createWorldState(1));
     expect(world.day).toBe(2);
     expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: 'shop-day', day: 1, shopId: 'marta-shop', ownerId: 'marta' });
+    expect(events[0]).toMatchObject({ type: 'market-day', day: 1, marketId: 'marta-shop', ownerId: 'marta' });
     expect(world.events).toEqual(events);
   });
 
-  it("records the shop's money after the day", () => {
+  it("records the market's cash and the owner's bank balance after the day", () => {
     const { world, events } = endDay(createWorldState(1));
-    expect(events[0].money).toBe(world.shops['marta-shop'].money);
+    expect(events[0].cash).toBe(world.markets['marta-shop'].cash);
+    expect(events[0].ownerBank).toBe(world.people.marta.bank);
+  });
+
+  it("moves profit into Marta's bank account over time", () => {
+    const world = runDays(createWorldState(1), 20);
+    const banked = world.events.reduce((sum, e) => sum + e.banked, 0);
+    expect(world.people.marta.bank).toBeGreaterThan(0);
+    expect(world.people.marta.bank).toBe(banked);
   });
 
   it('does not change the state it was given', () => {
@@ -113,16 +122,18 @@ describe('event history', () => {
 });
 
 describe('describeWorldEvent', () => {
-  const base: ShopDayEvent = {
-    type: 'shop-day',
+  const base: MarketDayEvent = {
+    type: 'market-day',
     day: 4,
-    shopId: 'marta-shop',
+    marketId: 'marta-shop',
     ownerId: 'marta',
     sold: 7,
     turnedAway: 0,
     action: 'carry-on',
     amount: 0,
-    money: 30,
+    banked: 0,
+    cash: 30,
+    ownerBank: 100,
   };
   const name = () => 'Marta';
 
@@ -139,8 +150,15 @@ describe('describeWorldEvent', () => {
     );
   });
 
+  it('mentions money going into or out of the bank', () => {
+    expect(describeWorldEvent({ ...base, banked: 25 }, name)).toBe("Marta's shop: Sold 7 items. No changes. Banked 25 coins.");
+    expect(describeWorldEvent({ ...base, banked: -10 }, name)).toBe(
+      "Marta's shop: Sold 7 items. No changes. Took 10 coins from savings to cover debts.",
+    );
+  });
+
   it('mentions debt', () => {
-    expect(describeWorldEvent({ ...base, sold: 0, money: -12 }, name)).toBe(
+    expect(describeWorldEvent({ ...base, sold: 0, cash: -12 }, name)).toBe(
       "Marta's shop: Nobody bought anything. No changes. Now 12 coins in debt.",
     );
   });
