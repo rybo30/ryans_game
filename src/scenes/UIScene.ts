@@ -52,7 +52,7 @@ export class UIScene extends Phaser.Scene {
     const { width, height } = this.scale;
 
     this.add
-      .text(8, 8, 'Arrow keys / WASD to move · Space to talk · Q creature power', {
+      .text(8, 8, 'Arrows/WASD move · Space talk · Q creature power · Esc menu', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#ffffff',

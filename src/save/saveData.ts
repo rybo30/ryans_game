@@ -1,0 +1,155 @@
+import type { Creature } from '../creatures/creature';
+import { getSpecies } from '../creatures/creatures';
+import type { NpcState } from '../npc/npc';
+import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
+import { DIRECTIONS, type Direction } from '../world/direction';
+import { parseAsciiMap, type TileId } from '../world/tiles';
+
+/**
+ * The current save format version. Bump it whenever the shape of
+ * `SaveData` changes, and add a migration below so older saves still load.
+ */
+export const SAVE_VERSION = 1;
+
+/**
+ * Everything needed to put the world back the way the player left it.
+ * Plain JSON-friendly data, so it can be stored in the browser, exported as
+ * a file, and later sent to a server.
+ */
+export interface SaveData {
+  version: typeof SAVE_VERSION;
+  /** When the save was made, as an ISO date string. */
+  savedAt: string;
+  /** Which map the tiles belong to. */
+  mapId: string;
+  /** The map's tiles as text rows, in the same format as testMap.ts. */
+  map: string[];
+  /** Where the player stands, in pixels, and which way they face. */
+  player: { x: number; y: number; facing: Direction };
+  playerState: PlayerState;
+  /** What each NPC remembers, by NPC id. */
+  npcs: Record<string, NpcState>;
+}
+
+export type ParseResult = { ok: true; save: SaveData } | { ok: false; error: string };
+
+/**
+ * Upgrades from older save versions, keyed by the version they upgrade
+ * from. Example for the future: `1: (old) => ({ ...old, version: 2, gold: 0 })`.
+ */
+const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Record<string, unknown>>> = {};
+
+/**
+ * Checks that some data (for example, parsed from localStorage or an
+ * imported file) is a valid save, upgrading it from an older version if
+ * needed. Never throws: problems are reported in the result.
+ */
+export function parseSave(raw: unknown): ParseResult {
+  try {
+    return { ok: true, save: validate(migrate(raw)) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+function migrate(raw: unknown): Record<string, unknown> {
+  let data = asObject(raw, 'save');
+  let version = data.version;
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1) {
+    throw new Error('Save has no valid version number');
+  }
+  if (version > SAVE_VERSION) {
+    throw new Error(`Save is from a newer version of the game (v${version}; this game reads up to v${SAVE_VERSION})`);
+  }
+  while (version < SAVE_VERSION) {
+    const upgrade = MIGRATIONS[version];
+    if (!upgrade) throw new Error(`Don't know how to upgrade a v${version} save`);
+    data = upgrade(data);
+    version++;
+  }
+  return data;
+}
+
+function validate(data: Record<string, unknown>): SaveData {
+  const savedAt = asString(data.savedAt, 'savedAt');
+  const mapId = asString(data.mapId, 'mapId');
+  const map = asArray(data.map, 'map').map((row, i) => asString(row, `map row ${i}`));
+  parseAsciiMap(map); // Throws on uneven rows or unknown tiles.
+
+  const player = asObject(data.player, 'player');
+  const facing = player.facing;
+  if (!DIRECTIONS.includes(facing as Direction)) throw new Error('player.facing is not a direction');
+
+  const playerState = asObject(data.playerState, 'playerState');
+  const party = asArray(playerState.party, 'party').map((c, i) => asCreature(c, `party[${i}]`));
+  if (party.length > MAX_PARTY_SIZE) throw new Error(`party has more than ${MAX_PARTY_SIZE} creatures`);
+
+  const npcs: Record<string, NpcState> = {};
+  for (const [id, state] of Object.entries(asObject(data.npcs, 'npcs'))) {
+    const npc = asObject(state, `npcs.${id}`);
+    npcs[id] = { timesTalkedTo: asWholeNumber(npc.timesTalkedTo, `npcs.${id}.timesTalkedTo`, 0) };
+  }
+
+  return {
+    version: SAVE_VERSION,
+    savedAt,
+    mapId,
+    map,
+    player: { x: asFiniteNumber(player.x, 'player.x'), y: asFiniteNumber(player.y, 'player.y'), facing: facing as Direction },
+    playerState: { party },
+    npcs,
+  };
+}
+
+function asCreature(value: unknown, what: string): Creature {
+  const c = asObject(value, what);
+  const speciesId = asString(c.speciesId, `${what}.speciesId`);
+  getSpecies(speciesId); // Throws for a creature that no longer exists.
+  const level = asWholeNumber(c.level, `${what}.level`, 1);
+  const attack = asWholeNumber(c.attack, `${what}.attack`, 1);
+  const health = asWholeNumber(c.health, `${what}.health`, 0);
+  if (health > level) throw new Error(`${what}.health is more than its level`);
+  return { speciesId, level, attack, health };
+}
+
+/**
+ * The saved map as a tile grid, if it still fits the game's current map.
+ * Returns null when the save is for a different map or the map's size has
+ * changed since (for example, after editing testMap.ts), in which case the
+ * game should use a fresh copy of the map instead.
+ */
+export function savedGrid(save: SaveData, mapId: string, current: readonly (readonly TileId[])[]): TileId[][] | null {
+  if (save.mapId !== mapId) return null;
+  const grid = parseAsciiMap(save.map);
+  const sameSize = grid.length === current.length && grid.every((row, y) => row.length === current[y].length);
+  return sameSize ? grid : null;
+}
+
+// --- small type checks that throw a readable error ---
+
+function asObject(value: unknown, what: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${what} is not an object`);
+  return value as Record<string, unknown>;
+}
+
+function asArray(value: unknown, what: string): unknown[] {
+  if (!Array.isArray(value)) throw new Error(`${what} is not a list`);
+  return value;
+}
+
+function asString(value: unknown, what: string): string {
+  if (typeof value !== 'string') throw new Error(`${what} is not text`);
+  return value;
+}
+
+function asFiniteNumber(value: unknown, what: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${what} is not a number`);
+  return value;
+}
+
+function asWholeNumber(value: unknown, what: string, min: number): number {
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min) {
+    throw new Error(`${what} is not a whole number of at least ${min}`);
+  }
+  return value;
+}

@@ -57,3 +57,20 @@ export function parseAsciiMap(rows: readonly string[]): TileId[][] {
     });
   });
 }
+
+const TILE_TO_CHAR: Readonly<Record<number, string>> = Object.fromEntries(
+  Object.entries(CHAR_TO_TILE).map(([ch, tile]) => [tile, ch]),
+);
+
+/** The reverse of `parseAsciiMap`: a grid of tile ids back to text rows. */
+export function toAsciiMap(grid: readonly (readonly TileId[])[]): string[] {
+  return grid.map((row) =>
+    row
+      .map((tile) => {
+        const ch = TILE_TO_CHAR[tile];
+        if (ch === undefined) throw new Error(`No map character for tile ${tile}`);
+        return ch;
+      })
+      .join(''),
+  );
+}

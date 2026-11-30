@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAsciiMap, SOLID_TILES, TILE, TILE_COUNT } from './tiles';
+import { parseAsciiMap, SOLID_TILES, TILE, TILE_COUNT, toAsciiMap } from './tiles';
 
 describe('tile definitions', () => {
   it('uses ids 0..TILE_COUNT-1 with no gaps or duplicates', () => {
@@ -38,5 +38,16 @@ describe('parseAsciiMap', () => {
 
   it('rejects an empty map', () => {
     expect(() => parseAsciiMap([])).toThrow(/no rows/);
+  });
+});
+
+describe('toAsciiMap', () => {
+  it('turns a grid back into the text it came from', () => {
+    const rows = ['.,=T', '~#_%'];
+    expect(toAsciiMap(parseAsciiMap(rows))).toEqual(rows);
+  });
+
+  it('has a character for every tile', () => {
+    expect(() => toAsciiMap([Object.values(TILE)])).not.toThrow();
   });
 });

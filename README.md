@@ -22,7 +22,9 @@ npm run dev
 
 Then open http://localhost:5173 in your browser. The page reloads automatically when you save a file.
 
-**Controls:** arrow keys or WASD to walk. Face someone and press Space (or E / Enter) to talk and to advance dialogue.
+**Controls:** arrow keys or WASD to walk. Face someone and press Space (or E / Enter) to talk and to advance dialogue. Q uses a creature's power. Esc opens the game menu.
+
+**Saving:** the game saves automatically in your browser and loads when you return. Use the Esc menu to export a backup file, import one, or start a new game. Clearing your browser's site data for localhost erases the save.
 
 **Editing the map:** the test map is plain text in `src/world/testMap.ts`. Change the characters and save to see the result.
 
@@ -55,6 +57,7 @@ src/creatures/         Creatures, moves, type matchups, damage rules (no Phaser)
 src/battle/            Battle rules: turns, wild moves, battle text (no Phaser)
 src/dialogue/          Conversation flow (no Phaser)
 src/player/            Player state such as the creature party (no Phaser)
+src/save/              Save format, validation, storage, and backups
 src/input/             Input handling (no Phaser)
 src/world/             Map data, tiles, directions, interaction geometry (no Phaser)
 docs/                  Design and architecture documents

@@ -57,15 +57,15 @@ Do not begin a later phase merely because it is listed here. First make the curr
 
 **Done when:** The player can encounter a creature and use it in a simple, understandable interaction.
 
-## Phase 4 — Persistence
+## Phase 4 — Persistence ✅
 
 **Goal:** Save and reload a small world.
 
-- [ ] Define a minimal world save format.
-- [ ] Save player and world state locally.
-- [ ] Load the saved world.
-- [ ] Handle invalid or older save data safely.
-- [ ] Add a simple export/backup path if practical.
+- [x] Define a minimal world save format. *(Versioned JSON: map tiles, player position, party, NPC memory.)*
+- [x] Save player and world state locally. *(Autosaves to localStorage after key moments, every 5 seconds, and when the tab closes.)*
+- [x] Load the saved world.
+- [x] Handle invalid or older save data safely. *(Validated on load; bad saves are set aside and a new game starts; migrations upgrade older versions.)*
+- [x] Add a simple export/backup path if practical. *(Esc menu: export/import a .json backup, start a new game.)*
 
 **Done when:** The player can close the browser, return, and continue from a saved state.
 
@@ -127,4 +127,4 @@ Multiplayer should begin only after the core game and world-state model are stab
 
 ## Current priority
 
-Phases 0–3 are complete. The player can walk around a small test map, talk to Marta Quill, choose a starter creature from her, battle and recruit (with food scraps) wild creatures in the empty lot, and use a creature's big move outside battle to destroy nearby map tiles. Next is **Phase 4** (persistence): nothing is saved yet, so refreshing the page resets the world, the party, and any destruction.
+Phases 0–4 are complete. The player can walk around a small test map, talk to Marta Quill, choose a starter creature from her, battle and recruit (with food scraps) wild creatures in the empty lot, and use a creature's big move outside battle to destroy nearby map tiles. Phase 4 is also complete: the game saves automatically and picks up where the player left off, including destruction, the party, and what Marta remembers. Next is **Phase 5** (first autonomous simulation loop).

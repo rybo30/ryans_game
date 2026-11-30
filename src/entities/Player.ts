@@ -33,6 +33,12 @@ export class Player extends Phaser.Physics.Arcade.Sprite {
     return (this.body as Phaser.Physics.Arcade.Body).center;
   }
 
+  /** Turn to face a direction without moving, e.g. when loading a save. */
+  face(dir: Direction): void {
+    this._facing = dir;
+    this.setTexture(characterTextureKey(PLAYER_ID, dir));
+  }
+
   /** Move in a direction, or stop if null. Call once per frame. */
   move(dir: Direction | null): void {
     if (dir === null) {

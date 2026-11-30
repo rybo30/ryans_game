@@ -37,5 +37,8 @@ export const TEST_MAP: readonly string[] = [
   'T.................==...................T',
   'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',];
 
+/** Identifies this map in save files. */
+export const TEST_MAP_ID = 'test-map';
+
 /** Where the player appears, in tile coordinates. */
 export const TEST_MAP_SPAWN = { x: 19, y: 13 } as const;

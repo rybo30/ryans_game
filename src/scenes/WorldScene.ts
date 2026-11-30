@@ -21,11 +21,14 @@ import {
   updatePartyCreature,
   type PlayerState,
 } from '../player/playerState';
+import { downloadSave, pickSaveFile } from '../save/backup';
+import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveData';
+import { browserStore, deleteSave, loadGame, saveGame, type KeyValueStore } from '../save/storage';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { TEST_MAP, TEST_MAP_SPAWN } from '../world/testMap';
+import { TEST_MAP, TEST_MAP_ID, TEST_MAP_SPAWN } from '../world/testMap';
 import { blast, blastRadius } from '../world/destruction';
-import { parseAsciiMap, SOLID_TILES, TILE_SIZE, type TileId } from '../world/tiles';
+import { parseAsciiMap, SOLID_TILES, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { pickWildSpecies, WILD_SPAWNS, type WildSpawn } from '../world/wildCreatures';
 import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
@@ -53,15 +56,22 @@ const ENCOUNTER_COOLDOWN_MS = 1500;
 /** Keys that open the creature power menu. */
 const POWER_KEYS = new Set(['KeyQ']);
 
+/** Keys that open the game menu (backups, new game). */
+const MENU_KEYS = new Set(['Escape']);
+
 const CANCEL = 'cancel';
 
+/** While playing, the game also saves this often, so walking around isn't lost. */
+const AUTOSAVE_INTERVAL_MS = 5000;
+
 /**
- * What the dialogue box is currently showing: talking to an NPC, or the
- * menu for choosing which creature uses its power.
+ * What the dialogue box is currently showing: talking to an NPC, the menu
+ * for choosing which creature uses its power, the game menu, or the
+ * "start a new game?" confirmation.
  */
 interface ConversationState {
-  kind: 'talk' | 'power';
-  /** The NPC being talked to; null for the power menu. */
+  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game';
+  /** The NPC being talked to; null for menus. */
   npc: NpcSprite | null;
   speaker: string;
   subtitle: string;
@@ -83,13 +93,25 @@ export class WorldScene extends Phaser.Scene {
   private playerState: PlayerState = createPlayerState();
   private inBattle = false;
   private encounterCooldownUntil = 0;
+  /** Where the game is saved; null if the browser blocks storage. */
+  private store: KeyValueStore | null = null;
+  /** Set while starting over or importing, so the old game isn't saved again on the way out. */
+  private savingDisabled = false;
+  private warnedSaveFailed = false;
 
   constructor() {
     super('WorldScene');
   }
 
   create(): void {
-    this.grid = parseAsciiMap(TEST_MAP);
+    this.store = browserStore();
+    const loaded = this.store ? loadGame(this.store) : null;
+    const save = loaded?.status === 'loaded' ? loaded.save : null;
+
+    const freshGrid = parseAsciiMap(TEST_MAP);
+    this.grid = (save && savedGrid(save, TEST_MAP_ID, freshGrid)) ?? freshGrid;
+    if (save) this.playerState = save.playerState;
+
     const map = this.make.tilemap({
       data: this.grid.map((row) => [...row]),
       tileWidth: TILE_SIZE,
@@ -104,14 +126,16 @@ export class WorldScene extends Phaser.Scene {
 
     this.physics.world.setBounds(0, 0, map.widthInPixels, map.heightInPixels);
 
-    this.player = new Player(
-      this,
-      (TEST_MAP_SPAWN.x + 0.5) * TILE_SIZE,
-      (TEST_MAP_SPAWN.y + 0.5) * TILE_SIZE,
-    );
+    const start = this.startPosition(save);
+    this.player = new Player(this, start.x, start.y);
+    if (save) this.player.face(save.player.facing);
     this.physics.add.collider(this.player, ground);
 
     this.npcs = NPCS.map((def) => new NpcSprite(this, def));
+    for (const npc of this.npcs) {
+      const remembered = save?.npcs[npc.definition.id];
+      if (remembered) npc.npcState = remembered;
+    }
     this.physics.add.collider(this.player, this.npcs);
 
     for (const spawn of WILD_SPAWNS) this.spawnWild(spawn);
@@ -122,8 +146,67 @@ export class WorldScene extends Phaser.Scene {
     camera.startFollow(this.player, true);
 
     this.setUpInput();
+    this.setUpAutosave();
     this.scene.launch('UIScene');
     this.ui = this.scene.get('UIScene') as UIScene;
+    // The UI scene finishes setting up after this one; update it once it's ready.
+    this.ui.events.once(Phaser.Scenes.Events.CREATE, () => {
+      this.refreshParty();
+      if (!this.store) this.ui.showNotice("This browser is blocking storage, so the game can't be saved.", 6000);
+      else if (loaded?.status === 'broken') {
+        this.ui.showNotice("Your save couldn't be loaded, so a new game was started. The old save was kept aside.", 6000);
+        console.warn('Save could not be loaded:', loaded.error);
+      } else if (save) this.ui.showNotice('Welcome back! Your game was loaded.');
+    });
+  }
+
+  /**
+   * Where the player appears: their saved position if it's still on a
+   * walkable tile inside the map, otherwise the map's spawn point.
+   */
+  private startPosition(save: SaveData | null): { x: number; y: number } {
+    const spawn = { x: (TEST_MAP_SPAWN.x + 0.5) * TILE_SIZE, y: (TEST_MAP_SPAWN.y + 0.5) * TILE_SIZE };
+    if (!save) return spawn;
+    const { x, y } = save.player;
+    const tile = this.grid[Math.floor(y / TILE_SIZE)]?.[Math.floor(x / TILE_SIZE)];
+    return tile !== undefined && !SOLID_TILES.includes(tile) ? { x, y } : spawn;
+  }
+
+  /** A snapshot of everything that should survive closing the game. */
+  private buildSave(): SaveData {
+    return {
+      version: SAVE_VERSION,
+      savedAt: new Date().toISOString(),
+      mapId: TEST_MAP_ID,
+      map: toAsciiMap(this.grid),
+      player: { x: this.player.x, y: this.player.y, facing: this.player.facing },
+      playerState: this.playerState,
+      npcs: Object.fromEntries(this.npcs.map((npc) => [npc.definition.id, npc.npcState])),
+    };
+  }
+
+  /** Saves the game now. Called after anything important, and every few seconds. */
+  private saveNow(): void {
+    if (!this.store || this.savingDisabled) return;
+    if (!saveGame(this.store, this.buildSave()) && !this.warnedSaveFailed) {
+      this.warnedSaveFailed = true;
+      this.ui.showNotice("The game couldn't be saved. Your browser's storage may be full.", 6000);
+    }
+  }
+
+  private setUpAutosave(): void {
+    this.time.addEvent({ delay: AUTOSAVE_INTERVAL_MS, loop: true, callback: () => this.saveNow() });
+    // Also save when the tab is hidden or closed.
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') this.saveNow();
+    };
+    const onPageHide = () => this.saveNow();
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onPageHide);
+    });
   }
 
   update(): void {
@@ -192,6 +275,7 @@ export class WorldScene extends Phaser.Scene {
     }
     this.conversation = null;
     this.ui.hideDialogue();
+    this.saveNow();
   }
 
   /** The player picked the highlighted option: a creature to use its power, or a starter. */
@@ -205,6 +289,12 @@ export class WorldScene extends Phaser.Scene {
       this.conversation = null;
       this.ui.hideDialogue();
       if (choice.id !== CANCEL) this.usePower(Number(choice.id));
+      return;
+    }
+    if (kind === 'menu' || kind === 'confirm-new-game') {
+      this.conversation = null;
+      this.ui.hideDialogue();
+      this.onMenuChoice(choice.id);
       return;
     }
 
@@ -286,6 +376,7 @@ export class WorldScene extends Phaser.Scene {
         ? `${name} used ${move.name}! ${count} ${count === 1 ? 'thing was' : 'things were'} destroyed.`
         : `${name} used ${move.name}... but nothing nearby was weak enough to break.`,
     );
+    this.saveNow();
   }
 
   /** A shockwave ring in the move's colour, plus a flash and a shake. */
@@ -305,6 +396,70 @@ export class WorldScene extends Phaser.Scene {
     const g = (color >> 8) & 0xff;
     const b = color & 0xff;
     this.cameras.main.flash(200, r, g, b).shake(300, 0.01);
+  }
+
+  /** Opens a menu-style dialogue with no NPC. */
+  private openMenu(kind: ConversationState['kind'], speaker: string, line: string, choices: ChoiceOption[]): void {
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.conversation = { kind, npc: null, speaker, subtitle: '', dialogue: new Conversation([line], choices), heals: false };
+    this.showCurrentLine();
+  }
+
+  private openGameMenu(): void {
+    this.openMenu('menu', 'Game menu', 'Your game saves automatically. What would you like to do?', [
+      { id: 'export', label: 'Export a backup file' },
+      { id: 'import', label: 'Import a backup file' },
+      { id: 'new-game', label: 'Start a new game' },
+      { id: CANCEL, label: 'Back to the game' },
+    ]);
+  }
+
+  private onMenuChoice(id: string): void {
+    switch (id) {
+      case 'export':
+        downloadSave(this.buildSave());
+        this.ui.showNotice('Backup downloaded. Keep the file somewhere safe.');
+        break;
+      case 'import':
+        void this.importBackup();
+        break;
+      case 'new-game':
+        this.openMenu('confirm-new-game', 'Start a new game?', 'This erases your saved game. Export a backup first if you want to keep it.', [
+          { id: CANCEL, label: 'No, keep playing' },
+          { id: 'confirm-new-game', label: 'Yes, start over' },
+        ]);
+        break;
+      case 'confirm-new-game':
+        this.savingDisabled = true;
+        if (this.store) deleteSave(this.store);
+        window.location.reload();
+        break;
+    }
+  }
+
+  /** Lets the player pick a backup file; if it's a valid save, loads it. */
+  private async importBackup(): Promise<void> {
+    const text = await pickSaveFile();
+    if (text === null) return;
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch {
+      this.ui.showNotice("That file isn't a save file.", 5000);
+      return;
+    }
+    const result = parseSave(raw);
+    if (!result.ok) {
+      this.ui.showNotice(`That backup can't be loaded: ${result.error}`, 6000);
+      return;
+    }
+    if (!this.store || !saveGame(this.store, result.save)) {
+      this.ui.showNotice("The backup couldn't be loaded because the browser won't store it.", 6000);
+      return;
+    }
+    this.savingDisabled = true;
+    window.location.reload();
   }
 
   /** Puts a new wild creature, of a randomly picked kind, at a spawn point. */
@@ -369,6 +524,7 @@ export class WorldScene extends Phaser.Scene {
     this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
     this.inBattle = false;
     this.scene.resume();
+    this.saveNow();
   }
 
   private refreshParty(): void {
@@ -390,6 +546,10 @@ export class WorldScene extends Phaser.Scene {
       }
       if (POWER_KEYS.has(event.code)) {
         if (!this.conversation && !event.repeat) this.openPowerMenu();
+        return;
+      }
+      if (MENU_KEYS.has(event.code)) {
+        if (!this.conversation && !event.repeat) this.openGameMenu();
         return;
       }
       // Up and down move the highlight while a choice is open.
