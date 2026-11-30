@@ -1,0 +1,81 @@
+import { getSpecies, type CreatureSpecies } from './creatures';
+import { typeEffectivenessPercent } from './elements';
+import { getMove, type MoveDefinition } from './moves';
+
+/**
+ * One individual creature, such as the player's Dragon. Contains no Phaser
+ * code so it can later be shared with the world simulation and a server.
+ */
+export interface Creature {
+  speciesId: string;
+  /** Also the creature's max health. */
+  level: number;
+  /** How much damage the creature can do with a 100% move. */
+  attack: number;
+  /** Current health, from 0 (knocked out) up to `level`. */
+  health: number;
+}
+
+/** A fresh creature of the given kind, at full health. */
+export function createCreature(species: CreatureSpecies): Creature {
+  return {
+    speciesId: species.id,
+    level: species.startingLevel,
+    attack: species.startingAttack,
+    health: species.startingLevel,
+  };
+}
+
+export function isKnockedOut(creature: Creature): boolean {
+  return creature.health <= 0;
+}
+
+/**
+ * How much damage a move does if it hits: the move's damage percentage of
+ * the attacker's attack skill, adjusted for type matchup, rounded up.
+ *
+ * Example: attack 10 using Flamethrower (60%) on a neutral target = 6.
+ * The same move on an Earth creature (super effective, 200%) = 12.
+ */
+export function moveDamage(attacker: Creature, move: MoveDefinition, defender: Creature): number {
+  const defenderType = getSpecies(defender.speciesId).type;
+  const effectiveness = typeEffectivenessPercent(move.type, defenderType);
+  // All whole numbers until the single division, so rounding is exact.
+  return Math.ceil((attacker.attack * move.damagePercent * effectiveness) / 10_000);
+}
+
+export interface MoveResult {
+  hit: boolean;
+  /** Damage dealt; 0 on a miss. */
+  damage: number;
+  /** The defender after the move. */
+  defender: Creature;
+}
+
+/**
+ * Has `attacker` use one of its moves on `defender`.
+ *
+ * `random` returns a number from 0 (inclusive) to 1 (exclusive), like
+ * Math.random. It's passed in so tests and, later, the seeded world
+ * simulation can control the outcome.
+ */
+export function useMove(
+  attacker: Creature,
+  moveId: string,
+  defender: Creature,
+  random: () => number = Math.random,
+): MoveResult {
+  if (!getSpecies(attacker.speciesId).moveIds.includes(moveId)) {
+    throw new Error(`${attacker.speciesId} doesn't know ${moveId}`);
+  }
+  const move = getMove(moveId);
+  const hit = random() * 100 < move.accuracyPercent;
+  if (!hit) return { hit, damage: 0, defender };
+
+  const damage = moveDamage(attacker, move, defender);
+  return {
+    hit,
+    damage,
+    defender: { ...defender, health: Math.max(0, defender.health - damage) },
+  };
+}

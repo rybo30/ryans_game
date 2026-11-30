@@ -48,10 +48,10 @@ Do not begin a later phase merely because it is listed here. First make the curr
 
 **Goal:** Prove the creature gameplay is fun.
 
-- [ ] Define a small set of original creature concepts.
+- [x] Define a small set of original creature concepts. *(Dragon, Sharky, Rhino.)*
 - [ ] Add one creature encounter.
 - [ ] Prototype capture or recruitment.
-- [ ] Add a minimal creature data model.
+- [x] Add a minimal creature data model. *(Moves, types, damage rules; not yet on screen.)*
 - [ ] Prototype a simple battle or ability interaction.
 - [ ] Test at least one ability outside combat.
 
@@ -127,4 +127,4 @@ Multiplayer should begin only after the core game and world-state model are stab
 
 ## Current priority
 
-Phases 0–2 are complete: the player can walk around a small test map and talk to Marta Quill, an NPC who remembers how many times they have spoken. Next is **Phase 3** (core creature prototype).
+Phases 0–2 are complete: the player can walk around a small test map and talk to Marta Quill, an NPC who remembers how many times they have spoken. **Phase 3** (core creature prototype) is in progress: the three starter creatures, their moves, type matchups, and damage rules exist as tested data, but nothing creature-related is visible in the game yet.
