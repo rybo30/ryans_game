@@ -143,3 +143,14 @@ export function receive(officer: OfficerState, amount: number): OfficerState {
 export function updateBeat(officer: OfficerState, marketId: string, beat: BeatState): OfficerState {
   return { ...officer, beats: { ...officer.beats, [marketId]: beat } };
 }
+
+/**
+ * A market has changed hands. The officer keeps the beat (and any bribe,
+ * which is a deal with the gang, not the owner), but the new owner has
+ * never been betrayed, so they trust the officer fully.
+ */
+export function newOwnerOnBeat(officer: OfficerState, marketId: string): OfficerState {
+  const beat = officer.beats[marketId];
+  if (!beat) return officer;
+  return updateBeat(officer, marketId, { ...beat, trust: 1 });
+}

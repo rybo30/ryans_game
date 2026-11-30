@@ -25,6 +25,11 @@ export const NPCS: readonly NpcDefinition[] = [
           "If you hear anything about what's going on around here, you'll tell me, won't you?",
         ],
       ],
+      homeless: [
+        "Don't look at me like that. I know how it looks.",
+        "I sold the shop to Councillor Voss. The flat upstairs went with it, so I sleep in the doorway these days. Same doorway, different landlord.",
+        "He's got the place open again. Never once set foot behind the counter, mind. Somebody else does the work. He does the owning.",
+      ],
     },
     starterOffer: {
       lines: [
@@ -55,9 +60,12 @@ export const NPCS: readonly NpcDefinition[] = [
       'police-offer': 'A police officer came by. Officer Pike. Offered to keep the Tin Street Crew away, for a fee. Funny how that works.',
       'police-protected': "I paid Officer Pike this time. The Tin Street lot took one look and left. Money well spent, I suppose.",
       'police-betrayed': 'I paid Officer Pike to keep them away, and the Tin Street Crew walked right in anyway. Paid twice. I know who the officer works for now.',
+      'buyout-refused':
+        'Councillor Voss came round right after, all sympathy, offering to take the shop off my hands. Cheap. I told him no. Funny how he always knows when to call.',
+      'sold-shop': "I've done it. I sold the shop to Councillor Voss. I couldn't keep going like that. He barely haggled. He didn't need to.",
     },
     healLines: [
-      'Your {creature} looks rough. Hold still, I keep a few things behind the counter for this.',
+      'Your {creature} looks rough. Hold still, I always keep a few things on me for this.',
       'There. Good as new. Try not to make a habit of it.',
     ],
   },

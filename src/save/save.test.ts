@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { TEST_MAP } from '../world/testMap';
 import { parseAsciiMap } from '../world/tiles';
 import { createWorldState, endDay, type WorldState } from '../simulation/world';
+import { POLITICS_RULES } from '../simulation/politicsSimulation';
 import { MIGRATED_WORLD_SEED, parseSave, SAVE_VERSION, savedGrid, type SaveData } from './saveData';
 import { BROKEN_SAVE_KEY, deleteSave, loadGame, SAVE_KEY, saveGame, type KeyValueStore } from './storage';
 
@@ -29,8 +30,8 @@ function validSave(): SaveData {
       ],
     },
     npcs: { marta: { timesTalkedTo: 2 } },
-    // A world nine days in, so its history has every kind of event (seed 120 happens to).
-    world: { ...runDays(createWorldState(120), 9), msIntoDay: 4500 },
+    // A world six days in, so its history has every kind of event (seed 16 happens to).
+    world: { ...runDays(createWorldState(16), 6), msIntoDay: 4500 },
   };
 }
 
@@ -96,11 +97,39 @@ describe('parseSave', () => {
     ['a bribe with no payer', (s) => (s.world.officers['officer-pike'].beats['marta-shop'].bribe = { amount: 50 })],
     ['a police offer with no fee', (s) => delete s.world.events[eventIndex(s, 'police-offer')].fee],
     ['an unknown reaction to being turned away', (s) => (s.world.events[eventIndex(s, 'police-visit')].gangReaction = 'cried')],
+    ['a homeless flag that is not true or false', (s) => (s.world.people.marta.homeless = 'sort of')],
+    ['a missing politicians list', (s) => delete s.world.politicians],
+    ['a politician with no name', (s) => delete s.world.politicians['councillor-voss'].name],
+    ['a negative number of refusals', (s) => (s.world.politicians['councillor-voss'].offers['marta-shop'].refusals = -1)],
+    ['an unknown reason for a buyout offer', (s) => (s.world.events[eventIndex(s, 'buyout-offer')].reason = 'boredom')],
+    ['a buyout offer that is neither accepted nor refused', (s) => delete s.world.events[eventIndex(s, 'buyout-offer')].accepted],
   ];
 
   it('has every kind of event in the test save', () => {
     const types = new Set(validSave().world.events.map((e) => e.type));
-    expect([...types].sort()).toEqual(['market-day', 'police-offer', 'police-visit', 'protection']);
+    expect([...types].sort()).toEqual(['buyout-offer', 'market-day', 'police-offer', 'police-visit', 'protection']);
+  });
+
+  it('accepts a world where the shop has been sold and its owner is homeless', () => {
+    const save = structuredClone(validSave());
+    save.world.markets['marta-shop'].ownerId = 'councillor-voss';
+    save.world.people.marta.homeless = true;
+    expect(parseSave(save)).toEqual({ ok: true, save });
+  });
+
+  it("upgrades a v5 save: Councillor Voss arrives with his savings, and nobody is homeless", () => {
+    const { politicians: _p, ...v5World } = validSave().world;
+    const v5People = { marta: { bank: 321 } };
+    const v5Events = v5World.events.filter((e) => e.type !== 'buyout-offer');
+    const result = parseSave({ ...validSave(), version: 5, world: { ...v5World, people: v5People, events: v5Events } });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.save.world.politicians).toEqual({
+      'councillor-voss': { id: 'councillor-voss', name: 'Councillor Voss', offers: {} },
+    });
+    expect(result.save.world.people).toEqual({
+      marta: { bank: 321, homeless: false },
+      'councillor-voss': { bank: POLITICS_RULES.startingBank, homeless: false },
+    });
   });
 
   it('accepts an officer who has been bribed', () => {

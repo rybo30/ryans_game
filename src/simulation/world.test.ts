@@ -7,6 +7,7 @@ import {
   endDay,
   latestEventFor,
   MAX_EVENTS,
+  type BuyoutOfferEvent,
   type MarketDayEvent,
   type PoliceOfferEvent,
   type PoliceVisitEvent,
@@ -14,6 +15,7 @@ import {
   type WorldEvent,
   type WorldState,
 } from './world';
+import { POLITICS_RULES } from './politicsSimulation';
 
 function runDays(world: WorldState, days: number): WorldState {
   for (let i = 0; i < days; i++) world = endDay(world).world;
@@ -29,8 +31,14 @@ describe('createWorldState', () => {
     const world = createWorldState(1);
     expect(world.day).toBe(1);
     expect(world.markets['marta-shop']).toMatchObject({ ownerId: 'marta' });
-    expect(world.people.marta).toEqual({ bank: 0 });
+    expect(world.people.marta).toEqual({ bank: 0, homeless: false });
     expect(world.events).toEqual([]);
+  });
+
+  it('starts with Councillor Voss, who has savings but has made no offers', () => {
+    const world = createWorldState(1);
+    expect(world.politicians['councillor-voss']).toEqual({ id: 'councillor-voss', name: 'Councillor Voss', offers: {} });
+    expect(world.people['councillor-voss']).toEqual({ bank: POLITICS_RULES.startingBank, homeless: false });
   });
 });
 
@@ -356,6 +364,131 @@ describe('describing police events', () => {
     );
     expect(describeWorldEvent({ ...visit, lookedAway: true, gangReaction: null, bribe: 50, trust: 0.6 }, name)).toBe(
       `${paid} But the Tin Street Crew paid the officer 50 coins to look the other way.`,
+    );
+  });
+});
+
+describe('the politician', () => {
+  /** Runs a world day by day, keeping every event and the world as it was before each day. */
+  function history(seed: number, days: number): { before: WorldState; events: WorldEvent[] }[] {
+    let world = createWorldState(seed);
+    const out: { before: WorldState; events: WorldEvent[] }[] = [];
+    for (let i = 0; i < days; i++) {
+      const ended = endDay(world);
+      out.push({ before: world, events: ended.events });
+      world = ended.world;
+    }
+    return out;
+  }
+
+  /** Seeds where Marta sells within 200 days (found by running them). */
+  const SELLING_SEEDS = [5, 7, 8, 11];
+
+  it("only makes an offer on a day when something bad happened at Marta's shop", () => {
+    let offers = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      for (const { events } of history(seed, 120)) {
+        for (const offer of events.filter((e): e is BuyoutOfferEvent => e.type === 'buyout-offer')) {
+          offers++;
+          const sameDay = events.filter((e) => e.marketId === offer.marketId);
+          const reasonSeen: Record<BuyoutOfferEvent['reason'], boolean> = {
+            wrecked: sameDay.some((e) => e.type === 'protection' && e.punishment === 'wrecked'),
+            robbed: sameDay.some((e) => e.type === 'protection' && e.punishment !== null),
+            betrayed: sameDay.some((e) => e.type === 'police-visit' && e.lookedAway),
+            'in-debt': true, // Checked on the market itself, which these events don't show.
+          };
+          expect(reasonSeen[offer.reason]).toBe(true);
+        }
+      }
+    }
+    expect(offers).toBeGreaterThan(0); // The scenario really happens in these worlds.
+  });
+
+  it(`waits at least ${POLITICS_RULES.daysBetweenOffers} days between offers to the same shop`, () => {
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const offers = history(seed, 200)
+        .flatMap(({ events }) => events)
+        .filter((e): e is BuyoutOfferEvent => e.type === 'buyout-offer');
+      for (let i = 1; i < offers.length; i++) {
+        expect(offers[i].day - offers[i - 1].day).toBeGreaterThanOrEqual(POLITICS_RULES.daysBetweenOffers);
+      }
+    }
+  });
+
+  it('when Marta sells, the money changes hands and she loses her home', () => {
+    for (const seed of SELLING_SEEDS) {
+      const days = history(seed, 200);
+      const saleDay = days.findIndex(({ events }) => events.some((e) => e.type === 'buyout-offer' && e.accepted));
+      expect(saleDay).toBeGreaterThanOrEqual(0);
+      const sale = days[saleDay].events.find((e): e is BuyoutOfferEvent => e.type === 'buyout-offer')!;
+      const before = days[saleDay].before;
+      const after = days[saleDay + 1].before;
+
+      expect(after.markets['marta-shop'].ownerId).toBe('councillor-voss');
+      expect(before.people.marta.homeless).toBe(false);
+      expect(after.people.marta.homeless).toBe(true);
+      // Voss's only dealing that day is the purchase (the shop's takings that day were still Marta's).
+      expect(after.people['councillor-voss'].bank).toBe(before.people['councillor-voss'].bank - sale.price);
+      // A new owner: the gang hasn't punished him and the police haven't betrayed him.
+      expect(after.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ strikes: 0, timesPunished: 0 });
+      const beat = after.officers['officer-pike'].beats['marta-shop'];
+      if (beat) expect(beat.trust).toBe(1);
+    }
+  });
+
+  it('after the sale, Voss runs the shop, the gang and police deal with him, and he never makes another offer for it', () => {
+    for (const seed of SELLING_SEEDS) {
+      const events = history(seed, 200).flatMap(({ events }) => events);
+      const sale = events.findIndex((e) => e.type === 'buyout-offer' && e.accepted);
+      const later = events.slice(sale + 1);
+      expect(later.length).toBeGreaterThan(0);
+      expect(later.some((e) => e.type === 'buyout-offer')).toBe(false);
+      for (const e of later) expect(e.ownerId).toBe('councillor-voss');
+      expect(later.some((e) => e.type === 'market-day')).toBe(true);
+    }
+  });
+
+  it("no money appears from nowhere: Voss's money only moves through the sale and the shop", () => {
+    for (const seed of SELLING_SEEDS) {
+      const days = history(seed, 200);
+      for (let i = 0; i + 1 < days.length; i++) {
+        const before = days[i].before.people['councillor-voss'].bank;
+        const after = days[i + 1].before.people['councillor-voss'].bank;
+        if (before === after) continue;
+        const explained = days[i].events.some(
+          (e) => (e.type === 'buyout-offer' && e.accepted) || e.ownerId === 'councillor-voss',
+        );
+        expect(explained).toBe(true);
+      }
+    }
+  });
+});
+
+describe('describing buyout offers', () => {
+  const name = () => 'Marta';
+  const offer: BuyoutOfferEvent = {
+    type: 'buyout-offer',
+    day: 12,
+    politicianId: 'councillor-voss',
+    politicianName: 'Councillor Voss',
+    marketId: 'marta-shop',
+    ownerId: 'marta',
+    reason: 'robbed',
+    price: 320,
+    accepted: false,
+  };
+
+  it('describes a refused offer and what brought him round', () => {
+    expect(describeWorldEvent(offer, name)).toBe(
+      "After the robbery, Councillor Voss offered to buy Marta's shop for 320 coins. Marta refused.",
+    );
+    expect(describeWorldEvent({ ...offer, reason: 'betrayed' }, name)).toMatch(/^After the police let the gang in, /);
+    expect(describeWorldEvent({ ...offer, reason: 'in-debt' }, name)).toMatch(/^With Marta in debt, /);
+  });
+
+  it('describes a sale', () => {
+    expect(describeWorldEvent({ ...offer, reason: 'wrecked', price: 160, accepted: true }, name)).toBe(
+      "After the wrecking, Councillor Voss offered to buy Marta's shop for 160 coins. Marta sold, and lost the home above it.",
     );
   });
 });

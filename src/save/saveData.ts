@@ -14,6 +14,13 @@ import {
 } from '../simulation/gangSimulation';
 import { createOfficerPike, type BeatState, type Bribe, type OfficerState } from '../simulation/policeSimulation';
 import {
+  createCouncillorVoss,
+  POLITICS_RULES,
+  type BadNews,
+  type OfferHistory,
+  type PoliticianState,
+} from '../simulation/politicsSimulation';
+import {
   createWorldState,
   type PersonState,
   type TurnedAwayReaction,
@@ -26,7 +33,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -46,7 +53,7 @@ export interface SaveData {
   playerState: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
-  /** The world simulation: day, people, food markets, gangs, police, event history. Added in v2; reshaped in v3, v4 and v5. */
+  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v6. */
   world: WorldState;
 }
 
@@ -103,6 +110,22 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     const world = asObject(old.world, 'world');
     const officer = createOfficerPike();
     return { ...old, version: 5, world: { ...world, officers: world.officers ?? { [officer.id]: officer } } };
+  },
+  // v6 added politicians and homelessness. Councillor Voss arrives with his
+  // starting savings, and nobody has lost their home yet.
+  5: (old) => {
+    const world = asObject(old.world, 'world');
+    const politician = createCouncillorVoss();
+    const people: Record<string, unknown> = {};
+    for (const [id, raw] of Object.entries(asObject(world.people, 'world.people'))) {
+      people[id] = { homeless: false, ...asObject(raw, `world.people.${id}`) };
+    }
+    people[politician.id] ??= { bank: POLITICS_RULES.startingBank, homeless: false };
+    return {
+      ...old,
+      version: 6,
+      world: { ...world, people, politicians: world.politicians ?? { [politician.id]: politician } },
+    };
   },
 };
 
@@ -179,7 +202,10 @@ function asWorldState(value: unknown): WorldState {
   const people: Record<string, PersonState> = {};
   for (const [id, raw] of Object.entries(asObject(world.people, 'world.people'))) {
     const person = asObject(raw, `world.people.${id}`);
-    people[id] = { bank: asWholeNumber(person.bank, `world.people.${id}.bank`, 0) };
+    people[id] = {
+      bank: asWholeNumber(person.bank, `world.people.${id}.bank`, 0),
+      homeless: asBoolean(person.homeless, `world.people.${id}.homeless`),
+    };
   }
 
   const markets: Record<string, FoodMarketState> = {};
@@ -245,6 +271,21 @@ function asWorldState(value: unknown): WorldState {
     };
   }
 
+  const politicians: Record<string, PoliticianState> = {};
+  for (const [id, raw] of Object.entries(asObject(world.politicians, 'world.politicians'))) {
+    const politician = asObject(raw, `world.politicians.${id}`);
+    const offers: Record<string, OfferHistory> = {};
+    for (const [marketId, rawOffer] of Object.entries(asObject(politician.offers, `world.politicians.${id}.offers`))) {
+      const what = `world.politicians.${id}.offers.${marketId}`;
+      const offer = asObject(rawOffer, what);
+      offers[marketId] = {
+        lastOfferDay: asWholeNumber(offer.lastOfferDay, `${what}.lastOfferDay`, 1),
+        refusals: asWholeNumber(offer.refusals, `${what}.refusals`, 0),
+      };
+    }
+    politicians[id] = { id, name: asString(politician.name, `world.politicians.${id}.name`), offers };
+  }
+
   return {
     day: asWholeNumber(world.day, 'world.day', 1),
     msIntoDay,
@@ -253,6 +294,7 @@ function asWorldState(value: unknown): WorldState {
     markets,
     gangs,
     officers,
+    politicians,
     events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
 }
@@ -261,6 +303,7 @@ const MARKET_ACTIONS: readonly string[] = ['restock', 'lower-price', 'raise-pric
 const GANG_RESPONSES: readonly string[] = ['raise', 'keep', 'lower', 'punish'];
 const PUNISHMENTS: readonly string[] = ['stole-half', 'stole-all', 'wrecked'];
 const TURNED_AWAY_REACTIONS: readonly string[] = ['backed-off', 'bribe-refused', 'bribe-accepted'];
+const BAD_NEWS: readonly string[] = ['wrecked', 'robbed', 'betrayed', 'in-debt'];
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);
@@ -325,6 +368,17 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
         e.gangReaction === null ? null : (asOneOf(e.gangReaction, TURNED_AWAY_REACTIONS, `${what}.gangReaction`) as TurnedAwayReaction),
       bribe: asWholeNumber(e.bribe, `${what}.bribe`, 0),
       trust,
+    };
+  }
+  if (e.type === 'buyout-offer') {
+    return {
+      type: 'buyout-offer',
+      ...base,
+      politicianId: asString(e.politicianId, `${what}.politicianId`),
+      politicianName: asString(e.politicianName, `${what}.politicianName`),
+      reason: asOneOf(e.reason, BAD_NEWS, `${what}.reason`) as BadNews,
+      price: asWholeNumber(e.price, `${what}.price`, 0),
+      accepted: asBoolean(e.accepted, `${what}.accepted`),
     };
   }
   throw new Error(`${what}.type is not a known event type`);

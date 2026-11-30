@@ -262,3 +262,14 @@ export function payFromOwner(
   const fromBank = Math.min(Math.max(0, ownerBank), amount);
   return { ownerBank: ownerBank - fromBank, market: { ...market, cash: market.cash - (amount - fromBank) } };
 }
+
+/**
+ * A market has changed hands. The racket carries on, but the new owner has
+ * never refused or been punished, so the gang starts over with them on
+ * strikes and fear.
+ */
+export function newOwner(gang: GangState, marketId: string): GangState {
+  const racket = gang.rackets[marketId];
+  if (!racket) return gang;
+  return { ...gang, rackets: { ...gang.rackets, [marketId]: { ...racket, strikes: 0, timesPunished: 0 } } };
+}

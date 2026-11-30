@@ -10,7 +10,7 @@ import {
   starterChosenLines,
   type NpcDefinition,
 } from './npc';
-import type { MarketDayEvent, PoliceVisitEvent, ProtectionEvent } from '../simulation/world';
+import type { BuyoutOfferEvent, MarketDayEvent, PoliceVisitEvent, ProtectionEvent } from '../simulation/world';
 import { addToParty, chooseStarter, createPlayerState, updatePartyCreature } from '../player/playerState';
 
 const noCreatures = createPlayerState();
@@ -266,5 +266,59 @@ describe('the most notable news of the day', () => {
   it('falls back to the shop news on a quiet day, and to nothing with no events', () => {
     expect(mostNotableNews([marketDay])).toBe('restock');
     expect(mostNotableNews([])).toBeNull();
+  });
+
+  const offer: BuyoutOfferEvent = {
+    type: 'buyout-offer',
+    ...base,
+    politicianId: 'p',
+    politicianName: 'Councillor',
+    reason: 'robbed',
+    price: 320,
+    accepted: false,
+  };
+  const robbed: ProtectionEvent = { ...paidGang, paid: false, response: 'punish', punishment: 'stole-half', stolen: 6 };
+
+  it('turns buyout offers into news', () => {
+    expect(newsKindFor(offer)).toBe('buyout-refused');
+    expect(newsKindFor({ ...offer, accepted: true })).toBe('sold-shop');
+  });
+
+  it("talks about the politician's offer rather than the robbery that brought him round", () => {
+    expect(mostNotableNews([marketDay, robbed, offer])).toBe('buyout-refused');
+  });
+
+  it('talks about selling the shop above everything else', () => {
+    const wrecked: ProtectionEvent = { ...robbed, punishment: 'wrecked' };
+    expect(mostNotableNews([marketDay, wrecked, { ...offer, reason: 'wrecked', accepted: true }])).toBe('sold-shop');
+  });
+});
+
+describe('losing their home', () => {
+  const displaced: NpcDefinition = {
+    ...npc,
+    dialogue: { ...npc.dialogue, homeless: ['I live on the street now.'] },
+  };
+
+  it('uses the homeless lines once the NPC has lost their home, however often the player talked to them before', () => {
+    expect(dialogueFor(displaced, afterTalks(1), { homeless: true })).toEqual(['I live on the street now.']);
+    expect(dialogueFor(displaced, afterTalks(25), { homeless: true })).toEqual(['I live on the street now.']);
+  });
+
+  it('keeps the usual lines while they still have a home, and the first-meeting lines when meeting them', () => {
+    expect(dialogueFor(displaced, afterTalks(1), { homeless: false })).toEqual(['Hello again.']);
+    expect(dialogueFor(displaced, afterTalks(0), { homeless: true })).toEqual(['Nice to meet you.']);
+  });
+
+  it('falls back to the usual lines for an NPC with nothing special to say', () => {
+    expect(dialogueFor(npc, afterTalks(1), { homeless: true })).toEqual(['Hello again.']);
+  });
+
+  it('still adds the latest news after the homeless lines', () => {
+    const withNews: NpcDefinition = { ...displaced, newsLines: { 'sold-shop': 'I sold up.' } };
+    expect(conversationFor(withNews, afterTalks(1), withStarter, 'sold-shop', { homeless: true }).lines).toEqual([
+      'I live on the street now.',
+      'I sold up.',
+    ]);
   });
 });

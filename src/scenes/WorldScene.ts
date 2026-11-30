@@ -275,7 +275,12 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private describeEvent(event: WorldEvent): string {
-    return describeWorldEvent(event, (id) => NPCS.find((npc) => npc.id === id)?.name.split(' ')[0] ?? id);
+    return describeWorldEvent(event, (id) => this.shortNameOf(id));
+  }
+
+  /** A person's name for the news: an NPC's first name, or a politician's title and name. */
+  private shortNameOf(id: string): string {
+    return NPCS.find((npc) => npc.id === id)?.name.split(' ')[0] ?? this.world.politicians[id]?.name ?? id;
   }
 
   /** Opens (or refreshes) the town news panel with the latest events, newest first. */
@@ -319,13 +324,14 @@ export class WorldScene extends Phaser.Scene {
   private startConversation(npc: NpcSprite): void {
     npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
     const news = mostNotableNews(latestDayEventsFor(this.world, npc.definition.id));
-    const { lines, choices, heals } = conversationFor(npc.definition, npc.npcState, this.playerState, news);
+    const homeless = this.world.people[npc.definition.id]?.homeless ?? false;
+    const { lines, choices, heals } = conversationFor(npc.definition, npc.npcState, this.playerState, news, { homeless });
     const { name, occupation } = npc.definition;
     this.conversation = {
       kind: 'talk',
       npc,
       speaker: name,
-      subtitle: occupation,
+      subtitle: homeless ? `Formerly ${occupation[0].toLowerCase()}${occupation.slice(1)}` : occupation,
       dialogue: new Conversation(lines, choices),
       heals,
     };

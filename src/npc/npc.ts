@@ -39,8 +39,8 @@ export interface NpcDefinition {
 
 /**
  * The kinds of news an NPC can talk about: what they last decided for
- * their shop, being in debt or closed, their latest run-in with a gang, or
- * dealings with the police.
+ * their shop, being in debt or closed, their latest run-in with a gang,
+ * dealings with the police, or an offer to buy them out.
  */
 export type NewsKind =
   | MarketActionKind
@@ -52,7 +52,9 @@ export type NewsKind =
   | 'wrecked'
   | 'police-offer'
   | 'police-protected'
-  | 'police-betrayed';
+  | 'police-betrayed'
+  | 'buyout-refused'
+  | 'sold-shop';
 
 /** What kind of news a world event is for the NPC it involves. */
 export function newsKindFor(event: WorldEvent | null): NewsKind | null {
@@ -68,6 +70,8 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
     case 'police-visit':
       // The owner doesn't know about a bribe until the officer actually looks away.
       return event.lookedAway ? 'police-betrayed' : 'police-protected';
+    case 'buyout-offer':
+      return event.accepted ? 'sold-shop' : 'buyout-refused';
     case 'market-day':
       if (event.cash < 0) return 'in-debt';
       if (event.closed && event.action !== 'repair') return 'closed';
@@ -77,8 +81,10 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
 
 /** Bigger news first: what an NPC would bring up before anything else. */
 const NEWS_PRIORITY: readonly NewsKind[] = [
+  'sold-shop',
   'wrecked',
   'police-betrayed',
+  'buyout-refused',
   'robbed',
   'in-debt',
   'closed',
@@ -108,6 +114,12 @@ export interface NpcDialogue {
    * last entry repeats.
    */
   returning: readonly (readonly string[])[];
+  /**
+   * If set, lines used instead of `returning` once the NPC has lost their
+   * home, every time. One set rather than a sequence, so the player hears
+   * the whole story however many times they talked to the NPC before.
+   */
+  homeless?: readonly string[];
 }
 
 export interface StarterOffer {
@@ -126,10 +138,21 @@ export function createNpcState(): NpcState {
   return { timesTalkedTo: 0 };
 }
 
+/** What the world simulation says about an NPC's life right now. */
+export interface NpcCircumstances {
+  homeless: boolean;
+}
+
 /** The lines the NPC will say in their next conversation. */
-export function dialogueFor(npc: NpcDefinition, state: NpcState): readonly string[] {
-  const { firstMeeting, returning } = npc.dialogue;
-  if (state.timesTalkedTo === 0 || returning.length === 0) return firstMeeting;
+export function dialogueFor(
+  npc: NpcDefinition,
+  state: NpcState,
+  circumstances: NpcCircumstances = { homeless: false },
+): readonly string[] {
+  const { firstMeeting, returning, homeless } = npc.dialogue;
+  if (state.timesTalkedTo === 0) return firstMeeting;
+  if (circumstances.homeless && homeless?.length) return homeless;
+  if (returning.length === 0) return firstMeeting;
   return returning[Math.min(state.timesTalkedTo - 1, returning.length - 1)];
 }
 
@@ -148,8 +171,9 @@ export interface NpcConversation {
 }
 
 /**
- * The NPC's next conversation: their usual lines, then a line about their
- * latest news if they have something to say about it, plus a starter offer
+ * The NPC's next conversation: their usual lines (different once they've
+ * lost their home), then a line about their latest news if they have
+ * something to say about it, plus a starter offer
  * if they have one and the player has no creature yet, or healing if they
  * can heal and the player's creatures are hurt.
  */
@@ -158,9 +182,11 @@ export function conversationFor(
   state: NpcState,
   player: PlayerState,
   news: NewsKind | null = null,
+  circumstances: NpcCircumstances = { homeless: false },
 ): NpcConversation {
   const newsLine = state.timesTalkedTo > 0 && news ? npc.newsLines?.[news] : undefined;
-  const lines = newsLine ? [...dialogueFor(npc, state), newsLine] : dialogueFor(npc, state);
+  const usual = dialogueFor(npc, state, circumstances);
+  const lines = newsLine ? [...usual, newsLine] : usual;
   if (npc.starterOffer && !hasStarter(player)) {
     return { lines: [...lines, ...npc.starterOffer.lines], choices: starterChoices(), heals: false };
   }
