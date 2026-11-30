@@ -50,7 +50,7 @@ Do not begin a later phase merely because it is listed here. First make the curr
 
 - [x] Define a small set of original creature concepts. *(Dragon, Sharky, Rhino.)*
 - [x] Add one creature encounter. *(A wild creature in the empty lot; walk into it to battle.)*
-- [ ] Prototype capture or recruitment.
+- [x] Prototype capture or recruitment. *(Offer food scraps in battle; hurt creatures are more likely to eat and join.)*
 - [x] Add a minimal creature data model. *(Moves, types, damage rules; not yet on screen.)*
 - [x] Prototype a simple battle or ability interaction. *(Turn-based, with type matchups; Marta heals.)*
 - [ ] Test at least one ability outside combat.
@@ -127,4 +127,4 @@ Multiplayer should begin only after the core game and world-state model are stab
 
 ## Current priority
 
-Phases 0–2 are complete: the player can walk around a small test map and talk to Marta Quill, an NPC who remembers how many times they have spoken. **Phase 3** (core creature prototype) is in progress: the three starter creatures, their moves, type matchups, and damage rules exist as tested data, Marta offers the player a choice of one starter, and the player can battle a wild creature in the empty lot (win, lose, or run; damage carries over and Marta heals). Still to do: capturing or recruiting wild creatures, and using a move outside battle.
+Phases 0–2 are complete: the player can walk around a small test map and talk to Marta Quill, an NPC who remembers how many times they have spoken. **Phase 3** (core creature prototype) is in progress: the three starter creatures, their moves, type matchups, and damage rules exist as tested data, Marta offers the player a choice of one starter, and the player can battle a wild creature in the empty lot (win, lose, or run; damage carries over and Marta heals). Wild creatures can be recruited by offering food scraps (party of up to 6). Still to do: using a move outside battle.

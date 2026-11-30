@@ -1,4 +1,4 @@
-import { createCreature, type Creature } from '../creatures/creature';
+import { createCreature, isKnockedOut, type Creature } from '../creatures/creature';
 import { STARTER_IDS, getSpecies } from '../creatures/creatures';
 
 /**
@@ -26,15 +26,31 @@ export function chooseStarter(state: PlayerState, speciesId: string): PlayerStat
   return { ...state, party: [createCreature(getSpecies(speciesId))] };
 }
 
-/** The creature that fights when a battle starts: the first one in the party. */
-export function leadCreature(state: PlayerState): Creature | null {
-  return state.party[0] ?? null;
+/** The most creatures the player can have with them. */
+export const MAX_PARTY_SIZE = 6;
+
+export function isPartyFull(state: PlayerState): boolean {
+  return state.party.length >= MAX_PARTY_SIZE;
 }
 
-/** The player's state with the lead creature replaced, e.g. after a battle. */
-export function updateLeadCreature(state: PlayerState, creature: Creature): PlayerState {
-  if (!hasStarter(state)) throw new Error('The player has no creatures');
-  return { ...state, party: [creature, ...state.party.slice(1)] };
+/** The player's state with a new creature added to the end of the party. */
+export function addToParty(state: PlayerState, creature: Creature): PlayerState {
+  if (isPartyFull(state)) throw new Error('The party is full');
+  return { ...state, party: [...state.party, creature] };
+}
+
+/**
+ * Index of the creature that fights when a battle starts: the first one in
+ * the party that isn't knocked out. -1 if none can fight.
+ */
+export function fighterIndex(state: PlayerState): number {
+  return state.party.findIndex((c) => !isKnockedOut(c));
+}
+
+/** The player's state with one party creature replaced, e.g. after a battle. */
+export function updatePartyCreature(state: PlayerState, index: number, creature: Creature): PlayerState {
+  if (index < 0 || index >= state.party.length) throw new Error(`No party creature at ${index}`);
+  return { ...state, party: state.party.map((c, i) => (i === index ? creature : c)) };
 }
 
 /** Whether any creature in the party is hurt. */

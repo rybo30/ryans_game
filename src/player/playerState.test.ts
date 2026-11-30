@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { STARTER_IDS } from '../creatures/creatures';
+import type { Creature } from '../creatures/creature';
 import {
+  addToParty,
   chooseStarter,
   createPlayerState,
+  fighterIndex,
   hasStarter,
   healParty,
-  leadCreature,
+  isPartyFull,
+  MAX_PARTY_SIZE,
   partyNeedsHealing,
-  updateLeadCreature,
+  updatePartyCreature,
 } from './playerState';
 
 describe('player state', () => {
@@ -43,27 +47,48 @@ describe('player state', () => {
   });
 });
 
-describe('party health', () => {
+describe('party', () => {
   const withDragon = chooseStarter(createPlayerState(), 'dragon');
+  const rhino: Creature = { speciesId: 'rhino', level: 4, attack: 3, health: 2 };
 
-  it('the lead creature is the first in the party', () => {
-    expect(leadCreature(createPlayerState())).toBeNull();
-    expect(leadCreature(withDragon)?.speciesId).toBe('dragon');
+  it('adds recruits to the end, keeping their current health', () => {
+    const after = addToParty(withDragon, rhino);
+    expect(after.party.map((c) => c.speciesId)).toEqual(['dragon', 'rhino']);
+    expect(after.party[1].health).toBe(2);
+    expect(withDragon.party).toHaveLength(1);
   });
 
-  it('can replace the lead creature after a battle', () => {
-    const hurt = { ...withDragon.party[0], health: 2 };
-    const after = updateLeadCreature(withDragon, hurt);
-    expect(after.party[0].health).toBe(2);
-    expect(withDragon.party[0].health).toBe(5);
+  it(`holds at most ${MAX_PARTY_SIZE} creatures`, () => {
+    let state = withDragon;
+    while (!isPartyFull(state)) state = addToParty(state, rhino);
+    expect(state.party).toHaveLength(MAX_PARTY_SIZE);
+    expect(() => addToParty(state, rhino)).toThrow();
   });
 
-  it('knows when the party needs healing and heals it', () => {
+  it('the first creature that can still fight is the fighter', () => {
+    expect(fighterIndex(createPlayerState())).toBe(-1);
+    const two = addToParty(withDragon, rhino);
+    expect(fighterIndex(two)).toBe(0);
+    const firstOut = updatePartyCreature(two, 0, { ...two.party[0], health: 0 });
+    expect(fighterIndex(firstOut)).toBe(1);
+    const bothOut = updatePartyCreature(firstOut, 1, { ...rhino, health: 0 });
+    expect(fighterIndex(bothOut)).toBe(-1);
+  });
+
+  it('can replace one creature without touching the others', () => {
+    const two = addToParty(withDragon, rhino);
+    const after = updatePartyCreature(two, 1, { ...rhino, health: 4 });
+    expect(after.party[0]).toEqual(two.party[0]);
+    expect(after.party[1].health).toBe(4);
+    expect(() => updatePartyCreature(two, 5, rhino)).toThrow();
+  });
+
+  it('knows when the party needs healing and heals everyone', () => {
     expect(partyNeedsHealing(withDragon)).toBe(false);
-    const hurt = updateLeadCreature(withDragon, { ...withDragon.party[0], health: 0 });
+    const hurt = addToParty(withDragon, rhino);
     expect(partyNeedsHealing(hurt)).toBe(true);
     const healed = healParty(hurt);
-    expect(healed.party[0].health).toBe(healed.party[0].level);
+    expect(healed.party.map((c) => c.health)).toEqual([5, 4]);
     expect(partyNeedsHealing(healed)).toBe(false);
   });
 });

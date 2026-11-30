@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import {
   describeEvent,
   flee,
+  offerFood,
   startBattle,
   takeTurn,
   type BattleEvent,
@@ -11,6 +12,7 @@ import {
 import type { Creature } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { getMove } from '../creatures/moves';
+import { eatChancePercent } from '../creatures/recruit';
 import { creatureTextureKey, TYPE_COLORS } from '../entities/creatureArt';
 import { KEY_DIRECTIONS } from '../input/DirectionInput';
 
@@ -18,6 +20,8 @@ import { KEY_DIRECTIONS } from '../input/DirectionInput';
 export interface BattleSceneData {
   player: Creature;
   wild: Creature;
+  /** False when the party is full, so the wild creature can't join. */
+  canRecruit: boolean;
   /** Called once with the final state when the battle is over. */
   onEnd: (state: BattleState) => void;
 }
@@ -32,8 +36,9 @@ interface Message {
 
 const CONFIRM_KEYS = new Set(['Space', 'KeyE', 'Enter']);
 const RUN = 'run';
+const FOOD = 'food';
 
-const PANEL_TOP = 248;
+const PANEL_TOP = 240;
 const FONT = 'monospace';
 
 /**
@@ -44,6 +49,7 @@ const FONT = 'monospace';
 export class BattleScene extends Phaser.Scene {
   private battle!: BattleState;
   private onEnd!: (state: BattleState) => void;
+  private canRecruit = true;
 
   private mode: 'messages' | 'menu' | 'done' = 'messages';
   private messages: Message[] = [];
@@ -64,9 +70,10 @@ export class BattleScene extends Phaser.Scene {
   init(data: BattleSceneData): void {
     this.battle = startBattle(data.player, data.wild);
     this.onEnd = data.onEnd;
+    this.canRecruit = data.canRecruit;
     this.mode = 'messages';
     this.selected = 0;
-    this.options = [...getSpecies(data.player.speciesId).moveIds, RUN];
+    this.options = [...getSpecies(data.player.speciesId).moveIds, FOOD, RUN];
   }
 
   create(): void {
@@ -74,11 +81,11 @@ export class BattleScene extends Phaser.Scene {
     this.sprites = {
       wild: this.add.image(470, 130, creatureTextureKey(this.battle.wild.speciesId)).setScale(5),
       // Creature textures face left; flip the player's to face the opponent.
-      player: this.add.image(165, 190, creatureTextureKey(this.battle.player.speciesId)).setScale(6).setFlipX(true),
+      player: this.add.image(165, 182, creatureTextureKey(this.battle.player.speciesId)).setScale(6).setFlipX(true),
     };
     this.hpTexts = {
       wild: this.drawInfoBox(24, 24, 'wild'),
-      player: this.drawInfoBox(376, 168, 'player'),
+      player: this.drawInfoBox(376, 160, 'player'),
     };
     // Created after the info boxes so the bars draw on top of them.
     this.hpBars = { wild: this.add.graphics(), player: this.add.graphics() };
@@ -123,7 +130,14 @@ export class BattleScene extends Phaser.Scene {
 
   private choose(option: string): void {
     const before = this.snapshot();
-    const result = option === RUN ? flee(this.battle) : takeTurn(this.battle, option);
+    if (option === FOOD && !this.canRecruit) {
+      // Doesn't use up the turn.
+      this.hideMenu();
+      this.queue([{ text: 'Your party is full. There is no room for another creature.', health: before }]);
+      return;
+    }
+    const result =
+      option === RUN ? flee(this.battle) : option === FOOD ? offerFood(this.battle) : takeTurn(this.battle, option);
     this.battle = result.state;
     this.hideMenu();
     this.queue(this.toMessages(result.events, before));
@@ -187,9 +201,9 @@ export class BattleScene extends Phaser.Scene {
     this.hintText.setText('↑↓ choose · Space use');
 
     const rows = this.options.map((option, i) => {
-      const label = option === RUN ? 'Run' : getMove(option).name;
+      const label = option === RUN ? 'Run' : option === FOOD ? 'Offer food' : getMove(option).name;
       const isSelected = i === this.selected;
-      return this.add.text(28, PANEL_TOP + 16 + i * 17, `${isSelected ? '▶' : ' '} ${label}`, {
+      return this.add.text(28, PANEL_TOP + 14 + i * 16, `${isSelected ? '▶' : ' '} ${label}`, {
         fontFamily: FONT,
         fontSize: '13px',
         color: isSelected ? '#f2e35c' : '#ffffff',
@@ -212,6 +226,15 @@ export class BattleScene extends Phaser.Scene {
 
   private describeOption(option: string): string {
     if (option === RUN) return 'Get away from the battle.';
+    if (option === FOOD) {
+      if (!this.canRecruit) return ['Put out food scraps.', 'Your party is full.'].join('\n');
+      return [
+        'Put out food scraps. If it eats,',
+        'it trusts you and joins your party.',
+        'If not, it attacks.',
+        `Chance it eats right now: ${eatChancePercent(this.battle.wild)}%`,
+      ].join('\n');
+    }
     const move = getMove(option);
     const type = move.type[0].toUpperCase() + move.type.slice(1);
     const lines = [`Type: ${type}`, `Accuracy: ${move.accuracyPercent}%`, `Power: ${move.damagePercent}% of attack`];
@@ -227,7 +250,7 @@ export class BattleScene extends Phaser.Scene {
     this.add.rectangle(0, 0, 640, PANEL_TOP, 0xbfe3f2).setOrigin(0);
     this.add.rectangle(0, 120, 640, PANEL_TOP - 120, 0x7fbf5a).setOrigin(0);
     this.add.ellipse(470, 170, 200, 40, 0x5a9c4a);
-    this.add.ellipse(165, 232, 230, 40, 0x5a9c4a);
+    this.add.ellipse(165, 224, 230, 40, 0x5a9c4a);
   }
 
   /** Name, level, and an empty health bar; returns the HP text so it can be updated. */
@@ -247,7 +270,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private drawHealth(health: Record<Side, number>): void {
-    const boxes: Record<Side, { x: number; y: number }> = { wild: { x: 24, y: 24 }, player: { x: 376, y: 168 } };
+    const boxes: Record<Side, { x: number; y: number }> = { wild: { x: 24, y: 24 }, player: { x: 376, y: 160 } };
     for (const side of ['wild', 'player'] as const) {
       const max = this.battle[side].level;
       const fraction = max > 0 ? Math.max(0, Math.min(1, health[side] / max)) : 0;

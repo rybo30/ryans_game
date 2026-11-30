@@ -8,11 +8,11 @@ import {
   starterChosenLines,
   type NpcDefinition,
 } from './npc';
-import { chooseStarter, createPlayerState, updateLeadCreature } from '../player/playerState';
+import { addToParty, chooseStarter, createPlayerState, updatePartyCreature } from '../player/playerState';
 
 const noCreatures = createPlayerState();
 const withStarter = chooseStarter(createPlayerState(), 'dragon');
-const hurt = updateLeadCreature(withStarter, { ...withStarter.party[0], health: 1 });
+const hurt = updatePartyCreature(withStarter, 0, { ...withStarter.party[0], health: 1 });
 
 const npc: NpcDefinition = {
   id: 'test',
@@ -118,6 +118,12 @@ describe('healing', () => {
   it("names the player's creature", () => {
     const named = { ...npc, healLines: ['Poor {creature}.'] };
     expect(conversationFor(named, afterTalks(1), hurt).lines).toContain('Poor Dragon.');
+  });
+
+  it('names the first creature that is actually hurt', () => {
+    const named = { ...npc, healLines: ['Poor {creature}.'] };
+    const hurtRhino = addToParty(withStarter, { speciesId: 'rhino', level: 4, attack: 3, health: 1 });
+    expect(conversationFor(named, afterTalks(1), hurtRhino).lines).toContain('Poor Rhino.');
   });
 
   it("doesn't heal creatures that aren't hurt", () => {

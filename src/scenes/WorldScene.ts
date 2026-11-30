@@ -1,7 +1,6 @@
 import * as Phaser from 'phaser';
 import { Conversation } from '../dialogue/Conversation';
 import type { BattleState } from '../battle/battle';
-import { isKnockedOut } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { NpcSprite } from '../entities/NpcSprite';
 import { Player } from '../entities/Player';
@@ -11,10 +10,13 @@ import { conversationFor, recordConversation, starterChosenLines } from '../npc/
 import { NPCS } from '../npc/npcs';
 import {
   chooseStarter,
+  addToParty,
   createPlayerState,
+  fighterIndex,
+  hasStarter,
   healParty,
-  leadCreature,
-  updateLeadCreature,
+  isPartyFull,
+  updatePartyCreature,
   type PlayerState,
 } from '../player/playerState';
 import { directionToward } from '../world/direction';
@@ -194,16 +196,17 @@ export class WorldScene extends Phaser.Scene {
     if (this.inBattle || this.conversation || this.game.loop.time < this.encounterCooldownUntil) return;
     // Only count bumps the player walks into, not the creature hopping against a player standing still.
     if (this.directionInput.current === null) return;
-    const lead = leadCreature(this.playerState);
-    if (!lead) {
+    if (!hasStarter(this.playerState)) {
       this.warn(`The wild ${wild.speciesName} hisses at you. Better not without a creature of your own.`);
       return;
     }
-    if (isKnockedOut(lead)) {
-      this.warn(`Your ${getSpecies(lead.speciesId).name} is too hurt to battle. Maybe Marta can help.`);
+    const index = fighterIndex(this.playerState);
+    if (index < 0) {
+      const which = this.playerState.party.length === 1 ? `Your ${getSpecies(this.playerState.party[0].speciesId).name} is` : 'Your creatures are all';
+      this.warn(`${which} too hurt to battle. Maybe Marta can help.`);
       return;
     }
-    this.startBattle(wild, lead);
+    this.startBattle(wild, index);
   }
 
   private warn(text: string): void {
@@ -211,24 +214,30 @@ export class WorldScene extends Phaser.Scene {
     this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
   }
 
-  private startBattle(wild: WildCreatureSprite, lead: PlayerState['party'][number]): void {
+  /** Starts a battle between the party creature at `index` and a wild creature. */
+  private startBattle(wild: WildCreatureSprite, index: number): void {
     this.inBattle = true;
     this.directionInput.clear();
     this.player.move(null);
     this.ui.setPrompt(null);
     const data: BattleSceneData = {
-      player: lead,
+      player: this.playerState.party[index],
       wild: wild.toCreature(),
-      onEnd: (state) => this.endBattle(wild, state),
+      canRecruit: !isPartyFull(this.playerState),
+      onEnd: (state) => this.endBattle(wild, index, state),
     };
     this.scene.pause();
     this.scene.launch('BattleScene', data);
   }
 
-  private endBattle(wild: WildCreatureSprite, state: BattleState): void {
-    this.playerState = updateLeadCreature(this.playerState, state.player);
+  private endBattle(wild: WildCreatureSprite, index: number, state: BattleState): void {
+    this.playerState = updatePartyCreature(this.playerState, index, state.player);
+    if (state.outcome === 'recruited') {
+      // It joins as it is, hurt and all.
+      this.playerState = addToParty(this.playerState, state.wild);
+    }
     this.refreshParty();
-    if (state.outcome === 'won') {
+    if (state.outcome === 'won' || state.outcome === 'recruited') {
       const { spawn } = wild;
       wild.destroy();
       this.time.delayedCall(spawn.respawnSeconds * 1000, () => this.spawnWild(spawn));

@@ -2,11 +2,13 @@ import { isKnockedOut, useMove, type Creature } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { typeEffectivenessPercent } from '../creatures/elements';
 import { getMove } from '../creatures/moves';
+import { willEat } from '../creatures/recruit';
 
 /** Which side of the battle: the player's creature or the wild one. */
 export type Side = 'player' | 'wild';
 
-export type BattleOutcome = 'ongoing' | 'won' | 'lost' | 'fled';
+/** `recruited` means the wild creature ate the player's food and joined them. */
+export type BattleOutcome = 'ongoing' | 'won' | 'lost' | 'fled' | 'recruited';
 
 /**
  * A one-on-one battle between the player's creature and a wild creature.
@@ -31,6 +33,7 @@ export type BattleEvent =
       effectivenessPercent: number;
     }
   | { kind: 'knockout'; side: Side }
+  | { kind: 'food'; ate: boolean }
   | { kind: 'fled' };
 
 export interface TurnResult {
@@ -60,12 +63,29 @@ export function takeTurn(state: BattleState, moveId: string, random: () => numbe
   events.push(...playerAttack.events);
   if (isKnockedOut(wild)) return { state: { player, wild, outcome: 'won' }, events };
 
-  const wildAttack = attack(wild, chooseWildMove(wild, random), player, 'wild', random);
-  player = wildAttack.defender;
-  events.push(...wildAttack.events);
-  if (isKnockedOut(player)) return { state: { player, wild, outcome: 'lost' }, events };
+  return wildResponds({ player, wild, outcome: 'ongoing' }, events, random);
+}
 
-  return { state: { player, wild, outcome: 'ongoing' }, events };
+/**
+ * The player puts out food scraps instead of attacking. If the wild creature
+ * eats, it joins the player and the battle ends. If not, it attacks.
+ * See `creatures/recruit.ts` for how likely it is to eat.
+ */
+export function offerFood(state: BattleState, random: () => number = Math.random): TurnResult {
+  if (state.outcome !== 'ongoing') throw new Error('The battle is already over');
+  if (willEat(state.wild, random)) {
+    return { state: { ...state, outcome: 'recruited' }, events: [{ kind: 'food', ate: true }] };
+  }
+  return wildResponds(state, [{ kind: 'food', ate: false }], random);
+}
+
+/** The wild creature's half of a round: it attacks with a random move. */
+function wildResponds(state: BattleState, events: BattleEvent[], random: () => number): TurnResult {
+  const wildAttack = attack(state.wild, chooseWildMove(state.wild, random), state.player, 'wild', random);
+  const player = wildAttack.defender;
+  const all = [...events, ...wildAttack.events];
+  const outcome = isKnockedOut(player) ? 'lost' : 'ongoing';
+  return { state: { ...state, player, outcome }, events: all };
 }
 
 /** The player runs away. Always works, for now. */
@@ -114,6 +134,10 @@ export function describeEvent(event: BattleEvent, state: BattleState): string[] 
     }
     case 'knockout':
       return [`${nameOf(event.side)} was knocked out!`];
+    case 'food':
+      return event.ate
+        ? ['You put out some food scraps.', `${wildName} sniffed them... and ate every bite!`, `${wildName} joined your party!`]
+        : ['You put out some food scraps.', `${wildName} turned its nose up at them!`];
     case 'fled':
       return ['You got away safely.'];
   }

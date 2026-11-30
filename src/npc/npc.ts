@@ -25,7 +25,7 @@ export interface NpcDefinition {
   /**
    * If set, this NPC heals the player's creatures when talked to while any
    * of them are hurt, and says these lines first. `{creature}` is replaced
-   * with the name of the player's lead creature.
+   * with the name of the first hurt creature in the party.
    */
   healLines?: readonly string[];
 }
@@ -88,8 +88,8 @@ export function conversationFor(npc: NpcDefinition, state: NpcState, player: Pla
     return { lines: [...lines, ...npc.starterOffer.lines], choices: starterChoices(), heals: false };
   }
   if (npc.healLines && partyNeedsHealing(player)) {
-    const lead = player.party[0];
-    return { lines: [...lines, ...withCreatureName(npc.healLines, lead.speciesId)], choices: [], heals: true };
+    const hurt = player.party.find((c) => c.health < c.level) ?? player.party[0];
+    return { lines: [...lines, ...withCreatureName(npc.healLines, hurt.speciesId)], choices: [], heals: true };
   }
   return { lines, choices: [], heals: false };
 }
