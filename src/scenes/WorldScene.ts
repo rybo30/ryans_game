@@ -2,9 +2,11 @@ import * as Phaser from 'phaser';
 import { Conversation } from '../dialogue/Conversation';
 import { NpcSprite } from '../entities/NpcSprite';
 import { Player } from '../entities/Player';
-import { DirectionInput } from '../input/DirectionInput';
-import { dialogueFor, recordConversation } from '../npc/npc';
+import { getSpecies } from '../creatures/creatures';
+import { DirectionInput, KEY_DIRECTIONS } from '../input/DirectionInput';
+import { conversationFor, recordConversation, starterChosenLines } from '../npc/npc';
 import { NPCS } from '../npc/npcs';
+import { chooseStarter, createPlayerState, hasStarter, type PlayerState } from '../player/playerState';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
 import { TEST_MAP, TEST_MAP_SPAWN } from '../world/testMap';
@@ -31,6 +33,7 @@ export class WorldScene extends Phaser.Scene {
   private ui!: UIScene;
   private directionInput = new DirectionInput();
   private conversation: { npc: NpcSprite; dialogue: Conversation } | null = null;
+  private playerState: PlayerState = createPlayerState();
 
   constructor() {
     super('WorldScene');
@@ -90,6 +93,10 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private onInteract(): void {
+    if (this.conversation?.dialogue.isChoosing) {
+      this.confirmChoice();
+      return;
+    }
     if (this.conversation) {
       this.advanceConversation();
       return;
@@ -100,7 +107,8 @@ export class WorldScene extends Phaser.Scene {
 
   private startConversation(npc: NpcSprite): void {
     npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
-    this.conversation = { npc, dialogue: new Conversation(dialogueFor(npc.definition, npc.npcState)) };
+    const { lines, choices } = conversationFor(npc.definition, npc.npcState, hasStarter(this.playerState));
+    this.conversation = { npc, dialogue: new Conversation(lines, choices) };
     this.player.move(null);
     this.ui.setPrompt(null);
     this.showCurrentLine();
@@ -119,10 +127,39 @@ export class WorldScene extends Phaser.Scene {
     this.ui.hideDialogue();
   }
 
+  /** The player picked the highlighted option. Currently the only choice is a starter creature. */
+  private confirmChoice(): void {
+    if (!this.conversation) return;
+    const { npc, dialogue } = this.conversation;
+    const choice = dialogue.selectedChoice;
+    const offer = npc.definition.starterOffer;
+    if (!choice || !offer) return;
+
+    this.playerState = chooseStarter(this.playerState, choice.id);
+    this.refreshParty();
+    // The NPC reacts to the choice; the conversation ends after that.
+    this.conversation = { npc, dialogue: new Conversation(starterChosenLines(offer, choice.id)) };
+    this.ui.hideChoices();
+    this.showCurrentLine();
+  }
+
   private showCurrentLine(): void {
     if (!this.conversation) return;
     const { npc, dialogue } = this.conversation;
-    this.ui.showDialogue(npc.definition.name, npc.definition.occupation, dialogue.line, dialogue.hasMore);
+    const hint = dialogue.isChoosing ? 'choose' : dialogue.hasMore ? 'more' : 'end';
+    this.ui.showDialogue(npc.definition.name, npc.definition.occupation, dialogue.line, hint);
+    if (dialogue.isChoosing) {
+      this.ui.showChoices(
+        dialogue.choices.map((c) => c.label),
+        dialogue.selectedIndex,
+      );
+    }
+  }
+
+  private refreshParty(): void {
+    this.ui.setParty(
+      this.playerState.party.map((c) => ({ name: getSpecies(c.speciesId).name, level: c.level, health: c.health })),
+    );
   }
 
   private setUpInput(): void {
@@ -134,6 +171,16 @@ export class WorldScene extends Phaser.Scene {
         event.preventDefault();
         if (!event.repeat) this.onInteract();
         return;
+      }
+      // Up and down move the highlight while a choice is open.
+      if (this.conversation?.dialogue.isChoosing) {
+        const direction = KEY_DIRECTIONS[event.code];
+        if (direction === 'up' || direction === 'down') {
+          event.preventDefault();
+          this.conversation.dialogue.moveSelection(direction === 'up' ? -1 : 1);
+          this.showCurrentLine();
+          return;
+        }
       }
       // preventDefault stops arrow keys from scrolling the page.
       if (this.directionInput.press(event.code)) event.preventDefault();

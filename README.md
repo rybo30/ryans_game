@@ -53,6 +53,7 @@ src/entities/          Phaser sprites: the player and NPCs
 src/npc/               NPC definitions, state, and dialogue rules (no Phaser)
 src/creatures/         Creatures, moves, type matchups, damage rules (no Phaser)
 src/dialogue/          Conversation flow (no Phaser)
+src/player/            Player state such as the creature party (no Phaser)
 src/input/             Input handling (no Phaser)
 src/world/             Map data, tiles, directions, interaction geometry (no Phaser)
 docs/                  Design and architecture documents

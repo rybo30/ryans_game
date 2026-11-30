@@ -34,9 +34,25 @@ describe('NPC definitions', () => {
       });
 
       it('has no blank lines of dialogue', () => {
-        const all = [...npc.dialogue.firstMeeting, ...npc.dialogue.returning.flat()];
+        const all = [
+          ...npc.dialogue.firstMeeting,
+          ...npc.dialogue.returning.flat(),
+          ...(npc.starterOffer?.lines ?? []),
+          ...(npc.starterOffer?.afterChoice ?? []),
+        ];
         for (const line of all) expect(line.trim()).not.toBe('');
       });
+
+      if (npc.starterOffer) {
+        it('has a starter offer with lines before and after the choice', () => {
+          expect(npc.starterOffer!.lines.length).toBeGreaterThan(0);
+          expect(npc.starterOffer!.afterChoice.length).toBeGreaterThan(0);
+        });
+      }
     });
   }
+
+  it('include someone who offers a starter', () => {
+    expect(NPCS.some((n) => n.starterOffer)).toBe(true);
+  });
 });

@@ -127,4 +127,4 @@ Multiplayer should begin only after the core game and world-state model are stab
 
 ## Current priority
 
-Phases 0–2 are complete: the player can walk around a small test map and talk to Marta Quill, an NPC who remembers how many times they have spoken. **Phase 3** (core creature prototype) is in progress: the three starter creatures, their moves, type matchups, and damage rules exist as tested data, but nothing creature-related is visible in the game yet.
+Phases 0–2 are complete: the player can walk around a small test map and talk to Marta Quill, an NPC who remembers how many times they have spoken. **Phase 3** (core creature prototype) is in progress: the three starter creatures, their moves, type matchups, and damage rules exist as tested data, and Marta offers the player a choice of one starter, which then appears in a party panel. Battles and wild creatures are not built yet.

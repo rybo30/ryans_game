@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { createNpcState, dialogueFor, recordConversation, type NpcDefinition } from './npc';
+import {
+  conversationFor,
+  createNpcState,
+  dialogueFor,
+  recordConversation,
+  starterChoices,
+  starterChosenLines,
+  type NpcDefinition,
+} from './npc';
 
 const npc: NpcDefinition = {
   id: 'test',
@@ -51,5 +59,42 @@ describe('dialogueFor', () => {
   it('falls back to the first-meeting lines if there are no returning lines', () => {
     const quiet = { ...npc, dialogue: { firstMeeting: ['Hm.'], returning: [] } };
     expect(dialogueFor(quiet, afterTalks(5))).toEqual(['Hm.']);
+  });
+});
+
+describe('starter offer', () => {
+  const offering: NpcDefinition = {
+    ...npc,
+    starterOffer: {
+      lines: ['Want a creature?'],
+      afterChoice: ['{creature}! Lovely.', 'Look after {creature}.'],
+    },
+  };
+
+  it('is added after the usual lines while the player has no starter', () => {
+    const conversation = conversationFor(offering, afterTalks(0), false);
+    expect(conversation.lines).toEqual(['Nice to meet you.', 'Want a creature?']);
+    expect(conversation.choices.map((c) => c.id)).toEqual(['dragon', 'sharky', 'rhino']);
+  });
+
+  it('is also made on later visits if the player still has no starter', () => {
+    const conversation = conversationFor(offering, afterTalks(1), false);
+    expect(conversation.lines).toEqual(['Hello again.', 'Want a creature?']);
+  });
+
+  it('stops once the player has a starter', () => {
+    expect(conversationFor(offering, afterTalks(1), true)).toEqual({ lines: ['Hello again.'], choices: [] });
+  });
+
+  it('is never made by NPCs without one', () => {
+    expect(conversationFor(npc, afterTalks(0), false).choices).toEqual([]);
+  });
+
+  it('labels each starter with its type', () => {
+    expect(starterChoices().map((c) => c.label)).toEqual(['Dragon (Fire)', 'Sharky (Water)', 'Rhino (Earth)']);
+  });
+
+  it("names the chosen creature in the NPC's reply", () => {
+    expect(starterChosenLines(offering.starterOffer!, 'sharky')).toEqual(['Sharky! Lovely.', 'Look after Sharky.']);
   });
 });

@@ -3,6 +3,28 @@ import * as Phaser from 'phaser';
 const BOX_MARGIN = 16;
 const BOX_HEIGHT = 84;
 const BOX_PADDING = 12;
+const CHOICE_WIDTH = 170;
+const CHOICE_ROW_HEIGHT = 18;
+const PANEL_WIDTH = 150;
+
+const BOX_FILL = 0x10141c;
+const BOX_BORDER = 0xe8f5d0;
+
+/** What the hint in the corner of the dialogue box says. */
+export type DialogueHint = 'more' | 'end' | 'choose';
+
+const HINT_TEXT: Readonly<Record<DialogueHint, string>> = {
+  more: 'Space ▼',
+  end: 'Space ✕',
+  choose: '↑↓ choose · Space pick',
+};
+
+/** One creature as shown in the party panel. */
+export interface PartyEntry {
+  name: string;
+  level: number;
+  health: number;
+}
 
 /**
  * Screen-space overlay drawn above the world. Kept as its own scene so it
@@ -17,6 +39,8 @@ export class UIScene extends Phaser.Scene {
   private subtitleText!: Phaser.GameObjects.Text;
   private lineText!: Phaser.GameObjects.Text;
   private continueText!: Phaser.GameObjects.Text;
+  private choiceMenu?: Phaser.GameObjects.Container;
+  private partyPanel?: Phaser.GameObjects.Container;
 
   constructor() {
     super('UIScene');
@@ -59,17 +83,95 @@ export class UIScene extends Phaser.Scene {
     }
   }
 
-  showDialogue(speaker: string, subtitle: string, line: string, hasMore: boolean): void {
+  showDialogue(speaker: string, subtitle: string, line: string, hint: DialogueHint): void {
     if (!this.dialogueBox) return;
     this.speakerText.setText(speaker);
     this.subtitleText.setText(subtitle).setX(this.speakerText.x + this.speakerText.width + 8);
     this.lineText.setText(line);
-    this.continueText.setText(hasMore ? 'Space ▼' : 'Space ✕');
+    this.continueText.setText(HINT_TEXT[hint]);
     this.dialogueBox.setVisible(true);
   }
 
   hideDialogue(): void {
     this.dialogueBox?.setVisible(false);
+    this.hideChoices();
+  }
+
+  /** Show a menu of options just above the dialogue box, with one highlighted. */
+  showChoices(labels: readonly string[], selectedIndex: number): void {
+    this.hideChoices();
+    const { width, height } = this.scale;
+    const boxHeight = labels.length * CHOICE_ROW_HEIGHT + BOX_PADDING;
+    const left = width - BOX_MARGIN - CHOICE_WIDTH;
+    const top = height - BOX_MARGIN - BOX_HEIGHT - 6 - boxHeight;
+
+    const bg = this.add.graphics();
+    bg.fillStyle(BOX_FILL, 0.94).fillRect(left, top, CHOICE_WIDTH, boxHeight);
+    bg.lineStyle(2, BOX_BORDER).strokeRect(left, top, CHOICE_WIDTH, boxHeight);
+
+    const rows = labels.map((label, i) => {
+      const selected = i === selectedIndex;
+      const marker = selected ? '▶' : ' ';
+      return this.add.text(left + 10, top + BOX_PADDING / 2 + 2 + i * CHOICE_ROW_HEIGHT, `${marker} ${label}`, {
+        fontFamily: 'monospace',
+        fontSize: '13px',
+        color: selected ? '#f2e35c' : '#ffffff',
+      });
+    });
+    this.choiceMenu = this.add.container(0, 0, [bg, ...rows]);
+  }
+
+  hideChoices(): void {
+    this.choiceMenu?.destroy();
+    this.choiceMenu = undefined;
+  }
+
+  /** Show the player's creatures in the top-right corner. Hidden while the party is empty. */
+  setParty(entries: readonly PartyEntry[]): void {
+    this.partyPanel?.destroy();
+    this.partyPanel = undefined;
+    if (entries.length === 0) return;
+
+    const { width } = this.scale;
+    const left = width - 8 - PANEL_WIDTH;
+    const top = 8;
+    const panelHeight = 24 + entries.length * 30;
+
+    const bg = this.add.graphics();
+    bg.fillStyle(BOX_FILL, 0.85).fillRect(left, top, PANEL_WIDTH, panelHeight);
+    bg.lineStyle(1, BOX_BORDER, 0.8).strokeRect(left, top, PANEL_WIDTH, panelHeight);
+
+    const title = this.add.text(left + 8, top + 5, 'Party', {
+      fontFamily: 'monospace',
+      fontSize: '11px',
+      color: '#9fbf8f',
+    });
+
+    const rows = entries.flatMap((entry, i) => {
+      const y = top + 22 + i * 30;
+      const name = this.add.text(left + 8, y, entry.name, {
+        fontFamily: 'monospace',
+        fontSize: '13px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+      });
+      const stats = this.add
+        .text(left + PANEL_WIDTH - 8, y + 1, `Lv ${entry.level}  HP ${entry.health}/${entry.level}`, {
+          fontFamily: 'monospace',
+          fontSize: '11px',
+          color: '#f2e35c',
+        })
+        .setOrigin(1, 0);
+      // Health bar. Level is max health.
+      const barWidth = PANEL_WIDTH - 16;
+      const fraction = entry.level > 0 ? Math.max(0, Math.min(1, entry.health / entry.level)) : 0;
+      const bar = this.add.graphics();
+      bar.fillStyle(0x3a3a48).fillRect(left + 8, y + 18, barWidth, 4);
+      bar.fillStyle(0x5cd65c).fillRect(left + 8, y + 18, Math.round(barWidth * fraction), 4);
+      return [name, stats, bar];
+    });
+
+    this.partyPanel = this.add.container(0, 0, [bg, title, ...rows]);
   }
 
   private createDialogueBox(): void {

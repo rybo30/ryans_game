@@ -14,7 +14,6 @@ export const NPCS: readonly NpcDefinition[] = [
         "Oh! A new face. I'm Marta Quill. I run the corner shop, right behind me.",
         'Business has been slow. People keep saying things are changing on this side of town.',
         "Nobody can tell me what's changing, mind you. Just that it is.",
-        'Anyway, welcome. Stop by again sometime.',
       ],
       returning: [
         [
@@ -25,6 +24,19 @@ export const NPCS: readonly NpcDefinition[] = [
           'Good to see you again.',
           "If you hear anything about what's going on around here, you'll tell me, won't you?",
         ],
+      ],
+    },
+    starterOffer: {
+      lines: [
+        'Say... can I ask you a favour?',
+        'Last week I found three eggs in the empty lot behind the shop. Big ones. Warm.',
+        "They hatched the next morning. I've been feeding them out of the shop's stock, and I can't keep that up.",
+        'Would you take one of them off my hands?',
+      ],
+      afterChoice: [
+        "{creature}, then. Good choice. It's already taken a liking to you.",
+        "Funny thing. Nobody ever used that lot for anything. Now it's hatching things.",
+        'Take good care of it. And stop by again sometime.',
       ],
     },
   },
