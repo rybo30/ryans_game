@@ -1,0 +1,245 @@
+import type { FoodMarketState } from './foodMarketSimulation';
+import { pickWeighted } from './random';
+
+/**
+ * The gang simulation: a gang runs a protection racket on food markets.
+ * Every few days it demands money from a market's owner. The owner decides
+ * whether to pay; the gang then decides what to do about it. Paying keeps
+ * the gang happy but tempts it to ask for more; refusing risks stolen stock
+ * and, after repeated refusals, a wrecked building.
+ *
+ * The gang can only touch the market's stock and building, never the
+ * owner's bank account. Payments are made by the owner, from their savings
+ * first and then the till.
+ */
+
+export const GANG_RULES = {
+  /** How often the gang comes to collect from each market. */
+  collectEveryDays: 3,
+  /** The first demand made of a market: a flat fee in coins. */
+  startingDemand: 50,
+  /** How much a demand grows when the gang asks for more. */
+  raisePercent: 20,
+  /** How much a demand shrinks when the gang backs off. */
+  lowerPercent: 20,
+  /** The gang never asks for less than this. */
+  minDemand: 20,
+} as const;
+
+/** One gang. Its takings go into its own bank. */
+export interface GangState {
+  id: string;
+  /** Shown in the news, e.g. "the Tin Street Crew". */
+  name: string;
+  bank: number;
+  /** The gang's protection racket on each market it targets, by market id. */
+  rackets: Record<string, RacketState>;
+}
+
+export interface RacketState {
+  /** What the gang will ask for next time. */
+  demand: number;
+  /** The world day of the next collection. */
+  nextCollectionDay: number;
+  /** Refusals in a row. Each one makes the punishment worse; paying resets it. */
+  strikes: number;
+  /** How many times the gang has punished this owner. Makes them more fearful. */
+  timesPunished: number;
+  /**
+   * What the gang has watched the market earn (takings minus rent) since
+   * its last visit. The owner knows this figure too; both judge the demand
+   * against it.
+   */
+  incomeSeen: number;
+}
+
+export function createTinStreetCrew(targetMarketId: string): GangState {
+  return {
+    id: 'tin-street-crew',
+    name: 'the Tin Street Crew',
+    bank: 0,
+    rackets: {
+      [targetMarketId]: {
+        demand: GANG_RULES.startingDemand,
+        nextCollectionDay: GANG_RULES.collectEveryDays,
+        strikes: 0,
+        timesPunished: 0,
+        incomeSeen: 0,
+      },
+    },
+  };
+}
+
+/**
+ * How heavy the demand is compared with what the owner earned since the
+ * last collection: 0.5 means half their recent income. Both the owner and
+ * the gang judge by this.
+ */
+export function demandBurden(demand: number, recentIncome: number): number {
+  return demand / Math.max(1, recentIncome);
+}
+
+// --- the owner's decision ---
+
+export type OwnerResponse = 'pay' | 'refuse';
+
+/**
+ * How appealing paying and refusing are to the owner. Paying is attractive
+ * when the demand is small next to their profit, and more so when they have
+ * been punished before; but no amount of fear makes a demand well beyond
+ * their profit worth paying. Refusing grows quickly as the demand eats into
+ * their profit. Owners who can't afford the demand can only refuse.
+ */
+export function scoreOwnerResponse(
+  racket: RacketState,
+  ownerMoney: number,
+  recentIncome: number,
+): Record<OwnerResponse, number> {
+  if (ownerMoney < racket.demand) return { pay: 0, refuse: 1 };
+  const burden = demandBurden(racket.demand, recentIncome);
+  const fear = Math.min(racket.timesPunished, 3);
+  return {
+    pay: (4 + fear) * Math.max(0, 1.25 - burden),
+    refuse: 0.5 + 4 * burden ** 2,
+  };
+}
+
+// --- the gang's decision ---
+
+export type GangResponse = 'raise' | 'keep' | 'lower' | 'punish';
+
+/**
+ * How appealing each response is to the gang. After being paid, it is
+ * tempted to ask for more while it sees room left in the owner's profit,
+ * and content to keep things as they are once the demand takes a big
+ * share (squeeze too hard and there's nothing left to take). After a
+ * refusal it wants to punish, more so with each refusal in a row, unless
+ * it suspects it asked for too much, in which case it may back off.
+ */
+export function scoreGangResponse(
+  outcome: OwnerResponse,
+  racket: RacketState,
+  recentIncome: number,
+): Record<GangResponse, number> {
+  const burden = demandBurden(racket.demand, recentIncome);
+  if (outcome === 'pay') {
+    return { raise: 4 * Math.max(0, 1 - burden), keep: 1 + 2 * burden, lower: 0, punish: 0 };
+  }
+  const canLower = racket.demand > GANG_RULES.minDemand;
+  return { raise: 0, keep: 0, lower: canLower ? 4 * burden : 0, punish: 2 + racket.strikes };
+}
+
+/** What a punishment does, getting worse with each refusal in a row. */
+export type Punishment = 'stole-half' | 'stole-all' | 'wrecked';
+
+export function punishmentFor(strikes: number): Punishment {
+  if (strikes <= 1) return 'stole-half';
+  if (strikes === 2) return 'stole-all';
+  return 'wrecked';
+}
+
+// --- one collection ---
+
+/** What happened when the gang came to collect. */
+export interface Collection {
+  demand: number;
+  outcome: OwnerResponse;
+  response: GangResponse;
+  punishment: Punishment | null;
+  /** Items taken off the shelves. */
+  stolen: number;
+  /** What the gang will ask for next time. */
+  nextDemand: number;
+  /** The income the demand was judged against. */
+  recentIncome: number;
+}
+
+/** The gang notes a day's earnings at a market it targets. */
+export function watchMarket(gang: GangState, marketId: string, dayIncome: number): GangState {
+  const racket = gang.rackets[marketId];
+  if (!racket) return gang;
+  return { ...gang, rackets: { ...gang.rackets, [marketId]: { ...racket, incomeSeen: racket.incomeSeen + dayIncome } } };
+}
+
+/** Whether the gang comes to collect from this market today. A wrecked market is left alone. */
+export function isCollectionDue(racket: RacketState, market: FoodMarketState, day: number): boolean {
+  return day >= racket.nextCollectionDay && !market.wrecked;
+}
+
+/**
+ * The gang visits a market: the owner pays or refuses, and the gang
+ * responds, both judging the demand against the income seen since the
+ * last visit. Returns everyone's new state plus what happened.
+ */
+export function collect(
+  gang: GangState,
+  market: FoodMarketState,
+  ownerBank: number,
+  day: number,
+  random: () => number,
+): { gang: GangState; market: FoodMarketState; ownerBank: number; collection: Collection } {
+  const racket = gang.rackets[market.id];
+  const recentIncome = racket.incomeSeen;
+  const ownerMoney = ownerBank + Math.max(0, market.cash);
+  const outcome = pick(scoreOwnerResponse(racket, ownerMoney, recentIncome), random) ?? 'refuse';
+  const response = pick(scoreGangResponse(outcome, racket, recentIncome), random) ?? 'keep';
+
+  let nextGang = gang;
+  let nextMarket = market;
+  let nextBank = ownerBank;
+  let strikes = racket.strikes;
+  let timesPunished = racket.timesPunished;
+  let punishment: Punishment | null = null;
+  let stolen = 0;
+
+  if (outcome === 'pay') {
+    // Savings first, then the till.
+    const fromBank = Math.min(ownerBank, racket.demand);
+    nextBank = ownerBank - fromBank;
+    nextMarket = { ...market, cash: market.cash - (racket.demand - fromBank) };
+    nextGang = { ...gang, bank: gang.bank + racket.demand };
+    strikes = 0;
+  } else {
+    strikes += 1;
+    if (response === 'punish') {
+      punishment = punishmentFor(strikes);
+      timesPunished += 1;
+      if (punishment === 'wrecked') {
+        stolen = market.stock;
+        nextMarket = { ...market, stock: 0, wrecked: true };
+      } else {
+        stolen = punishment === 'stole-all' ? market.stock : Math.ceil(market.stock / 2);
+        nextMarket = { ...market, stock: market.stock - stolen };
+      }
+    }
+  }
+
+  const nextDemand =
+    response === 'raise'
+      ? Math.round(racket.demand * (1 + GANG_RULES.raisePercent / 100))
+      : response === 'lower'
+        ? Math.max(GANG_RULES.minDemand, Math.round(racket.demand * (1 - GANG_RULES.lowerPercent / 100)))
+        : racket.demand;
+
+  const nextRacket: RacketState = {
+    demand: nextDemand,
+    nextCollectionDay: day + GANG_RULES.collectEveryDays,
+    strikes,
+    timesPunished,
+    incomeSeen: 0,
+  };
+
+  return {
+    gang: { ...nextGang, rackets: { ...gang.rackets, [market.id]: nextRacket } },
+    market: nextMarket,
+    ownerBank: nextBank,
+    collection: { demand: racket.demand, outcome, response, punishment, stolen, nextDemand, recentIncome },
+  };
+}
+
+function pick<T extends string>(scores: Record<T, number>, random: () => number): T | null {
+  return pickWeighted(
+    (Object.keys(scores) as T[]).map((item) => ({ item, weight: scores[item] })),
+    random,
+  );
+}

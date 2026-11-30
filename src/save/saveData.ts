@@ -3,7 +3,15 @@ import { getSpecies } from '../creatures/creatures';
 import type { NpcState } from '../npc/npc';
 import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
 import { DIRECTIONS, type Direction } from '../world/direction';
-import type { FoodMarketState } from '../simulation/foodMarketSimulation';
+import { createFoodMarket, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
+import {
+  createTinStreetCrew,
+  GANG_RULES,
+  type GangResponse,
+  type GangState,
+  type Punishment,
+  type RacketState,
+} from '../simulation/gangSimulation';
 import { createWorldState, type PersonState, type WorldEvent, type WorldState } from '../simulation/world';
 import { parseAsciiMap, type TileId } from '../world/tiles';
 
@@ -11,7 +19,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -31,7 +39,7 @@ export interface SaveData {
   playerState: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
-  /** The world simulation: day, people, food markets, event history. Added in v2; reshaped in v3. */
+  /** The world simulation: day, people, food markets, gangs, event history. Added in v2; reshaped in v3 and v4. */
   world: WorldState;
 }
 
@@ -58,6 +66,29 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
       version: 3,
       world: { ...fresh, day: world.day, msIntoDay: world.msIntoDay },
     };
+  },
+  // v4 stored each market's rent (fixed from now on), added wrecked
+  // buildings and the Tin Street Crew. News saved before v4 is dropped,
+  // since it lacks the new details.
+  3: (old) => {
+    const world = asObject(old.world, 'world');
+    const day = asWholeNumber(world.day, 'world.day', 1);
+    const markets: Record<string, unknown> = {};
+    for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
+      const market = asObject(raw, `world.markets.${id}`);
+      const basePrice = asWholeNumber(market.basePrice, `world.markets.${id}.basePrice`, 1);
+      const { rent, wrecked } = createFoodMarket(id, '', basePrice);
+      markets[id] = { rent, wrecked, ...market };
+    }
+    let gangs = world.gangs;
+    if (gangs === undefined && markets['marta-shop']) {
+      const crew = createTinStreetCrew('marta-shop');
+      // The gang's first visit comes a few days after the upgrade, not on a day long past.
+      for (const racket of Object.values(crew.rackets)) racket.nextCollectionDay = day + GANG_RULES.collectEveryDays;
+      gangs = { [crew.id]: crew };
+    }
+    const events = asArray(world.events, 'world.events').filter((e) => asObject(e, 'event').takings !== undefined);
+    return { ...old, version: 4, world: { ...world, markets, gangs: gangs ?? {}, events } };
   },
 };
 
@@ -148,6 +179,31 @@ function asWorldState(value: unknown): WorldState {
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
       cash: asInteger(market.cash, `${what}.cash`),
+      rent: asWholeNumber(market.rent, `${what}.rent`, 0),
+      wrecked: asBoolean(market.wrecked, `${what}.wrecked`),
+    };
+  }
+
+  const gangs: Record<string, GangState> = {};
+  for (const [id, raw] of Object.entries(asObject(world.gangs, 'world.gangs'))) {
+    const gang = asObject(raw, `world.gangs.${id}`);
+    const rackets: Record<string, RacketState> = {};
+    for (const [marketId, rawRacket] of Object.entries(asObject(gang.rackets, `world.gangs.${id}.rackets`))) {
+      const racket = asObject(rawRacket, `world.gangs.${id}.rackets.${marketId}`);
+      const what = `world.gangs.${id}.rackets.${marketId}`;
+      rackets[marketId] = {
+        demand: asWholeNumber(racket.demand, `${what}.demand`, 0),
+        nextCollectionDay: asWholeNumber(racket.nextCollectionDay, `${what}.nextCollectionDay`, 1),
+        strikes: asWholeNumber(racket.strikes, `${what}.strikes`, 0),
+        timesPunished: asWholeNumber(racket.timesPunished, `${what}.timesPunished`, 0),
+        incomeSeen: asInteger(racket.incomeSeen, `${what}.incomeSeen`),
+      };
+    }
+    gangs[id] = {
+      id,
+      name: asString(gang.name, `world.gangs.${id}.name`),
+      bank: asWholeNumber(gang.bank, `world.gangs.${id}.bank`, 0),
+      rackets,
     };
   }
 
@@ -157,30 +213,64 @@ function asWorldState(value: unknown): WorldState {
     rngSeed,
     people,
     markets,
+    gangs,
     events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
 }
 
-const MARKET_ACTIONS: readonly string[] = ['restock', 'lower-price', 'raise-price', 'carry-on'];
+const MARKET_ACTIONS: readonly string[] = ['restock', 'lower-price', 'raise-price', 'repair', 'carry-on'];
+const GANG_RESPONSES: readonly string[] = ['raise', 'keep', 'lower', 'punish'];
+const PUNISHMENTS: readonly string[] = ['stole-half', 'stole-all', 'wrecked'];
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);
-  if (e.type !== 'market-day') throw new Error(`${what}.type is not a known event type`);
-  const action = asString(e.action, `${what}.action`);
-  if (!MARKET_ACTIONS.includes(action)) throw new Error(`${what}.action is not a known market action`);
-  return {
-    type: 'market-day',
+  const base = {
     day: asWholeNumber(e.day, `${what}.day`, 1),
     marketId: asString(e.marketId, `${what}.marketId`),
     ownerId: asString(e.ownerId, `${what}.ownerId`),
-    sold: asWholeNumber(e.sold, `${what}.sold`, 0),
-    turnedAway: asWholeNumber(e.turnedAway, `${what}.turnedAway`, 0),
-    action: action as WorldEvent['action'],
-    amount: asWholeNumber(e.amount, `${what}.amount`, 0),
-    banked: asInteger(e.banked, `${what}.banked`),
-    cash: asInteger(e.cash, `${what}.cash`),
-    ownerBank: asWholeNumber(e.ownerBank, `${what}.ownerBank`, 0),
   };
+  if (e.type === 'market-day') {
+    return {
+      type: 'market-day',
+      ...base,
+      sold: asWholeNumber(e.sold, `${what}.sold`, 0),
+      turnedAway: asWholeNumber(e.turnedAway, `${what}.turnedAway`, 0),
+      takings: asWholeNumber(e.takings, `${what}.takings`, 0),
+      closed: asBoolean(e.closed, `${what}.closed`),
+      action: asOneOf(e.action, MARKET_ACTIONS, `${what}.action`) as MarketActionKind,
+      amount: asWholeNumber(e.amount, `${what}.amount`, 0),
+      banked: asInteger(e.banked, `${what}.banked`),
+      cash: asInteger(e.cash, `${what}.cash`),
+      ownerBank: asWholeNumber(e.ownerBank, `${what}.ownerBank`, 0),
+    };
+  }
+  if (e.type === 'protection') {
+    return {
+      type: 'protection',
+      ...base,
+      gangId: asString(e.gangId, `${what}.gangId`),
+      gangName: asString(e.gangName, `${what}.gangName`),
+      demand: asWholeNumber(e.demand, `${what}.demand`, 0),
+      recentIncome: asInteger(e.recentIncome, `${what}.recentIncome`),
+      paid: asBoolean(e.paid, `${what}.paid`),
+      response: asOneOf(e.response, GANG_RESPONSES, `${what}.response`) as GangResponse,
+      punishment: e.punishment === null ? null : (asOneOf(e.punishment, PUNISHMENTS, `${what}.punishment`) as Punishment),
+      stolen: asWholeNumber(e.stolen, `${what}.stolen`, 0),
+      nextDemand: asWholeNumber(e.nextDemand, `${what}.nextDemand`, 0),
+    };
+  }
+  throw new Error(`${what}.type is not a known event type`);
+}
+
+function asOneOf(value: unknown, allowed: readonly string[], what: string): string {
+  const text = asString(value, what);
+  if (!allowed.includes(text)) throw new Error(`${what} is not one of: ${allowed.join(', ')}`);
+  return text;
+}
+
+function asBoolean(value: unknown, what: string): boolean {
+  if (typeof value !== 'boolean') throw new Error(`${what} is not true or false`);
+  return value;
 }
 
 function asCreature(value: unknown, what: string): Creature {

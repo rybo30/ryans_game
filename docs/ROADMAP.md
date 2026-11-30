@@ -96,6 +96,14 @@ Possible small prototype:
 
 **Done when:** The systems influence one another and produce understandable outcomes without a manually scripted sequence.
 
+Agreed plan (2026-11-30): every NPC decides their own fate by weighing their options, rather than following scripted tiers. The system runs on its own first; the player steps in later. Built in steps, each playable:
+
+- [x] **Gang alone.** The Tin Street Crew demands a flat 50 coins every 3 days. Marta weighs the demand against her recent profit (and fear, if she's been punished) and pays or refuses. If paid, the gang decides whether to ask for more; if refused, it punishes (half the stock, then all of it, then wrecks the building) or backs off. The gang can only touch stock and the building, never her bank account. A wrecked shop can't trade until Marta pays to repair it.
+- [ ] **Police officer.** Takes payments to keep the gang away; may decide the gang pays better and look the other way.
+- [ ] **Politician.** Offers to buy the business when Marta is struggling. If Marta sells, she becomes homeless and may join the gang.
+- [ ] **Alliances.** NPCs work with or against each other (e.g. a gang that isn't paid enough teams up with the politician).
+- Later (after the system runs on its own): the player can step into any role, such as offering Marta protection, extorting her, or investing in her business (she still runs it but no longer owns it).
+
 ## Phase 7 — Expand the game systems
 
 Potential systems, to be prioritized based on playtesting:
@@ -127,8 +135,8 @@ Multiplayer should begin only after the core game and world-state model are stab
 
 ## Current priority
 
-Phases 0–5 are complete. The player can walk around a small test map, talk to Marta Quill, choose a starter creature from her, battle and recruit (with food scraps) wild creatures in the empty lot, and use a creature's big move outside battle to destroy nearby map tiles. The game saves automatically. Since Phase 5, the world runs on its own: every 2 minutes of play is a world day in which Marta's shop trades and she decides what to do next, recorded in the Town news. Her shop follows the shared food market rules (rent = 2× her average product price, supplier cost = 25% of it), and her profits go into her own bank account. With nothing taking money from her yet, she steadily gets richer; Phase 6's extortion is meant to be the counterweight. Next is **Phase 6** (interconnected society prototype).
+Phases 0–5 are complete. The player can walk around a small test map, talk to Marta Quill, choose a starter creature from her, battle and recruit (with food scraps) wild creatures in the empty lot, and use a creature's big move outside battle to destroy nearby map tiles. The game saves automatically. Since Phase 5, the world runs on its own: every 2 minutes of play is a world day in which Marta's shop trades and she decides what to do next, recorded in the Town news. Her shop follows the shared food market rules (fixed rent of 2× her average product price, supplier cost = 25% of it), and her profits go into her own bank account. **Phase 6 is in progress:** the Tin Street Crew now runs a protection racket on her shop (step 1 of 4, above). In 200-day test runs Marta usually pays and keeps the larger share of her profit; about 1 run in 20 ends with the shop wrecked before she has savings to repair it, which the politician step will resolve. Next is the **police officer**.
 
 Open questions for Phase 6:
-- What happens when a shop fails? Past her supplier's credit limit, with empty shelves and no savings, Marta can't recover. Selling to the politician is the planned direction.
+- What happens when a shop fails for good? Today a wrecked shop with no savings stays closed and falls into debt. Selling to the politician is the planned way out.
 - The player can't yet affect the shop (for example, buying from it or damaging the building).

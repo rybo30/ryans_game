@@ -19,8 +19,8 @@ function validSave(): SaveData {
       ],
     },
     npcs: { marta: { timesTalkedTo: 2 } },
-    // A world a few days in, so it has some history.
-    world: { ...endDay(endDay(createWorldState(123)).world).world, msIntoDay: 4500 },
+    // A world three days in, so it has some history, including the gang's first visit.
+    world: { ...endDay(endDay(endDay(createWorldState(123)).world).world).world, msIntoDay: 4500 },
   };
 }
 
@@ -75,7 +75,34 @@ describe('parseSave', () => {
     ['a missing base price', (s) => delete s.world.markets['marta-shop'].basePrice],
     ['an unknown event type', (s) => (s.world.events[0].type = 'alien-invasion')],
     ['an unknown shop action', (s) => (s.world.events[0].action = 'burn-it-down')],
+    ['a missing rent', (s) => delete s.world.markets['marta-shop'].rent],
+    ['a wrecked flag that is not true or false', (s) => (s.world.markets['marta-shop'].wrecked = 'very')],
+    ['a missing gangs list', (s) => delete s.world.gangs],
+    ['a negative gang demand', (s) => (s.world.gangs['tin-street-crew'].rackets['marta-shop'].demand = -5)],
+    ['an unknown gang response', (s) => (s.world.events.at(-1).response = 'dance')],
+    ['an unknown punishment', (s) => (s.world.events.at(-1).punishment = 'tickled')],
   ];
+
+  it('includes a gang visit in the test save', () => {
+    expect(validSave().world.events.at(-1)?.type).toBe('protection');
+  });
+
+  it('upgrades a v3 save: rent is stored, buildings intact, and the gang arrives a few days later', () => {
+    const v4 = validSave();
+    const market = v4.world.markets['marta-shop'];
+    const { rent: _r, wrecked: _w, ...v3Market } = market;
+    const { gangs: _g, ...v3World } = v4.world;
+    const v3 = {
+      ...v4,
+      version: 3,
+      world: { ...v3World, day: 40, markets: { 'marta-shop': v3Market }, events: [{ type: 'market-day', day: 39, old: true }] },
+    };
+    const result = parseSave(v3);
+    if (!result.ok) throw new Error(result.error);
+    expect(result.save.world.markets['marta-shop']).toEqual({ ...market, rent: 16, wrecked: false });
+    expect(result.save.world.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ demand: 50, nextCollectionDay: 43 });
+    expect(result.save.world.events).toEqual([]);
+  });
   for (const [what, breakIt] of broken) {
     it(`rejects ${what}`, () => {
       const save = structuredClone(validSave()) as Record<string, any>;

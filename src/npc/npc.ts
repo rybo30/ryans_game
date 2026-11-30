@@ -37,13 +37,31 @@ export interface NpcDefinition {
   newsLines?: Partial<Record<NewsKind, string>>;
 }
 
-/** The kinds of news an NPC can talk about: what they last decided, or being in debt. */
-export type NewsKind = MarketActionKind | 'in-debt';
+/**
+ * The kinds of news an NPC can talk about: what they last decided for
+ * their shop, being in debt or closed, or their latest run-in with a gang.
+ */
+export type NewsKind =
+  | MarketActionKind
+  | 'in-debt'
+  | 'closed'
+  | 'paid-gang'
+  | 'gang-backed-off'
+  | 'robbed'
+  | 'wrecked';
 
 /** What kind of news an NPC's latest world event is, if they have one. */
 export function newsKindFor(event: WorldEvent | null): NewsKind | null {
   if (!event) return null;
-  return event.cash < 0 ? 'in-debt' : event.action;
+  if (event.type === 'protection') {
+    if (event.paid) return 'paid-gang';
+    if (event.punishment === 'wrecked') return 'wrecked';
+    if (event.punishment) return 'robbed';
+    return 'gang-backed-off';
+  }
+  if (event.cash < 0) return 'in-debt';
+  if (event.closed && event.action !== 'repair') return 'closed';
+  return event.action;
 }
 
 export interface NpcDialogue {

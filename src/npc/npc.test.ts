@@ -9,6 +9,7 @@ import {
   starterChosenLines,
   type NpcDefinition,
 } from './npc';
+import type { MarketDayEvent, ProtectionEvent } from '../simulation/world';
 import { addToParty, chooseStarter, createPlayerState, updatePartyCreature } from '../player/playerState';
 
 const noCreatures = createPlayerState();
@@ -159,22 +160,52 @@ describe('news from the world simulation', () => {
     expect(conversationFor(npc, afterTalks(1), withStarter, 'lower-price').lines).toEqual(['Hello again.']);
   });
 
+  const marketDay: MarketDayEvent = {
+    type: 'market-day',
+    day: 1,
+    marketId: 's',
+    ownerId: 'test',
+    sold: 0,
+    turnedAway: 0,
+    takings: 0,
+    closed: false,
+    action: 'lower-price',
+    amount: 4,
+    banked: 0,
+    cash: -5,
+    ownerBank: 0,
+  };
+
   it('treats debt as bigger news than the latest decision', () => {
-    const event = {
-      type: 'market-day',
-      day: 1,
+    expect(newsKindFor(marketDay)).toBe('in-debt');
+    expect(newsKindFor({ ...marketDay, cash: 5 })).toBe('lower-price');
+    expect(newsKindFor(null)).toBeNull();
+  });
+
+  it('knows when the shop is closed, or has just been repaired', () => {
+    expect(newsKindFor({ ...marketDay, cash: 5, closed: true, action: 'carry-on' })).toBe('closed');
+    expect(newsKindFor({ ...marketDay, cash: 5, closed: true, action: 'repair' })).toBe('repair');
+  });
+
+  it('turns gang visits into news', () => {
+    const visit: ProtectionEvent = {
+      type: 'protection',
+      day: 3,
+      gangId: 'g',
+      gangName: 'the gang',
       marketId: 's',
       ownerId: 'test',
-      sold: 0,
-      turnedAway: 0,
-      action: 'lower-price',
-      amount: 4,
-      banked: 0,
-      cash: -5,
-      ownerBank: 0,
-    } as const;
-    expect(newsKindFor(event)).toBe('in-debt');
-    expect(newsKindFor({ ...event, cash: 5 })).toBe('lower-price');
-    expect(newsKindFor(null)).toBeNull();
+      demand: 50,
+      recentIncome: 100,
+      paid: true,
+      response: 'keep',
+      punishment: null,
+      stolen: 0,
+      nextDemand: 50,
+    };
+    expect(newsKindFor(visit)).toBe('paid-gang');
+    expect(newsKindFor({ ...visit, paid: false, response: 'lower' })).toBe('gang-backed-off');
+    expect(newsKindFor({ ...visit, paid: false, response: 'punish', punishment: 'stole-all' })).toBe('robbed');
+    expect(newsKindFor({ ...visit, paid: false, response: 'punish', punishment: 'wrecked' })).toBe('wrecked');
   });
 });

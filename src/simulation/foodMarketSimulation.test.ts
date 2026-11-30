@@ -11,6 +11,7 @@ import {
   FOOD_MARKET_RULES,
   maxPrice,
   minPrice,
+  repairCost,
   restockCost,
   scoreMarketActions,
   settleWithOwner,
@@ -183,5 +184,47 @@ describe('settleWithOwner', () => {
     const result = settleWithOwner(market({ cash: -20 }), 5);
     expect(result).toMatchObject({ transfer: -5, ownerBank: 0 });
     expect(result.market.cash).toBe(-15);
+  });
+});
+
+describe('fixed rent', () => {
+  it('is set from the base price when the market is created', () => {
+    expect(createFoodMarket('m', 'o', 8).rent).toBe(16);
+  });
+
+  it('does not change when the owner changes the price', () => {
+    const repriced = applyMarketAction(market(), { kind: 'raise-price', amount: 12 });
+    expect(dailyRent(repriced)).toBe(16);
+  });
+
+  it('is whatever the market was created with, even if the rules change later', () => {
+    expect(dailyRent(market({ rent: 20 }))).toBe(20);
+  });
+});
+
+describe('a wrecked building', () => {
+  it('sells nothing but still owes rent', () => {
+    const result = tradeOneDay(market({ wrecked: true, stock: 10, cash: 50 }), () => 0.5);
+    expect(result.sales).toEqual({ customers: 0, sold: 0, turnedAway: 0, takings: 0 });
+    expect(result.market).toMatchObject({ stock: 10, cash: 34 });
+  });
+
+  it('gets repaired when the owner can afford it, using savings if needed', () => {
+    const wrecked = market({ wrecked: true, cash: 10 });
+    const cost = repairCost(wrecked);
+    expect(cost).toBe(160);
+    expect(scoreMarketActions(wrecked, sales(), cost).repair).toBeGreaterThan(0);
+    expect(scoreMarketActions(wrecked, sales(), 0).repair).toBe(0);
+  });
+
+  it('only allows repairing or waiting', () => {
+    const scores = scoreMarketActions(market({ wrecked: true }), sales(), 1000);
+    expect(scores.restock + scores['lower-price'] + scores['raise-price']).toBe(0);
+  });
+
+  it('is fixed by a repair, paid from the till and topped up from savings when settling up', () => {
+    const repaired = applyMarketAction(market({ wrecked: true, cash: 10 }), { kind: 'repair', amount: 160 });
+    expect(repaired).toMatchObject({ wrecked: false, cash: -150 });
+    expect(settleWithOwner(repaired, 500)).toMatchObject({ ownerBank: 350, market: { cash: 0 } });
   });
 });

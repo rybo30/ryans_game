@@ -8,12 +8,17 @@ import {
   latestEventFor,
   MAX_EVENTS,
   type MarketDayEvent,
+  type ProtectionEvent,
   type WorldState,
 } from './world';
 
 function runDays(world: WorldState, days: number): WorldState {
   for (let i = 0; i < days; i++) world = endDay(world).world;
   return world;
+}
+
+function marketDays(world: WorldState): MarketDayEvent[] {
+  return world.events.filter((e): e is MarketDayEvent => e.type === 'market-day');
 }
 
 describe('createWorldState', () => {
@@ -37,15 +42,31 @@ describe('endDay', () => {
 
   it("records the market's cash and the owner's bank balance after the day", () => {
     const { world, events } = endDay(createWorldState(1));
-    expect(events[0].cash).toBe(world.markets['marta-shop'].cash);
-    expect(events[0].ownerBank).toBe(world.people.marta.bank);
+    const event = events[0] as MarketDayEvent;
+    expect(event.cash).toBe(world.markets['marta-shop'].cash);
+    expect(event.ownerBank).toBe(world.people.marta.bank);
   });
 
-  it("moves profit into Marta's bank account over time", () => {
-    const world = runDays(createWorldState(1), 20);
-    const banked = world.events.reduce((sum, e) => sum + e.banked, 0);
+  it("moves profit into Marta's bank account", () => {
+    // Two days: before the gang's first visit, so nothing else touches her savings.
+    const world = runDays(createWorldState(1), 2);
+    const banked = marketDays(world).reduce((sum, e) => sum + e.banked, 0);
     expect(world.people.marta.bank).toBeGreaterThan(0);
     expect(world.people.marta.bank).toBe(banked);
+  });
+
+  it('starts with the Tin Street Crew targeting Marta, first visiting on day 3', () => {
+    const world = createWorldState(1);
+    expect(world.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ demand: 50, nextCollectionDay: 3 });
+    const events = runDays(world, 3).events;
+    expect(events.filter((e) => e.type === 'protection').map((e) => e.day)).toEqual([3]);
+  });
+
+  it("keeps money accounted for: everything the gang took came from Marta", () => {
+    const world = runDays(createWorldState(5), 30);
+    const protection = world.events.filter((e): e is ProtectionEvent => e.type === 'protection');
+    const paid = protection.filter((e) => e.paid).reduce((sum, e) => sum + e.demand, 0);
+    expect(world.gangs['tin-street-crew'].bank).toBe(paid);
   });
 
   it('does not change the state it was given', () => {
@@ -99,7 +120,9 @@ describe('advanceTime', () => {
   });
 
   it('can run several days at once', () => {
-    expect(advanceTime(createWorldState(1), DAY_LENGTH_MS * 3).events).toHaveLength(3);
+    const { world, events } = advanceTime(createWorldState(1), DAY_LENGTH_MS * 3);
+    expect(world.day).toBe(4);
+    expect(events.filter((e) => e.type === 'market-day').map((e) => e.day)).toEqual([1, 2, 3]);
   });
 
   it('ignores negative time', () => {
@@ -129,6 +152,8 @@ describe('describeWorldEvent', () => {
     ownerId: 'marta',
     sold: 7,
     turnedAway: 0,
+    takings: 56,
+    closed: false,
     action: 'carry-on',
     amount: 0,
     banked: 0,
@@ -160,6 +185,52 @@ describe('describeWorldEvent', () => {
   it('mentions debt', () => {
     expect(describeWorldEvent({ ...base, sold: 0, cash: -12 }, name)).toBe(
       "Marta's shop: Nobody bought anything. No changes. Now 12 coins in debt.",
+    );
+  });
+
+  it('explains a wrecked, closed shop and its repair', () => {
+    const closed = { ...base, sold: 0, takings: 0, closed: true };
+    expect(describeWorldEvent(closed, name)).toBe("Marta's shop: Closed: the building is wrecked. Can't afford repairs.");
+    expect(describeWorldEvent({ ...closed, action: 'repair', amount: 160 }, name)).toBe(
+      "Marta's shop: Closed: the building is wrecked. Repaired the building for 160 coins.",
+    );
+  });
+
+  const visit: ProtectionEvent = {
+    type: 'protection',
+    day: 6,
+    gangId: 'tin-street-crew',
+    gangName: 'the Tin Street Crew',
+    marketId: 'marta-shop',
+    ownerId: 'marta',
+    demand: 50,
+    recentIncome: 120,
+    paid: true,
+    response: 'raise',
+    punishment: null,
+    stolen: 0,
+    nextDemand: 60,
+  };
+
+  it('describes a protection payment', () => {
+    expect(describeWorldEvent(visit, name)).toBe(
+      "The Tin Street Crew demanded 50 coins from Marta. Marta paid. They'll want 60 coins next time.",
+    );
+    expect(describeWorldEvent({ ...visit, response: 'keep', nextDemand: 50 }, name)).toBe(
+      'The Tin Street Crew demanded 50 coins from Marta. Marta paid.',
+    );
+  });
+
+  it('describes a refusal and what the gang did about it', () => {
+    const refused = { ...visit, paid: false };
+    expect(describeWorldEvent({ ...refused, response: 'lower', nextDemand: 40 }, name)).toBe(
+      'The Tin Street Crew demanded 50 coins from Marta. Marta refused. They backed down to 40 coins.',
+    );
+    expect(describeWorldEvent({ ...refused, response: 'punish', punishment: 'stole-half', stolen: 6, nextDemand: 50 }, name)).toBe(
+      'The Tin Street Crew demanded 50 coins from Marta. Marta refused. They stole 6 items from the shelves.',
+    );
+    expect(describeWorldEvent({ ...refused, response: 'punish', punishment: 'wrecked', stolen: 3, nextDemand: 50 }, name)).toBe(
+      'The Tin Street Crew demanded 50 coins from Marta. Marta refused. They wrecked the shop.',
     );
   });
 });

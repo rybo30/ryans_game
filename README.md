@@ -24,7 +24,7 @@ Then open http://localhost:5173 in your browser. The page reloads automatically 
 
 **Controls:** arrow keys or WASD to walk. Face someone and press Space (or E / Enter) to talk and to advance dialogue. Q uses a creature's power. N opens the town news. Esc opens the game menu.
 
-**World time:** while the game is open, one world day passes every 2 minutes and the town carries on without you (for now, Marta runs her shop). In development builds (`npm run dev`), press `]` to skip to the end of the current day.
+**World time:** while the game is open, one world day passes every 2 minutes and the town carries on without you: Marta runs her shop, and the Tin Street Crew comes to collect protection money every few days. In development builds (`npm run dev`), press `]` to skip to the end of the current day.
 
 **Saving:** the game saves automatically in your browser and loads when you return. Use the Esc menu to export a backup file, import one, or start a new game. Clearing your browser's site data for localhost erases the save.
 

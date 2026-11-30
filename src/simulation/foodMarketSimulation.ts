@@ -7,13 +7,14 @@ import { pickWeighted } from './random';
  * account.
  *
  * Every market follows the same rules (`FOOD_MARKET_RULES`). Its costs are
- * all worked out from its `basePrice`, the usual price of its average
- * product, so a new market only needs a base price to fit in.
+ * worked out from its `basePrice`, the usual price of its average product,
+ * so a new market only needs a base price to fit in. Rent is set once, when
+ * the market is created, and stays fixed after that.
  */
 
 /** The shared rules for every food market. Percentages are of the market's base price. */
 export const FOOD_MARKET_RULES = {
-  /** Daily rent: 200% = twice the price of the average product. */
+  /** Daily rent for a new market: 200% = twice the price of the average product. Fixed after that. */
   rentPercent: 200,
   /** What the supplier charges per item: 25%, leaving a 75% margin at the base price. */
   supplierCostPercent: 25,
@@ -33,6 +34,8 @@ export const FOOD_MARKET_RULES = {
   emergencyOrder: 8,
   /** Cash the owner leaves in the till (in days of rent) on top of a full restock; the rest is banked. */
   reserveDaysOfRent: 2,
+  /** What it costs to repair a wrecked building, in days of rent. */
+  repairDaysOfRent: 10,
 } as const;
 
 /** One food market's business state. The owner's personal money is kept separately, in their bank account. */
@@ -48,10 +51,23 @@ export interface FoodMarketState {
   stock: number;
   /** The business's cash in the till. Can go below zero when the owner can't cover the rent. */
   cash: number;
+  /** Rent paid every day, open or not. Set when the market is created and never changes. */
+  rent: number;
+  /** A wrecked building can't trade until it is repaired. */
+  wrecked: boolean;
 }
 
 export function createFoodMarket(id: string, ownerId: string, basePrice: number): FoodMarketState {
-  return { id, ownerId, basePrice, price: basePrice, stock: 12, cash: 4 * basePrice };
+  return {
+    id,
+    ownerId,
+    basePrice,
+    price: basePrice,
+    stock: 12,
+    cash: 4 * basePrice,
+    rent: Math.round(percentOf(basePrice, FOOD_MARKET_RULES.rentPercent)),
+    wrecked: false,
+  };
 }
 
 /** Marta's corner shop: average product 8 coins, so rent is 16 and items cost 2. */
@@ -61,10 +77,13 @@ export function createMartasMarket(): FoodMarketState {
 
 // --- costs, all worked out from the base price ---
 
-const percentOf = (base: number, percent: number) => (base * percent) / 100;
+function percentOf(base: number, percent: number): number {
+  return (base * percent) / 100;
+}
 
+/** The market's fixed daily rent. */
 export function dailyRent(market: FoodMarketState): number {
-  return Math.round(percentOf(market.basePrice, FOOD_MARKET_RULES.rentPercent));
+  return market.rent;
 }
 
 /** What the supplier charges per item. */
@@ -87,6 +106,11 @@ export function maxPrice(market: FoodMarketState): number {
 
 export function creditLimit(market: FoodMarketState): number {
   return dailyRent(market) * FOOD_MARKET_RULES.creditLimitDaysOfRent;
+}
+
+/** What it costs to repair a wrecked building. */
+export function repairCost(market: FoodMarketState): number {
+  return dailyRent(market) * FOOD_MARKET_RULES.repairDaysOfRent;
 }
 
 /** Cash the owner keeps in the till: enough for a full restock plus a couple of days' rent. */
@@ -114,8 +138,17 @@ export interface DaySales {
   takings: number;
 }
 
-/** One day of trading: customers buy what they can, then rent is paid from the till. */
+/**
+ * One day of trading: customers buy what they can, then rent is paid from
+ * the till. A wrecked market sells nothing but still owes rent.
+ */
 export function tradeOneDay(market: FoodMarketState, random: () => number): { market: FoodMarketState; sales: DaySales } {
+  if (market.wrecked) {
+    return {
+      market: { ...market, cash: market.cash - dailyRent(market) },
+      sales: { customers: 0, sold: 0, turnedAway: 0, takings: 0 },
+    };
+  }
   const { moodMin, moodMax } = FOOD_MARKET_RULES;
   const mood = moodMin + random() * (moodMax - moodMin);
   const customers = Math.round(expectedCustomers(market) * mood);
@@ -129,11 +162,11 @@ export function tradeOneDay(market: FoodMarketState, random: () => number): { ma
 
 // --- the owner's decision ---
 
-export type MarketActionKind = 'restock' | 'lower-price' | 'raise-price' | 'carry-on';
+export type MarketActionKind = 'restock' | 'lower-price' | 'raise-price' | 'repair' | 'carry-on';
 
 export interface MarketAction {
   kind: MarketActionKind;
-  /** Items bought for 'restock'; the new price for price changes; 0 otherwise. */
+  /** Items bought for 'restock'; the new price for price changes; the cost for 'repair'; 0 otherwise. */
   amount: number;
 }
 
@@ -156,8 +189,17 @@ export function affordableRestock(market: FoodMarketState): number {
  * How appealing each option is to the owner after a day's trading. Higher
  * is more likely; 0 means it isn't considered. Exported so tests (and later
  * a debug view) can see why a choice was made.
+ *
+ * `ownerBank` is the owner's savings, which they will dip into to repair a
+ * wrecked building.
  */
-export function scoreMarketActions(market: FoodMarketState, sales: DaySales): Record<MarketActionKind, number> {
+export function scoreMarketActions(market: FoodMarketState, sales: DaySales, ownerBank = 0): Record<MarketActionKind, number> {
+  if (market.wrecked) {
+    // Nothing to sell and nowhere to sell it: repair if the money is there, otherwise wait.
+    const canRepair = market.cash + ownerBank >= repairCost(market);
+    return { restock: 0, 'lower-price': 0, 'raise-price': 0, repair: canRepair ? 6 : 0, 'carry-on': 1 };
+  }
+
   const expected = expectedCustomers(market);
   const canRestock = affordableRestock(market) >= 3;
   const soldOut = sales.turnedAway > 0;
@@ -184,12 +226,17 @@ export function scoreMarketActions(market: FoodMarketState, sales: DaySales): Re
 
   const carryOn = market.stock < expected && canRestock ? 0.5 : 2; // Empty shelves need dealing with.
 
-  return { restock, 'lower-price': lowerPrice, 'raise-price': raisePrice, 'carry-on': carryOn };
+  return { restock, 'lower-price': lowerPrice, 'raise-price': raisePrice, repair: 0, 'carry-on': carryOn };
 }
 
 /** The owner weighs their options and picks one, with a bit of chance. */
-export function decideMarketAction(market: FoodMarketState, sales: DaySales, random: () => number): MarketAction {
-  const scores = scoreMarketActions(market, sales);
+export function decideMarketAction(
+  market: FoodMarketState,
+  sales: DaySales,
+  random: () => number,
+  ownerBank = 0,
+): MarketAction {
+  const scores = scoreMarketActions(market, sales, ownerBank);
   const kind =
     pickWeighted(
       (Object.keys(scores) as MarketActionKind[]).map((item) => ({ item, weight: scores[item] })),
@@ -202,6 +249,8 @@ export function decideMarketAction(market: FoodMarketState, sales: DaySales, ran
       return { kind, amount: market.price - 1 };
     case 'raise-price':
       return { kind, amount: market.price + 1 };
+    case 'repair':
+      return { kind, amount: repairCost(market) };
     case 'carry-on':
       return { kind, amount: 0 };
   }
@@ -214,6 +263,9 @@ export function applyMarketAction(market: FoodMarketState, action: MarketAction)
     case 'lower-price':
     case 'raise-price':
       return { ...market, price: action.amount };
+    case 'repair':
+      // Paid from the till; settling up afterwards covers any shortfall from savings.
+      return { ...market, wrecked: false, cash: market.cash - action.amount };
     case 'carry-on':
       return market;
   }
