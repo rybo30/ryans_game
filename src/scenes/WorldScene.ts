@@ -8,7 +8,7 @@ import { NpcSprite } from '../entities/NpcSprite';
 import { Player } from '../entities/Player';
 import { WildCreatureSprite } from '../entities/WildCreatureSprite';
 import { DirectionInput, KEY_DIRECTIONS } from '../input/DirectionInput';
-import { conversationFor, newsKindFor, recordConversation, starterChosenLines } from '../npc/npc';
+import { conversationFor, mostNotableNews, recordConversation, starterChosenLines } from '../npc/npc';
 import { NPCS } from '../npc/npcs';
 import {
   chooseStarter,
@@ -30,7 +30,7 @@ import {
   createWorldState,
   DAY_LENGTH_MS,
   describeWorldEvent,
-  latestEventFor,
+  latestDayEventsFor,
   type WorldEvent,
   type WorldState,
 } from '../simulation/world';
@@ -318,7 +318,7 @@ export class WorldScene extends Phaser.Scene {
 
   private startConversation(npc: NpcSprite): void {
     npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
-    const news = newsKindFor(latestEventFor(this.world, npc.definition.id));
+    const news = mostNotableNews(latestDayEventsFor(this.world, npc.definition.id));
     const { lines, choices, heals } = conversationFor(npc.definition, npc.npcState, this.playerState, news);
     const { name, occupation } = npc.definition;
     this.conversation = {

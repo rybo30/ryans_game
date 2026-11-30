@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { TEST_MAP } from '../world/testMap';
 import { parseAsciiMap } from '../world/tiles';
-import { createWorldState, endDay } from '../simulation/world';
+import { createWorldState, endDay, type WorldState } from '../simulation/world';
 import { MIGRATED_WORLD_SEED, parseSave, SAVE_VERSION, savedGrid, type SaveData } from './saveData';
 import { BROKEN_SAVE_KEY, deleteSave, loadGame, SAVE_KEY, saveGame, type KeyValueStore } from './storage';
+
+function runDays(world: WorldState, days: number): WorldState {
+  for (let i = 0; i < days; i++) world = endDay(world).world;
+  return world;
+}
+
+/** Where the first event of this type sits in a save's history. */
+function eventIndex(save: Record<string, any>, type: string): number {
+  return save.world.events.findIndex((e: { type: string }) => e.type === type);
+}
 
 function validSave(): SaveData {
   return {
@@ -19,8 +29,8 @@ function validSave(): SaveData {
       ],
     },
     npcs: { marta: { timesTalkedTo: 2 } },
-    // A world three days in, so it has some history, including the gang's first visit.
-    world: { ...endDay(endDay(endDay(createWorldState(123)).world).world).world, msIntoDay: 4500 },
+    // A world nine days in, so its history has every kind of event (seed 120 happens to).
+    world: { ...runDays(createWorldState(120), 9), msIntoDay: 4500 },
   };
 }
 
@@ -79,12 +89,31 @@ describe('parseSave', () => {
     ['a wrecked flag that is not true or false', (s) => (s.world.markets['marta-shop'].wrecked = 'very')],
     ['a missing gangs list', (s) => delete s.world.gangs],
     ['a negative gang demand', (s) => (s.world.gangs['tin-street-crew'].rackets['marta-shop'].demand = -5)],
-    ['an unknown gang response', (s) => (s.world.events.at(-1).response = 'dance')],
-    ['an unknown punishment', (s) => (s.world.events.at(-1).punishment = 'tickled')],
+    ['an unknown gang response', (s) => (s.world.events[eventIndex(s, 'protection')].response = 'dance')],
+    ['an unknown punishment', (s) => (s.world.events[eventIndex(s, 'protection')].punishment = 'tickled')],
+    ['a missing officers list', (s) => delete s.world.officers],
+    ['trust above 1', (s) => (s.world.officers['officer-pike'].beats['marta-shop'].trust = 1.5)],
+    ['a bribe with no payer', (s) => (s.world.officers['officer-pike'].beats['marta-shop'].bribe = { amount: 50 })],
+    ['a police offer with no fee', (s) => delete s.world.events[eventIndex(s, 'police-offer')].fee],
+    ['an unknown reaction to being turned away', (s) => (s.world.events[eventIndex(s, 'police-visit')].gangReaction = 'cried')],
   ];
 
-  it('includes a gang visit in the test save', () => {
-    expect(validSave().world.events.at(-1)?.type).toBe('protection');
+  it('has every kind of event in the test save', () => {
+    const types = new Set(validSave().world.events.map((e) => e.type));
+    expect([...types].sort()).toEqual(['market-day', 'police-offer', 'police-visit', 'protection']);
+  });
+
+  it('accepts an officer who has been bribed', () => {
+    const save = structuredClone(validSave());
+    save.world.officers['officer-pike'].beats['marta-shop'].bribe = { payerId: 'tin-street-crew', amount: 50 };
+    expect(parseSave(save)).toEqual({ ok: true, save });
+  });
+
+  it('upgrades a v4 save: Officer Pike arrives with no beats yet', () => {
+    const { officers: _o, ...v4World } = validSave().world;
+    const result = parseSave({ ...validSave(), version: 4, world: v4World });
+    if (!result.ok) throw new Error(result.error);
+    expect(result.save.world.officers).toEqual({ 'officer-pike': { id: 'officer-pike', name: 'Officer Pike', bank: 0, beats: {} } });
   });
 
   it('upgrades a v3 save: rent is stored, buildings intact, and the gang arrives a few days later', () => {

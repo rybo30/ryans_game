@@ -47,3 +47,15 @@ export function pickWeighted<T>(items: readonly { item: T; weight: number }[], r
   // Floating-point leftovers: fall back to the last pickable item.
   return [...items].reverse().find(({ weight }) => weight > 0)!.item;
 }
+
+/**
+ * Picks one option by its score, where each option's chance is its score
+ * divided by the total. Options are considered in the order the scores
+ * object lists them. Returns null if every score is 0.
+ */
+export function pickByScore<T extends string>(scores: Record<T, number>, random: () => number): T | null {
+  return pickWeighted(
+    (Object.keys(scores) as T[]).map((item) => ({ item, weight: scores[item] })),
+    random,
+  );
+}

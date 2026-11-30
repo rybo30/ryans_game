@@ -39,7 +39,8 @@ export interface NpcDefinition {
 
 /**
  * The kinds of news an NPC can talk about: what they last decided for
- * their shop, being in debt or closed, or their latest run-in with a gang.
+ * their shop, being in debt or closed, their latest run-in with a gang, or
+ * dealings with the police.
  */
 export type NewsKind =
   | MarketActionKind
@@ -48,20 +49,55 @@ export type NewsKind =
   | 'paid-gang'
   | 'gang-backed-off'
   | 'robbed'
-  | 'wrecked';
+  | 'wrecked'
+  | 'police-offer'
+  | 'police-protected'
+  | 'police-betrayed';
 
-/** What kind of news an NPC's latest world event is, if they have one. */
+/** What kind of news a world event is for the NPC it involves. */
 export function newsKindFor(event: WorldEvent | null): NewsKind | null {
   if (!event) return null;
-  if (event.type === 'protection') {
-    if (event.paid) return 'paid-gang';
-    if (event.punishment === 'wrecked') return 'wrecked';
-    if (event.punishment) return 'robbed';
-    return 'gang-backed-off';
+  switch (event.type) {
+    case 'protection':
+      if (event.paid) return 'paid-gang';
+      if (event.punishment === 'wrecked') return 'wrecked';
+      if (event.punishment) return 'robbed';
+      return 'gang-backed-off';
+    case 'police-offer':
+      return 'police-offer';
+    case 'police-visit':
+      // The owner doesn't know about a bribe until the officer actually looks away.
+      return event.lookedAway ? 'police-betrayed' : 'police-protected';
+    case 'market-day':
+      if (event.cash < 0) return 'in-debt';
+      if (event.closed && event.action !== 'repair') return 'closed';
+      return event.action;
   }
-  if (event.cash < 0) return 'in-debt';
-  if (event.closed && event.action !== 'repair') return 'closed';
-  return event.action;
+}
+
+/** Bigger news first: what an NPC would bring up before anything else. */
+const NEWS_PRIORITY: readonly NewsKind[] = [
+  'wrecked',
+  'police-betrayed',
+  'robbed',
+  'in-debt',
+  'closed',
+  'police-offer',
+  'police-protected',
+  'gang-backed-off',
+  'paid-gang',
+  'repair',
+  'raise-price',
+  'lower-price',
+  'restock',
+  'carry-on',
+];
+
+/** The most important news among several events (for example, everything from one day). */
+export function mostNotableNews(events: readonly WorldEvent[]): NewsKind | null {
+  const kinds = events.map(newsKindFor).filter((kind): kind is NewsKind => kind !== null);
+  if (kinds.length === 0) return null;
+  return kinds.reduce((best, kind) => (NEWS_PRIORITY.indexOf(kind) < NEWS_PRIORITY.indexOf(best) ? kind : best));
 }
 
 export interface NpcDialogue {

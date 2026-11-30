@@ -8,7 +8,10 @@ import {
   latestEventFor,
   MAX_EVENTS,
   type MarketDayEvent,
+  type PoliceOfferEvent,
+  type PoliceVisitEvent,
   type ProtectionEvent,
+  type WorldEvent,
   type WorldState,
 } from './world';
 
@@ -231,6 +234,128 @@ describe('describeWorldEvent', () => {
     );
     expect(describeWorldEvent({ ...refused, response: 'punish', punishment: 'wrecked', stolen: 3, nextDemand: 50 }, name)).toBe(
       'The Tin Street Crew demanded 50 coins from Marta. Marta refused. They wrecked the shop.',
+    );
+  });
+});
+
+describe('the gang, the officer and the owner', () => {
+  /** Every event from `days` days of a world, without the history limit getting in the way. */
+  function allEvents(seed: number, days: number): WorldEvent[] {
+    let world = createWorldState(seed);
+    const events: WorldEvent[] = [];
+    for (let i = 0; i < days; i++) {
+      const ended = endDay(world);
+      world = ended.world;
+      events.push(...ended.events);
+    }
+    return events;
+  }
+
+  it('Officer Pike offers protection right after the gang first visits, and only then', () => {
+    const events = allEvents(1, 60);
+    const offers = events.filter((e) => e.type === 'police-offer');
+    expect(offers).toHaveLength(1);
+    const firstVisit = events.findIndex((e) => e.type === 'protection');
+    expect(events[firstVisit + 1]).toMatchObject({ type: 'police-offer', day: 3, fee: 40, ownerId: 'marta' });
+    expect(events.slice(0, firstVisit).some((e) => e.type.startsWith('police'))).toBe(false);
+  });
+
+  it('no money appears from nowhere: the gang and the officer only have what Marta paid them', () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      let world = createWorldState(seed);
+      let paid = 0;
+      for (let i = 0; i < 120; i++) {
+        const ended = endDay(world);
+        world = ended.world;
+        for (const e of ended.events) {
+          if (e.type === 'protection' && e.paid) paid += e.demand;
+          if (e.type === 'police-visit') paid += e.fee;
+        }
+      }
+      // Bribes only move money from the gang to the officer.
+      expect(world.gangs['tin-street-crew'].bank + world.officers['officer-pike'].bank).toBe(paid);
+    }
+  });
+
+  it('when the officer turns the gang away, the gang collects nothing that day', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const events = allEvents(seed, 120);
+      for (const visit of events.filter((e) => e.type === 'police-visit' && !e.lookedAway)) {
+        expect(events.some((e) => e.type === 'protection' && e.day === visit.day)).toBe(false);
+      }
+    }
+  });
+
+  it('when a bribed officer looks the other way, the gang collects that same day and Marta trusts the officer less', () => {
+    let betrayals = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const events = allEvents(seed, 120);
+      events.forEach((e, i) => {
+        if (e.type !== 'police-visit' || !e.lookedAway) return;
+        betrayals++;
+        expect(events[i + 1]).toMatchObject({ type: 'protection', day: e.day });
+        expect(e.trust).toBeLessThan(1);
+      });
+    }
+    expect(betrayals).toBeGreaterThan(0); // The scenario really happens in these worlds.
+  });
+
+  it('an officer only looks the other way after accepting a bribe', () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const events = allEvents(seed, 120);
+      const firstAccepted = events.findIndex((e) => e.type === 'police-visit' && e.gangReaction === 'bribe-accepted');
+      const firstLookAway = events.findIndex((e) => e.type === 'police-visit' && e.lookedAway);
+      if (firstLookAway >= 0) expect(firstAccepted).toBeGreaterThanOrEqual(0);
+      if (firstLookAway >= 0) expect(firstAccepted).toBeLessThan(firstLookAway);
+    }
+  });
+});
+
+describe('describing police events', () => {
+  const name = () => 'Marta';
+  const offer: PoliceOfferEvent = {
+    type: 'police-offer',
+    day: 3,
+    officerId: 'officer-pike',
+    officerName: 'Officer Pike',
+    gangName: 'the Tin Street Crew',
+    marketId: 'marta-shop',
+    ownerId: 'marta',
+    fee: 40,
+  };
+  const visit: PoliceVisitEvent = {
+    type: 'police-visit',
+    day: 6,
+    officerId: 'officer-pike',
+    officerName: 'Officer Pike',
+    gangId: 'tin-street-crew',
+    gangName: 'the Tin Street Crew',
+    marketId: 'marta-shop',
+    ownerId: 'marta',
+    fee: 40,
+    lookedAway: false,
+    gangReaction: 'backed-off',
+    bribe: 0,
+    trust: 1,
+  };
+
+  it('describes the offer', () => {
+    expect(describeWorldEvent(offer, name)).toBe(
+      "Officer Pike heard about the Tin Street Crew and offered to protect Marta's shop for 40 coins a visit.",
+    );
+  });
+
+  it('describes each way a protected visit can go', () => {
+    const paid = 'Marta paid Officer Pike 40 coins for protection.';
+    expect(describeWorldEvent(visit, name)).toBe(`${paid} The officer turned the Tin Street Crew away.`);
+    expect(describeWorldEvent({ ...visit, gangReaction: 'bribe-refused', bribe: 50 }, name)).toBe(
+      `${paid} The officer turned the Tin Street Crew away and refused their 50-coin bribe.`,
+    );
+    expect(describeWorldEvent({ ...visit, gangReaction: 'bribe-accepted', bribe: 50 }, name)).toBe(
+      `${paid} The officer turned the Tin Street Crew away, but took 50 coins from them to look the other way next time.`,
+    );
+    expect(describeWorldEvent({ ...visit, lookedAway: true, gangReaction: null, bribe: 50, trust: 0.6 }, name)).toBe(
+      `${paid} But the Tin Street Crew paid the officer 50 coins to look the other way.`,
     );
   });
 });

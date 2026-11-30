@@ -12,14 +12,21 @@ import {
   type Punishment,
   type RacketState,
 } from '../simulation/gangSimulation';
-import { createWorldState, type PersonState, type WorldEvent, type WorldState } from '../simulation/world';
+import { createOfficerPike, type BeatState, type Bribe, type OfficerState } from '../simulation/policeSimulation';
+import {
+  createWorldState,
+  type PersonState,
+  type TurnedAwayReaction,
+  type WorldEvent,
+  type WorldState,
+} from '../simulation/world';
 import { parseAsciiMap, type TileId } from '../world/tiles';
 
 /**
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -39,7 +46,7 @@ export interface SaveData {
   playerState: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
-  /** The world simulation: day, people, food markets, gangs, event history. Added in v2; reshaped in v3 and v4. */
+  /** The world simulation: day, people, food markets, gangs, police, event history. Added in v2; reshaped in v3, v4 and v5. */
   world: WorldState;
 }
 
@@ -89,6 +96,13 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     }
     const events = asArray(world.events, 'world.events').filter((e) => asObject(e, 'event').takings !== undefined);
     return { ...old, version: 4, world: { ...world, markets, gangs: gangs ?? {}, events } };
+  },
+  // v5 added the police. Officer Pike starts with no beats, and offers
+  // protection after the gang's next visit.
+  4: (old) => {
+    const world = asObject(old.world, 'world');
+    const officer = createOfficerPike();
+    return { ...old, version: 5, world: { ...world, officers: world.officers ?? { [officer.id]: officer } } };
   },
 };
 
@@ -207,6 +221,30 @@ function asWorldState(value: unknown): WorldState {
     };
   }
 
+  const officers: Record<string, OfficerState> = {};
+  for (const [id, raw] of Object.entries(asObject(world.officers, 'world.officers'))) {
+    const officer = asObject(raw, `world.officers.${id}`);
+    const beats: Record<string, BeatState> = {};
+    for (const [marketId, rawBeat] of Object.entries(asObject(officer.beats, `world.officers.${id}.beats`))) {
+      const what = `world.officers.${id}.beats.${marketId}`;
+      const beat = asObject(rawBeat, what);
+      const trust = asFiniteNumber(beat.trust, `${what}.trust`);
+      if (trust < 0 || trust > 1) throw new Error(`${what}.trust is not between 0 and 1`);
+      let bribe: Bribe | null = null;
+      if (beat.bribe !== null) {
+        const b = asObject(beat.bribe, `${what}.bribe`);
+        bribe = { payerId: asString(b.payerId, `${what}.bribe.payerId`), amount: asWholeNumber(b.amount, `${what}.bribe.amount`, 0) };
+      }
+      beats[marketId] = { fee: asWholeNumber(beat.fee, `${what}.fee`, 0), trust, bribe };
+    }
+    officers[id] = {
+      id,
+      name: asString(officer.name, `world.officers.${id}.name`),
+      bank: asWholeNumber(officer.bank, `world.officers.${id}.bank`, 0),
+      beats,
+    };
+  }
+
   return {
     day: asWholeNumber(world.day, 'world.day', 1),
     msIntoDay,
@@ -214,6 +252,7 @@ function asWorldState(value: unknown): WorldState {
     people,
     markets,
     gangs,
+    officers,
     events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
 }
@@ -221,6 +260,7 @@ function asWorldState(value: unknown): WorldState {
 const MARKET_ACTIONS: readonly string[] = ['restock', 'lower-price', 'raise-price', 'repair', 'carry-on'];
 const GANG_RESPONSES: readonly string[] = ['raise', 'keep', 'lower', 'punish'];
 const PUNISHMENTS: readonly string[] = ['stole-half', 'stole-all', 'wrecked'];
+const TURNED_AWAY_REACTIONS: readonly string[] = ['backed-off', 'bribe-refused', 'bribe-accepted'];
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);
@@ -257,6 +297,34 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       punishment: e.punishment === null ? null : (asOneOf(e.punishment, PUNISHMENTS, `${what}.punishment`) as Punishment),
       stolen: asWholeNumber(e.stolen, `${what}.stolen`, 0),
       nextDemand: asWholeNumber(e.nextDemand, `${what}.nextDemand`, 0),
+    };
+  }
+  if (e.type === 'police-offer') {
+    return {
+      type: 'police-offer',
+      ...base,
+      officerId: asString(e.officerId, `${what}.officerId`),
+      officerName: asString(e.officerName, `${what}.officerName`),
+      gangName: asString(e.gangName, `${what}.gangName`),
+      fee: asWholeNumber(e.fee, `${what}.fee`, 0),
+    };
+  }
+  if (e.type === 'police-visit') {
+    const trust = asFiniteNumber(e.trust, `${what}.trust`);
+    if (trust < 0 || trust > 1) throw new Error(`${what}.trust is not between 0 and 1`);
+    return {
+      type: 'police-visit',
+      ...base,
+      officerId: asString(e.officerId, `${what}.officerId`),
+      officerName: asString(e.officerName, `${what}.officerName`),
+      gangId: asString(e.gangId, `${what}.gangId`),
+      gangName: asString(e.gangName, `${what}.gangName`),
+      fee: asWholeNumber(e.fee, `${what}.fee`, 0),
+      lookedAway: asBoolean(e.lookedAway, `${what}.lookedAway`),
+      gangReaction:
+        e.gangReaction === null ? null : (asOneOf(e.gangReaction, TURNED_AWAY_REACTIONS, `${what}.gangReaction`) as TurnedAwayReaction),
+      bribe: asWholeNumber(e.bribe, `${what}.bribe`, 0),
+      trust,
     };
   }
   throw new Error(`${what}.type is not a known event type`);

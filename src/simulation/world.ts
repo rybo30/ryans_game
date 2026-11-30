@@ -12,12 +12,28 @@ import {
   collect,
   createTinStreetCrew,
   isCollectionDue,
+  payFromOwner,
+  turnAway,
   watchMarket,
   type GangResponse,
   type GangState,
+  type OwnerResponse,
   type Punishment,
 } from './gangSimulation';
-import { SeededRandom } from './random';
+import {
+  bribeOffer,
+  createOfficerPike,
+  loseTrust,
+  offerProtection,
+  receive,
+  regainTrust,
+  scoreBribe,
+  scoreOwnerChoice,
+  scoreTurnedAway,
+  updateBeat,
+  type OfficerState,
+} from './policeSimulation';
+import { pickByScore, SeededRandom } from './random';
 
 /** How long one world day lasts in real time while the game is open. */
 export const DAY_LENGTH_MS = 2 * 60 * 1000;
@@ -31,7 +47,7 @@ export const MAX_EVENTS = 50;
  *
  * This is the coordinator: it keeps the clock, the random seed, the people
  * and the event history, and runs each simulation system (the food
- * markets, then the gangs) once per world day.
+ * markets, then the gangs and police) once per world day.
  */
 export interface WorldState {
   /** The current world day, starting at 1. */
@@ -46,6 +62,8 @@ export interface WorldState {
   markets: Record<string, FoodMarketState>;
   /** Gangs by id. */
   gangs: Record<string, GangState>;
+  /** Police officers by id. */
+  officers: Record<string, OfficerState>;
   /** What has happened, oldest first. */
   events: WorldEvent[];
 }
@@ -106,11 +124,49 @@ export interface ProtectionEvent {
   nextDemand: number;
 }
 
-export type WorldEvent = MarketDayEvent | ProtectionEvent;
+/** A police officer heard about a gang's racket and offered the owner protection. */
+export interface PoliceOfferEvent {
+  type: 'police-offer';
+  day: number;
+  officerId: string;
+  officerName: string;
+  gangName: string;
+  marketId: string;
+  ownerId: string;
+  fee: number;
+}
+
+/** What a gang did after a police officer turned it away. */
+export type TurnedAwayReaction = 'backed-off' | 'bribe-refused' | 'bribe-accepted';
+
+/** An owner paid a police officer for protection when the gang came to collect. */
+export interface PoliceVisitEvent {
+  type: 'police-visit';
+  day: number;
+  officerId: string;
+  officerName: string;
+  gangId: string;
+  gangName: string;
+  marketId: string;
+  ownerId: string;
+  /** What the owner paid the officer. */
+  fee: number;
+  /** True if the officer had been bribed and let the gang in anyway. */
+  lookedAway: boolean;
+  /** When the officer did turn the gang away: what the gang did next. */
+  gangReaction: TurnedAwayReaction | null;
+  /** Coins the gang paid (or offered) the officer this visit; 0 if none. */
+  bribe: number;
+  /** The owner's trust in the officer afterwards, from 0 to 1. */
+  trust: number;
+}
+
+export type WorldEvent = MarketDayEvent | ProtectionEvent | PoliceOfferEvent | PoliceVisitEvent;
 
 export function createWorldState(seed: number): WorldState {
   const market = createMartasMarket();
   const gang = createTinStreetCrew(market.id);
+  const officer = createOfficerPike();
   return {
     day: 1,
     msIntoDay: 0,
@@ -118,6 +174,7 @@ export function createWorldState(seed: number): WorldState {
     people: { [market.ownerId]: { bank: 0 } },
     markets: { [market.id]: market },
     gangs: { [gang.id]: gang },
+    officers: { [officer.id]: officer },
     events: [],
   };
 }
@@ -182,31 +239,25 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     for (const gangId of Object.keys(gangs)) gangs[gangId] = watchMarket(gangs[gangId], id, dayIncome);
   }
 
+  const officers: Record<string, OfficerState> = { ...world.officers };
   for (const gangId of Object.keys(gangs).sort()) {
     for (const marketId of Object.keys(gangs[gangId].rackets).sort()) {
       const market = markets[marketId];
       if (!market || !isCollectionDue(gangs[gangId].rackets[marketId], market, world.day)) continue;
       const owner = people[market.ownerId] ?? { bank: 0 };
-      const result = collect(gangs[gangId], market, owner.bank, world.day, roll);
+      // The officer already watching this market, or else the first one free to step in.
+      const officerIds = Object.keys(officers).sort();
+      const officerId = officerIds.find((id) => officers[id].beats[marketId]) ?? officerIds[0];
+      const result = runCollection(
+        { gang: gangs[gangId], market, ownerBank: owner.bank, officer: officerId ? officers[officerId] : null },
+        world.day,
+        roll,
+      );
       gangs[gangId] = result.gang;
       markets[marketId] = result.market;
       people[market.ownerId] = { ...owner, bank: result.ownerBank };
-      const c = result.collection;
-      events.push({
-        type: 'protection',
-        day: world.day,
-        gangId,
-        gangName: result.gang.name,
-        marketId,
-        ownerId: market.ownerId,
-        demand: c.demand,
-        recentIncome: c.recentIncome,
-        paid: c.outcome === 'pay',
-        response: c.response,
-        punishment: c.punishment,
-        stolen: c.stolen,
-        nextDemand: c.nextDemand,
-      });
+      if (officerId && result.officer) officers[officerId] = result.officer;
+      events.push(...result.events);
     }
   }
 
@@ -218,10 +269,140 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       people,
       markets,
       gangs,
+      officers,
       events: [...world.events, ...events].slice(-MAX_EVENTS),
     },
     events,
   };
+}
+
+/** Everyone involved when a gang comes to collect from one market. */
+interface CollectionParties {
+  gang: GangState;
+  market: FoodMarketState;
+  ownerBank: number;
+  /** The police officer who could protect this market, if there is one. */
+  officer: OfficerState | null;
+}
+
+/**
+ * A gang comes to collect from a market. Before any officer is involved,
+ * the owner simply pays or refuses the gang, and afterwards an officer
+ * hears about it and offers protection. From then on the owner chooses
+ * between paying the gang, paying the officer, or refusing both. A paid
+ * officer turns the gang away (and the gang may try to bribe them), unless
+ * the gang is already paying the officer to look the other way, in which
+ * case the officer pockets both payments and the gang collects as usual.
+ */
+function runCollection(parties: CollectionParties, day: number, roll: () => number): CollectionParties & { events: WorldEvent[] } {
+  let { gang, market, ownerBank, officer } = parties;
+  const events: WorldEvent[] = [];
+  const marketId = market.id;
+  const racket = gang.rackets[marketId];
+  const beat = officer?.beats[marketId];
+
+  /** The gang collects from the owner (who has either already chosen, or chooses now). */
+  const gangCollects = (ownerChoice?: OwnerResponse) => {
+    const result = collect(gang, market, ownerBank, day, roll, ownerChoice);
+    ({ gang, market, ownerBank } = result);
+    const c = result.collection;
+    events.push({
+      type: 'protection',
+      day,
+      gangId: gang.id,
+      gangName: gang.name,
+      marketId,
+      ownerId: market.ownerId,
+      demand: c.demand,
+      recentIncome: c.recentIncome,
+      paid: c.outcome === 'pay',
+      response: c.response,
+      punishment: c.punishment,
+      stolen: c.stolen,
+      nextDemand: c.nextDemand,
+    });
+  };
+
+  if (!officer || !beat) {
+    gangCollects();
+    if (officer) {
+      officer = offerProtection(officer, marketId);
+      events.push({
+        type: 'police-offer',
+        day,
+        officerId: officer.id,
+        officerName: officer.name,
+        gangName: gang.name,
+        marketId,
+        ownerId: market.ownerId,
+        fee: officer.beats[marketId].fee,
+      });
+    }
+    return { gang, market, ownerBank, officer, events };
+  }
+
+  const ownerMoney = ownerBank + Math.max(0, market.cash);
+  const choice = pickByScore(scoreOwnerChoice(racket, beat, ownerMoney, racket.incomeSeen), roll) ?? 'refuse';
+  if (choice !== 'pay-police') {
+    // Not paying the officer, so there's no protection for the gang to buy off.
+    officer = updateBeat(officer, marketId, { ...regainTrust(beat), bribe: null });
+    gangCollects(choice === 'pay-gang' ? 'pay' : 'refuse');
+    return { gang, market, ownerBank, officer, events };
+  }
+
+  // The owner pays the officer for protection.
+  ({ market, ownerBank } = payFromOwner(market, ownerBank, beat.fee));
+  officer = receive(officer, beat.fee);
+  const visit = {
+    type: 'police-visit' as const,
+    day,
+    officerId: officer.id,
+    officerName: officer.name,
+    gangId: gang.id,
+    gangName: gang.name,
+    marketId,
+    ownerId: market.ownerId,
+    fee: beat.fee,
+  };
+
+  const bribe = beat.bribe;
+  if (bribe && bribe.payerId === gang.id && gang.bank >= bribe.amount) {
+    // The officer has been bought: takes the gang's money too, and lets them in.
+    gang = { ...gang, bank: gang.bank - bribe.amount };
+    officer = receive(officer, bribe.amount);
+    const betrayed = loseTrust(beat);
+    officer = updateBeat(officer, marketId, betrayed);
+    events.push({ ...visit, lookedAway: true, gangReaction: null, bribe: bribe.amount, trust: betrayed.trust });
+    gangCollects();
+    return { gang, market, ownerBank, officer, events };
+  }
+
+  // The officer turns the gang away. The gang may try to buy the officer for next time.
+  gang = turnAway(gang, marketId, day);
+  let reaction: TurnedAwayReaction = 'backed-off';
+  let offer = 0;
+  let nextBeat = { ...beat, bribe: null as typeof beat.bribe };
+  if (pickByScore(scoreTurnedAway(gang, racket, beat), roll) === 'bribe') {
+    offer = bribeOffer(beat);
+    if (pickByScore(scoreBribe(beat, offer), roll) === 'accept') {
+      reaction = 'bribe-accepted';
+      gang = { ...gang, bank: gang.bank - offer };
+      officer = receive(officer, offer);
+      nextBeat = { ...nextBeat, bribe: { payerId: gang.id, amount: offer } };
+    } else {
+      reaction = 'bribe-refused';
+    }
+  }
+  officer = updateBeat(officer, marketId, nextBeat);
+  events.push({ ...visit, lookedAway: false, gangReaction: reaction, bribe: offer, trust: nextBeat.trust });
+  return { gang, market, ownerBank, officer, events };
+}
+
+/** Everything involving this NPC on the most recent day anything involved them. */
+export function latestDayEventsFor(world: WorldState, npcId: string): WorldEvent[] {
+  const latest = latestEventFor(world, npcId);
+  if (!latest) return [];
+  return world.events.filter((e) => e.day === latest.day && e.ownerId === npcId);
 }
 
 /** The most recent event involving this NPC, if any. */
@@ -237,7 +418,33 @@ const items = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
 
 /** A one-line summary of an event, e.g. for the town news panel. */
 export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) => string): string {
-  return event.type === 'market-day' ? describeMarketDay(event, nameOf) : describeProtection(event, nameOf);
+  switch (event.type) {
+    case 'market-day':
+      return describeMarketDay(event, nameOf);
+    case 'protection':
+      return describeProtection(event, nameOf);
+    case 'police-offer':
+      return `${event.officerName} heard about ${event.gangName} and offered to protect ${nameOf(event.ownerId)}'s shop for ${coins(event.fee)} a visit.`;
+    case 'police-visit':
+      return describePoliceVisit(event, nameOf);
+  }
+}
+
+/** e.g. "Marta paid Officer Pike 40 coins for protection. The officer turned the Tin Street Crew away." */
+function describePoliceVisit(event: PoliceVisitEvent, nameOf: (npcId: string) => string): string {
+  const paid = `${nameOf(event.ownerId)} paid ${event.officerName} ${coins(event.fee)} for protection.`;
+  if (event.lookedAway) {
+    return `${paid} But ${event.gangName} paid the officer ${coins(event.bribe)} to look the other way.`;
+  }
+  const turned = `The officer turned ${event.gangName} away`;
+  switch (event.gangReaction) {
+    case 'bribe-refused':
+      return `${paid} ${turned} and refused their ${event.bribe}-coin bribe.`;
+    case 'bribe-accepted':
+      return `${paid} ${turned}, but took ${coins(event.bribe)} from them to look the other way next time.`;
+    default:
+      return `${paid} ${turned}.`;
+  }
 }
 
 /** e.g. "Marta's shop: Sold out, turned away 3 customers. Price raised to 9 coins. Banked 20 coins." */

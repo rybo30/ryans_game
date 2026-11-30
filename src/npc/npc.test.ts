@@ -3,13 +3,14 @@ import {
   conversationFor,
   createNpcState,
   dialogueFor,
+  mostNotableNews,
   newsKindFor,
   recordConversation,
   starterChoices,
   starterChosenLines,
   type NpcDefinition,
 } from './npc';
-import type { MarketDayEvent, ProtectionEvent } from '../simulation/world';
+import type { MarketDayEvent, PoliceVisitEvent, ProtectionEvent } from '../simulation/world';
 import { addToParty, chooseStarter, createPlayerState, updatePartyCreature } from '../player/playerState';
 
 const noCreatures = createPlayerState();
@@ -207,5 +208,63 @@ describe('news from the world simulation', () => {
     expect(newsKindFor({ ...visit, paid: false, response: 'lower' })).toBe('gang-backed-off');
     expect(newsKindFor({ ...visit, paid: false, response: 'punish', punishment: 'stole-all' })).toBe('robbed');
     expect(newsKindFor({ ...visit, paid: false, response: 'punish', punishment: 'wrecked' })).toBe('wrecked');
+  });
+});
+
+describe('the most notable news of the day', () => {
+  const base = { day: 9, marketId: 's', ownerId: 'test' };
+  const marketDay: MarketDayEvent = {
+    type: 'market-day',
+    ...base,
+    sold: 8,
+    turnedAway: 0,
+    takings: 64,
+    closed: false,
+    action: 'restock',
+    amount: 10,
+    banked: 20,
+    cash: 50,
+    ownerBank: 300,
+  };
+  const betrayal: PoliceVisitEvent = {
+    type: 'police-visit',
+    ...base,
+    officerId: 'o',
+    officerName: 'Officer',
+    gangId: 'g',
+    gangName: 'the gang',
+    fee: 40,
+    lookedAway: true,
+    gangReaction: null,
+    bribe: 50,
+    trust: 0.6,
+  };
+  const paidGang: ProtectionEvent = {
+    type: 'protection',
+    ...base,
+    gangId: 'g',
+    gangName: 'the gang',
+    demand: 60,
+    recentIncome: 150,
+    paid: true,
+    response: 'keep',
+    punishment: null,
+    stolen: 0,
+    nextDemand: 60,
+  };
+
+  it('talks about being betrayed by the officer, not the gang visit that followed', () => {
+    expect(mostNotableNews([marketDay, betrayal, paidGang])).toBe('police-betrayed');
+  });
+
+  it('talks about protection that worked', () => {
+    expect(mostNotableNews([marketDay, { ...betrayal, lookedAway: false, gangReaction: 'backed-off', bribe: 0 }])).toBe(
+      'police-protected',
+    );
+  });
+
+  it('falls back to the shop news on a quiet day, and to nothing with no events', () => {
+    expect(mostNotableNews([marketDay])).toBe('restock');
+    expect(mostNotableNews([])).toBeNull();
   });
 });

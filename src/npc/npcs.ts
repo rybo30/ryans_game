@@ -52,6 +52,9 @@ export const NPCS: readonly NpcDefinition[] = [
       'gang-backed-off': 'I told those Tin Street thugs no. They actually backed off a little. For now.',
       robbed: "I wouldn't pay the Tin Street Crew, so they helped themselves to my shelves. Nobody saw a thing, apparently.",
       wrecked: "They wrecked my shop. Smashed everything because I wouldn't pay.",
+      'police-offer': 'A police officer came by. Officer Pike. Offered to keep the Tin Street Crew away, for a fee. Funny how that works.',
+      'police-protected': "I paid Officer Pike this time. The Tin Street lot took one look and left. Money well spent, I suppose.",
+      'police-betrayed': 'I paid Officer Pike to keep them away, and the Tin Street Crew walked right in anyway. Paid twice. I know who the officer works for now.',
     },
     healLines: [
       'Your {creature} looks rough. Hold still, I keep a few things behind the counter for this.',

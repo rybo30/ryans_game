@@ -1,5 +1,5 @@
 import type { FoodMarketState } from './foodMarketSimulation';
-import { pickWeighted } from './random';
+import { pickByScore } from './random';
 
 /**
  * The gang simulation: a gang runs a protection racket on food markets.
@@ -167,9 +167,25 @@ export function isCollectionDue(racket: RacketState, market: FoodMarketState, da
 }
 
 /**
+ * The gang is turned away without collecting (for example, by a police
+ * officer protecting the market). Its next visit is booked and it starts
+ * counting the market's income afresh; nothing else changes.
+ */
+export function turnAway(gang: GangState, marketId: string, day: number): GangState {
+  const racket = gang.rackets[marketId];
+  if (!racket) return gang;
+  const next = { ...racket, nextCollectionDay: day + GANG_RULES.collectEveryDays, incomeSeen: 0 };
+  return { ...gang, rackets: { ...gang.rackets, [marketId]: next } };
+}
+
+/**
  * The gang visits a market: the owner pays or refuses, and the gang
  * responds, both judging the demand against the income seen since the
  * last visit. Returns everyone's new state plus what happened.
+ *
+ * Pass `ownerChoice` when the owner has already decided (for example,
+ * while weighing the gang against a police officer); otherwise the owner
+ * decides here.
  */
 export function collect(
   gang: GangState,
@@ -177,12 +193,13 @@ export function collect(
   ownerBank: number,
   day: number,
   random: () => number,
+  ownerChoice?: OwnerResponse,
 ): { gang: GangState; market: FoodMarketState; ownerBank: number; collection: Collection } {
   const racket = gang.rackets[market.id];
   const recentIncome = racket.incomeSeen;
   const ownerMoney = ownerBank + Math.max(0, market.cash);
-  const outcome = pick(scoreOwnerResponse(racket, ownerMoney, recentIncome), random) ?? 'refuse';
-  const response = pick(scoreGangResponse(outcome, racket, recentIncome), random) ?? 'keep';
+  const outcome = ownerChoice ?? pickByScore(scoreOwnerResponse(racket, ownerMoney, recentIncome), random) ?? 'refuse';
+  const response = pickByScore(scoreGangResponse(outcome, racket, recentIncome), random) ?? 'keep';
 
   let nextGang = gang;
   let nextMarket = market;
@@ -193,10 +210,9 @@ export function collect(
   let stolen = 0;
 
   if (outcome === 'pay') {
-    // Savings first, then the till.
-    const fromBank = Math.min(ownerBank, racket.demand);
-    nextBank = ownerBank - fromBank;
-    nextMarket = { ...market, cash: market.cash - (racket.demand - fromBank) };
+    const paid = payFromOwner(market, ownerBank, racket.demand);
+    nextBank = paid.ownerBank;
+    nextMarket = paid.market;
     nextGang = { ...gang, bank: gang.bank + racket.demand };
     strikes = 0;
   } else {
@@ -237,9 +253,12 @@ export function collect(
   };
 }
 
-function pick<T extends string>(scores: Record<T, number>, random: () => number): T | null {
-  return pickWeighted(
-    (Object.keys(scores) as T[]).map((item) => ({ item, weight: scores[item] })),
-    random,
-  );
+/** A market owner pays someone: from their savings first, then the till. */
+export function payFromOwner(
+  market: FoodMarketState,
+  ownerBank: number,
+  amount: number,
+): { market: FoodMarketState; ownerBank: number } {
+  const fromBank = Math.min(Math.max(0, ownerBank), amount);
+  return { ownerBank: ownerBank - fromBank, market: { ...market, cash: market.cash - (amount - fromBank) } };
 }
