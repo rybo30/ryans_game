@@ -52,7 +52,7 @@ export class UIScene extends Phaser.Scene {
     const { width, height } = this.scale;
 
     this.add
-      .text(8, 8, 'Arrow keys / WASD to move · Space to talk', {
+      .text(8, 8, 'Arrow keys / WASD to move · Space to talk · Q creature power', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#ffffff',
@@ -125,22 +125,25 @@ export class UIScene extends Phaser.Scene {
     this.hideChoices();
     const { width, height } = this.scale;
     const boxHeight = labels.length * CHOICE_ROW_HEIGHT + BOX_PADDING;
-    const left = width - BOX_MARGIN - CHOICE_WIDTH;
     const top = height - BOX_MARGIN - BOX_HEIGHT - 6 - boxHeight;
 
-    const bg = this.add.graphics();
-    bg.fillStyle(BOX_FILL, 0.94).fillRect(left, top, CHOICE_WIDTH, boxHeight);
-    bg.lineStyle(2, BOX_BORDER).strokeRect(left, top, CHOICE_WIDTH, boxHeight);
-
+    // Create the rows first so the box can grow to fit the longest one.
     const rows = labels.map((label, i) => {
       const selected = i === selectedIndex;
       const marker = selected ? '▶' : ' ';
-      return this.add.text(left + 10, top + BOX_PADDING / 2 + 2 + i * CHOICE_ROW_HEIGHT, `${marker} ${label}`, {
+      return this.add.text(0, top + BOX_PADDING / 2 + 2 + i * CHOICE_ROW_HEIGHT, `${marker} ${label}`, {
         fontFamily: 'monospace',
         fontSize: '13px',
         color: selected ? '#f2e35c' : '#ffffff',
       });
     });
+    const boxWidth = Math.max(CHOICE_WIDTH, ...rows.map((r) => r.width + 20));
+    const left = width - BOX_MARGIN - boxWidth;
+    for (const row of rows) row.setX(left + 10);
+
+    const bg = this.add.graphics();
+    bg.fillStyle(BOX_FILL, 0.94).fillRect(left, top, boxWidth, boxHeight);
+    bg.lineStyle(2, BOX_BORDER).strokeRect(left, top, boxWidth, boxHeight);
     this.choiceMenu = this.add.container(0, 0, [bg, ...rows]);
   }
 

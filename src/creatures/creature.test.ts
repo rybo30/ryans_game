@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createCreature, isKnockedOut, moveDamage, useMove, type Creature } from './creature';
+import { createCreature, isKnockedOut, moveDamage, outsideBattleMove, useMove, type Creature } from './creature';
 import { getSpecies } from './creatures';
 import { typeEffectivenessPercent } from './elements';
 import { getMove } from './moves';
@@ -109,5 +109,13 @@ describe('useMove', () => {
 
   it("refuses a move the creature doesn't know", () => {
     expect(() => useMove(creature('dragon', 5, 5), 'tsunami', creature('rhino', 5, 5))).toThrow();
+  });
+});
+
+describe('outsideBattleMove', () => {
+  it("is each starter's big move", () => {
+    expect(outsideBattleMove(creature('dragon', 5, 5))?.id).toBe('baby-nuke');
+    expect(outsideBattleMove(creature('sharky', 5, 5))?.id).toBe('tsunami');
+    expect(outsideBattleMove(creature('rhino', 5, 5))?.id).toBe('earthquake');
   });
 });

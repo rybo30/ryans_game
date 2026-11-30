@@ -79,3 +79,9 @@ export function useMove(
     defender: { ...defender, health: Math.max(0, defender.health - damage) },
   };
 }
+
+/** The creature's move that also works out in the world, if it has one. */
+export function outsideBattleMove(creature: Creature): MoveDefinition | null {
+  const move = getSpecies(creature.speciesId).moveIds.map(getMove).find((m) => m.usableOutsideBattle);
+  return move ?? null;
+}

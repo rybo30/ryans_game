@@ -10,7 +10,7 @@ describe('tile definitions', () => {
 
   it('treats trees, water, and walls as solid, and ground as walkable', () => {
     expect(SOLID_TILES).toEqual(expect.arrayContaining([TILE.TREE, TILE.WATER, TILE.WALL]));
-    for (const walkable of [TILE.GRASS, TILE.FLOWERS, TILE.PATH]) {
+    for (const walkable of [TILE.GRASS, TILE.FLOWERS, TILE.PATH, TILE.SCORCHED, TILE.RUBBLE]) {
       expect(SOLID_TILES).not.toContain(walkable);
     }
   });
@@ -22,6 +22,10 @@ describe('parseAsciiMap', () => {
       [TILE.GRASS, TILE.FLOWERS, TILE.PATH],
       [TILE.TREE, TILE.WATER, TILE.WALL],
     ]);
+  });
+
+  it('reads destroyed ground', () => {
+    expect(parseAsciiMap(['_%'])).toEqual([[TILE.SCORCHED, TILE.RUBBLE]]);
   });
 
   it('rejects rows of different lengths', () => {

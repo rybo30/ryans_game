@@ -7,6 +7,7 @@
  *   .  grass        ,  flowers
  *   =  path         T  tree   (blocks movement)
  *   ~  water        #  wall   (blocks movement)
+ *   _  scorched     %  rubble (what destroyed tiles become)
  */
 export const TEST_MAP: readonly string[] = [
   'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',

@@ -1,7 +1,9 @@
 import * as Phaser from 'phaser';
-import { Conversation } from '../dialogue/Conversation';
+import { Conversation, type ChoiceOption } from '../dialogue/Conversation';
 import type { BattleState } from '../battle/battle';
+import { outsideBattleMove } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
+import { TYPE_COLORS } from '../entities/creatureArt';
 import { NpcSprite } from '../entities/NpcSprite';
 import { Player } from '../entities/Player';
 import { WildCreatureSprite } from '../entities/WildCreatureSprite';
@@ -22,7 +24,8 @@ import {
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
 import { TEST_MAP, TEST_MAP_SPAWN } from '../world/testMap';
-import { parseAsciiMap, SOLID_TILES, TILE_SIZE } from '../world/tiles';
+import { blast, blastRadius } from '../world/destruction';
+import { parseAsciiMap, SOLID_TILES, TILE_SIZE, type TileId } from '../world/tiles';
 import { pickWildSpecies, WILD_SPAWNS, type WildSpawn } from '../world/wildCreatures';
 import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
@@ -47,13 +50,36 @@ const INTERACT_MARGIN = 4;
  */
 const ENCOUNTER_COOLDOWN_MS = 1500;
 
+/** Keys that open the creature power menu. */
+const POWER_KEYS = new Set(['KeyQ']);
+
+const CANCEL = 'cancel';
+
+/**
+ * What the dialogue box is currently showing: talking to an NPC, or the
+ * menu for choosing which creature uses its power.
+ */
+interface ConversationState {
+  kind: 'talk' | 'power';
+  /** The NPC being talked to; null for the power menu. */
+  npc: NpcSprite | null;
+  speaker: string;
+  subtitle: string;
+  dialogue: Conversation;
+  /** Heal the party when the conversation ends. */
+  heals: boolean;
+}
+
 /** The explorable world: tile map, player, NPCs, collision, and camera. */
 export class WorldScene extends Phaser.Scene {
   private player!: Player;
   private npcs: NpcSprite[] = [];
   private ui!: UIScene;
   private directionInput = new DirectionInput();
-  private conversation: { npc: NpcSprite; dialogue: Conversation; heals: boolean } | null = null;
+  private conversation: ConversationState | null = null;
+  /** The map's tiles; the source of truth for what has been destroyed. */
+  private grid: TileId[][] = [];
+  private ground!: Phaser.Tilemaps.TilemapLayer | Phaser.Tilemaps.TilemapGPULayer;
   private playerState: PlayerState = createPlayerState();
   private inBattle = false;
   private encounterCooldownUntil = 0;
@@ -63,8 +89,9 @@ export class WorldScene extends Phaser.Scene {
   }
 
   create(): void {
+    this.grid = parseAsciiMap(TEST_MAP);
     const map = this.make.tilemap({
-      data: parseAsciiMap(TEST_MAP),
+      data: this.grid.map((row) => [...row]),
       tileWidth: TILE_SIZE,
       tileHeight: TILE_SIZE,
     });
@@ -73,6 +100,7 @@ export class WorldScene extends Phaser.Scene {
     const ground = map.createLayer(0, tileset, 0, 0);
     if (!ground) throw new Error('Failed to create map layer');
     ground.setCollision([...SOLID_TILES]);
+    this.ground = ground;
 
     this.physics.world.setBounds(0, 0, map.widthInPixels, map.heightInPixels);
 
@@ -133,7 +161,15 @@ export class WorldScene extends Phaser.Scene {
   private startConversation(npc: NpcSprite): void {
     npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
     const { lines, choices, heals } = conversationFor(npc.definition, npc.npcState, this.playerState);
-    this.conversation = { npc, dialogue: new Conversation(lines, choices), heals };
+    const { name, occupation } = npc.definition;
+    this.conversation = {
+      kind: 'talk',
+      npc,
+      speaker: name,
+      subtitle: occupation,
+      dialogue: new Conversation(lines, choices),
+      heals,
+    };
     this.player.move(null);
     this.ui.setPrompt(null);
     this.showCurrentLine();
@@ -146,43 +182,129 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const { npc, heals } = this.conversation;
-    npc.npcState = recordConversation(npc.npcState);
+    if (npc) {
+      npc.npcState = recordConversation(npc.npcState);
+      npc.faceIdle();
+    }
     if (heals) {
       this.playerState = healParty(this.playerState);
       this.refreshParty();
     }
-    npc.faceIdle();
     this.conversation = null;
     this.ui.hideDialogue();
   }
 
-  /** The player picked the highlighted option. Currently the only choice is a starter creature. */
+  /** The player picked the highlighted option: a creature to use its power, or a starter. */
   private confirmChoice(): void {
     if (!this.conversation) return;
-    const { npc, dialogue } = this.conversation;
+    const { kind, npc, dialogue } = this.conversation;
     const choice = dialogue.selectedChoice;
-    const offer = npc.definition.starterOffer;
-    if (!choice || !offer) return;
+    if (!choice) return;
 
+    if (kind === 'power') {
+      this.conversation = null;
+      this.ui.hideDialogue();
+      if (choice.id !== CANCEL) this.usePower(Number(choice.id));
+      return;
+    }
+
+    const offer = npc?.definition.starterOffer;
+    if (!npc || !offer) return;
     this.playerState = chooseStarter(this.playerState, choice.id);
     this.refreshParty();
     // The NPC reacts to the choice; the conversation ends after that.
-    this.conversation = { npc, dialogue: new Conversation(starterChosenLines(offer, choice.id)), heals: false };
+    this.conversation = {
+      ...this.conversation,
+      dialogue: new Conversation(starterChosenLines(offer, choice.id)),
+      heals: false,
+    };
     this.ui.hideChoices();
     this.showCurrentLine();
   }
 
   private showCurrentLine(): void {
     if (!this.conversation) return;
-    const { npc, dialogue } = this.conversation;
+    const { speaker, subtitle, dialogue } = this.conversation;
     const hint = dialogue.isChoosing ? 'choose' : dialogue.hasMore ? 'more' : 'end';
-    this.ui.showDialogue(npc.definition.name, npc.definition.occupation, dialogue.line, hint);
+    this.ui.showDialogue(speaker, subtitle, dialogue.line, hint);
     if (dialogue.isChoosing) {
       this.ui.showChoices(
         dialogue.choices.map((c) => c.label),
         dialogue.selectedIndex,
       );
     }
+  }
+
+  /** Asks which creature should use its outside-battle power. */
+  private openPowerMenu(): void {
+    if (!hasStarter(this.playerState)) {
+      this.ui.showNotice("You don't have a creature yet.");
+      return;
+    }
+    const choices: ChoiceOption[] = [];
+    this.playerState.party.forEach((creature, index) => {
+      const move = outsideBattleMove(creature);
+      if (!move || creature.health <= 0) return;
+      const name = getSpecies(creature.speciesId).name;
+      choices.push({ id: String(index), label: `${name}: ${move.name} (reach ${blastRadius(creature)})` });
+    });
+    if (choices.length === 0) {
+      this.ui.showNotice('None of your creatures can use a power right now. Maybe Marta can help.');
+      return;
+    }
+    choices.push({ id: CANCEL, label: 'Never mind' });
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.conversation = {
+      kind: 'power',
+      npc: null,
+      speaker: 'Creature power',
+      subtitle: 'Destroys whatever is weak enough nearby',
+      dialogue: new Conversation(['Which creature should use its power?'], choices),
+      heals: false,
+    };
+    this.showCurrentLine();
+  }
+
+  /** The party creature at `index` unleashes its big move around the player. */
+  private usePower(index: number): void {
+    const creature = this.playerState.party[index];
+    const move = creature && outsideBattleMove(creature);
+    if (!move) return;
+
+    const feet = this.player.feetCenter;
+    const center = { x: Math.floor(feet.x / TILE_SIZE), y: Math.floor(feet.y / TILE_SIZE) };
+    const result = blast(this.grid, center, creature);
+    this.grid = result.grid;
+    for (const { x, y, to } of result.changes) this.ground.putTileAt(to, x, y);
+
+    this.playBlastEffect(blastRadius(creature), TYPE_COLORS[move.type]);
+    const name = getSpecies(creature.speciesId).name;
+    const count = result.changes.length;
+    this.ui.showNotice(
+      count > 0
+        ? `${name} used ${move.name}! ${count} ${count === 1 ? 'thing was' : 'things were'} destroyed.`
+        : `${name} used ${move.name}... but nothing nearby was weak enough to break.`,
+    );
+  }
+
+  /** A shockwave ring in the move's colour, plus a flash and a shake. */
+  private playBlastEffect(radiusTiles: number, color: number): void {
+    const { x, y } = this.player.feetCenter;
+    const ring = this.add.circle(x, y, Math.max(1, radiusTiles) * TILE_SIZE, color, 0.45).setDepth(10_000);
+    ring.setScale(0.05);
+    this.tweens.add({
+      targets: ring,
+      scale: 1,
+      alpha: 0,
+      duration: 450,
+      ease: 'Cubic.out',
+      onComplete: () => ring.destroy(),
+    });
+    const r = (color >> 16) & 0xff;
+    const g = (color >> 8) & 0xff;
+    const b = color & 0xff;
+    this.cameras.main.flash(200, r, g, b).shake(300, 0.01);
   }
 
   /** Puts a new wild creature, of a randomly picked kind, at a spawn point. */
@@ -264,6 +386,10 @@ export class WorldScene extends Phaser.Scene {
       if (INTERACT_KEYS.has(event.code)) {
         event.preventDefault();
         if (!event.repeat) this.onInteract();
+        return;
+      }
+      if (POWER_KEYS.has(event.code)) {
+        if (!this.conversation && !event.repeat) this.openPowerMenu();
         return;
       }
       // Up and down move the highlight while a choice is open.

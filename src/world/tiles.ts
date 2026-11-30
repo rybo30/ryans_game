@@ -9,6 +9,10 @@ export const TILE = {
   TREE: 3,
   WATER: 4,
   WALL: 5,
+  /** What grass, flowers, roads, and trees become when destroyed. */
+  SCORCHED: 6,
+  /** What buildings become when destroyed. */
+  RUBBLE: 7,
 } as const;
 
 export type TileId = (typeof TILE)[keyof typeof TILE];
@@ -29,6 +33,8 @@ const CHAR_TO_TILE: Record<string, TileId> = {
   T: TILE.TREE,
   '~': TILE.WATER,
   '#': TILE.WALL,
+  _: TILE.SCORCHED,
+  '%': TILE.RUBBLE,
 };
 
 /**

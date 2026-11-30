@@ -44,7 +44,7 @@ Do not begin a later phase merely because it is listed here. First make the curr
 
 **Done when:** The player can explore and interact with at least one NPC.
 
-## Phase 3 — Core creature prototype
+## Phase 3 — Core creature prototype ✅
 
 **Goal:** Prove the creature gameplay is fun.
 
@@ -53,7 +53,7 @@ Do not begin a later phase merely because it is listed here. First make the curr
 - [x] Prototype capture or recruitment. *(Offer food scraps in battle; hurt creatures are more likely to eat and join.)*
 - [x] Add a minimal creature data model. *(Moves, types, damage rules; not yet on screen.)*
 - [x] Prototype a simple battle or ability interaction. *(Turn-based, with type matchups; Marta heals.)*
-- [ ] Test at least one ability outside combat.
+- [x] Test at least one ability outside combat. *(Press Q: a creature's big move destroys map tiles within a radius of its level.)*
 
 **Done when:** The player can encounter a creature and use it in a simple, understandable interaction.
 
@@ -127,4 +127,4 @@ Multiplayer should begin only after the core game and world-state model are stab
 
 ## Current priority
 
-Phases 0–2 are complete: the player can walk around a small test map and talk to Marta Quill, an NPC who remembers how many times they have spoken. **Phase 3** (core creature prototype) is in progress: the three starter creatures, their moves, type matchups, and damage rules exist as tested data, Marta offers the player a choice of one starter, and the player can battle a wild creature in the empty lot (win, lose, or run; damage carries over and Marta heals). Wild creatures can be recruited by offering food scraps (party of up to 6). Still to do: using a move outside battle.
+Phases 0–3 are complete. The player can walk around a small test map, talk to Marta Quill, choose a starter creature from her, battle and recruit (with food scraps) wild creatures in the empty lot, and use a creature's big move outside battle to destroy nearby map tiles. Next is **Phase 4** (persistence): nothing is saved yet, so refreshing the page resets the world, the party, and any destruction.

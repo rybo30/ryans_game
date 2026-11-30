@@ -28,7 +28,7 @@ Then open http://localhost:5173 in your browser. The page reloads automatically 
 
 **Editing NPCs:** NPCs, including what they say, are defined in `src/npc/npcs.ts`.
 
-**Editing creatures:** creatures are defined in `src/creatures/creatures.ts` and their moves in `src/creatures/moves.ts`. Run `npm test` afterwards; it catches typos such as a move id that doesn't exist. Where wild creatures appear, and how strong they are, is set in `src/world/wildCreatures.ts`.
+**Editing creatures:** creatures are defined in `src/creatures/creatures.ts` and their moves in `src/creatures/moves.ts`. Run `npm test` afterwards; it catches typos such as a move id that doesn't exist. Where wild creatures appear, and how strong they are, is set in `src/world/wildCreatures.ts`. How tough each kind of map tile is, and what it turns into when destroyed, is set in `src/world/destruction.ts`.
 
 **Debugging:** in development, the Phaser game is available as `game` in the browser console.
 
