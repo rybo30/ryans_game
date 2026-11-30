@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { TEST_MAP } from '../world/testMap';
 import { parseAsciiMap } from '../world/tiles';
-import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from './saveData';
+import { createWorldState, endDay } from '../simulation/world';
+import { MIGRATED_WORLD_SEED, parseSave, SAVE_VERSION, savedGrid, type SaveData } from './saveData';
 import { BROKEN_SAVE_KEY, deleteSave, loadGame, SAVE_KEY, saveGame, type KeyValueStore } from './storage';
 
 function validSave(): SaveData {
@@ -18,6 +19,8 @@ function validSave(): SaveData {
       ],
     },
     npcs: { marta: { timesTalkedTo: 2 } },
+    // A world a few days in, so it has some history.
+    world: { ...endDay(endDay(createWorldState(123)).world).world, msIntoDay: 4500 },
   };
 }
 
@@ -64,6 +67,12 @@ describe('parseSave', () => {
     ['a bad facing direction', (s) => (s.player.facing = 'sideways')],
     ['a position that is not a number', (s) => (s.player.x = 'far away')],
     ['a broken NPC memory', (s) => (s.npcs.marta.timesTalkedTo = -3)],
+    ['a missing world', (s) => delete s.world],
+    ['a world day of 0', (s) => (s.world.day = 0)],
+    ['a fractional random seed', (s) => (s.world.rngSeed = 1.5)],
+    ['negative shop stock', (s) => (s.world.shops['marta-shop'].stock = -1)],
+    ['an unknown event type', (s) => (s.world.events[0].type = 'alien-invasion')],
+    ['an unknown shop action', (s) => (s.world.events[0].action = 'burn-it-down')],
   ];
   for (const [what, breakIt] of broken) {
     it(`rejects ${what}`, () => {
@@ -72,6 +81,18 @@ describe('parseSave', () => {
       expect(parseSave(save).ok).toBe(false);
     });
   }
+
+  it('allows a shop to be in debt', () => {
+    const save = structuredClone(validSave());
+    save.world.shops['marta-shop'].money = -25;
+    expect(parseSave(save)).toEqual({ ok: true, save });
+  });
+
+  it('upgrades a v1 save (from before the world simulation) to a fresh world', () => {
+    const { world: _, ...rest } = validSave();
+    const result = parseSave({ ...rest, version: 1 });
+    expect(result).toEqual({ ok: true, save: { ...rest, version: SAVE_VERSION, world: createWorldState(MIGRATED_WORLD_SEED) } });
+  });
 
   it('ignores unknown extra fields', () => {
     const result = parseSave({ ...validSave(), somethingNew: true });

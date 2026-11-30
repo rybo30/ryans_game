@@ -40,6 +40,13 @@ export const NPCS: readonly NpcDefinition[] = [
         "Oh, and watch yourself near that lot. I've seen more of them poking around.",
       ],
     },
+    newsLines: {
+      restock: 'Had a delivery this morning. Shelves are full again, for now.',
+      'lower-price': "I've cut my prices. Anything to get people through the door.",
+      'raise-price': "I had to put my prices up. I hate doing it, but the rent doesn't pay itself.",
+      'carry-on': 'Same as ever. A few customers, a lot of waiting.',
+      'in-debt': "Between you and me, I'm behind on the rent. Don't go telling anyone.",
+    },
     healLines: [
       'Your {creature} looks rough. Hold still, I keep a few things behind the counter for this.',
       'There. Good as new. Try not to make a habit of it.',

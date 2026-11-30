@@ -1,6 +1,8 @@
 import { STARTER_IDS, getSpecies } from '../creatures/creatures';
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { hasStarter, partyNeedsHealing, type PlayerState } from '../player/playerState';
+import type { ShopActionKind } from '../simulation/shop';
+import type { WorldEvent } from '../simulation/world';
 import type { CharacterAppearance } from '../world/appearance';
 import type { Direction } from '../world/direction';
 
@@ -28,6 +30,20 @@ export interface NpcDefinition {
    * with the name of the first hurt creature in the party.
    */
   healLines?: readonly string[];
+  /**
+   * If set, the NPC mentions their latest news from the world simulation
+   * (after the first meeting), using the line for that kind of news.
+   */
+  newsLines?: Partial<Record<NewsKind, string>>;
+}
+
+/** The kinds of news an NPC can talk about: what they last decided, or being in debt. */
+export type NewsKind = ShopActionKind | 'in-debt';
+
+/** What kind of news an NPC's latest world event is, if they have one. */
+export function newsKindFor(event: WorldEvent | null): NewsKind | null {
+  if (!event) return null;
+  return event.money < 0 ? 'in-debt' : event.action;
 }
 
 export interface NpcDialogue {
@@ -78,12 +94,19 @@ export interface NpcConversation {
 }
 
 /**
- * The NPC's next conversation: their usual lines, plus a starter offer if
- * they have one and the player has no creature yet, or healing if they can
- * heal and the player's creatures are hurt.
+ * The NPC's next conversation: their usual lines, then a line about their
+ * latest news if they have something to say about it, plus a starter offer
+ * if they have one and the player has no creature yet, or healing if they
+ * can heal and the player's creatures are hurt.
  */
-export function conversationFor(npc: NpcDefinition, state: NpcState, player: PlayerState): NpcConversation {
-  const lines = dialogueFor(npc, state);
+export function conversationFor(
+  npc: NpcDefinition,
+  state: NpcState,
+  player: PlayerState,
+  news: NewsKind | null = null,
+): NpcConversation {
+  const newsLine = state.timesTalkedTo > 0 && news ? npc.newsLines?.[news] : undefined;
+  const lines = newsLine ? [...dialogueFor(npc, state), newsLine] : dialogueFor(npc, state);
   if (npc.starterOffer && !hasStarter(player)) {
     return { lines: [...lines, ...npc.starterOffer.lines], choices: starterChoices(), heals: false };
   }

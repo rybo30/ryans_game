@@ -69,16 +69,16 @@ Do not begin a later phase merely because it is listed here. First make the curr
 
 **Done when:** The player can close the browser, return, and continue from a saved state.
 
-## Phase 5 — First autonomous simulation loop
+## Phase 5 — First autonomous simulation loop ✅
 
 **Goal:** Demonstrate that the world changes without direct player instruction.
 
-- [ ] Define a small world-state model.
-- [ ] Give one or two NPCs simple goals.
-- [ ] Implement a seeded decision process.
-- [ ] Let an NPC take an action based on state and incentives.
-- [ ] Record the action in a world event history.
-- [ ] Add tests showing that decisions are reproducible with the same seed.
+- [x] Define a small world-state model. *(World day, clock, random seed, shops, event history; saved with the game.)*
+- [x] Give one or two NPCs simple goals. *(Marta keeps her shop afloat: money, stock, price, daily rent.)*
+- [x] Implement a seeded decision process. *(Options are scored from the shop's situation, then one is picked by weighted, seeded chance.)*
+- [x] Let an NPC take an action based on state and incentives. *(Restock, lower or raise prices, or carry on. One decision per world day, every 2 minutes of play.)*
+- [x] Record the action in a world event history. *(Shown in the Town news panel, N key; Marta also mentions her latest news.)*
+- [x] Add tests showing that decisions are reproducible with the same seed.
 
 **Done when:** A small simulated situation can evolve on its own and its outcomes can be inspected and tested.
 
@@ -127,4 +127,8 @@ Multiplayer should begin only after the core game and world-state model are stab
 
 ## Current priority
 
-Phases 0–4 are complete. The player can walk around a small test map, talk to Marta Quill, choose a starter creature from her, battle and recruit (with food scraps) wild creatures in the empty lot, and use a creature's big move outside battle to destroy nearby map tiles. Phase 4 is also complete: the game saves automatically and picks up where the player left off, including destruction, the party, and what Marta remembers. Next is **Phase 5** (first autonomous simulation loop).
+Phases 0–5 are complete. The player can walk around a small test map, talk to Marta Quill, choose a starter creature from her, battle and recruit (with food scraps) wild creatures in the empty lot, and use a creature's big move outside battle to destroy nearby map tiles. The game saves automatically. Since Phase 5, the world runs on its own: every 2 minutes of play is a world day in which Marta's shop trades and she decides what to do next, recorded in the Town news. Next is **Phase 6** (interconnected society prototype).
+
+Open questions for Phase 6:
+- What happens when a shop fails? In a minority of long runs, Marta ends up past her supplier's credit limit with empty shelves and can't recover. Closing, selling the building, or being bailed out are all possible directions.
+- The player can't yet affect the shop (for example, buying from it or damaging the building).

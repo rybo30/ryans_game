@@ -3,13 +3,15 @@ import { getSpecies } from '../creatures/creatures';
 import type { NpcState } from '../npc/npc';
 import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
 import { DIRECTIONS, type Direction } from '../world/direction';
+import type { ShopState } from '../simulation/shop';
+import { createWorldState, type WorldEvent, type WorldState } from '../simulation/world';
 import { parseAsciiMap, type TileId } from '../world/tiles';
 
 /**
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -29,15 +31,23 @@ export interface SaveData {
   playerState: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
+  /** The world simulation: day, shops, event history. Added in v2. */
+  world: WorldState;
 }
 
 export type ParseResult = { ok: true; save: SaveData } | { ok: false; error: string };
 
+/** Seed for worlds created when upgrading a v1 save, which had no simulation yet. */
+export const MIGRATED_WORLD_SEED = 1;
+
 /**
  * Upgrades from older save versions, keyed by the version they upgrade
- * from. Example for the future: `1: (old) => ({ ...old, version: 2, gold: 0 })`.
+ * from. Each one returns data in the next version's shape.
  */
-const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Record<string, unknown>>> = {};
+const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Record<string, unknown>>> = {
+  // v2 added the world simulation; older games start it fresh on day 1.
+  1: (old) => ({ ...old, version: 2, world: createWorldState(MIGRATED_WORLD_SEED) }),
+};
 
 /**
  * Checks that some data (for example, parsed from localStorage or an
@@ -98,6 +108,55 @@ function validate(data: Record<string, unknown>): SaveData {
     player: { x: asFiniteNumber(player.x, 'player.x'), y: asFiniteNumber(player.y, 'player.y'), facing: facing as Direction },
     playerState: { party },
     npcs,
+    world: asWorldState(data.world),
+  };
+}
+
+function asWorldState(value: unknown): WorldState {
+  const world = asObject(value, 'world');
+  const rngSeed = asWholeNumber(world.rngSeed, 'world.rngSeed', 0);
+  if (rngSeed > 0xffffffff) throw new Error('world.rngSeed is too large');
+  const msIntoDay = asFiniteNumber(world.msIntoDay, 'world.msIntoDay');
+  if (msIntoDay < 0) throw new Error('world.msIntoDay is negative');
+
+  const shops: Record<string, ShopState> = {};
+  for (const [id, raw] of Object.entries(asObject(world.shops, 'world.shops'))) {
+    const shop = asObject(raw, `world.shops.${id}`);
+    shops[id] = {
+      id,
+      ownerId: asString(shop.ownerId, `world.shops.${id}.ownerId`),
+      money: asInteger(shop.money, `world.shops.${id}.money`),
+      stock: asWholeNumber(shop.stock, `world.shops.${id}.stock`, 0),
+      price: asWholeNumber(shop.price, `world.shops.${id}.price`, 1),
+    };
+  }
+
+  return {
+    day: asWholeNumber(world.day, 'world.day', 1),
+    msIntoDay,
+    rngSeed,
+    shops,
+    events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
+  };
+}
+
+const SHOP_ACTIONS: readonly string[] = ['restock', 'lower-price', 'raise-price', 'carry-on'];
+
+function asWorldEvent(value: unknown, what: string): WorldEvent {
+  const e = asObject(value, what);
+  if (e.type !== 'shop-day') throw new Error(`${what}.type is not a known event type`);
+  const action = asString(e.action, `${what}.action`);
+  if (!SHOP_ACTIONS.includes(action)) throw new Error(`${what}.action is not a known shop action`);
+  return {
+    type: 'shop-day',
+    day: asWholeNumber(e.day, `${what}.day`, 1),
+    shopId: asString(e.shopId, `${what}.shopId`),
+    ownerId: asString(e.ownerId, `${what}.ownerId`),
+    sold: asWholeNumber(e.sold, `${what}.sold`, 0),
+    turnedAway: asWholeNumber(e.turnedAway, `${what}.turnedAway`, 0),
+    action: action as WorldEvent['action'],
+    amount: asWholeNumber(e.amount, `${what}.amount`, 0),
+    money: asInteger(e.money, `${what}.money`),
   };
 }
 
@@ -144,6 +203,11 @@ function asString(value: unknown, what: string): string {
 
 function asFiniteNumber(value: unknown, what: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(`${what} is not a number`);
+  return value;
+}
+
+function asInteger(value: unknown, what: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) throw new Error(`${what} is not a whole number`);
   return value;
 }
 

@@ -8,7 +8,7 @@ import { NpcSprite } from '../entities/NpcSprite';
 import { Player } from '../entities/Player';
 import { WildCreatureSprite } from '../entities/WildCreatureSprite';
 import { DirectionInput, KEY_DIRECTIONS } from '../input/DirectionInput';
-import { conversationFor, recordConversation, starterChosenLines } from '../npc/npc';
+import { conversationFor, newsKindFor, recordConversation, starterChosenLines } from '../npc/npc';
 import { NPCS } from '../npc/npcs';
 import {
   chooseStarter,
@@ -24,6 +24,16 @@ import {
 import { downloadSave, pickSaveFile } from '../save/backup';
 import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveData';
 import { browserStore, deleteSave, loadGame, saveGame, type KeyValueStore } from '../save/storage';
+import { newSeed } from '../simulation/random';
+import {
+  advanceTime,
+  createWorldState,
+  DAY_LENGTH_MS,
+  describeWorldEvent,
+  latestEventFor,
+  type WorldEvent,
+  type WorldState,
+} from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
 import { TEST_MAP, TEST_MAP_ID, TEST_MAP_SPAWN } from '../world/testMap';
@@ -59,6 +69,24 @@ const POWER_KEYS = new Set(['KeyQ']);
 /** Keys that open the game menu (backups, new game). */
 const MENU_KEYS = new Set(['Escape']);
 
+/** Keys that open and close the town news panel. */
+const NEWS_KEYS = new Set(['KeyN']);
+
+/** How many recent events the town news panel lists. */
+const NEWS_ENTRIES = 8;
+
+/**
+ * Development only: skips straight to the end of the current world day, so
+ * the simulation can be tested without waiting.
+ */
+const SKIP_DAY_KEYS = new Set(['BracketRight']);
+
+/**
+ * The most game time a single frame can add to the world clock, so a long
+ * stall (e.g. the browser freezing) doesn't fast-forward several days.
+ */
+const MAX_FRAME_MS = 1000;
+
 const CANCEL = 'cancel';
 
 /** While playing, the game also saves this often, so walking around isn't lost. */
@@ -91,6 +119,8 @@ export class WorldScene extends Phaser.Scene {
   private grid: TileId[][] = [];
   private ground!: Phaser.Tilemaps.TilemapLayer | Phaser.Tilemaps.TilemapGPULayer;
   private playerState: PlayerState = createPlayerState();
+  /** The world simulation; advances while the game is open. */
+  private world!: WorldState;
   private inBattle = false;
   private encounterCooldownUntil = 0;
   /** Where the game is saved; null if the browser blocks storage. */
@@ -111,6 +141,7 @@ export class WorldScene extends Phaser.Scene {
     const freshGrid = parseAsciiMap(TEST_MAP);
     this.grid = (save && savedGrid(save, TEST_MAP_ID, freshGrid)) ?? freshGrid;
     if (save) this.playerState = save.playerState;
+    this.world = save?.world ?? createWorldState(newSeed());
 
     const map = this.make.tilemap({
       data: this.grid.map((row) => [...row]),
@@ -152,6 +183,7 @@ export class WorldScene extends Phaser.Scene {
     // The UI scene finishes setting up after this one; update it once it's ready.
     this.ui.events.once(Phaser.Scenes.Events.CREATE, () => {
       this.refreshParty();
+      this.ui.setDay(this.world.day);
       if (!this.store) this.ui.showNotice("This browser is blocking storage, so the game can't be saved.", 6000);
       else if (loaded?.status === 'broken') {
         this.ui.showNotice("Your save couldn't be loaded, so a new game was started. The old save was kept aside.", 6000);
@@ -182,6 +214,7 @@ export class WorldScene extends Phaser.Scene {
       player: { x: this.player.x, y: this.player.y, facing: this.player.facing },
       playerState: this.playerState,
       npcs: Object.fromEntries(this.npcs.map((npc) => [npc.definition.id, npc.npcState])),
+      world: this.world,
     };
   }
 
@@ -209,8 +242,12 @@ export class WorldScene extends Phaser.Scene {
     });
   }
 
-  update(): void {
-    if (this.conversation) {
+  update(_time: number, delta: number): void {
+    // The world clock runs whenever this scene does: not during battles, and
+    // not while the browser tab is hidden (Phaser stops the loop then).
+    this.passTime(Math.min(delta, MAX_FRAME_MS));
+
+    if (this.conversation || this.ui.isNewsOpen) {
       this.player.move(null);
       return;
     }
@@ -220,6 +257,44 @@ export class WorldScene extends Phaser.Scene {
 
     const target = this.findInteractionTarget();
     this.ui.setPrompt(target ? `Space  Talk to ${target.definition.name}` : null);
+  }
+
+  /** Advances the world simulation, reporting any days that ended. */
+  private passTime(ms: number): void {
+    const { world, events } = advanceTime(this.world, ms);
+    this.world = world;
+    if (events.length > 0) this.onDaysEnded(events);
+  }
+
+  private onDaysEnded(events: readonly WorldEvent[]): void {
+    this.ui.setDay(this.world.day);
+    if (this.ui.isNewsOpen) this.showNews();
+    else this.ui.showNotice(`Day ${this.world.day} begins. Press N for town news.`);
+    for (const event of events) console.info(`[world] Day ${event.day}:`, this.describeEvent(event), event);
+    this.saveNow();
+  }
+
+  private describeEvent(event: WorldEvent): string {
+    return describeWorldEvent(event, (id) => NPCS.find((npc) => npc.id === id)?.name.split(' ')[0] ?? id);
+  }
+
+  /** Opens (or refreshes) the town news panel with the latest events, newest first. */
+  private showNews(): void {
+    const recent = this.world.events.slice(-NEWS_ENTRIES).reverse();
+    this.ui.showNews(
+      this.world.day,
+      recent.map((event) => `Day ${event.day} · ${this.describeEvent(event)}`),
+    );
+  }
+
+  private toggleNews(): void {
+    if (this.ui.isNewsOpen) {
+      this.ui.hideNews();
+      return;
+    }
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.showNews();
   }
 
   /** The NPC the player is facing and close enough to talk to, if any. */
@@ -243,7 +318,8 @@ export class WorldScene extends Phaser.Scene {
 
   private startConversation(npc: NpcSprite): void {
     npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
-    const { lines, choices, heals } = conversationFor(npc.definition, npc.npcState, this.playerState);
+    const news = newsKindFor(latestEventFor(this.world, npc.definition.id));
+    const { lines, choices, heals } = conversationFor(npc.definition, npc.npcState, this.playerState, news);
     const { name, occupation } = npc.definition;
     this.conversation = {
       kind: 'talk',
@@ -539,6 +615,19 @@ export class WorldScene extends Phaser.Scene {
 
     keyboard.on('keydown', (event: KeyboardEvent) => {
       if (this.inBattle) return;
+      // While the news is open, only the keys that close it do anything.
+      if (this.ui.isNewsOpen) {
+        if (NEWS_KEYS.has(event.code) || MENU_KEYS.has(event.code)) this.ui.hideNews();
+        return;
+      }
+      if (NEWS_KEYS.has(event.code)) {
+        if (!this.conversation && !event.repeat) this.toggleNews();
+        return;
+      }
+      if (import.meta.env.DEV && SKIP_DAY_KEYS.has(event.code)) {
+        if (!event.repeat) this.passTime(DAY_LENGTH_MS - this.world.msIntoDay);
+        return;
+      }
       if (INTERACT_KEYS.has(event.code)) {
         event.preventDefault();
         if (!event.repeat) this.onInteract();

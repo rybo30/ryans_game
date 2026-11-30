@@ -3,6 +3,7 @@ import {
   conversationFor,
   createNpcState,
   dialogueFor,
+  newsKindFor,
   recordConversation,
   starterChoices,
   starterChosenLines,
@@ -132,5 +133,46 @@ describe('healing', () => {
 
   it('is never done by NPCs who cannot heal', () => {
     expect(conversationFor(npc, afterTalks(1), hurt).heals).toBe(false);
+  });
+});
+
+describe('news from the world simulation', () => {
+  const gossip: NpcDefinition = {
+    ...npc,
+    newsLines: { 'lower-price': 'Prices are down!', 'in-debt': "I'm broke." },
+  };
+
+  it('adds a line about the latest news after the usual lines', () => {
+    expect(conversationFor(gossip, afterTalks(1), withStarter, 'lower-price').lines).toEqual([
+      'Hello again.',
+      'Prices are down!',
+    ]);
+  });
+
+  it('says nothing about news at the first meeting', () => {
+    expect(conversationFor(gossip, afterTalks(0), withStarter, 'lower-price').lines).toEqual(['Nice to meet you.']);
+  });
+
+  it('says nothing when there is no line for that kind of news, or no news', () => {
+    expect(conversationFor(gossip, afterTalks(1), withStarter, 'restock').lines).toEqual(['Hello again.']);
+    expect(conversationFor(gossip, afterTalks(1), withStarter, null).lines).toEqual(['Hello again.']);
+    expect(conversationFor(npc, afterTalks(1), withStarter, 'lower-price').lines).toEqual(['Hello again.']);
+  });
+
+  it('treats debt as bigger news than the latest decision', () => {
+    const event = {
+      type: 'shop-day',
+      day: 1,
+      shopId: 's',
+      ownerId: 'test',
+      sold: 0,
+      turnedAway: 0,
+      action: 'lower-price',
+      amount: 4,
+      money: -5,
+    } as const;
+    expect(newsKindFor(event)).toBe('in-debt');
+    expect(newsKindFor({ ...event, money: 5 })).toBe('lower-price');
+    expect(newsKindFor(null)).toBeNull();
   });
 });

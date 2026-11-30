@@ -6,6 +6,8 @@ const BOX_PADDING = 12;
 const CHOICE_WIDTH = 170;
 const CHOICE_ROW_HEIGHT = 18;
 const PANEL_WIDTH = 150;
+const NEWS_WIDTH = 500;
+const NEWS_HEIGHT = 250;
 
 const BOX_FILL = 0x10141c;
 const BOX_BORDER = 0xe8f5d0;
@@ -43,6 +45,8 @@ export class UIScene extends Phaser.Scene {
   private partyPanel?: Phaser.GameObjects.Container;
   private notice?: Phaser.GameObjects.Text;
   private noticeTimer?: Phaser.Time.TimerEvent;
+  private dayText?: Phaser.GameObjects.Text;
+  private newsPanel?: Phaser.GameObjects.Container;
 
   constructor() {
     super('UIScene');
@@ -52,10 +56,20 @@ export class UIScene extends Phaser.Scene {
     const { width, height } = this.scale;
 
     this.add
-      .text(8, 8, 'Arrows/WASD move · Space talk · Q creature power · Esc menu', {
+      .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · Esc menu', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#ffffff',
+        backgroundColor: '#00000088',
+        padding: { x: 4, y: 2 },
+      })
+      .setAlpha(0.85);
+
+    this.dayText = this.add
+      .text(8, 28, '', {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        color: '#f2e35c',
         backgroundColor: '#00000088',
         padding: { x: 4, y: 2 },
       })
@@ -94,6 +108,72 @@ export class UIScene extends Phaser.Scene {
     this.notice.setText(text).setVisible(true);
     this.noticeTimer?.remove();
     this.noticeTimer = this.time.delayedCall(durationMs, () => this.notice?.setVisible(false));
+  }
+
+  /** Show the current world day in the corner. */
+  setDay(day: number): void {
+    this.dayText?.setText(`Day ${day}`);
+  }
+
+  get isNewsOpen(): boolean {
+    return this.newsPanel !== undefined;
+  }
+
+  /**
+   * Show the town news panel: a list of recent world happenings, newest
+   * first. Entries that don't fit are left off the bottom.
+   */
+  showNews(day: number, entries: readonly string[]): void {
+    this.hideNews();
+    const { width, height } = this.scale;
+    const left = (width - NEWS_WIDTH) / 2;
+    const top = (height - NEWS_HEIGHT) / 2;
+
+    const bg = this.add.graphics();
+    bg.fillStyle(BOX_FILL, 0.96).fillRect(left, top, NEWS_WIDTH, NEWS_HEIGHT);
+    bg.lineStyle(2, BOX_BORDER).strokeRect(left, top, NEWS_WIDTH, NEWS_HEIGHT);
+
+    const title = this.add.text(left + 12, top + 10, `Town news · Day ${day}`, {
+      fontFamily: 'monospace',
+      fontSize: '14px',
+      fontStyle: 'bold',
+      color: '#f2e35c',
+    });
+    const footer = this.add
+      .text(left + NEWS_WIDTH - 12, top + NEWS_HEIGHT - 8, 'N close', {
+        fontFamily: 'monospace',
+        fontSize: '11px',
+        color: '#9fbf8f',
+      })
+      .setOrigin(1, 1);
+
+    const rows: Phaser.GameObjects.Text[] = [];
+    const bottom = top + NEWS_HEIGHT - 26;
+    let y = top + 36;
+    const lines = entries.length > 0 ? entries : ['Nothing has happened yet. Check back after a day has passed.'];
+    for (const entry of lines) {
+      const row = this.add.text(left + 12, y, entry, {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        color: '#ffffff',
+        lineSpacing: 2,
+        wordWrap: { width: NEWS_WIDTH - 24 },
+      });
+      if (y + row.height > bottom) {
+        row.destroy();
+        break;
+      }
+      rows.push(row);
+      y += row.height + 6;
+    }
+
+    // Above the party panel, which is rebuilt whenever the party changes.
+    this.newsPanel = this.add.container(0, 0, [bg, title, footer, ...rows]).setDepth(100);
+  }
+
+  hideNews(): void {
+    this.newsPanel?.destroy();
+    this.newsPanel = undefined;
   }
 
   /** Show a short hint like "Space  Talk to Marta", or hide it with null. */
