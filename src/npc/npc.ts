@@ -1,5 +1,6 @@
 import { STARTER_IDS, getSpecies } from '../creatures/creatures';
 import type { ChoiceOption } from '../dialogue/Conversation';
+import { hasStarter, partyNeedsHealing, type PlayerState } from '../player/playerState';
 import type { CharacterAppearance } from '../world/appearance';
 import type { Direction } from '../world/direction';
 
@@ -21,6 +22,12 @@ export interface NpcDefinition {
   dialogue: NpcDialogue;
   /** If set, this NPC offers the player a starter creature until they have one. */
   starterOffer?: StarterOffer;
+  /**
+   * If set, this NPC heals the player's creatures when talked to while any
+   * of them are hurt, and says these lines first. `{creature}` is replaced
+   * with the name of the player's lead creature.
+   */
+  healLines?: readonly string[];
 }
 
 export interface NpcDialogue {
@@ -61,24 +68,30 @@ export function recordConversation(state: NpcState): NpcState {
   return { ...state, timesTalkedTo: state.timesTalkedTo + 1 };
 }
 
-/** What the NPC will say next, and any choice the player has to make at the end. */
+/** What the NPC will say next, and what happens because of it. */
 export interface NpcConversation {
   lines: readonly string[];
+  /** A choice the player must make at the end, if any. */
   choices: readonly ChoiceOption[];
+  /** Whether the player's creatures are healed when the conversation ends. */
+  heals: boolean;
 }
 
 /**
- * The NPC's next conversation. If the NPC has a starter to offer and the
- * player has none yet, the offer is added to the end of their usual lines.
+ * The NPC's next conversation: their usual lines, plus a starter offer if
+ * they have one and the player has no creature yet, or healing if they can
+ * heal and the player's creatures are hurt.
  */
-export function conversationFor(
-  npc: NpcDefinition,
-  state: NpcState,
-  playerHasStarter: boolean,
-): NpcConversation {
+export function conversationFor(npc: NpcDefinition, state: NpcState, player: PlayerState): NpcConversation {
   const lines = dialogueFor(npc, state);
-  if (!npc.starterOffer || playerHasStarter) return { lines, choices: [] };
-  return { lines: [...lines, ...npc.starterOffer.lines], choices: starterChoices() };
+  if (npc.starterOffer && !hasStarter(player)) {
+    return { lines: [...lines, ...npc.starterOffer.lines], choices: starterChoices(), heals: false };
+  }
+  if (npc.healLines && partyNeedsHealing(player)) {
+    const lead = player.party[0];
+    return { lines: [...lines, ...withCreatureName(npc.healLines, lead.speciesId)], choices: [], heals: true };
+  }
+  return { lines, choices: [], heals: false };
 }
 
 /** The starter creatures as menu options, e.g. "Dragon (Fire)". */
@@ -92,6 +105,11 @@ export function starterChoices(): ChoiceOption[] {
 
 /** What the NPC says after the player picks a starter. */
 export function starterChosenLines(offer: StarterOffer, speciesId: string): string[] {
+  return withCreatureName(offer.afterChoice, speciesId);
+}
+
+/** Replaces `{creature}` in each line with the creature's name. */
+function withCreatureName(lines: readonly string[], speciesId: string): string[] {
   const name = getSpecies(speciesId).name;
-  return offer.afterChoice.map((line) => line.replaceAll('{creature}', name));
+  return lines.map((line) => line.replaceAll('{creature}', name));
 }

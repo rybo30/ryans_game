@@ -8,6 +8,11 @@ import {
   starterChosenLines,
   type NpcDefinition,
 } from './npc';
+import { chooseStarter, createPlayerState, updateLeadCreature } from '../player/playerState';
+
+const noCreatures = createPlayerState();
+const withStarter = chooseStarter(createPlayerState(), 'dragon');
+const hurt = updateLeadCreature(withStarter, { ...withStarter.party[0], health: 1 });
 
 const npc: NpcDefinition = {
   id: 'test',
@@ -72,22 +77,22 @@ describe('starter offer', () => {
   };
 
   it('is added after the usual lines while the player has no starter', () => {
-    const conversation = conversationFor(offering, afterTalks(0), false);
+    const conversation = conversationFor(offering, afterTalks(0), noCreatures);
     expect(conversation.lines).toEqual(['Nice to meet you.', 'Want a creature?']);
     expect(conversation.choices.map((c) => c.id)).toEqual(['dragon', 'sharky', 'rhino']);
   });
 
   it('is also made on later visits if the player still has no starter', () => {
-    const conversation = conversationFor(offering, afterTalks(1), false);
+    const conversation = conversationFor(offering, afterTalks(1), noCreatures);
     expect(conversation.lines).toEqual(['Hello again.', 'Want a creature?']);
   });
 
   it('stops once the player has a starter', () => {
-    expect(conversationFor(offering, afterTalks(1), true)).toEqual({ lines: ['Hello again.'], choices: [] });
+    expect(conversationFor(offering, afterTalks(1), withStarter)).toEqual({ lines: ['Hello again.'], choices: [], heals: false });
   });
 
   it('is never made by NPCs without one', () => {
-    expect(conversationFor(npc, afterTalks(0), false).choices).toEqual([]);
+    expect(conversationFor(npc, afterTalks(0), noCreatures).choices).toEqual([]);
   });
 
   it('labels each starter with its type', () => {
@@ -96,5 +101,30 @@ describe('starter offer', () => {
 
   it("names the chosen creature in the NPC's reply", () => {
     expect(starterChosenLines(offering.starterOffer!, 'sharky')).toEqual(['Sharky! Lovely.', 'Look after Sharky.']);
+  });
+});
+
+describe('healing', () => {
+  const healer: NpcDefinition = { ...npc, healLines: ['Let me patch that up.'] };
+
+  it('heals hurt creatures after the usual lines', () => {
+    expect(conversationFor(healer, afterTalks(1), hurt)).toEqual({
+      lines: ['Hello again.', 'Let me patch that up.'],
+      choices: [],
+      heals: true,
+    });
+  });
+
+  it("names the player's creature", () => {
+    const named = { ...npc, healLines: ['Poor {creature}.'] };
+    expect(conversationFor(named, afterTalks(1), hurt).lines).toContain('Poor Dragon.');
+  });
+
+  it("doesn't heal creatures that aren't hurt", () => {
+    expect(conversationFor(healer, afterTalks(1), withStarter).heals).toBe(false);
+  });
+
+  it('is never done by NPCs who cannot heal', () => {
+    expect(conversationFor(npc, afterTalks(1), hurt).heals).toBe(false);
   });
 });

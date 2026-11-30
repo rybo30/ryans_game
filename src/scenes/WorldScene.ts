@@ -1,16 +1,28 @@
 import * as Phaser from 'phaser';
 import { Conversation } from '../dialogue/Conversation';
+import type { BattleState } from '../battle/battle';
+import { isKnockedOut } from '../creatures/creature';
+import { getSpecies } from '../creatures/creatures';
 import { NpcSprite } from '../entities/NpcSprite';
 import { Player } from '../entities/Player';
-import { getSpecies } from '../creatures/creatures';
+import { WildCreatureSprite } from '../entities/WildCreatureSprite';
 import { DirectionInput, KEY_DIRECTIONS } from '../input/DirectionInput';
 import { conversationFor, recordConversation, starterChosenLines } from '../npc/npc';
 import { NPCS } from '../npc/npcs';
-import { chooseStarter, createPlayerState, hasStarter, type PlayerState } from '../player/playerState';
+import {
+  chooseStarter,
+  createPlayerState,
+  healParty,
+  leadCreature,
+  updateLeadCreature,
+  type PlayerState,
+} from '../player/playerState';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
 import { TEST_MAP, TEST_MAP_SPAWN } from '../world/testMap';
 import { parseAsciiMap, SOLID_TILES, TILE_SIZE } from '../world/tiles';
+import { pickWildSpecies, WILD_SPAWNS, type WildSpawn } from '../world/wildCreatures';
+import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
 import type { UIScene } from './UIScene';
 
@@ -26,14 +38,23 @@ const INTERACT_REACH = 8;
 /** Extra leeway around an NPC, so the player doesn't need pixel-perfect alignment. */
 const INTERACT_MARGIN = 4;
 
+/**
+ * After a battle or a warning, ignore bumping into wild creatures for this
+ * long. Timed with the game loop clock, which keeps running while this scene
+ * is paused for a battle (the scene clock does not).
+ */
+const ENCOUNTER_COOLDOWN_MS = 1500;
+
 /** The explorable world: tile map, player, NPCs, collision, and camera. */
 export class WorldScene extends Phaser.Scene {
   private player!: Player;
   private npcs: NpcSprite[] = [];
   private ui!: UIScene;
   private directionInput = new DirectionInput();
-  private conversation: { npc: NpcSprite; dialogue: Conversation } | null = null;
+  private conversation: { npc: NpcSprite; dialogue: Conversation; heals: boolean } | null = null;
   private playerState: PlayerState = createPlayerState();
+  private inBattle = false;
+  private encounterCooldownUntil = 0;
 
   constructor() {
     super('WorldScene');
@@ -62,6 +83,8 @@ export class WorldScene extends Phaser.Scene {
 
     this.npcs = NPCS.map((def) => new NpcSprite(this, def));
     this.physics.add.collider(this.player, this.npcs);
+
+    for (const spawn of WILD_SPAWNS) this.spawnWild(spawn);
 
     const camera = this.cameras.main;
     camera.setBounds(0, 0, map.widthInPixels, map.heightInPixels);
@@ -107,8 +130,8 @@ export class WorldScene extends Phaser.Scene {
 
   private startConversation(npc: NpcSprite): void {
     npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
-    const { lines, choices } = conversationFor(npc.definition, npc.npcState, hasStarter(this.playerState));
-    this.conversation = { npc, dialogue: new Conversation(lines, choices) };
+    const { lines, choices, heals } = conversationFor(npc.definition, npc.npcState, this.playerState);
+    this.conversation = { npc, dialogue: new Conversation(lines, choices), heals };
     this.player.move(null);
     this.ui.setPrompt(null);
     this.showCurrentLine();
@@ -120,8 +143,12 @@ export class WorldScene extends Phaser.Scene {
       this.showCurrentLine();
       return;
     }
-    const { npc } = this.conversation;
+    const { npc, heals } = this.conversation;
     npc.npcState = recordConversation(npc.npcState);
+    if (heals) {
+      this.playerState = healParty(this.playerState);
+      this.refreshParty();
+    }
     npc.faceIdle();
     this.conversation = null;
     this.ui.hideDialogue();
@@ -138,7 +165,7 @@ export class WorldScene extends Phaser.Scene {
     this.playerState = chooseStarter(this.playerState, choice.id);
     this.refreshParty();
     // The NPC reacts to the choice; the conversation ends after that.
-    this.conversation = { npc, dialogue: new Conversation(starterChosenLines(offer, choice.id)) };
+    this.conversation = { npc, dialogue: new Conversation(starterChosenLines(offer, choice.id)), heals: false };
     this.ui.hideChoices();
     this.showCurrentLine();
   }
@@ -156,6 +183,63 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /** Puts a new wild creature, of a randomly picked kind, at a spawn point. */
+  private spawnWild(spawn: WildSpawn): void {
+    const wild = new WildCreatureSprite(this, spawn, pickWildSpecies(spawn));
+    const collider = this.physics.add.collider(this.player, wild, () => this.onBumpWild(wild));
+    wild.once(Phaser.GameObjects.Events.DESTROY, () => collider.destroy());
+  }
+
+  private onBumpWild(wild: WildCreatureSprite): void {
+    if (this.inBattle || this.conversation || this.game.loop.time < this.encounterCooldownUntil) return;
+    // Only count bumps the player walks into, not the creature hopping against a player standing still.
+    if (this.directionInput.current === null) return;
+    const lead = leadCreature(this.playerState);
+    if (!lead) {
+      this.warn(`The wild ${wild.speciesName} hisses at you. Better not without a creature of your own.`);
+      return;
+    }
+    if (isKnockedOut(lead)) {
+      this.warn(`Your ${getSpecies(lead.speciesId).name} is too hurt to battle. Maybe Marta can help.`);
+      return;
+    }
+    this.startBattle(wild, lead);
+  }
+
+  private warn(text: string): void {
+    this.ui.showNotice(text);
+    this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
+  }
+
+  private startBattle(wild: WildCreatureSprite, lead: PlayerState['party'][number]): void {
+    this.inBattle = true;
+    this.directionInput.clear();
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    const data: BattleSceneData = {
+      player: lead,
+      wild: wild.toCreature(),
+      onEnd: (state) => this.endBattle(wild, state),
+    };
+    this.scene.pause();
+    this.scene.launch('BattleScene', data);
+  }
+
+  private endBattle(wild: WildCreatureSprite, state: BattleState): void {
+    this.playerState = updateLeadCreature(this.playerState, state.player);
+    this.refreshParty();
+    if (state.outcome === 'won') {
+      const { spawn } = wild;
+      wild.destroy();
+      this.time.delayedCall(spawn.respawnSeconds * 1000, () => this.spawnWild(spawn));
+    }
+    // Keys released during the battle were never seen by this scene.
+    this.directionInput.clear();
+    this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
+    this.inBattle = false;
+    this.scene.resume();
+  }
+
   private refreshParty(): void {
     this.ui.setParty(
       this.playerState.party.map((c) => ({ name: getSpecies(c.speciesId).name, level: c.level, health: c.health })),
@@ -167,6 +251,7 @@ export class WorldScene extends Phaser.Scene {
     if (!keyboard) throw new Error('Keyboard input is not available');
 
     keyboard.on('keydown', (event: KeyboardEvent) => {
+      if (this.inBattle) return;
       if (INTERACT_KEYS.has(event.code)) {
         event.preventDefault();
         if (!event.repeat) this.onInteract();

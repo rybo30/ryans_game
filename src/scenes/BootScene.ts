@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { createCreatureTextures } from '../entities/creatureArt';
 import { CHARACTER_HEIGHT, CHARACTER_WIDTH, characterTextureKey } from '../entities/character';
 import { PLAYER_APPEARANCE, PLAYER_ID } from '../entities/Player';
 import { NPCS } from '../npc/npcs';
@@ -22,6 +23,7 @@ export class BootScene extends Phaser.Scene {
     this.createTileset();
     this.createCharacterTextures(PLAYER_ID, PLAYER_APPEARANCE);
     for (const npc of NPCS) this.createCharacterTextures(npc.id, npc.appearance);
+    createCreatureTextures(this);
     this.scene.start('WorldScene');
   }
 

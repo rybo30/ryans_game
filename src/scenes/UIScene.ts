@@ -41,6 +41,8 @@ export class UIScene extends Phaser.Scene {
   private continueText!: Phaser.GameObjects.Text;
   private choiceMenu?: Phaser.GameObjects.Container;
   private partyPanel?: Phaser.GameObjects.Container;
+  private notice?: Phaser.GameObjects.Text;
+  private noticeTimer?: Phaser.Time.TimerEvent;
 
   constructor() {
     super('UIScene');
@@ -70,7 +72,28 @@ export class UIScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setVisible(false);
 
+    this.notice = this.add
+      .text(width / 2, height - 52, '', {
+        fontFamily: 'monospace',
+        fontSize: '13px',
+        color: '#f2e35c',
+        backgroundColor: '#000000cc',
+        padding: { x: 8, y: 4 },
+        align: 'center',
+        wordWrap: { width: width - 80 },
+      })
+      .setOrigin(0.5)
+      .setVisible(false);
+
     this.createDialogueBox();
+  }
+
+  /** Briefly show a message, e.g. a warning, above the prompt. */
+  showNotice(text: string, durationMs = 3000): void {
+    if (!this.notice) return;
+    this.notice.setText(text).setVisible(true);
+    this.noticeTimer?.remove();
+    this.noticeTimer = this.time.delayedCall(durationMs, () => this.notice?.setVisible(false));
   }
 
   /** Show a short hint like "Space  Talk to Marta", or hide it with null. */

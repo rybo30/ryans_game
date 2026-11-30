@@ -39,6 +39,7 @@ describe('NPC definitions', () => {
           ...npc.dialogue.returning.flat(),
           ...(npc.starterOffer?.lines ?? []),
           ...(npc.starterOffer?.afterChoice ?? []),
+          ...(npc.healLines ?? []),
         ];
         for (const line of all) expect(line.trim()).not.toBe('');
       });

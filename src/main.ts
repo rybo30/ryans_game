@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { BattleScene } from './scenes/BattleScene';
 import { BootScene } from './scenes/BootScene';
 import { UIScene } from './scenes/UIScene';
 import { WorldScene } from './scenes/WorldScene';
@@ -20,7 +21,8 @@ const config: Phaser.Types.Core.GameConfig = {
     default: 'arcade',
     arcade: { debug: false },
   },
-  scene: [BootScene, WorldScene, UIScene],
+  // Later scenes draw on top: the battle covers the world and its UI.
+  scene: [BootScene, WorldScene, UIScene, BattleScene],
 };
 
 const game = new Phaser.Game(config);

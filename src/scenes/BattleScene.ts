@@ -1,0 +1,265 @@
+import * as Phaser from 'phaser';
+import {
+  describeEvent,
+  flee,
+  startBattle,
+  takeTurn,
+  type BattleEvent,
+  type BattleState,
+  type Side,
+} from '../battle/battle';
+import type { Creature } from '../creatures/creature';
+import { getSpecies } from '../creatures/creatures';
+import { getMove } from '../creatures/moves';
+import { creatureTextureKey, TYPE_COLORS } from '../entities/creatureArt';
+import { KEY_DIRECTIONS } from '../input/DirectionInput';
+
+/** What the world scene passes in when a battle starts. */
+export interface BattleSceneData {
+  player: Creature;
+  wild: Creature;
+  /** Called once with the final state when the battle is over. */
+  onEnd: (state: BattleState) => void;
+}
+
+/** A line of battle text, and how full each health bar should look while it shows. */
+interface Message {
+  text: string;
+  health: Record<Side, number>;
+  /** Fade out this side's creature when the message shows. */
+  knockout?: Side;
+}
+
+const CONFIRM_KEYS = new Set(['Space', 'KeyE', 'Enter']);
+const RUN = 'run';
+
+const PANEL_TOP = 248;
+const FONT = 'monospace';
+
+/**
+ * Full-screen, turn-based battle between the player's lead creature and a
+ * wild creature. The rules live in `battle/battle.ts`; this scene only shows
+ * them and collects the player's choices.
+ */
+export class BattleScene extends Phaser.Scene {
+  private battle!: BattleState;
+  private onEnd!: (state: BattleState) => void;
+
+  private mode: 'messages' | 'menu' | 'done' = 'messages';
+  private messages: Message[] = [];
+  private options: string[] = [];
+  private selected = 0;
+
+  private sprites!: Record<Side, Phaser.GameObjects.Image>;
+  private hpBars!: Record<Side, Phaser.GameObjects.Graphics>;
+  private hpTexts!: Record<Side, Phaser.GameObjects.Text>;
+  private messageText!: Phaser.GameObjects.Text;
+  private hintText!: Phaser.GameObjects.Text;
+  private menu?: Phaser.GameObjects.Container;
+
+  constructor() {
+    super('BattleScene');
+  }
+
+  init(data: BattleSceneData): void {
+    this.battle = startBattle(data.player, data.wild);
+    this.onEnd = data.onEnd;
+    this.mode = 'messages';
+    this.selected = 0;
+    this.options = [...getSpecies(data.player.speciesId).moveIds, RUN];
+  }
+
+  create(): void {
+    this.drawBackground();
+    this.sprites = {
+      wild: this.add.image(470, 130, creatureTextureKey(this.battle.wild.speciesId)).setScale(5),
+      // Creature textures face left; flip the player's to face the opponent.
+      player: this.add.image(165, 190, creatureTextureKey(this.battle.player.speciesId)).setScale(6).setFlipX(true),
+    };
+    this.hpTexts = {
+      wild: this.drawInfoBox(24, 24, 'wild'),
+      player: this.drawInfoBox(376, 168, 'player'),
+    };
+    // Created after the info boxes so the bars draw on top of them.
+    this.hpBars = { wild: this.add.graphics(), player: this.add.graphics() };
+
+    this.add.rectangle(0, PANEL_TOP, 640, 360 - PANEL_TOP, 0x10141c).setOrigin(0);
+    this.add.rectangle(8, PANEL_TOP + 6, 624, 360 - PANEL_TOP - 14).setOrigin(0).setStrokeStyle(2, 0xe8f5d0);
+    this.messageText = this.add.text(24, PANEL_TOP + 18, '', {
+      fontFamily: FONT,
+      fontSize: '15px',
+      color: '#ffffff',
+      wordWrap: { width: 590 },
+    });
+    this.hintText = this.add
+      .text(616, 344, '', { fontFamily: FONT, fontSize: '11px', color: '#9fbf8f' })
+      .setOrigin(1, 1);
+
+    const start = this.snapshot();
+    this.queue([
+      { text: `A wild ${getSpecies(this.battle.wild.speciesId).name} appeared!`, health: start },
+      { text: `Go, ${getSpecies(this.battle.player.speciesId).name}!`, health: start },
+    ]);
+
+    this.input.keyboard?.on('keydown', (event: KeyboardEvent) => this.onKey(event));
+  }
+
+  private onKey(event: KeyboardEvent): void {
+    if (CONFIRM_KEYS.has(event.code)) {
+      event.preventDefault();
+      if (event.repeat) return;
+      if (this.mode === 'messages') this.nextMessage();
+      else if (this.mode === 'menu') this.choose(this.options[this.selected]);
+      return;
+    }
+    const direction = KEY_DIRECTIONS[event.code];
+    if (this.mode === 'menu' && (direction === 'up' || direction === 'down')) {
+      event.preventDefault();
+      const n = this.options.length;
+      this.selected = (this.selected + (direction === 'up' ? -1 : 1) + n) % n;
+      this.showMenu();
+    }
+  }
+
+  private choose(option: string): void {
+    const before = this.snapshot();
+    const result = option === RUN ? flee(this.battle) : takeTurn(this.battle, option);
+    this.battle = result.state;
+    this.hideMenu();
+    this.queue(this.toMessages(result.events, before));
+  }
+
+  /** Turns battle events into lines of text, tracking health as damage lands. */
+  private toMessages(events: BattleEvent[], before: Record<Side, number>): Message[] {
+    const health = { ...before };
+    const messages: Message[] = [];
+    for (const event of events) {
+      const lines = describeEvent(event, this.battle);
+      if (event.kind === 'attack' && event.hit) {
+        // Show the damage on the bar at the same time as the "took N damage" line.
+        lines.slice(0, -1).forEach((text) => messages.push({ text, health: { ...health } }));
+        const target: Side = event.side === 'player' ? 'wild' : 'player';
+        health[target] = Math.max(0, health[target] - event.damage);
+        messages.push({ text: lines[lines.length - 1], health: { ...health } });
+      } else {
+        const knockout = event.kind === 'knockout' ? event.side : undefined;
+        lines.forEach((text) => messages.push({ text, health: { ...health }, knockout }));
+      }
+    }
+    if (this.battle.outcome === 'won') messages.push({ text: 'You won the battle!', health: { ...health } });
+    if (this.battle.outcome === 'lost') {
+      messages.push({ text: 'You scooped up your creature and hurried away.', health: { ...health } });
+    }
+    return messages;
+  }
+
+  private queue(messages: Message[]): void {
+    this.messages = messages;
+    this.mode = 'messages';
+    this.nextMessage();
+  }
+
+  private nextMessage(): void {
+    const message = this.messages.shift();
+    if (!message) {
+      if (this.battle.outcome === 'ongoing') this.showMenu();
+      else this.finish();
+      return;
+    }
+    this.messageText.setText(message.text);
+    this.hintText.setText('Space ▼');
+    this.drawHealth(message.health);
+    if (message.knockout) {
+      this.tweens.add({ targets: this.sprites[message.knockout], alpha: 0, y: '+=12', duration: 400 });
+    }
+  }
+
+  private finish(): void {
+    this.mode = 'done';
+    this.onEnd(this.battle);
+    this.scene.stop();
+  }
+
+  private showMenu(): void {
+    this.mode = 'menu';
+    this.hideMenu();
+    this.messageText.setText('');
+    this.hintText.setText('↑↓ choose · Space use');
+
+    const rows = this.options.map((option, i) => {
+      const label = option === RUN ? 'Run' : getMove(option).name;
+      const isSelected = i === this.selected;
+      return this.add.text(28, PANEL_TOP + 16 + i * 17, `${isSelected ? '▶' : ' '} ${label}`, {
+        fontFamily: FONT,
+        fontSize: '13px',
+        color: isSelected ? '#f2e35c' : '#ffffff',
+      });
+    });
+
+    const details = this.add.text(250, PANEL_TOP + 16, this.describeOption(this.options[this.selected]), {
+      fontFamily: FONT,
+      fontSize: '12px',
+      color: '#cfe3c0',
+      lineSpacing: 4,
+    });
+    this.menu = this.add.container(0, 0, [...rows, details]);
+  }
+
+  private hideMenu(): void {
+    this.menu?.destroy();
+    this.menu = undefined;
+  }
+
+  private describeOption(option: string): string {
+    if (option === RUN) return 'Get away from the battle.';
+    const move = getMove(option);
+    const type = move.type[0].toUpperCase() + move.type.slice(1);
+    const lines = [`Type: ${type}`, `Accuracy: ${move.accuracyPercent}%`, `Power: ${move.damagePercent}% of attack`];
+    if (move.usableOutsideBattle) lines.push('Can also be used outside battle');
+    return lines.join('\n');
+  }
+
+  private snapshot(): Record<Side, number> {
+    return { player: this.battle.player.health, wild: this.battle.wild.health };
+  }
+
+  private drawBackground(): void {
+    this.add.rectangle(0, 0, 640, PANEL_TOP, 0xbfe3f2).setOrigin(0);
+    this.add.rectangle(0, 120, 640, PANEL_TOP - 120, 0x7fbf5a).setOrigin(0);
+    this.add.ellipse(470, 170, 200, 40, 0x5a9c4a);
+    this.add.ellipse(165, 232, 230, 40, 0x5a9c4a);
+  }
+
+  /** Name, level, and an empty health bar; returns the HP text so it can be updated. */
+  private drawInfoBox(x: number, y: number, side: Side): Phaser.GameObjects.Text {
+    const creature = this.battle[side];
+    const species = getSpecies(creature.speciesId);
+    this.add.rectangle(x, y, 240, 58, 0x10141c, 0.9).setOrigin(0).setStrokeStyle(2, 0xe8f5d0);
+    this.add.rectangle(x + 10, y + 12, 8, 8, TYPE_COLORS[species.type]).setOrigin(0);
+    const name = side === 'wild' ? `Wild ${species.name}` : species.name;
+    this.add.text(x + 24, y + 8, name, { fontFamily: FONT, fontSize: '14px', fontStyle: 'bold', color: '#ffffff' });
+    this.add
+      .text(x + 230, y + 9, `Lv ${creature.level}`, { fontFamily: FONT, fontSize: '12px', color: '#f2e35c' })
+      .setOrigin(1, 0);
+    return this.add
+      .text(x + 230, y + 40, '', { fontFamily: FONT, fontSize: '11px', color: '#cfe3c0' })
+      .setOrigin(1, 0);
+  }
+
+  private drawHealth(health: Record<Side, number>): void {
+    const boxes: Record<Side, { x: number; y: number }> = { wild: { x: 24, y: 24 }, player: { x: 376, y: 168 } };
+    for (const side of ['wild', 'player'] as const) {
+      const max = this.battle[side].level;
+      const fraction = max > 0 ? Math.max(0, Math.min(1, health[side] / max)) : 0;
+      const color = fraction > 0.5 ? 0x5cd65c : fraction > 0.2 ? 0xf2c45c : 0xe0533d;
+      const { x, y } = boxes[side];
+      this.hpBars[side]
+        .clear()
+        .fillStyle(0x3a3a48)
+        .fillRect(x + 10, y + 30, 220, 6)
+        .fillStyle(color)
+        .fillRect(x + 10, y + 30, Math.round(220 * fraction), 6);
+      this.hpTexts[side].setText(`HP ${health[side]}/${max}`);
+    }
+  }
+}

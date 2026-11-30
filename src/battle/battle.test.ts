@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+import type { Creature } from '../creatures/creature';
+import { chooseWildMove, describeEvent, flee, startBattle, takeTurn, type BattleState } from './battle';
+
+function creature(speciesId: string, level: number, attack: number, health = level): Creature {
+  return { speciesId, level, attack, health };
+}
+
+/** Returns the given rolls in order, then repeats the last one. */
+function rolls(...values: number[]): () => number {
+  let i = 0;
+  return () => values[Math.min(i++, values.length - 1)];
+}
+
+const HIT = 0;
+const MISS = 0.99;
+
+describe('startBattle', () => {
+  it('starts an ongoing battle', () => {
+    const state = startBattle(creature('dragon', 5, 5), creature('rhino', 4, 3));
+    expect(state.outcome).toBe('ongoing');
+  });
+
+  it("won't start with a knocked-out creature", () => {
+    expect(() => startBattle(creature('dragon', 5, 5, 0), creature('rhino', 4, 3))).toThrow();
+  });
+});
+
+describe('takeTurn', () => {
+  it('the player attacks first, then the wild creature answers', () => {
+    const state = startBattle(creature('dragon', 10, 10), creature('dragon', 10, 10));
+    // Player Flare Gun hits (2 dmg); wild picks its first move (Baby Nuke) and misses.
+    const { state: after, events } = takeTurn(state, 'flare-gun', rolls(HIT, 0, MISS));
+    expect(events).toEqual([
+      { kind: 'attack', side: 'player', moveId: 'flare-gun', hit: true, damage: 2, effectivenessPercent: 100 },
+      { kind: 'attack', side: 'wild', moveId: 'baby-nuke', hit: false, damage: 0, effectivenessPercent: 100 },
+    ]);
+    expect(after.wild.health).toBe(8);
+    expect(after.player.health).toBe(10);
+    expect(after.outcome).toBe('ongoing');
+  });
+
+  it('is won when the wild creature is knocked out, and it does not attack back', () => {
+    const state = startBattle(creature('sharky', 5, 5), creature('dragon', 5, 5));
+    const { state: after, events } = takeTurn(state, 'water-blast', rolls(HIT));
+    // 60% of 5 = 3, super effective x2 = 6, more than Dragon's 5 health.
+    expect(events).toEqual([
+      { kind: 'attack', side: 'player', moveId: 'water-blast', hit: true, damage: 6, effectivenessPercent: 200 },
+      { kind: 'knockout', side: 'wild' },
+    ]);
+    expect(after.wild.health).toBe(0);
+    expect(after.outcome).toBe('won');
+  });
+
+  it('is lost when the player creature is knocked out', () => {
+    const state = startBattle(creature('dragon', 5, 5, 1), creature('sharky', 5, 5));
+    // Player misses; wild uses Sudz (last move) and hits.
+    const { state: after, events } = takeTurn(state, 'flare-gun', rolls(MISS, 0.99, HIT));
+    expect(events.at(-1)).toEqual({ kind: 'knockout', side: 'player' });
+    expect(after.player.health).toBe(0);
+    expect(after.outcome).toBe('lost');
+  });
+
+  it("refuses moves once the battle is over", () => {
+    const over: BattleState = { ...startBattle(creature('dragon', 5, 5), creature('rhino', 5, 5)), outcome: 'won' };
+    expect(() => takeTurn(over, 'flare-gun')).toThrow();
+  });
+});
+
+describe('flee', () => {
+  it('ends the battle without changing health', () => {
+    const state = startBattle(creature('dragon', 5, 5, 3), creature('rhino', 5, 5));
+    const { state: after, events } = flee(state);
+    expect(after.outcome).toBe('fled');
+    expect(after.player.health).toBe(3);
+    expect(events).toEqual([{ kind: 'fled' }]);
+  });
+});
+
+describe('chooseWildMove', () => {
+  it('can pick each of the creature’s moves', () => {
+    const rhino = creature('rhino', 5, 5);
+    expect(chooseWildMove(rhino, () => 0)).toBe('earthquake');
+    expect(chooseWildMove(rhino, () => 0.3)).toBe('mud-blitz');
+    expect(chooseWildMove(rhino, () => 0.6)).toBe('ground-pound');
+    expect(chooseWildMove(rhino, () => 0.9999)).toBe('takedown');
+  });
+});
+
+describe('describeEvent', () => {
+  const state = startBattle(creature('sharky', 5, 5), creature('rhino', 5, 5));
+
+  it('describes a normal hit', () => {
+    expect(
+      describeEvent({ kind: 'attack', side: 'wild', moveId: 'takedown', hit: true, damage: 1, effectivenessPercent: 100 }, state),
+    ).toEqual(['Wild Rhino used Takedown!', 'Sharky took 1 damage.']);
+  });
+
+  it('mentions super and weak effectiveness', () => {
+    expect(
+      describeEvent({ kind: 'attack', side: 'wild', moveId: 'mud-blitz', hit: true, damage: 6, effectivenessPercent: 200 }, state),
+    ).toContain("It's super effective!");
+    expect(
+      describeEvent({ kind: 'attack', side: 'player', moveId: 'sudz', hit: true, damage: 1, effectivenessPercent: 50 }, state),
+    ).toContain("It's not very effective...");
+  });
+
+  it('describes a miss', () => {
+    expect(
+      describeEvent({ kind: 'attack', side: 'player', moveId: 'tsunami', hit: false, damage: 0, effectivenessPercent: 50 }, state),
+    ).toEqual(['Sharky used Tsunami!', 'It missed!']);
+  });
+
+  it('describes knockouts and fleeing', () => {
+    expect(describeEvent({ kind: 'knockout', side: 'wild' }, state)).toEqual(['Wild Rhino was knocked out!']);
+    expect(describeEvent({ kind: 'fled' }, state)).toEqual(['You got away safely.']);
+  });
+});

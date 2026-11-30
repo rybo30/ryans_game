@@ -29,7 +29,7 @@ export const NPCS: readonly NpcDefinition[] = [
     starterOffer: {
       lines: [
         'Say... can I ask you a favour?',
-        'Last week I found three eggs in the empty lot behind the shop. Big ones. Warm.',
+        'Last week I found three eggs in the empty lot next to the shop. Big ones. Warm.',
         "They hatched the next morning. I've been feeding them out of the shop's stock, and I can't keep that up.",
         'Would you take one of them off my hands?',
       ],
@@ -37,7 +37,12 @@ export const NPCS: readonly NpcDefinition[] = [
         "{creature}, then. Good choice. It's already taken a liking to you.",
         "Funny thing. Nobody ever used that lot for anything. Now it's hatching things.",
         'Take good care of it. And stop by again sometime.',
+        "Oh, and watch yourself near that lot. I've seen more of them poking around.",
       ],
     },
+    healLines: [
+      'Your {creature} looks rough. Hold still, I keep a few things behind the counter for this.',
+      'There. Good as new. Try not to make a habit of it.',
+    ],
   },
 ];

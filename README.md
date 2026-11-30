@@ -28,7 +28,7 @@ Then open http://localhost:5173 in your browser. The page reloads automatically 
 
 **Editing NPCs:** NPCs, including what they say, are defined in `src/npc/npcs.ts`.
 
-**Editing creatures:** creatures are defined in `src/creatures/creatures.ts` and their moves in `src/creatures/moves.ts`. Run `npm test` afterwards; it catches typos such as a move id that doesn't exist.
+**Editing creatures:** creatures are defined in `src/creatures/creatures.ts` and their moves in `src/creatures/moves.ts`. Run `npm test` afterwards; it catches typos such as a move id that doesn't exist. Where wild creatures appear, and how strong they are, is set in `src/world/wildCreatures.ts`.
 
 **Debugging:** in development, the Phaser game is available as `game` in the browser console.
 
@@ -52,6 +52,7 @@ src/scenes/            Game scenes (Boot -> World, with a UI overlay)
 src/entities/          Phaser sprites: the player and NPCs
 src/npc/               NPC definitions, state, and dialogue rules (no Phaser)
 src/creatures/         Creatures, moves, type matchups, damage rules (no Phaser)
+src/battle/            Battle rules: turns, wild moves, battle text (no Phaser)
 src/dialogue/          Conversation flow (no Phaser)
 src/player/            Player state such as the creature party (no Phaser)
 src/input/             Input handling (no Phaser)
