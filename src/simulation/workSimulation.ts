@@ -16,6 +16,8 @@ import type { PersonState } from './people';
 export const WORK_RULES = {
   /** What a day of living costs: food and a roof. */
   livingCost: 6,
+  /** Of that, what goes on food, bought at the town's shops. The rest is the roof. */
+  foodCost: 4,
   /** Living rough is cheaper. */
   homelessLivingCost: 2,
   /** The lowest daily wage anyone may pay. Barely more than living costs. */
@@ -54,11 +56,20 @@ export function livingCost(person: PersonState): number {
   return person.homeless ? WORK_RULES.homelessLivingCost : WORK_RULES.livingCost;
 }
 
-/** The person pays for today's living, as far as their money goes. `short` is what they couldn't pay. */
-export function payLivingCosts(person: PersonState): { person: PersonState; short: number } {
+/** What a day's food costs this person. Living rough, everything they spend goes on food. */
+export function foodCost(person: PersonState): number {
+  return person.homeless ? WORK_RULES.homelessLivingCost : WORK_RULES.foodCost;
+}
+
+/**
+ * The person pays for today's living, as far as their money goes: food
+ * first, then the roof. `food` is what they spent on food (which goes to
+ * the town's shops); `short` is what they couldn't pay.
+ */
+export function payLivingCosts(person: PersonState): { person: PersonState; food: number; short: number } {
   const cost = livingCost(person);
   const paid = Math.min(cost, Math.max(0, person.bank));
-  return { person: { ...person, bank: person.bank - paid }, short: cost - paid };
+  return { person: { ...person, bank: person.bank - paid }, food: Math.min(paid, foodCost(person)), short: cost - paid };
 }
 
 // --- how the business is doing ---

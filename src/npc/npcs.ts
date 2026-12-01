@@ -32,6 +32,11 @@ export const NPCS: readonly NpcDefinition[] = [
         "I sold the shop to Councillor Voss. The flat upstairs went with it, so I sleep in the doorway these days. Same doorway, different landlord.",
         "He's got the place open again. Never once set foot behind the counter, mind. Somebody else does the work. He does the owning.",
       ],
+      homelessAfterClosing: [
+        "Don't look at me like that. I know how it looks.",
+        'The shop went under. Shut for good. The debts ate everything, the flat upstairs included.',
+        "Years behind that counter, and now I sleep in its doorway. If anyone ever opens it up again, I hope they have better luck than I did.",
+      ],
     },
     starterOffer: {
       lines: [
@@ -47,6 +52,7 @@ export const NPCS: readonly NpcDefinition[] = [
         "Oh, and watch yourself near that lot. I've seen more of them poking around.",
       ],
     },
+    shopId: 'marta-shop',
     newsLines: {
       restock: 'Had a delivery this morning. Shelves are full again, for now.',
       'lower-price': "I've cut my prices. Anything to get people through the door.",
@@ -64,6 +70,7 @@ export const NPCS: readonly NpcDefinition[] = [
       'police-betrayed': 'I paid Officer Pike to keep them away, and the Tin Street Crew walked right in anyway. Paid twice. I know who the officer works for now.',
       'buyout-refused':
         'Councillor Voss came round right after, all sympathy, offering to take the shop off my hands. Cheap. I told him no. Funny how he always knows when to call.',
+      'shop-closed': "That's it. The shop's finished. I couldn't cover the debts any longer.",
       'gang-arrested': "Officer Pike actually arrested one of them after the last time. I'll believe the law's on my side when I see it twice.",
       'police-found-nothing':
         "They robbed me blind and Officer Pike says there's nothing to go on. Nothing to go on! Everyone on this street knows who did it.",

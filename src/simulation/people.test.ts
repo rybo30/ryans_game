@@ -10,6 +10,7 @@ describe('people', () => {
       bank: 50,
       homeless: false,
       homeId: 'tin-street/building-26-8',
+      townId: 'tin-street',
       traits: AVERAGE_TRAITS,
       notoriety: 0,
       jailedUntil: null,

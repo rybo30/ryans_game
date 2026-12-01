@@ -409,7 +409,9 @@ export class WorldScene extends Phaser.Scene {
     npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
     const news = mostNotableNews(latestDayEventsFor(this.world, npc.definition.id));
     const homeless = this.world.people[npc.definition.id]?.homeless ?? false;
-    const { lines, choices, heals } = conversationFor(npc.definition, npc.npcState, this.playerState, news, { homeless });
+    const shopId = npc.definition.shopId;
+    const shopClosed = shopId !== undefined && !this.world.markets[shopId];
+    const { lines, choices, heals } = conversationFor(npc.definition, npc.npcState, this.playerState, news, { homeless, shopClosed });
     const { id, name, occupation } = npc.definition;
     // Hand-written NPCs have their own job title; townsfolk are described by what they do today.
     const subtitle = !NPCS.some((def) => def.id === id)

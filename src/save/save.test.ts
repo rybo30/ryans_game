@@ -47,6 +47,8 @@ function withGangNews(world: WorldState): WorldState {
       jailed: false,
     },
     { type: 'released', day, marketId: null, ownerId: recruits[2], days: 10 },
+    { type: 'shop-closed', day, marketId: 'gone-shop', ownerId: recruits[0], debt: 200 },
+    { type: 'shop-opened', day, marketId: shop.id, ownerId: shop.ownerId, cost: 300, formerRole: 'worker' },
   ];
   return { ...world, people, gangs: { ...world.gangs, [gang.id]: gang }, events: [...world.events, ...events] };
 }
@@ -179,6 +181,12 @@ describe('parseSave', () => {
     ['a jail term that is not a day', (s) => (s.world.people.marta.jailedUntil = 'soon')],
     ['an investigation into an unknown crime', (s) => (s.world.events[eventIndex(s, 'investigation')].crime = 'jaywalking')],
     ['a release with no length of stay', (s) => delete s.world.events[eventIndex(s, 'released')].days],
+    ['a person with no town', (s) => delete s.world.people.marta.townId],
+    ['a person from a town that does not exist', (s) => (s.world.people.marta.townId = 'atlantis')],
+    ['a shop with no regulars count', (s) => delete s.world.markets['marta-shop'].regulars],
+    ['negative spending money', (s) => (s.world.spending['tin-street'] = -5)],
+    ['spending money for a town that does not exist', (s) => (s.world.spending.atlantis = 5)],
+    ['a new shop opened by an unknown kind of person', (s) => (s.world.events[eventIndex(s, 'shop-opened')].formerRole = 'wizard')],
     ['a person with no traits', (s) => delete s.world.people.marta.traits],
     ['a gang house that is not on the map', (s) => (s.world.gangs['tin-street-crew'].homeId = 'nowhere')],
     ['a new gang with no members listed', (s) => delete s.world.events[eventIndex(s, 'gang-formed')].memberIds],
@@ -206,6 +214,8 @@ describe('parseSave', () => {
       'protection',
       'released',
       'shop-claimed',
+      'shop-closed',
+      'shop-opened',
     ]);
   });
 
@@ -230,6 +240,7 @@ describe('parseSave', () => {
       bank: 321,
       homeless: false,
       homeId: 'tin-street/building-26-8',
+      townId: 'tin-street',
       traits: { ambition: 0.4, ruthlessness: 0.1, nerve: 0.5 },
       notoriety: 0,
       jailedUntil: null,
@@ -320,6 +331,29 @@ describe('parseSave', () => {
     expect(gangs['ash-lane-mob'].homeId).toBeNull();
   });
 
+  it('upgrades a v11 save: everyone belongs to a town, shops have no regulars yet, and each town has a day of food money', () => {
+    const v12 = validSave().world;
+    const v11People: Record<string, unknown> = {};
+    for (const [id, person] of Object.entries(v12.people)) {
+      const { townId: _t, ...rest } = person;
+      v11People[id] = rest;
+    }
+    const v11Markets: Record<string, unknown> = {};
+    for (const [id, market] of Object.entries(v12.markets)) {
+      const { regulars: _r, ...rest } = market;
+      v11Markets[id] = rest;
+    }
+    const { spending: _s, ...v11World } = v12;
+    const result = parseSave({ ...validSave(), version: 11, world: { ...v11World, people: v11People, markets: v11Markets } });
+    if (!result.ok) throw new Error(result.error);
+    const { people, markets, spending } = result.save.world;
+    expect(people.marta.townId).toBe('tin-street');
+    expect(people['councillor-voss'].townId).toBe('crestview');
+    for (const market of Object.values(markets)) expect(market.regulars).toBe(0);
+    expect(spending['tin-street']).toBeGreaterThanOrEqual(0);
+    expect(spending.crestview).toBeGreaterThan(0);
+  });
+
   it('upgrades a v10 save: gang members are known for it, nobody is in the cells, and Officer Hale arrives', () => {
     const v11 = validSave().world;
     const v10People: Record<string, unknown> = {};
@@ -347,7 +381,7 @@ describe('parseSave', () => {
     expect(people['dace-mercer'].homeId).toBe('tin-street/building-6-8');
     expect(markets['marta-shop'].buildingId).toBe('tin-street/building-26-8');
     const crestviewShops = Object.values(markets).filter((m) => m.buildingId.startsWith('crestview/'));
-    expect(crestviewShops).toHaveLength(6);
+    expect(crestviewShops).toHaveLength(5); // One storefront starts empty.
     expect(crestviewShops.filter((m) => m.ownerId === 'councillor-voss')).toHaveLength(2);
   });
 

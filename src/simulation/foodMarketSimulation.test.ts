@@ -27,7 +27,7 @@ function market(overrides: Partial<FoodMarketState> = {}): FoodMarketState {
 }
 
 function sales(overrides: Partial<DaySales> = {}): DaySales {
-  return { customers: 10, sold: 10, turnedAway: 0, takings: 80, ...overrides };
+  return { customers: 10, sold: 10, turnedAway: 0, takings: 80, localSpending: 0, ...overrides };
 }
 
 describe("Marta's market", () => {
@@ -72,17 +72,26 @@ describe('expectedCustomers', () => {
 });
 
 describe('tradeOneDay', () => {
-  it('sells to customers, takes the money, and pays rent', () => {
-    // random() = 0.5 is an average day: exactly the expected customers.
-    const result = tradeOneDay(market({ cash: 40, stock: 20, price: 8 }), () => 0.5);
-    expect(result.sales).toEqual({ customers: 10, sold: 10, turnedAway: 0, takings: 80 });
-    expect(result.market).toMatchObject({ stock: 10, cash: 40 + 80 - 16 });
+  it('sells to passing trade and townsfolk, takes the money, and pays rent', () => {
+    // random() = 0.5 is an average day: exactly the expected passing trade (6). Townsfolk bring 35 coins: 4 items at 8.
+    const result = tradeOneDay(market({ cash: 40, stock: 20, price: 8 }), () => 0.5, 35);
+    expect(result.sales).toEqual({ customers: 10, sold: 10, turnedAway: 0, takings: 80, localSpending: 32 });
+    expect(result.market).toMatchObject({ stock: 10, cash: 40 + 80 - 16, regulars: 4 });
   });
 
-  it('turns customers away once the shelves are empty', () => {
-    const result = tradeOneDay(market({ cash: 0, stock: 4 }), () => 0.5);
-    expect(result.sales).toMatchObject({ sold: 4, turnedAway: 6, takings: 32 });
+  it('with no townsfolk spending, only passing trade comes in', () => {
+    const result = tradeOneDay(market({ cash: 40, stock: 20, price: 8 }), () => 0.5);
+    expect(result.sales).toEqual({ customers: 6, sold: 6, turnedAway: 0, takings: 48, localSpending: 0 });
+  });
+
+  it('turns customers away once the shelves are empty, serving townsfolk first', () => {
+    const result = tradeOneDay(market({ cash: 0, stock: 4 }), () => 0.5, 24);
+    expect(result.sales).toMatchObject({ sold: 4, turnedAway: 5, takings: 32, localSpending: 24 });
     expect(result.market.stock).toBe(0);
+  });
+
+  it('expects about as many townsfolk as came yesterday, on top of passing trade', () => {
+    expect(expectedCustomers(market({ regulars: 4 }))).toBe(expectedCustomers(market()) + 4);
   });
 
   it('still charges rent on a day with no sales, which can mean debt', () => {
@@ -205,7 +214,7 @@ describe('fixed rent', () => {
 describe('a wrecked building', () => {
   it('sells nothing but still owes rent', () => {
     const result = tradeOneDay(market({ wrecked: true, stock: 10, cash: 50 }), () => 0.5);
-    expect(result.sales).toEqual({ customers: 0, sold: 0, turnedAway: 0, takings: 0 });
+    expect(result.sales).toEqual({ customers: 0, sold: 0, turnedAway: 0, takings: 0, localSpending: 0 });
     expect(result.market).toMatchObject({ stock: 10, cash: 34 });
   });
 

@@ -28,6 +28,8 @@ export interface TownProfile {
   basePrice: readonly [number, number];
   /** The chance, in percent, that a shop starts with a worker. */
   startsWithWorkerPercent: number;
+  /** Storefronts left empty at the start (the last ones along the street), waiting for someone to open a business. */
+  emptyStorefronts: number;
 }
 
 /** The generated towns and how well off each one is. */
@@ -39,6 +41,7 @@ export const TOWN_PROFILES: Readonly<Record<string, TownProfile>> = {
     ownerSavings: [300, 1200],
     basePrice: [10, 14],
     startsWithWorkerPercent: 70,
+    emptyStorefronts: 1,
   },
 };
 
@@ -108,9 +111,9 @@ export function populateTowns(seed: number, existing: Readonly<Record<string, Pe
       for (let i = 0; i < count; i++) residents.push(newPerson('unemployed', between(profile.savings), home.id));
     }
 
-    buildings
-      .filter((b) => b.kind === 'storefront')
-      .sort(byDoor)
+    const storefronts = buildings.filter((b) => b.kind === 'storefront').sort(byDoor);
+    storefronts
+      .slice(0, storefronts.length - profile.emptyStorefronts)
       .forEach((shop, i) => {
         const owner = voss && VOSS_SHOPS.includes(shop.id) ? voss : newPerson('shop-owner', between(profile.ownerSavings), shop.id);
         let market = createFoodMarket(`${townId}-shop-${i + 1}`, owner, between(profile.basePrice), shop.id);

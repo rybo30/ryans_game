@@ -4,7 +4,7 @@ import { parseAsciiMap, SOLID_TILES, TILE } from '../world/tiles';
 import { buildingById, PLAYER_SPAWN, WORLD_MAP } from '../world/worldMap';
 import { WILD_SPAWNS } from '../world/wildCreatures';
 import { NPCS } from './npcs';
-import { appearanceFor, dayBuildingOf, occupationFor, townsfolkFor } from './townsfolk';
+import { appearanceFor, dayBuildingOf, haunt, occupationFor, townsfolkFor } from './townsfolk';
 
 describe('townsfolk', () => {
   const world = createWorldState(3);
@@ -13,12 +13,11 @@ describe('townsfolk', () => {
   const taken = [PLAYER_SPAWN, ...NPCS.map((n) => n.home), ...WILD_SPAWNS.map((s) => s.tile)];
   const folk = townsfolkFor(world, grid, authored, taken);
 
-  it('shows everyone the simulation tracks who has somewhere to be, apart from hand-written NPCs', () => {
+  it('shows everyone the simulation tracks, apart from hand-written NPCs, even the homeless', () => {
     const shown = new Set(folk.map((f) => f.id));
-    for (const [id, person] of Object.entries(world.people)) {
-      if (authored.has(id)) expect(shown.has(id)).toBe(false);
-      else if (person.homeId) expect(shown.has(id)).toBe(true);
-    }
+    for (const id of Object.keys(world.people)) expect(shown.has(id)).toBe(!authored.has(id));
+    const homeless = { ...world, people: { ...world.people, 'abel-coyle': { ...world.people['abel-coyle'], homeId: null, homeless: true } } };
+    expect(townsfolkFor(homeless, grid, authored, taken).some((f) => f.id === 'abel-coyle')).toBe(true);
   });
 
   it('dresses gang members in black, police in navy, and politicians in a grey suit', () => {
@@ -46,7 +45,7 @@ describe('townsfolk', () => {
 
   it('puts shop owners and workers by their shop, and everyone else by their home', () => {
     for (const f of folk) {
-      const door = buildingById(dayBuildingOf(f.id, world)!).door;
+      const door = buildingById(dayBuildingOf(f.id, world) ?? haunt(f.id, world.people[f.id].townId)!).door;
       expect(Math.abs(f.home.x - door.x) + Math.abs(f.home.y - door.y)).toBeLessThanOrEqual(8);
     }
     const shop = Object.values(world.markets).find((m) => m.workers.length > 0)!;

@@ -22,8 +22,8 @@ export const FOOD_MARKET_RULES = {
   /** The owner never prices below this or above `maxPricePercent`. */
   minPricePercent: 50,
   maxPricePercent: 200,
-  /** Customers on an average day at the base price. */
-  baseCustomers: 10,
+  /** Passing trade: customers from outside town on an average day at the base price. Townsfolk come on top of these. */
+  baseCustomers: 6,
   /** Each day's footfall is the expected number times a random factor in this range. */
   moodMin: 0.6,
   moodMax: 1.4,
@@ -64,6 +64,8 @@ export interface FoodMarketState {
   workers: Worker[];
   /** The business's profit on each of the last few days, oldest first (see WORK_RULES). */
   profitHistory: number[];
+  /** Townsfolk who came in to buy yesterday, as a guide to how many will come today. */
+  regulars: number;
 }
 
 export function createFoodMarket(id: string, ownerId: string, basePrice: number, buildingId: string): FoodMarketState {
@@ -79,6 +81,7 @@ export function createFoodMarket(id: string, ownerId: string, basePrice: number,
     wrecked: false,
     workers: [],
     profitHistory: [],
+    regulars: 0,
   };
 }
 
@@ -131,13 +134,26 @@ export function workingReserve(market: FoodMarketState): number {
 }
 
 /**
- * How many customers come in on an average day at the market's current
- * price. Higher prices drive people away quickly: double the price, a
- * quarter of the customers. Each worker brings in a few more.
+ * How appealing the shop is to customers, compared with one at its base
+ * price and no staff (1). Higher prices drive people away quickly (double
+ * the price, a quarter of the appeal); each worker adds a little.
+ */
+export function appeal(market: FoodMarketState, price = market.price): number {
+  const staffing = 1 + (market.workers.length * FOOD_MARKET_RULES.extraCustomersPerWorkerPercent) / 100;
+  return staffing * (market.basePrice / price) ** 2;
+}
+
+/** Passing trade on an average day at the market's current price. */
+export function passingTrade(market: FoodMarketState, price = market.price): number {
+  return FOOD_MARKET_RULES.baseCustomers * appeal(market, price);
+}
+
+/**
+ * How many customers the owner expects on an average day: passing trade,
+ * plus about as many townsfolk as came yesterday.
  */
 export function expectedCustomers(market: FoodMarketState, price = market.price): number {
-  const staffing = 1 + (market.workers.length * FOOD_MARKET_RULES.extraCustomersPerWorkerPercent) / 100;
-  return FOOD_MARKET_RULES.baseCustomers * staffing * (market.basePrice / price) ** 2;
+  return passingTrade(market, price) + market.regulars;
 }
 
 // --- one day of trading ---
@@ -149,27 +165,45 @@ export interface DaySales {
   turnedAway: number;
   /** Coins taken from sales, before rent. */
   takings: number;
+  /** Of the takings, what townsfolk spent (the rest came from passing trade). */
+  localSpending: number;
 }
 
 /**
- * One day of trading: customers buy what they can, then rent is paid from
- * the till. A wrecked market sells nothing but still owes rent.
+ * One day of trading: townsfolk with `localBudget` coins to spend here come
+ * in first (one item each, as far as the money goes), then passing trade;
+ * everyone buys what's on the shelves, then rent is paid from the till. A
+ * wrecked market sells nothing (and townsfolk spend nothing) but still
+ * owes rent.
  */
-export function tradeOneDay(market: FoodMarketState, random: () => number): { market: FoodMarketState; sales: DaySales } {
+export function tradeOneDay(
+  market: FoodMarketState,
+  random: () => number,
+  localBudget = 0,
+): { market: FoodMarketState; sales: DaySales } {
   if (market.wrecked) {
     return {
-      market: { ...market, cash: market.cash - dailyRent(market) },
-      sales: { customers: 0, sold: 0, turnedAway: 0, takings: 0 },
+      market: { ...market, cash: market.cash - dailyRent(market), regulars: 0 },
+      sales: { customers: 0, sold: 0, turnedAway: 0, takings: 0, localSpending: 0 },
     };
   }
   const { moodMin, moodMax } = FOOD_MARKET_RULES;
   const mood = moodMin + random() * (moodMax - moodMin);
-  const customers = Math.round(expectedCustomers(market) * mood);
-  const sold = Math.min(customers, market.stock);
+  const locals = Math.floor(Math.max(0, localBudget) / market.price);
+  const passing = Math.round(passingTrade(market) * mood);
+  const localSold = Math.min(locals, market.stock);
+  const passingSold = Math.min(passing, market.stock - localSold);
+  const sold = localSold + passingSold;
   const takings = sold * market.price;
   return {
-    market: { ...market, stock: market.stock - sold, cash: market.cash + takings - dailyRent(market) },
-    sales: { customers, sold, turnedAway: customers - sold, takings },
+    market: { ...market, stock: market.stock - sold, cash: market.cash + takings - dailyRent(market), regulars: locals },
+    sales: {
+      customers: locals + passing,
+      sold,
+      turnedAway: locals + passing - sold,
+      takings,
+      localSpending: localSold * market.price,
+    },
   };
 }
 

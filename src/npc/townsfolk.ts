@@ -13,7 +13,7 @@ import type { PersonState, Role } from '../simulation/people';
 import type { WorldState } from '../simulation/world';
 import type { CharacterAppearance } from '../world/appearance';
 import { SOLID_TILES, TILE, type TileId } from '../world/tiles';
-import { buildingById } from '../world/worldMap';
+import { buildingById, WORLD_BUILDINGS } from '../world/worldMap';
 import type { NewsKind, NpcDefinition } from './npc';
 
 const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac, 0xa0662f];
@@ -105,6 +105,8 @@ const SHOP_OWNER_NEWS: Partial<Record<NewsKind, string>> = {
   'in-debt': "I'm behind on the rent this week. Keep that to yourself.",
   'gang-arrested': 'The police took one of them away after what they did to my shop. About time.',
   'police-found-nothing': "The police looked into it and found nothing. Funny, that. Everybody knows who did it.",
+  'shop-opened': "It's mine now. Every coin I had went into this place. It has to work.",
+  'shop-closed': "The shop's gone under. Everything I had, gone with it.",
   'new-gang': "There's a new crowd hanging round outside my shop. They've got that look. I know what comes next.",
   'hired-worker': "I've taken someone on. Business is good enough for that, for now.",
   'let-worker-go': 'I had to let my worker go. The money just stopped coming in.',
@@ -153,9 +155,18 @@ export function dayBuildingOf(id: string, world: WorldState): string | null {
 }
 
 /**
+ * Where someone with no home and no job hangs about: one of their town's
+ * buildings, always the same one for the same person.
+ */
+export function haunt(id: string, townId: string): string | null {
+  const buildings = WORLD_BUILDINGS.filter((b) => b.townId === townId);
+  return buildings.length > 0 ? pick(buildings, id, 'haunt').id : null;
+}
+
+/**
  * An NPC for everyone in the world without a hand-written one, standing
- * near the building they spend their day at. People with nowhere to be
- * (homeless, with no job) aren't shown yet. `taken` holds tiles already in
+ * near the building they spend their day at (or, for someone with nowhere
+ * to be, somewhere in their town). `taken` holds tiles already in
  * use (the player's start, hand-written NPCs, wild creatures); it isn't
  * changed.
  */
@@ -169,7 +180,7 @@ export function townsfolkFor(
   const result: NpcDefinition[] = [];
   for (const id of Object.keys(world.people).sort()) {
     if (authoredIds.has(id)) continue;
-    const buildingId = dayBuildingOf(id, world);
+    const buildingId = dayBuildingOf(id, world) ?? haunt(id, world.people[id].townId);
     if (!buildingId) continue;
     const spot = spotsNear(buildingById(buildingId).door, grid).find((s) => !used.has(`${s.x},${s.y}`));
     if (!spot) continue;

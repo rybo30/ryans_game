@@ -9,9 +9,12 @@ describe('populating the towns', () => {
   const crestview = WORLD_BUILDINGS.filter((b) => b.townId === 'crestview');
   const profile = TOWN_PROFILES.crestview;
 
-  it('gives every storefront in every town exactly one shop', () => {
-    const storefronts = WORLD_BUILDINGS.filter((b) => b.kind === 'storefront').map((b) => b.id).sort();
-    expect(Object.values(world.markets).map((m) => m.buildingId).sort()).toEqual(storefronts);
+  it('gives every storefront at most one shop, leaving some empty for someone to open', () => {
+    const used = Object.values(world.markets).map((m) => m.buildingId);
+    expect(new Set(used).size).toBe(used.length);
+    const empty = crestview.filter((b) => b.kind === 'storefront' && !used.includes(b.id));
+    expect(empty).toHaveLength(profile.emptyStorefronts);
+    for (const b of WORLD_BUILDINGS.filter((b) => b.kind === 'storefront' && b.townId === 'tin-street')) expect(used).toContain(b.id);
   });
 
   it('Councillor Voss owns the two High Street shops by the avenue, and lives in Crestview', () => {

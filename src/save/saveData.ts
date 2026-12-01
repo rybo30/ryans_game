@@ -5,7 +5,7 @@ import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
 import { DIRECTIONS, type Direction } from '../world/direction';
 import { createFoodMarket, createMartasMarket, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
 import { populateTowns } from '../simulation/population';
-import { buildingById } from '../world/worldMap';
+import { buildingById, TOWNS } from '../world/worldMap';
 import {
   createTinStreetCrew,
   GANG_RULES,
@@ -31,6 +31,7 @@ import {
   TIN_STREET_CREW_MEMBERS,
   type PersonState,
   type Role,
+  townOfBuilding,
   type Traits,
 } from '../simulation/people';
 import { SeededRandom } from '../simulation/random';
@@ -48,7 +49,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 11;
+export const SAVE_VERSION = 12;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -68,7 +69,7 @@ export interface SaveData {
   playerState: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
-  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v11. */
+  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v12. */
   world: WorldState;
 }
 
@@ -261,6 +262,30 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     }
     return { ...old, version: 11, world: { ...world, people, officers } };
   },
+  // v12 made money go round: everyone belongs to a town (their home's, or
+  // Tin Street's for anyone without one), shops remember their regulars, and
+  // each town's food money waits to be spent at its shops. Old saves start
+  // with a day's food money from everyone.
+  11: (old) => {
+    const world = asObject(old.world, 'world');
+    const people: Record<string, Record<string, unknown>> = {};
+    for (const [id, raw] of Object.entries(asObject(world.people, 'world.people'))) {
+      const person = asObject(raw, `world.people.${id}`);
+      const townId = typeof person.homeId === 'string' ? townOfBuilding(person.homeId) : 'tin-street';
+      people[id] = { townId, ...person };
+    }
+    const markets: Record<string, unknown> = {};
+    for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
+      markets[id] = { regulars: 0, ...asObject(raw, `world.markets.${id}`) };
+    }
+    const spending: Record<string, number> = {};
+    for (const person of Object.values(people)) {
+      const town = person.townId as string;
+      const food = person.homeless ? WORK_RULES.homelessLivingCost : WORK_RULES.foodCost;
+      spending[town] = (spending[town] ?? 0) + Math.min(food, Math.max(0, Number(person.bank) || 0));
+    }
+    return { ...old, version: 12, world: { spending, ...world, people, markets } };
+  },
 };
 
 /** Random traits that always come out the same for the same id. */
@@ -351,6 +376,7 @@ function asWorldState(value: unknown): WorldState {
       bank: asWholeNumber(person.bank, `world.people.${id}.bank`, 0),
       homeless: asBoolean(person.homeless, `world.people.${id}.homeless`),
       homeId: person.homeId === null ? null : asBuildingId(person.homeId, `world.people.${id}.homeId`),
+      townId: asTown(person.townId, `world.people.${id}.townId`),
       traits: asTraits(person.traits, `world.people.${id}.traits`),
       notoriety: asWholeNumber(person.notoriety, `world.people.${id}.notoriety`, 0),
       jailedUntil: person.jailedUntil === null ? null : asWholeNumber(person.jailedUntil, `world.people.${id}.jailedUntil`, 1),
@@ -379,6 +405,7 @@ function asWorldState(value: unknown): WorldState {
       profitHistory: asArray(market.profitHistory, `${what}.profitHistory`).map((p, i) =>
         asInteger(p, `${what}.profitHistory[${i}]`),
       ),
+      regulars: asWholeNumber(market.regulars, `${what}.regulars`, 0),
     };
     if (Object.values(markets).some((m) => m.id !== id && m.buildingId === markets[id].buildingId)) {
       throw new Error(`${what} shares its building with another market`);
@@ -461,11 +488,17 @@ function asWorldState(value: unknown): WorldState {
   for (const id of Object.keys(officers)) mustBePerson(id, `world.officers.${id}`);
   for (const id of Object.keys(politicians)) mustBePerson(id, `world.politicians.${id}`);
 
+  const spending: Record<string, number> = {};
+  for (const [town, amount] of Object.entries(asObject(world.spending, 'world.spending'))) {
+    spending[asTown(town, 'a town in world.spending')] = asWholeNumber(amount, `world.spending.${town}`, 0);
+  }
+
   return {
     day: asWholeNumber(world.day, 'world.day', 1),
     msIntoDay,
     rngSeed,
     people,
+    spending,
     markets,
     gangs,
     officers,
@@ -597,6 +630,17 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       jailed: asBoolean(e.jailed, `${what}.jailed`),
     };
   }
+  if (e.type === 'shop-closed') {
+    return { type: 'shop-closed', ...base, debt: asWholeNumber(e.debt, `${what}.debt`, 0) };
+  }
+  if (e.type === 'shop-opened') {
+    return {
+      type: 'shop-opened',
+      ...base,
+      cost: asWholeNumber(e.cost, `${what}.cost`, 0),
+      formerRole: asOneOf(e.formerRole, ROLES, `${what}.formerRole`) as Role,
+    };
+  }
   if (e.type === 'shop-claimed') {
     return {
       type: 'shop-claimed',
@@ -615,6 +659,13 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     };
   }
   throw new Error(`${what}.type is not a known event type`);
+}
+
+/** A town on the map, by id. */
+function asTown(value: unknown, what: string): string {
+  const id = asString(value, what);
+  if (!TOWNS[id]) throw new Error(`${what} is not a town on the map`);
+  return id;
 }
 
 function asTraits(value: unknown, what: string): Traits {

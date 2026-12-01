@@ -92,7 +92,7 @@ export function nextStop(
 ): Stop | null {
   const person = world.people[id];
   if (!person) return null;
-  const town = (person.homeId ? buildingById(person.homeId).townId : null) ?? townAt(at);
+  const town = person.townId ?? townAt(at);
   const wander = (min: number, max: number): Stop | null => {
     const tile = town ? choose(walkableTilesIn(town, grid), random) : undefined;
     return tile ? { tile, linger: between(min, max, random), goInside: false } : null;

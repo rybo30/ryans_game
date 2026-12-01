@@ -42,6 +42,8 @@ export interface PersonState {
   homeless: boolean;
   /** The building they live in (a world building id, see worldMap.ts), or null if they have nowhere. */
   homeId: string | null;
+  /** The town they belong to: where they live, shop and look for work. Stays the same if they lose their home. */
+  townId: string;
   traits: Traits;
   /** How known they are for crime, from 0 to 100. Shop owners won't hire the notorious (see justiceSimulation.ts). */
   notoriety: number;
@@ -49,15 +51,21 @@ export interface PersonState {
   jailedUntil: number | null;
 }
 
-/** A new person. Someone with no home to go to is homeless. */
+/** A new person. Someone with no home to go to is homeless. Their town is their home's, unless given. */
 export function createPerson(
   name: string,
   role: Role,
   bank: number,
   homeId: string | null,
   traits: Traits = AVERAGE_TRAITS,
+  townId: string = homeId ? townOfBuilding(homeId) : 'tin-street',
 ): PersonState {
-  return { name, role, bank, homeless: homeId === null, homeId, traits, notoriety: 0, jailedUntil: null };
+  return { name, role, bank, homeless: homeId === null, homeId, townId, traits, notoriety: 0, jailedUntil: null };
+}
+
+/** The town a building is in, from its id (e.g. "crestview/building-5-6" is in Crestview). */
+export function townOfBuilding(buildingId: string): string {
+  return buildingId.split('/')[0];
 }
 
 const t = (ambition: number, ruthlessness: number, nerve: number): Traits => ({ ambition, ruthlessness, nerve });

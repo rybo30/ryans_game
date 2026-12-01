@@ -35,6 +35,8 @@ export interface NpcDefinition {
    * (after the first meeting), using the line for that kind of news.
    */
   newsLines?: Partial<Record<NewsKind, string>>;
+  /** The world simulation's id for the shop this NPC runs, if any (so we know if it has closed). */
+  shopId?: string;
 }
 
 /**
@@ -61,7 +63,9 @@ export type NewsKind =
   | 'cut-pay'
   | 'new-gang'
   | 'gang-arrested'
-  | 'police-found-nothing';
+  | 'police-found-nothing'
+  | 'shop-closed'
+  | 'shop-opened';
 
 /** What kind of news a world event is for the NPC it involves. */
 export function newsKindFor(event: WorldEvent | null): NewsKind | null {
@@ -86,6 +90,10 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
       return 'new-gang';
     case 'investigation':
       return event.arrestedId ? 'gang-arrested' : 'police-found-nothing';
+    case 'shop-closed':
+      return 'shop-closed';
+    case 'shop-opened':
+      return 'shop-opened';
     case 'joined-gang':
     case 'gang-formed':
     case 'released':
@@ -99,7 +107,9 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
 
 /** Bigger news first: what an NPC would bring up before anything else. */
 const NEWS_PRIORITY: readonly NewsKind[] = [
+  'shop-closed',
   'sold-shop',
+  'shop-opened',
   'wrecked',
   'police-betrayed',
   'buyout-refused',
@@ -144,6 +154,8 @@ export interface NpcDialogue {
    * the whole story however many times they talked to the NPC before.
    */
   homeless?: readonly string[];
+  /** If set, used instead of `homeless` when they lost their home because their shop closed for good. */
+  homelessAfterClosing?: readonly string[];
 }
 
 export interface StarterOffer {
@@ -165,6 +177,8 @@ export function createNpcState(): NpcState {
 /** What the world simulation says about an NPC's life right now. */
 export interface NpcCircumstances {
   homeless: boolean;
+  /** True if the shop they ran has closed for good. */
+  shopClosed?: boolean;
 }
 
 /** The lines the NPC will say in their next conversation. */
@@ -173,8 +187,9 @@ export function dialogueFor(
   state: NpcState,
   circumstances: NpcCircumstances = { homeless: false },
 ): readonly string[] {
-  const { firstMeeting, returning, homeless } = npc.dialogue;
+  const { firstMeeting, returning, homeless, homelessAfterClosing } = npc.dialogue;
   if (state.timesTalkedTo === 0) return firstMeeting;
+  if (circumstances.homeless && circumstances.shopClosed && homelessAfterClosing?.length) return homelessAfterClosing;
   if (circumstances.homeless && homeless?.length) return homeless;
   if (returning.length === 0) return firstMeeting;
   return returning[Math.min(state.timesTalkedTo - 1, returning.length - 1)];

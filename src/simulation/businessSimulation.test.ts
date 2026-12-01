@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, openingCost, openShop } from './businessSimulation';
+import { createMartasMarket, restockCost } from './foodMarketSimulation';
+import { createPerson } from './people';
+import {
+  createWorldState,
+  endDay,
+  shareSpending,
+  type ShopClosedEvent,
+  type ShopOpenedEvent,
+  type WorldEvent,
+  type WorldState,
+} from './world';
+
+const saver = (bank: number, ambition = 0.5, townId = 'crestview') =>
+  createPerson('Nell Vane', 'unemployed', bank, `${townId}/building-5-6`, { ambition, ruthlessness: 0.3, nerve: 0.5 });
+
+describe('shops failing', () => {
+  it('a shop fails once it is deep in debt and its owner has nothing left', () => {
+    const deep = { ...createMartasMarket(), cash: -16 * BUSINESS_RULES.closeAtDebtDaysOfRent - 1 };
+    expect(hasFailed(deep, 0)).toBe(true);
+    expect(hasFailed(deep, 50)).toBe(false); // The owner can still cover some of it.
+    expect(hasFailed({ ...deep, cash: -50 }, 0)).toBe(false); // Not that deep yet.
+  });
+});
+
+describe('opening a shop', () => {
+  it(`costs ${BUSINESS_RULES.openingCostDaysOfRent} days of rent, all of which goes into the first stock and the till`, () => {
+    expect(openingCost(8)).toBe(16 * BUSINESS_RULES.openingCostDaysOfRent);
+    const shop = openShop('new', 'nell', 8, 'crestview/building-52-15');
+    expect(shop.cash + restockCost(shop, shop.stock)).toBe(openingCost(8));
+    expect(shop).toMatchObject({ ownerId: 'nell', buildingId: 'crestview/building-52-15', workers: [] });
+  });
+
+  it('anyone free with the money can, but not officers, politicians, or people who already own one', () => {
+    const cost = openingCost(10);
+    expect(canOpenShop(saver(cost), cost)).toBe(true);
+    expect(canOpenShop(saver(cost - 1), cost)).toBe(false);
+    expect(canOpenShop({ ...saver(cost), role: 'gang-member' }, cost)).toBe(true);
+    expect(canOpenShop({ ...saver(cost), role: 'worker' }, cost)).toBe(true);
+    for (const role of ['shop-owner', 'officer', 'politician'] as const) expect(canOpenShop({ ...saver(cost), role }, cost)).toBe(false);
+    expect(canOpenShop({ ...saver(cost), jailedUntil: 40 }, cost)).toBe(false);
+  });
+
+  it('the ambitious, the well-off and the locals are keenest', () => {
+    const cost = openingCost(10);
+    expect(keennessToOpen(saver(cost, 0.9), cost, 'crestview')).toBeGreaterThan(keennessToOpen(saver(cost, 0.2), cost, 'crestview'));
+    expect(keennessToOpen(saver(cost * 2), cost, 'crestview')).toBeGreaterThan(keennessToOpen(saver(cost), cost, 'crestview'));
+    expect(keennessToOpen(saver(cost), cost, 'crestview')).toBeGreaterThan(keennessToOpen(saver(cost), cost, 'tin-street'));
+  });
+});
+
+describe('townsfolk as customers', () => {
+  it("shares each town's food money among its open shops, by how appealing they are", () => {
+    const world = createWorldState(1);
+    const budgets = shareSpending(world.markets, { 'tin-street': 100, crestview: 600 });
+    expect(budgets['marta-shop']).toBe(100); // Marta's is Tin Street's only shop.
+    const crestview = Object.values(world.markets).filter((m) => m.buildingId.startsWith('crestview/'));
+    const total = crestview.reduce((sum, m) => sum + budgets[m.id], 0);
+    expect(total).toBeLessThanOrEqual(600);
+    expect(total).toBeGreaterThan(600 - crestview.length);
+    const cheap = { ...crestview[0], price: crestview[0].basePrice - 2 };
+    const dear = { ...crestview[0], price: crestview[0].basePrice + 4 };
+    const compared = shareSpending({ [cheap.id]: cheap, other: { ...dear, id: 'other' } }, { crestview: 100 });
+    expect(compared[cheap.id]).toBeGreaterThan(compared.other);
+  });
+
+  it('a wrecked shop gets no customers from town', () => {
+    const world = createWorldState(1);
+    const wrecked = { ...world.markets['marta-shop'], wrecked: true };
+    expect(shareSpending({ 'marta-shop': wrecked }, { 'tin-street': 100 })['marta-shop']).toBeUndefined();
+  });
+});
+
+describe('money and shops across whole worlds', () => {
+  function run(seed: number, days: number): { states: WorldState[]; events: WorldEvent[] } {
+    let world = createWorldState(seed);
+    const states = [world];
+    const events: WorldEvent[] = [];
+    for (let i = 0; i < days; i++) {
+      const ended = endDay(world);
+      world = ended.world;
+      states.push(world);
+      events.push(...ended.events);
+    }
+    return { states, events };
+  }
+  const worlds = Array.from({ length: 12 }, (_, i) => run(i + 1, 200));
+
+  it("a town's food money never runs below nothing: shops only sell to townsfolk what they've put aside", () => {
+    for (const { states } of worlds) {
+      for (const world of states) {
+        for (const town of Object.keys(world.spending)) expect(world.spending[town]).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  it('empty storefronts get opened by people with the savings, who become shop owners and move in upstairs', () => {
+    const opened = worlds.flatMap(({ states, events }) =>
+      events.filter((e): e is ShopOpenedEvent => e.type === 'shop-opened').map((e) => ({ e, states })),
+    );
+    expect(opened.length).toBeGreaterThan(0);
+    for (const { e, states } of opened) {
+      const before = states[e.day - 1].people[e.ownerId];
+      const after = states[e.day];
+      expect(before.bank).toBeGreaterThanOrEqual(e.cost);
+      expect(after.markets[e.marketId]).toMatchObject({ ownerId: e.ownerId });
+      expect(after.people[e.ownerId]).toMatchObject({ role: 'shop-owner', homeId: after.markets[e.marketId].buildingId });
+      for (const gang of Object.values(after.gangs)) expect(gang.memberIds).not.toContain(e.ownerId);
+      for (const market of Object.values(after.markets)) expect(market.workers.map((w) => w.personId)).not.toContain(e.ownerId);
+    }
+  });
+
+  it('a shop that fails closes for good: its workers lose their jobs, and the gangs and police drop it', () => {
+    const closed = worlds.flatMap(({ states, events }) =>
+      events.filter((e): e is ShopClosedEvent => e.type === 'shop-closed').map((e) => ({ e, states })),
+    );
+    expect(closed.length).toBeGreaterThan(0);
+    for (const { e, states } of closed) {
+      const before = states[e.day - 1];
+      const after = states[e.day];
+      expect(after.markets[e.marketId]).toBeUndefined();
+      for (const worker of before.markets[e.marketId].workers) expect(after.people[worker.personId].role).not.toBe('worker');
+      for (const gang of Object.values(after.gangs)) expect(gang.rackets[e.marketId]).toBeUndefined();
+      for (const officer of Object.values(after.officers)) expect(officer.beats[e.marketId]).toBeUndefined();
+      if (before.people[e.ownerId].homeId === before.markets[e.marketId].buildingId) {
+        expect(after.people[e.ownerId]).toMatchObject({ homeless: true, homeId: null });
+      }
+    }
+  });
+
+  it('no two shops ever share a storefront', () => {
+    for (const { states } of worlds) {
+      for (const world of states) {
+        const used = Object.values(world.markets).map((m) => m.buildingId);
+        expect(new Set(used).size).toBe(used.length);
+      }
+    }
+  });
+});

@@ -1,0 +1,71 @@
+/**
+ * Businesses opening and closing: the top rung of the ladder from poverty
+ * to riches, and the fall from it.
+ *
+ * A shop that sinks deep into debt, with an owner who has nothing left to
+ * cover it, closes for good: the debt is written off, the workers lose
+ * their jobs, and the owner loses the flat upstairs. Its storefront stands
+ * empty until someone with enough savings opens a new business there.
+ * Anyone can, if they have the money: a worker, someone out of work, even a
+ * gang member going straight. The more ambitious they are, the likelier
+ * they are to try.
+ */
+
+import { createFoodMarket, dailyRent, restockCost, type FoodMarketState } from './foodMarketSimulation';
+import type { PersonState } from './people';
+
+export const BUSINESS_RULES = {
+  /** A shop closes once its debt passes this many days of rent and its owner has nothing left. */
+  closeAtDebtDaysOfRent: 10,
+  /** What it costs to open a shop, in days of its rent: the first stock and money in the till. */
+  openingCostDaysOfRent: 15,
+  /** The chance, in percent, that someone takes on an empty storefront on a given day (if anyone can afford it). */
+  openChancePercent: 10,
+  /** How much more likely someone from the same town is to take a storefront than someone from elsewhere. */
+  localPreference: 3,
+  /** Items on the shelves of a newly opened shop. */
+  openingStock: 12,
+} as const;
+
+/** The usual price of the average product for new shops in each town (an inclusive range). */
+export const NEW_SHOP_PRICES: Readonly<Record<string, readonly [number, number]>> = {
+  'tin-street': [7, 9],
+  crestview: [10, 14],
+};
+
+/** Whether a shop has failed for good: deep in debt, and an owner with nothing left to cover it. */
+export function hasFailed(market: FoodMarketState, ownerBank: number): boolean {
+  return ownerBank <= 0 && market.cash < -dailyRent(market) * BUSINESS_RULES.closeAtDebtDaysOfRent;
+}
+
+/** What it costs to open a shop at this base price. */
+export function openingCost(basePrice: number): number {
+  return createFoodMarket('', '', basePrice, '').rent * BUSINESS_RULES.openingCostDaysOfRent;
+}
+
+/** Whether someone could open a shop: free, with the money, and not tied to a shop, the police or the council. */
+export function canOpenShop(person: PersonState, cost: number): boolean {
+  const tied = person.role === 'shop-owner' || person.role === 'officer' || person.role === 'politician';
+  return !tied && person.jailedUntil === null && person.bank >= cost;
+}
+
+/**
+ * How keen someone is to open a shop in a town: ambition, and savings
+ * (well beyond the cost is more tempting, up to a point), and more so in
+ * their own town.
+ */
+export function keennessToOpen(person: PersonState, cost: number, townId: string): number {
+  const savings = Math.min(2, person.bank / cost);
+  const local = person.townId === townId ? BUSINESS_RULES.localPreference : 1;
+  return person.traits.ambition * savings * local;
+}
+
+/**
+ * A new shop in an empty storefront. The opening money goes into its first
+ * stock and its till.
+ */
+export function openShop(id: string, ownerId: string, basePrice: number, buildingId: string): FoodMarketState {
+  const market = createFoodMarket(id, ownerId, basePrice, buildingId);
+  const stock = BUSINESS_RULES.openingStock;
+  return { ...market, stock, cash: openingCost(basePrice) - restockCost(market, stock) };
+}
