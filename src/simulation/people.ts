@@ -51,14 +51,17 @@ export interface PersonState {
   jailedUntil: number | null;
 }
 
-/** A new person. Someone with no home to go to is homeless. Their town is their home's, unless given. */
+/**
+ * A new person. Someone with no home to go to is homeless. Their town is
+ * their home's, unless given (someone with no home should be given one).
+ */
 export function createPerson(
   name: string,
   role: Role,
   bank: number,
   homeId: string | null,
   traits: Traits = AVERAGE_TRAITS,
-  townId: string = homeId ? townOfBuilding(homeId) : 'tin-street',
+  townId: string = homeId ? townOfBuilding(homeId) : '',
 ): PersonState {
   return { name, role, bank, homeless: homeId === null, homeId, townId, traits, notoriety: 0, jailedUntil: null };
 }

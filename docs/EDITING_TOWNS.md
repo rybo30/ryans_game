@@ -58,7 +58,7 @@ Positions inside a town are counted from that town's top-left corner, so moving 
 
 ## Adding a town
 
-1. Copy a town file (for example `crestview.ts`) to a new file in `src/world/towns/`, and give it a new `id`, `name` and `gate` (the tile where the road leaves town: newcomers walk in there, and leavers walk out).
+1. Copy a town file (for example `crestview.ts`) to a new file in `src/world/towns/`, and give it a new `id`, `name` and `gate` (the tile where the road leaves town: newcomers walk in there, and leavers walk out). Its `profile` decides how the town starts out: how many people share a home, how much they've saved, shop prices, how many shops start with a worker, how many storefronts start empty, and how many gangs are already at work. Police officers and council seats follow from the number of buildings.
 2. Add it to `TOWNS` in `src/world/worldMap.ts`.
 3. Place it in `WORLD_LAYOUT`, and join it to another town with a road piece (see `NORTH_ROAD`), leaving a gap in each town's tree border where the road meets it.
 4. Run `npm test`: it checks the new town follows the rules and that you can walk to it.

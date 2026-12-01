@@ -1,7 +1,8 @@
 /**
  * `npm run world`: runs several worlds by themselves for years, checks their
  * health every day, and prints how they change. Settings come from the
- * environment, e.g. `WORLD_SEEDS=20 WORLD_YEARS=10 npm run world`.
+ * environment, e.g. `WORLD_SEEDS=20 WORLD_YEARS=10 npm run world`, and
+ * `WORLD_STORY=none` for worlds without the tutorial's cast.
  *
  * It runs through Vitest (see vitest.world.config.ts) so it can load the
  * game's TypeScript without extra tools.
@@ -14,9 +15,13 @@ import { runWorld, type WorldSnapshot } from '../simulation/worldRunner';
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const seeds = Number(env.WORLD_SEEDS ?? 10);
 const years = Number(env.WORLD_YEARS ?? 5);
+/** `WORLD_STORY=none` runs fully generated worlds, without the Tin Street tutorial's cast. */
+const withStory = env.WORLD_STORY !== 'none';
 
 it(`runs ${seeds} worlds for ${years} years`, () => {
-  const reports = Array.from({ length: seeds }, (_, i) => runWorld(createWorldState(i + 1), years * 365));
+  const reports = Array.from({ length: seeds }, (_, i) =>
+    runWorld(createWorldState(i + 1, withStory ? {} : { story: null }), years * 365),
+  );
   const average = (pick: (s: WorldSnapshot) => number, at: number) =>
     reports.reduce((sum, r) => sum + pick(r.snapshots[at]), 0) / reports.length;
   const columns: [string, (s: WorldSnapshot) => number, number][] = [
@@ -32,7 +37,7 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['richest 10%', (s) => s.richestTenthShare * 100, 0],
   ];
   const lines = [
-    `World report: ${seeds} worlds, ${years} years each (averages across worlds; "richest 10%" is their share of everyone's savings)`,
+    `World report: ${seeds} ${withStory ? 'worlds with the Tin Street tutorial' : 'fully generated worlds'}, ${years} years each (averages across worlds; "richest 10%" is their share of everyone's savings)`,
     '',
     ['year', ...columns.map(([name]) => name)].map((c) => c.padStart(13)).join(''),
   ];

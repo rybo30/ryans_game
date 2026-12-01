@@ -15,6 +15,17 @@ export const CRESTVIEW: Town = {
   name: 'Crestview',
   // The gap in the bottom edge, where the road south to Tin Street starts.
   gate: { x: 28, y: 31 },
+  // The richer uptown: dearer shops, people with savings, plenty of work, no gang yet.
+  profile: {
+    residentsPerHome: [1, 2],
+    savings: [150, 900],
+    ownerSavings: [300, 1200],
+    basePrice: [10, 14],
+    startsWithWorkerPercent: 70,
+    emptyStorefronts: 1,
+    startingGangs: 0,
+    membersPerStartingGang: 0,
+  },
   rows: [
     'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',
     'T.,..,..,..,..,..,..,..,..,.==..,..,..,..,..,..,..,..,...T',

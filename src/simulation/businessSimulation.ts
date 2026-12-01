@@ -13,6 +13,7 @@
 
 import { createFoodMarket, dailyRent, restockCost, type FoodMarketState } from './foodMarketSimulation';
 import type { PersonState } from './people';
+import { TOWNS } from '../world/worldMap';
 
 export const BUSINESS_RULES = {
   /** A shop closes once its debt passes this many days of rent and its owner has nothing left. */
@@ -27,11 +28,10 @@ export const BUSINESS_RULES = {
   openingStock: 12,
 } as const;
 
-/** The usual price of the average product for new shops in each town (an inclusive range). */
-export const NEW_SHOP_PRICES: Readonly<Record<string, readonly [number, number]>> = {
-  'tin-street': [7, 9],
-  crestview: [10, 14],
-};
+/** The usual price of the average product for new shops in a town (an inclusive range), from its profile. */
+export function newShopPrices(townId: string): readonly [number, number] {
+  return TOWNS[townId]?.profile.basePrice ?? [8, 8];
+}
 
 /** Whether a shop has failed for good: deep in debt, and an owner with nothing left to cover it. */
 export function hasFailed(market: FoodMarketState, ownerBank: number): boolean {

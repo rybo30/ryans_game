@@ -1,7 +1,6 @@
 import {
   appeal,
   applyMarketAction,
-  createMartasMarket,
   decideMarketAction,
   repairCost,
   restockCost,
@@ -13,7 +12,6 @@ import {
 import {
   collect,
   chooseCollectors,
-  createTinStreetCrew,
   creditCollectors,
   isCollectionDue,
   slackers,
@@ -28,8 +26,6 @@ import {
 } from './gangSimulation';
 import {
   bribeOffer,
-  createOfficerHale,
-  createOfficerPike,
   loseTrust,
   newOwnerOnBeat,
   offerProtection,
@@ -40,9 +36,8 @@ import {
   updateBeat,
   type OfficerState,
 } from './policeSimulation';
-import { createStartingPeople, knownAs, personOf, townOfBuilding, type PersonState, type Role } from './people';
+import { knownAs, personOf, townOfBuilding, type PersonState, type Role } from './people';
 import {
-  createCouncillorVoss,
   offerPrice,
   readyToOffer,
   recordOffer,
@@ -66,10 +61,12 @@ import {
   shareTakings,
   willTakeOn,
 } from './careerSimulation';
-import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, NEW_SHOP_PRICES, openingCost, openShop } from './businessSimulation';
+import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, newShopPrices, openingCost, openShop } from './businessSimulation';
 import { arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
 import { homeWithRoom, MIGRATION_RULES, rememberDeparture, type DepartedPerson } from './migrationSimulation';
-import { inventPerson, populateTowns } from './population';
+import { inventPerson } from './population';
+import { TIN_STREET_STORY } from './storySeeds';
+import { generateWorld, type StorySeed } from './worldGenerator';
 import { pickByScore, pickWeighted, SeededRandom } from './random';
 import {
   averageProfit,
@@ -412,29 +409,24 @@ export type WorldEvent =
   | ShopClaimedEvent;
 
 /**
- * A new world: Tin Street's cast and Marta's shop, plus the generated
- * people and shops of the other towns (see population.ts).
+ * A new world, generated from the seed: every town filled by the same
+ * rules (see worldGenerator.ts). By default the Tin Street story seed gives
+ * the tutorial's people their hand-written identities; pass `story: null`
+ * for a world where everyone is generated.
  */
-export function createWorldState(seed: number): WorldState {
-  const market = createMartasMarket();
-  const gang = createTinStreetCrew(market.id);
-  const officer = createOfficerPike();
-  const hale = createOfficerHale();
-  const politician = createCouncillorVoss();
-  const cast = createStartingPeople();
-  const towns = populateTowns(seed >>> 0, cast);
-  const people = { ...cast, ...towns.people };
+export function createWorldState(seed: number, options: { story?: StorySeed | null } = {}): WorldState {
+  const generated = generateWorld(seed >>> 0, options.story === undefined ? TIN_STREET_STORY : options.story);
   return {
     day: 1,
     msIntoDay: 0,
     rngSeed: seed >>> 0,
-    people,
-    spending: startingSpending(people),
+    people: generated.people,
+    spending: startingSpending(generated.people),
     departed: {},
-    markets: { [market.id]: market, ...towns.markets },
-    gangs: { [gang.id]: gang },
-    officers: { [officer.id]: officer, [hale.id]: hale },
-    politicians: { [politician.id]: politician },
+    markets: generated.markets,
+    gangs: generated.gangs,
+    officers: generated.officers,
+    politicians: generated.politicians,
     events: [],
   };
 }
@@ -781,7 +773,7 @@ function runBusinesses(
   const used = new Set(Object.values(markets).map((m) => m.buildingId));
   for (const storefront of WORLD_BUILDINGS.filter((b) => b.kind === 'storefront' && !used.has(b.id))) {
     if (roll() * 100 >= BUSINESS_RULES.openChancePercent) continue;
-    const [low, high] = NEW_SHOP_PRICES[storefront.townId] ?? [8, 8];
+    const [low, high] = newShopPrices(storefront.townId);
     const basePrice = low + Math.min(high - low, Math.floor(roll() * (high - low + 1)));
     const cost = openingCost(basePrice);
     const candidates = Object.keys(people)

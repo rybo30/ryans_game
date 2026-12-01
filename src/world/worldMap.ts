@@ -22,6 +22,28 @@ export interface Town {
   rows: readonly string[];
   /** Where the road out of town leaves it (inside the town): newcomers walk in here, and leavers walk out. */
   gate: { x: number; y: number };
+  /** How the town's people and businesses start out (see worldGenerator.ts). */
+  profile: TownProfile;
+}
+
+/** How a town's people and businesses start out. Ranges are inclusive. */
+export interface TownProfile {
+  /** People living in each ordinary home. */
+  residentsPerHome: readonly [number, number];
+  /** An ordinary resident's savings, in coins. */
+  savings: readonly [number, number];
+  /** A shop owner's savings, in coins. */
+  ownerSavings: readonly [number, number];
+  /** The usual price of a shop's average product (its rent and costs follow from it). New shops use this too. */
+  basePrice: readonly [number, number];
+  /** The chance, in percent, that a shop starts with a worker. */
+  startsWithWorkerPercent: number;
+  /** Storefronts left empty at the start (the last ones along the street), waiting for someone to open a business. */
+  emptyStorefronts: number;
+  /** Gangs already working the town at the start. */
+  startingGangs: number;
+  /** Members in each starting gang. */
+  membersPerStartingGang: number;
 }
 
 /** A block of map text placed somewhere in the world. */

@@ -179,7 +179,7 @@ describe('careers across whole worlds', () => {
       for (let day = 1; day < states.length; day++) {
         const before = states[day - 1];
         const crew = before.gangs['tin-street-crew'];
-        if (!crew) continue; // The crew may have died out.
+        if (!crew || !states[day].gangs['tin-street-crew']) continue; // The crew may have died out, or broken up today (splitting its kitty).
         const fined = new Set(
           events.filter((e) => e.type === 'investigation' && e.day === day).map((e) => (e.type === 'investigation' ? e.arrestedId : null)),
         );

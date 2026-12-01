@@ -1,0 +1,217 @@
+/**
+ * The world generator: fills every town with people, businesses, police, a
+ * council and gangs, from the town's own profile (its file in
+ * src/world/towns/) and a few rules that hold everywhere. Every town is
+ * generated the same way, so one town or a thousand work alike.
+ *
+ * A story seed (see storySeeds.ts) can give some of the people, shops and
+ * gangs the generator creates a hand-written identity: a name, traits,
+ * savings, a particular home. It never adds people or rules of its own,
+ * so the world works the same with or without it.
+ */
+
+import { WORLD_BUILDINGS, TOWNS, gateOf, type WorldBuilding } from '../world/worldMap';
+import { newGangName } from './careerSimulation';
+import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
+import { newRacket, type GangState } from './gangSimulation';
+import { JUSTICE_RULES } from './justiceSimulation';
+import type { PersonState, Role, Traits } from './people';
+import { inventPerson } from './population';
+import type { OfficerState } from './policeSimulation';
+import { POLITICS_RULES, type PoliticianState } from './politicsSimulation';
+import { SeededRandom } from './random';
+import { hire, WORK_RULES } from './workSimulation';
+
+/** Rules for every town's institutions. */
+export const GENERATION_RULES = {
+  /** One police officer for every this many buildings (rounded up, so every town has at least one). */
+  buildingsPerOfficer: 20,
+  /** One council seat for every this many buildings (rounded down, so small towns have none). */
+  buildingsPerCouncilSeat: 12,
+  /** Councillors between them own this share of a town's storefronts (rounded down): those nearest the road in. */
+  councillorShopsPercent: 34,
+} as const;
+
+/** A hand-written identity for someone the generator creates. Anything left out is generated as usual. */
+export interface StoryPerson {
+  id: string;
+  name: string;
+  traits: Traits;
+  bank?: number;
+  /** Where they live, instead of where the generator would put them. */
+  homeId?: string;
+}
+
+/**
+ * Identities for some of what the generator creates, by slot. Slots are:
+ * - `owner:<storefront id>` and `market:<storefront id>`: a shop's owner and the shop itself;
+ * - `officer:<town>:<n>` and `councillor:<town>:<n>`: the town's nth officer and councillor;
+ * - `gang:<town>:<n>` and `gang-member:<town>:<n>:<m>`: a starting gang and its mth member;
+ * - `resident:<home id>:<n>`: a home's nth ordinary resident.
+ */
+export interface StorySeed {
+  people: Readonly<Record<string, StoryPerson>>;
+  markets: Readonly<Record<string, { id: string; basePrice?: number }>>;
+  gangs: Readonly<Record<string, { id: string; name: string }>>;
+}
+
+/** Everything the generator makes. */
+export interface GeneratedWorld {
+  people: Record<string, PersonState>;
+  markets: Record<string, FoodMarketState>;
+  gangs: Record<string, GangState>;
+  officers: Record<string, OfficerState>;
+  politicians: Record<string, PoliticianState>;
+}
+
+/** A town's own random stream, so towns don't depend on each other's generation. */
+function townRandom(seed: number, townId: string): SeededRandom {
+  let h = 2166136261 ^ seed;
+  for (let i = 0; i < townId.length; i++) h = Math.imul(h ^ townId.charCodeAt(i), 16777619);
+  return new SeededRandom(h >>> 0);
+}
+
+/** Generates every town in the world from the seed, giving the story seed's slots their identities. */
+export function generateWorld(seed: number, story: StorySeed | null = null): GeneratedWorld {
+  const world: GeneratedWorld = { people: {}, markets: {}, gangs: {}, officers: {}, politicians: {} };
+  const usedNames = new Set<string>();
+  const usedIds = new Set<string>();
+  // Reserve the story's names and ids, so nobody generated takes them.
+  for (const p of Object.values(story?.people ?? {})) {
+    usedNames.add(p.name);
+    usedIds.add(p.id);
+  }
+  for (const townId of Object.keys(TOWNS).sort()) generateTown(townId, world, seed, story, usedNames, usedIds);
+  return world;
+}
+
+function generateTown(
+  townId: string,
+  world: GeneratedWorld,
+  seed: number,
+  story: StorySeed | null,
+  usedNames: Set<string>,
+  usedIds: Set<string>,
+): void {
+  const profile = TOWNS[townId].profile;
+  const random = townRandom(seed, townId);
+  const roll = () => random.next();
+  const between = ([min, max]: readonly [number, number]) => min + Math.floor(roll() * (max - min + 1));
+  const buildings = WORLD_BUILDINGS.filter((b) => b.townId === townId);
+  const byDoor = (a: WorldBuilding, b: WorldBuilding) => a.door.y - b.door.y || a.door.x - b.door.x;
+  const homes = buildings.filter((b) => b.kind === 'home').sort(byDoor);
+  const storefronts = buildings.filter((b) => b.kind === 'storefront').sort(byDoor);
+  const gate = gateOf(townId);
+  const fromGate = (b: WorldBuilding) => Math.abs(b.door.x - gate.x) + Math.abs(b.door.y - gate.y);
+  /** Homes nobody else may move into: councillors' houses and gang houses. */
+  const reserved = new Set<string>();
+
+  /** Someone in a slot: the story's identity if it has one, otherwise someone new. */
+  const person = (slot: string, role: Role, bank: number, homeId: string | null): string => {
+    const written = story?.people[slot];
+    if (written) {
+      world.people[written.id] = {
+        name: written.name,
+        role,
+        bank: written.bank ?? bank,
+        homeless: (written.homeId ?? homeId) === null,
+        homeId: written.homeId ?? homeId,
+        townId,
+        traits: written.traits,
+        notoriety: 0,
+        jailedUntil: null,
+      };
+      return written.id;
+    }
+    const { id, person: invented } = inventPerson(roll, usedNames, usedIds, role, bank, homeId, townId);
+    world.people[id] = invented;
+    return id;
+  };
+
+  // The council: the biggest houses, far from the road in, and the shops nearest it.
+  const seats = Math.floor(buildings.length / GENERATION_RULES.buildingsPerCouncilSeat);
+  const councillors: string[] = [];
+  for (let n = 0; n < seats; n++) {
+    const home = [...homes].sort((a, b) => fromGate(b) - fromGate(a)).find((h) => !reserved.has(h.id));
+    const id = person(`councillor:${townId}:${n}`, 'politician', POLITICS_RULES.startingBank, home?.id ?? null);
+    reserved.add(world.people[id].homeId ?? '');
+    world.politicians[id] = { id, offers: {} };
+    councillors.push(id);
+  }
+  const open = storefronts.slice(0, storefronts.length - profile.emptyStorefronts);
+  const councillorShops = new Map<string, string>();
+  if (councillors.length > 0) {
+    const count = Math.floor((storefronts.length * GENERATION_RULES.councillorShopsPercent) / 100);
+    [...open]
+      .sort((a, b) => fromGate(a) - fromGate(b) || byDoor(a, b))
+      .slice(0, count)
+      .forEach((shop, i) => councillorShops.set(shop.id, councillors[i % councillors.length]));
+  }
+
+  // Starting gangs, each in a house of its own.
+  const gangs: GangState[] = [];
+  for (let g = 0; g < profile.startingGangs; g++) {
+    const house = homes.find((h) => !reserved.has(h.id));
+    if (!house) break;
+    reserved.add(house.id);
+    const written = story?.gangs[`gang:${townId}:${g}`];
+    const name = written?.name ?? newGangName([...Object.values(world.gangs).map((x) => x.name)], roll);
+    const memberIds: string[] = [];
+    for (let m = 0; m < profile.membersPerStartingGang; m++) {
+      const id = person(`gang-member:${townId}:${g}:${m}`, 'gang-member', 0, house.id);
+      world.people[id] = { ...world.people[id], notoriety: JUSTICE_RULES.notorietyForJoining };
+      memberIds.push(id);
+    }
+    const gang: GangState = {
+      id: written?.id ?? name.replace(/^the\s+/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+      name,
+      bank: 0,
+      memberIds,
+      homeId: house.id,
+      lastProvided: Object.fromEntries(memberIds.map((id) => [id, 1])),
+      rackets: {},
+    };
+    gangs.push(gang);
+    world.gangs[gang.id] = gang;
+  }
+
+  // Police: living among everyone else, nearest the road in.
+  const officers = Math.ceil(buildings.length / GENERATION_RULES.buildingsPerOfficer);
+  for (let n = 0; n < officers; n++) {
+    const home = [...homes].sort((a, b) => fromGate(a) - fromGate(b)).find((h) => !reserved.has(h.id));
+    const id = person(`officer:${townId}:${n}`, 'officer', between(profile.savings), home?.id ?? null);
+    world.officers[id] = { id, beats: {} };
+  }
+
+  // Everyone else, in the ordinary homes.
+  const residents: string[] = [];
+  for (const home of homes) {
+    if (reserved.has(home.id)) continue;
+    const count = between(profile.residentsPerHome);
+    for (let n = 0; n < count; n++) residents.push(person(`resident:${home.id}:${n}`, 'unemployed', between(profile.savings), home.id));
+  }
+
+  // Shops: owned by a councillor, or by someone living above them. Some start with a worker.
+  open.forEach((storefront, i) => {
+    const ownerId = councillorShops.get(storefront.id) ?? person(`owner:${storefront.id}`, 'shop-owner', between(profile.ownerSavings), storefront.id);
+    const written = story?.markets[`market:${storefront.id}`];
+    const basePrice = written?.basePrice ?? between(profile.basePrice);
+    let market = createFoodMarket(written?.id ?? `${townId}-shop-${i + 1}`, ownerId, basePrice, storefront.id);
+    const free = residents.filter((id) => world.people[id].role === 'unemployed');
+    if (free.length > 0 && roll() * 100 < profile.startsWithWorkerPercent) {
+      const worker = free[Math.floor(roll() * free.length)];
+      market = hire(market, worker, between([WORK_RULES.minimumWage, WORK_RULES.minimumWage + 2]), 1);
+      world.people[worker] = { ...world.people[worker], role: 'worker' };
+    }
+    world.markets[market.id] = market;
+  });
+
+  // Each starting gang already has its eye on a shop in town: the first one along the street.
+  const targets = Object.values(world.markets).filter((m) => m.buildingId.startsWith(`${townId}/`));
+  gangs.forEach((gang, g) => {
+    const target = targets.sort((a, b) => byDoor(byId(a.buildingId), byId(b.buildingId)))[g];
+    if (target) world.gangs[gang.id] = { ...gang, rackets: { [target.id]: newRacket(0) } };
+  });
+}
+
+const byId = (id: string) => WORLD_BUILDINGS.find((b) => b.id === id)!;
