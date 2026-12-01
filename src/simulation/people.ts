@@ -15,6 +15,22 @@ export type Role = 'unemployed' | 'worker' | 'shop-owner' | 'gang-member' | 'off
 
 export const ROLES: readonly Role[] = ['unemployed', 'worker', 'shop-owner', 'gang-member', 'officer', 'politician'];
 
+/**
+ * Someone's personality: fixed for life, each from 0 to 1. Two people in
+ * the same situation can choose differently because of these.
+ */
+export interface Traits {
+  /** Wanting more than just getting by. */
+  ambition: number;
+  /** Willingness to hurt, cheat or betray. */
+  ruthlessness: number;
+  /** Willingness to take risks. */
+  nerve: number;
+}
+
+/** A middling personality, for people nobody has described yet. */
+export const AVERAGE_TRAITS: Traits = { ambition: 0.5, ruthlessness: 0.5, nerve: 0.5 };
+
 /** What the simulation tracks about one person. Will grow as systems need it. */
 export interface PersonState {
   /** Full name, e.g. "Marta Quill". */
@@ -26,12 +42,21 @@ export interface PersonState {
   homeless: boolean;
   /** The building they live in (a world building id, see worldMap.ts), or null if they have nowhere. */
   homeId: string | null;
+  traits: Traits;
 }
 
 /** A new person. Someone with no home to go to is homeless. */
-export function createPerson(name: string, role: Role, bank: number, homeId: string | null): PersonState {
-  return { name, role, bank, homeless: homeId === null, homeId };
+export function createPerson(
+  name: string,
+  role: Role,
+  bank: number,
+  homeId: string | null,
+  traits: Traits = AVERAGE_TRAITS,
+): PersonState {
+  return { name, role, bank, homeless: homeId === null, homeId, traits };
 }
+
+const t = (ambition: number, ruthlessness: number, nerve: number): Traits => ({ ambition, ruthlessness, nerve });
 
 /** Where the starting cast lives. */
 export const HOMES = {
@@ -76,9 +101,9 @@ export function personOf(people: Readonly<Record<string, PersonState>>, id: stri
 /** Everyone in a new world, by id. Created from data so that, later, the map can decide who lives where. */
 export function createStartingPeople(): Record<string, PersonState> {
   return {
-    marta: createPerson('Marta Quill', 'shop-owner', 0, HOMES.martasShop),
-    'officer-pike': createPerson('Dale Pike', 'officer', 0, HOMES.southHouse),
-    'councillor-voss': createPerson('Edmund Voss', 'politician', POLITICS_RULES.startingBank, HOMES.vossHouse),
+    marta: createPerson('Marta Quill', 'shop-owner', 0, HOMES.martasShop, t(0.4, 0.1, 0.5)),
+    'officer-pike': createPerson('Dale Pike', 'officer', 0, HOMES.southHouse, t(0.5, 0.8, 0.6)),
+    'councillor-voss': createPerson('Edmund Voss', 'politician', POLITICS_RULES.startingBank, HOMES.vossHouse, t(0.95, 0.7, 0.6)),
     ...TIN_STREET_CREW_MEMBERS,
     ...JOB_SEEKERS,
   };
@@ -86,14 +111,14 @@ export function createStartingPeople(): Record<string, PersonState> {
 
 /** People looking for work at the start, with a little money put by. */
 export const JOB_SEEKERS: Readonly<Record<string, PersonState>> = {
-  'abel-coyle': createPerson('Abel Coyle', 'unemployed', 40, HOMES.southHouse),
-  'ivy-marsh': createPerson('Ivy Marsh', 'unemployed', 40, HOMES.southHouse),
-  'wren-halloway': createPerson('Wren Halloway', 'unemployed', 40, HOMES.southHouse),
+  'abel-coyle': createPerson('Abel Coyle', 'unemployed', 40, HOMES.southHouse, t(0.3, 0.6, 0.5)),
+  'ivy-marsh': createPerson('Ivy Marsh', 'unemployed', 40, HOMES.southHouse, t(0.6, 0.2, 0.4)),
+  'wren-halloway': createPerson('Wren Halloway', 'unemployed', 40, HOMES.southHouse, t(0.5, 0.5, 0.6)),
 };
 
 /** The Tin Street Crew's members at the start. */
 export const TIN_STREET_CREW_MEMBERS: Readonly<Record<string, PersonState>> = {
-  'dace-mercer': createPerson('Dace Mercer', 'gang-member', 0, HOMES.crewHouse),
-  'lonnie-vick': createPerson('Lonnie Vick', 'gang-member', 0, HOMES.crewHouse),
-  'tamsin-rook': createPerson('Tamsin Rook', 'gang-member', 0, HOMES.crewHouse),
+  'dace-mercer': createPerson('Dace Mercer', 'gang-member', 0, HOMES.crewHouse, t(0.6, 0.9, 0.7)),
+  'lonnie-vick': createPerson('Lonnie Vick', 'gang-member', 0, HOMES.crewHouse, t(0.3, 0.8, 0.6)),
+  'tamsin-rook': createPerson('Tamsin Rook', 'gang-member', 0, HOMES.crewHouse, t(0.5, 0.85, 0.8)),
 };

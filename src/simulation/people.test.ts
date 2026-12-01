@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildingById } from '../world/worldMap';
-import { createPerson, createStartingPeople, knownAs, personOf, ROLES } from './people';
+import { AVERAGE_TRAITS, createPerson, createStartingPeople, knownAs, personOf, ROLES } from './people';
 
 describe('people', () => {
   it('a new person has a name, a role, some money and a home', () => {
@@ -10,6 +10,7 @@ describe('people', () => {
       bank: 50,
       homeless: false,
       homeId: 'tin-street/building-26-8',
+      traits: AVERAGE_TRAITS,
     });
   });
 

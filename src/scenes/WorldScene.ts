@@ -4,14 +4,14 @@ import type { BattleState } from '../battle/battle';
 import { outsideBattleMove } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { TYPE_COLORS } from '../entities/creatureArt';
-import { ensureCharacterTextures } from '../entities/character';
+import { ensureCharacterTextures, redrawCharacterTextures } from '../entities/character';
 import { NpcSprite } from '../entities/NpcSprite';
 import { Player } from '../entities/Player';
 import { WildCreatureSprite } from '../entities/WildCreatureSprite';
 import { DirectionInput, KEY_DIRECTIONS } from '../input/DirectionInput';
 import { conversationFor, mostNotableNews, recordConversation, starterChosenLines } from '../npc/npc';
 import { NPCS } from '../npc/npcs';
-import { occupationFor, townsfolkFor } from '../npc/townsfolk';
+import { appearanceFor, occupationFor, townsfolkFor } from '../npc/townsfolk';
 import {
   chooseStarter,
   addToParty,
@@ -119,6 +119,8 @@ export class WorldScene extends Phaser.Scene {
   private npcs: NpcSprite[] = [];
   /** Moves the townsfolk through their day. */
   private dailyLife!: DailyLife;
+  /** How each townsperson is currently dressed, to notice when it should change. */
+  private readonly looks = new Map<string, string>();
   private ui!: UIScene;
   private directionInput = new DirectionInput();
   private conversation: ConversationState | null = null;
@@ -183,6 +185,7 @@ export class WorldScene extends Phaser.Scene {
       () => this.grid,
     );
     for (const npc of this.npcs) if (!authored.has(npc.definition.id)) this.dailyLife.add(npc, this.time.now);
+    this.dressTownsfolk();
     for (const npc of this.npcs) {
       const remembered = save?.npcs[npc.definition.id];
       if (remembered) npc.npcState = remembered;
@@ -295,10 +298,28 @@ export class WorldScene extends Phaser.Scene {
 
   private onDaysEnded(events: readonly WorldEvent[]): void {
     this.ui.setDay(this.world.day);
+    this.dressTownsfolk();
     if (this.ui.isNewsOpen) this.showNews();
     else this.ui.showNotice(`Day ${this.world.day} begins. Press N for town news.`);
     for (const event of events) console.info(`[world] Day ${event.day}:`, this.describeEvent(event), event);
     this.saveNow();
+  }
+
+  /** Changes townsfolk's clothes when their role has changed (say, someone has joined a gang). */
+  private dressTownsfolk(): void {
+    for (const npc of this.npcs) {
+      const { id } = npc.definition;
+      const person = this.world.people[id];
+      if (!person || NPCS.some((def) => def.id === id)) continue;
+      const look = appearanceFor(id, person);
+      const key = JSON.stringify(look);
+      if (this.looks.get(id) === key) continue;
+      if (this.looks.has(id)) {
+        redrawCharacterTextures(this, id, look);
+        npc.refreshLook();
+      }
+      this.looks.set(id, key);
+    }
   }
 
   private describeEvent(event: WorldEvent): string {

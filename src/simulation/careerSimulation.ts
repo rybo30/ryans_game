@@ -1,0 +1,173 @@
+/**
+ * Careers, starting with crime: broke people out of work weigh looking for
+ * honest work against turning to crime, shaped by their personality. Those
+ * who turn to crime join a gang that will have them, and if none will,
+ * enough of them in one town band together as a new gang.
+ *
+ * Gangs share their takings among their members, house them for free, and
+ * grow into new shops as they gain members, always going for the most
+ * profitable shop no gang is squeezing yet. (See "Closing the cycle" in
+ * docs/ROADMAP.md, step 1.)
+ */
+
+import type { FoodMarketState } from './foodMarketSimulation';
+import { GANG_RULES, newRacket, type GangState } from './gangSimulation';
+import type { PersonState } from './people';
+import { WORK_RULES } from './workSimulation';
+
+export const CAREER_RULES = {
+  /** People out of work with less than this many days of living costs saved are struggling. */
+  strugglingBelowDaysOfLiving: 3,
+  /** The chance, in percent, that a struggling person stops to rethink their life on a given day. */
+  rethinkChancePercent: 20,
+  /** A gang can work one shop for every this many members. */
+  membersPerRacket: 3,
+  /** A gang takes on a recruit only if each member would still get at least this much a day, or the recruit lets it take on another shop. */
+  minSharePerDay: 3,
+  /** How many people it takes to start a new gang. */
+  foundersNeeded: 3,
+  /** Coins a gang keeps back (for bribes and lean days) before sharing out the rest. */
+  reserve: 100,
+} as const;
+
+// --- the decision ---
+
+/** Whether someone is out of work and nearly out of money. */
+export function isStruggling(person: PersonState): boolean {
+  return person.role === 'unemployed' && person.bank < WORK_RULES.livingCost * CAREER_RULES.strugglingBelowDaysOfLiving;
+}
+
+export type CareerChoice = 'look-for-work' | 'turn-to-crime';
+
+/**
+ * How appealing each path is to someone struggling. The ruthless lean
+ * towards crime; the rest keep looking for honest work. Having nowhere to
+ * sleep pushes anyone towards a gang, which puts a roof over its members.
+ */
+export function scoreCareerChoice(person: PersonState): Record<CareerChoice, number> {
+  const { ruthlessness } = person.traits;
+  return {
+    'look-for-work': 1 + 3 * (1 - ruthlessness),
+    'turn-to-crime': 0.5 + 3 * ruthlessness + (person.homeless ? 1.5 : 0),
+  };
+}
+
+/** Whether someone struggling leans more towards crime than honest work: the people a new gang recruits from. */
+export function leansToCrime(person: PersonState): boolean {
+  if (!isStruggling(person)) return false;
+  const scores = scoreCareerChoice(person);
+  return scores['turn-to-crime'] > scores['look-for-work'];
+}
+
+// --- gangs taking people on ---
+
+/** About what a gang takes in a day, going by its current demands. */
+export function dailyTakings(gang: GangState): number {
+  return Object.values(gang.rackets).reduce((sum, r) => sum + r.demand, 0) / GANG_RULES.collectEveryDays;
+}
+
+/** How many shops a gang of this size can work. */
+export function racketsFor(members: number): number {
+  return Math.floor(members / CAREER_RULES.membersPerRacket);
+}
+
+/**
+ * Whether a gang will take on one more member: if the split would still
+ * be worth having, or if the extra hands let it take on another shop (and
+ * there's one to take).
+ */
+export function willTakeOn(gang: GangState, unclaimedShops: number): boolean {
+  const members = gang.memberIds.length + 1;
+  const racketsNow = Object.keys(gang.rackets).length;
+  const extraShop = unclaimedShops > 0 && racketsFor(members) > racketsNow;
+  return extraShop || dailyTakings(gang) / members >= CAREER_RULES.minSharePerDay;
+}
+
+/** Someone joins a gang and moves into its house. */
+export function joinGang(gang: GangState, person: PersonState, personId: string): { gang: GangState; person: PersonState } {
+  const moved = gang.homeId ? { homeId: gang.homeId, homeless: false } : {};
+  return {
+    gang: { ...gang, memberIds: [...gang.memberIds, personId] },
+    person: { ...person, role: 'gang-member', ...moved },
+  };
+}
+
+// --- new gangs ---
+
+const GANG_NAMES = [
+  'the Ash Lane Mob',
+  'the Low Road Lot',
+  'the Copper Hands',
+  'the Night Rakes',
+  'the Gutter Kings',
+  'the Brickyard Boys',
+  'the Hollow Crowns',
+  'the Lamplighters',
+];
+
+/** A name for a new gang that no gang has used. Falls back to numbering if the list runs out. */
+export function newGangName(taken: readonly string[], random: () => number): string {
+  const free = GANG_NAMES.filter((n) => !taken.includes(n));
+  if (free.length > 0) return free[Math.min(free.length - 1, Math.floor(random() * free.length))];
+  for (let n = 2; ; n++) if (!taken.includes(`the Crew No. ${n}`)) return `the Crew No. ${n}`;
+}
+
+/** A gang id from its name, e.g. "the Ash Lane Mob" → "ash-lane-mob". */
+export function gangIdFor(name: string): string {
+  return name.replace(/^the\s+/i, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+/**
+ * A new gang formed by people who turned to crime together. The most
+ * ruthless of them leads (and is listed first), and the gang makes its
+ * house in the first home any of them has, starting with the leader's.
+ */
+export function formGang(
+  name: string,
+  founders: readonly { id: string; person: PersonState }[],
+): GangState {
+  const byRuthlessness = [...founders].sort((a, b) => b.person.traits.ruthlessness - a.person.traits.ruthlessness);
+  return {
+    id: gangIdFor(name),
+    name,
+    bank: 0,
+    memberIds: byRuthlessness.map((f) => f.id),
+    homeId: byRuthlessness.find((f) => f.person.homeId)?.person.homeId ?? null,
+    rackets: {},
+  };
+}
+
+// --- turf ---
+
+/** The shop no gang squeezes yet that has been making the most money, or null if every shop is taken. */
+export function richestUnclaimedShop(
+  markets: Readonly<Record<string, FoodMarketState>>,
+  gangs: Readonly<Record<string, GangState>>,
+): string | null {
+  const claimed = new Set(Object.values(gangs).flatMap((g) => Object.keys(g.rackets)));
+  const average = (m: FoodMarketState) =>
+    m.profitHistory.length === 0 ? 0 : m.profitHistory.reduce((sum, p) => sum + p, 0) / m.profitHistory.length;
+  const free = Object.values(markets)
+    .filter((m) => !claimed.has(m.id))
+    .sort((a, b) => average(b) - average(a) || a.id.localeCompare(b.id));
+  return free[0]?.id ?? null;
+}
+
+/** A gang sets its sights on a shop; the first visit comes a few days later. */
+export function claimShop(gang: GangState, marketId: string, day: number): GangState {
+  return { ...gang, rackets: { ...gang.rackets, [marketId]: newRacket(day) } };
+}
+
+// --- sharing out ---
+
+/**
+ * Shares out what the gang has beyond its reserve, equally among its
+ * members, in whole coins. Returns what each member gets (0 if there isn't
+ * enough to go round) and the gang afterwards.
+ */
+export function shareTakings(gang: GangState): { gang: GangState; each: number } {
+  const members = gang.memberIds.length;
+  if (members === 0) return { gang, each: 0 };
+  const each = Math.floor(Math.max(0, gang.bank - CAREER_RULES.reserve) / members);
+  return { gang: { ...gang, bank: gang.bank - each * members }, each };
+}

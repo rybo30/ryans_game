@@ -58,7 +58,8 @@ export type NewsKind =
   | 'sold-shop'
   | 'hired-worker'
   | 'let-worker-go'
-  | 'cut-pay';
+  | 'cut-pay'
+  | 'new-gang';
 
 /** What kind of news a world event is for the NPC it involves. */
 export function newsKindFor(event: WorldEvent | null): NewsKind | null {
@@ -79,6 +80,11 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
     case 'job':
       if (event.change === 'hired') return 'hired-worker';
       return event.change === 'pay-cut' ? 'cut-pay' : 'let-worker-go';
+    case 'shop-claimed':
+      return 'new-gang';
+    case 'joined-gang':
+    case 'gang-formed':
+      return null;
     case 'market-day':
       if (event.cash < 0) return 'in-debt';
       if (event.closed && event.action !== 'repair') return 'closed';
@@ -97,6 +103,7 @@ const NEWS_PRIORITY: readonly NewsKind[] = [
   'closed',
   'let-worker-go',
   'cut-pay',
+  'new-gang',
   'police-offer',
   'police-protected',
   'gang-backed-off',

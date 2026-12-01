@@ -45,6 +45,22 @@ import {
   type BadNews,
   type PoliticianState,
 } from './politicsSimulation';
+import { buildingById } from '../world/worldMap';
+import {
+  CAREER_RULES,
+  claimShop,
+  dailyTakings,
+  formGang,
+  isStruggling,
+  joinGang,
+  leansToCrime,
+  newGangName,
+  racketsFor,
+  richestUnclaimedShop,
+  scoreCareerChoice,
+  shareTakings,
+  willTakeOn,
+} from './careerSimulation';
 import { populateTowns } from './population';
 import { pickByScore, SeededRandom } from './random';
 import {
@@ -218,7 +234,51 @@ export interface JobEvent {
   wage: number;
 }
 
-export type WorldEvent = MarketDayEvent | ProtectionEvent | PoliceOfferEvent | PoliceVisitEvent | BuyoutOfferEvent | JobEvent;
+/** Someone with no money and no work joined a gang. */
+export interface JoinedGangEvent {
+  type: 'joined-gang';
+  day: number;
+  marketId: null;
+  /** The person who joined. */
+  ownerId: string;
+  gangId: string;
+  gangName: string;
+}
+
+/** People who turned to crime together started a gang of their own. */
+export interface GangFormedEvent {
+  type: 'gang-formed';
+  day: number;
+  marketId: null;
+  /** The gang's leader. */
+  ownerId: string;
+  gangId: string;
+  gangName: string;
+  /** Everyone in it, leader first. */
+  memberIds: string[];
+}
+
+/** A gang set its sights on a shop it will start squeezing. */
+export interface ShopClaimedEvent {
+  type: 'shop-claimed';
+  day: number;
+  marketId: string;
+  /** The shop's owner. */
+  ownerId: string;
+  gangId: string;
+  gangName: string;
+}
+
+export type WorldEvent =
+  | MarketDayEvent
+  | ProtectionEvent
+  | PoliceOfferEvent
+  | PoliceVisitEvent
+  | BuyoutOfferEvent
+  | JobEvent
+  | JoinedGangEvent
+  | GangFormedEvent
+  | ShopClaimedEvent;
 
 /**
  * A new world: Tin Street's cast and Marta's shop, plus the generated
@@ -266,7 +326,10 @@ export function advanceTime(world: WorldState, ms: number): { world: WorldState;
  * account, and hires or lets someone go. Then each gang notes what its
  * target markets earned and, if a collection is due, comes to collect.
  * Then politicians look for owners who had bad news today and offer to buy
- * them out. Last, everyone pays their living costs, and the day counter
+ * them out. Then careers: gangs share out their takings, struggling people
+ * decide whether to turn to crime, gangs take them on or new ones form, and
+ * gangs claim new shops. Last, everyone pays their living costs (gang
+ * members living at their gang's house stay free), and the day counter
  * moves on.
  */
 export function endDay(world: WorldState): { world: WorldState; events: WorldEvent[] } {
@@ -393,8 +456,17 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     }
   }
 
-  // Everyone pays for food and a roof, as far as their money goes.
-  for (const id of Object.keys(people).sort()) people[id] = payLivingCosts(people[id]).person;
+  const careers = runCareers(people, gangs, markets, world.day, roll);
+  ({ people, gangs } = careers);
+  events.push(...careers.events);
+
+  // Everyone pays for food and a roof, as far as their money goes; a gang's house is free for its members.
+  const freeBeds = new Set(
+    Object.values(gangs).flatMap((g) => g.memberIds.filter((m) => g.homeId !== null && people[m].homeId === g.homeId)),
+  );
+  for (const id of Object.keys(people).sort()) {
+    if (!freeBeds.has(id)) people[id] = payLivingCosts(people[id]).person;
+  }
 
   return {
     world: {
@@ -410,6 +482,127 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     },
     events,
   };
+}
+
+/** The town someone lives in, or null if they have no home. */
+function townOf(person: PersonState): string | null {
+  return person.homeId ? buildingById(person.homeId).townId : null;
+}
+
+/**
+ * Careers, once a day. Gangs share out what they've taken. Struggling
+ * people sometimes stop to rethink, and those who turn to crime join a
+ * gang that will have them (one in their own town first, then the
+ * best-paying), or, if none will, band together with others from their
+ * town as a new gang. Last, gangs with spare hands claim the most
+ * profitable shops nobody is squeezing yet.
+ */
+function runCareers(
+  startPeople: Record<string, PersonState>,
+  startGangs: Record<string, GangState>,
+  markets: Record<string, FoodMarketState>,
+  day: number,
+  roll: () => number,
+): { people: Record<string, PersonState>; gangs: Record<string, GangState>; events: WorldEvent[] } {
+  const people = { ...startPeople };
+  const gangs = { ...startGangs };
+  const events: WorldEvent[] = [];
+
+  for (const gangId of Object.keys(gangs).sort()) {
+    const shared = shareTakings(gangs[gangId]);
+    gangs[gangId] = shared.gang;
+    if (shared.each === 0) continue;
+    for (const memberId of shared.gang.memberIds) {
+      people[memberId] = { ...people[memberId], bank: people[memberId].bank + shared.each };
+    }
+  }
+
+  const turning: string[] = [];
+  for (const id of Object.keys(people).sort()) {
+    if (!isStruggling(people[id]) || roll() * 100 >= CAREER_RULES.rethinkChancePercent) continue;
+    if (pickByScore(scoreCareerChoice(people[id]), roll) === 'turn-to-crime') turning.push(id);
+  }
+
+  const unclaimed = () => {
+    const claimed = new Set(Object.values(gangs).flatMap((g) => Object.keys(g.rackets)));
+    return Object.keys(markets).filter((id) => !claimed.has(id)).length;
+  };
+  const gangTown = (gang: GangState) => (gang.homeId ? buildingById(gang.homeId).townId : null);
+  const shareOf = (gang: GangState) => dailyTakings(gang) / (gang.memberIds.length + 1);
+  /** The best-paying gang that will take someone on, from `among` the gangs. */
+  const gangFor = (among: (gang: GangState) => boolean) =>
+    Object.values(gangs)
+      .filter((g) => among(g) && willTakeOn(g, unclaimed()))
+      .sort((a, b) => shareOf(b) - shareOf(a) || a.id.localeCompare(b.id))[0];
+  const join = (id: string, gang: GangState) => {
+    const joined = joinGang(gang, people[id], id);
+    gangs[gang.id] = joined.gang;
+    people[id] = joined.person;
+    events.push({ type: 'joined-gang', day, marketId: null, ownerId: id, gangId: gang.id, gangName: gang.name });
+  };
+
+  // Loyalty is local: people join a gang from their own town if one will
+  // have them. If not, they look for others in the same boat (broke
+  // neighbours who lean to crime); with enough of them, they start their
+  // own gang. Otherwise they wait, unless they have nowhere to sleep, in
+  // which case they take a bed with any gang that will have them.
+  const byTown = new Map<string, string[]>();
+  for (const id of turning) {
+    const town = townOf(people[id]) ?? 'nowhere';
+    byTown.set(town, [...(byTown.get(town) ?? []), id]);
+  }
+  for (const [town, ids] of [...byTown].sort(([a], [b]) => a.localeCompare(b))) {
+    const leftOver: string[] = [];
+    for (const id of ids) {
+      const local = gangFor((g) => gangTown(g) === town);
+      if (local) join(id, local);
+      else leftOver.push(id);
+    }
+    const sameBoat = Object.keys(people)
+      .sort()
+      .filter((id) => !leftOver.includes(id) && townOf(people[id]) === (town === 'nowhere' ? null : town) && leansToCrime(people[id]));
+    const founders = [...leftOver, ...sameBoat];
+    if (leftOver.length > 0 && founders.length >= CAREER_RULES.foundersNeeded && unclaimed() > 0) {
+      const name = newGangName(Object.values(gangs).map((g) => g.name), roll);
+      const gang = formGang(name, founders.map((id) => ({ id, person: people[id] })));
+      if (!gangs[gang.id]) {
+        for (const id of gang.memberIds) people[id] = joinGang({ ...gang, memberIds: [] }, people[id], id).person;
+        gangs[gang.id] = gang;
+        events.push({
+          type: 'gang-formed',
+          day,
+          marketId: null,
+          ownerId: gang.memberIds[0],
+          gangId: gang.id,
+          gangName: gang.name,
+          memberIds: gang.memberIds,
+        });
+        continue;
+      }
+    }
+    for (const id of leftOver) {
+      const elsewhere = people[id].homeless ? gangFor(() => true) : undefined;
+      if (elsewhere) join(id, elsewhere);
+    }
+  }
+
+  // Gangs with enough hands take on more shops, the richest unclaimed first.
+  for (const gangId of Object.keys(gangs).sort()) {
+    while (racketsFor(gangs[gangId].memberIds.length) > Object.keys(gangs[gangId].rackets).length) {
+      const marketId = richestUnclaimedShop(markets, gangs);
+      if (!marketId) break;
+      gangs[gangId] = claimShop(gangs[gangId], marketId, day);
+      events.push({
+        type: 'shop-claimed',
+        day,
+        marketId,
+        ownerId: markets[marketId].ownerId,
+        gangId,
+        gangName: gangs[gangId].name,
+      });
+    }
+  }
+  return { people, gangs, events };
 }
 
 /**
@@ -719,8 +912,19 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeBuyoutOffer(event, nameOf);
     case 'job':
       return describeJob(event, nameOf);
+    case 'joined-gang':
+      return `${nameOf(event.ownerId)} had run out of money and options, and joined ${event.gangName}.`;
+    case 'gang-formed': {
+      const names = event.memberIds.map(nameOf);
+      const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+      return `${list} banded together as ${event.gangName}.`;
+    }
+    case 'shop-claimed':
+      return `${capitalise(event.gangName)} set their sights on ${nameOf(event.ownerId)}'s shop.`;
   }
 }
+
+const capitalise = (text: string) => text[0].toUpperCase() + text.slice(1);
 
 /** e.g. "Marta took on Wren at the shop for 8 coins a day." */
 function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string {

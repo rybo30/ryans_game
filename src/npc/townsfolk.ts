@@ -88,7 +88,7 @@ const LINES: Record<Role, readonly (readonly string[])[]> = {
   ],
   'gang-member': [
     ['What are you looking at?'],
-    ["Tin Street's our street. Remember that."],
+    ['This is our street now. Remember that.'],
     ['Shopkeepers pay, everyone stays happy. Simple.'],
   ],
   officer: [["Keep your nose clean and we'll get along fine.", 'Trouble has a price round here. So does keeping it away.']],
@@ -103,6 +103,7 @@ const LINES: Record<Role, readonly (readonly string[])[]> = {
 /** What shop owners say about their latest news, after the first meeting. */
 const SHOP_OWNER_NEWS: Partial<Record<NewsKind, string>> = {
   'in-debt': "I'm behind on the rent this week. Keep that to yourself.",
+  'new-gang': "There's a new crowd hanging round outside my shop. They've got that look. I know what comes next.",
   'hired-worker': "I've taken someone on. Business is good enough for that, for now.",
   'let-worker-go': 'I had to let my worker go. The money just stopped coming in.',
   'buyout-refused': 'Councillor Voss offered to buy me out. I told him where to put his offer.',

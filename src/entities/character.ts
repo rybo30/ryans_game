@@ -36,6 +36,15 @@ export function ensureCharacterTextures(scene: Phaser.Scene, characterId: string
   }
 }
 
+/** Redraws a character's textures, for when their look changes (say, a new job's clothes). */
+export function redrawCharacterTextures(scene: Phaser.Scene, characterId: string, look: CharacterAppearance): void {
+  for (const dir of ['down', 'up', 'left', 'right'] as Direction[]) {
+    const key = characterTextureKey(characterId, dir);
+    if (scene.textures.exists(key)) scene.textures.remove(key);
+  }
+  ensureCharacterTextures(scene, characterId, look);
+}
+
 /**
  * Give a character sprite a physics body covering only its feet, so the
  * head can overlap things above it, which reads naturally top-down.

@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD_MAP } from '../world/worldMap';
 import { parseAsciiMap } from '../world/tiles';
-import { createWorldState, endDay, type WorldState } from '../simulation/world';
+import { createWorldState, endDay, type WorldEvent, type WorldState } from '../simulation/world';
 import { POLITICS_RULES } from '../simulation/politicsSimulation';
-import { createStartingPeople, JOB_SEEKERS } from '../simulation/people';
+import { createStartingPeople, JOB_SEEKERS, TIN_STREET_CREW_MEMBERS } from '../simulation/people';
 import { WORK_RULES } from '../simulation/workSimulation';
 import { MIGRATED_WORLD_SEED, parseSave, SAVE_VERSION, savedGrid, type SaveData } from './saveData';
 import { BROKEN_SAVE_KEY, deleteSave, loadGame, SAVE_KEY, saveGame, type KeyValueStore } from './storage';
@@ -16,6 +16,22 @@ function runDays(world: WorldState, days: number): WorldState {
 /** Where the first event of this type sits in a save's history. */
 function eventIndex(save: Record<string, any>, type: string): number {
   return save.world.events.findIndex((e: { type: string }) => e.type === type);
+}
+
+/** Adds a new gang forming, someone joining it, and it claiming a shop. */
+function withGangNews(world: WorldState): WorldState {
+  const day = world.day - 1;
+  const recruits = ['abel-coyle', 'ivy-marsh', 'wren-halloway'];
+  const people = { ...world.people };
+  for (const id of recruits) people[id] = { ...people[id], role: 'gang-member', homeId: 'tin-street/building-25-16', homeless: false };
+  const gang = { id: 'ash-lane-mob', name: 'the Ash Lane Mob', bank: 0, memberIds: recruits, homeId: 'tin-street/building-25-16', rackets: {} };
+  const shop = Object.values(world.markets).find((m) => m.buildingId.startsWith('crestview/') && m.ownerId !== 'councillor-voss')!;
+  const events: WorldEvent[] = [
+    { type: 'gang-formed', day, marketId: null, ownerId: recruits[0], gangId: gang.id, gangName: gang.name, memberIds: recruits.slice(0, 2) },
+    { type: 'joined-gang', day, marketId: null, ownerId: recruits[2], gangId: gang.id, gangName: gang.name },
+    { type: 'shop-claimed', day, marketId: shop.id, ownerId: shop.ownerId, gangId: gang.id, gangName: gang.name },
+  ];
+  return { ...world, people, gangs: { ...world.gangs, [gang.id]: gang }, events: [...world.events, ...events] };
 }
 
 /**
@@ -35,7 +51,9 @@ function tinStreetOnly(world: WorldState): WorldState {
   const events = world.events.filter(
     (e) => e.marketId === 'marta-shop' && (e.type !== 'job' || cast.includes(e.workerId)),
   );
-  return { ...world, people, markets: { 'marta-shop': { ...marta, workers } as any }, events };
+  const crew = world.gangs['tin-street-crew'];
+  const gangs = { 'tin-street-crew': { ...crew, memberIds: crew.memberIds.filter((id) => cast.includes(id)) } };
+  return { ...world, people, gangs, markets: { 'marta-shop': { ...marta, workers } as any }, events };
 }
 
 function validSave(): SaveData {
@@ -52,8 +70,9 @@ function validSave(): SaveData {
       ],
     },
     npcs: { marta: { timesTalkedTo: 2 } },
-    // A world nine days in, so its history has every kind of event (seed 8 happens to).
-    world: { ...runDays(createWorldState(8), 9), msIntoDay: 4500 },
+    // A world ten days in, so its history has most kinds of event (seed 9 happens to), plus
+    // gang news that only happens later in a world.
+    world: withGangNews({ ...runDays(createWorldState(9), 10), msIntoDay: 4500 }),
   };
 }
 
@@ -138,6 +157,12 @@ describe('parseSave', () => {
     ['too many days of profit remembered', (s) => s.world.markets['marta-shop'].profitHistory.push(...Array(10).fill(1))],
     ['market news with no wages', (s) => delete s.world.events[eventIndex(s, 'market-day')].wages],
     ['an unknown change to a job', (s) => (s.world.events[eventIndex(s, 'job')].change = 'promoted')],
+    ['a trait above 1', (s) => (s.world.people.marta.traits.nerve = 1.5)],
+    ['a person with no traits', (s) => delete s.world.people.marta.traits],
+    ['a gang house that is not on the map', (s) => (s.world.gangs['tin-street-crew'].homeId = 'nowhere')],
+    ['a new gang with no members listed', (s) => delete s.world.events[eventIndex(s, 'gang-formed')].memberIds],
+    ['someone joining a gang at a shop', (s) => (s.world.events[eventIndex(s, 'joined-gang')].marketId = 'marta-shop')],
+    ['a shop claimed by no gang', (s) => delete s.world.events[eventIndex(s, 'shop-claimed')].gangId],
     ['a home that is not on the map', (s) => (s.world.people.marta.homeId = 'atlantis/building-1-1')],
     ['someone with a home who is marked homeless', (s) => (s.world.people.marta.homeless = true)],
     ['a homeless person with a home', (s) => (s.world.people.marta.homeId = null)],
@@ -148,7 +173,17 @@ describe('parseSave', () => {
 
   it('has every kind of event in the test save', () => {
     const types = new Set(validSave().world.events.map((e) => e.type));
-    expect([...types].sort()).toEqual(['buyout-offer', 'job', 'market-day', 'police-offer', 'police-visit', 'protection']);
+    expect([...types].sort()).toEqual([
+      'buyout-offer',
+      'gang-formed',
+      'job',
+      'joined-gang',
+      'market-day',
+      'police-offer',
+      'police-visit',
+      'protection',
+      'shop-claimed',
+    ]);
   });
 
   it('accepts a world where the shop has been sold and its owner is homeless', () => {
@@ -172,6 +207,7 @@ describe('parseSave', () => {
       bank: 321,
       homeless: false,
       homeId: 'tin-street/building-26-8',
+      traits: { ambition: 0.4, ruthlessness: 0.1, nerve: 0.5 },
     });
     expect(result.save.world.people['councillor-voss']).toMatchObject({ role: 'politician', bank: POLITICS_RULES.startingBank });
   });
@@ -202,7 +238,7 @@ describe('parseSave', () => {
     expect(people['officer-pike']).toMatchObject({ name: 'Dale Pike', role: 'officer', bank: 777, homeless: false });
     expect(officers['officer-pike']).toEqual(v7.officers['officer-pike']);
     expect(politicians['councillor-voss']).toEqual(v7.politicians['councillor-voss']);
-    expect(gangs['tin-street-crew'].memberIds).toEqual(v7.gangs['tin-street-crew'].memberIds);
+    expect(gangs['tin-street-crew'].memberIds).toEqual(Object.keys(TIN_STREET_CREW_MEMBERS));
     for (const id of gangs['tin-street-crew'].memberIds) expect(people[id]).toMatchObject({ role: 'gang-member' });
   });
 
@@ -229,6 +265,34 @@ describe('parseSave', () => {
     expect(markets['marta-shop']).toMatchObject({ workers: [], profitHistory: [] });
     for (const [id, seeker] of Object.entries(JOB_SEEKERS)) expect(people[id]).toEqual(seeker);
     for (const e of events) if (e.type === 'market-day') expect(e.wages).toBe(0);
+  });
+
+  it('upgrades a v9 save: everyone gets their traits, and the Tin Street Crew its house', () => {
+    const v10 = validSave().world;
+    const v9People: Record<string, unknown> = {};
+    for (const [id, person] of Object.entries(v10.people)) {
+      const { traits: _t, ...rest } = person;
+      v9People[id] = rest;
+    }
+    const v9Gangs: Record<string, unknown> = {};
+    for (const [id, gang] of Object.entries(v10.gangs)) {
+      const { homeId: _h, ...rest } = gang;
+      v9Gangs[id] = rest;
+    }
+    const result = parseSave({ ...validSave(), version: 9, world: { ...v10, people: v9People, gangs: v9Gangs } });
+    if (!result.ok) throw new Error(result.error);
+    const { people, gangs } = result.save.world;
+    expect(people.marta.traits).toEqual(createStartingPeople().marta.traits);
+    const someone = Object.keys(people).find((id) => !createStartingPeople()[id])!;
+    for (const value of Object.values(people[someone].traits)) {
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThanOrEqual(1);
+    }
+    const again = parseSave({ ...validSave(), version: 9, world: { ...v10, people: v9People, gangs: v9Gangs } });
+    if (!again.ok) throw new Error(again.error);
+    expect(again.save.world.people[someone].traits).toEqual(people[someone].traits); // The same every time.
+    expect(gangs['tin-street-crew'].homeId).toBe('tin-street/building-6-8');
+    expect(gangs['ash-lane-mob'].homeId).toBeNull();
   });
 
   it("upgrades a v8 save: everyone gets a home, Marta's shop its building, and Crestview fills with people and shops", () => {

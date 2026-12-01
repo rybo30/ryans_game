@@ -171,4 +171,11 @@ Every NPC in the simulation is the same kind of thing: a person with money, a ho
 - After 3 losing days in a row, if the till and the owner's savings wouldn't cover the wages for 10 days, the owner lets the newest worker go. A rich owner can carry losses for a long time.
 - A new owner owes the old staff nothing: wages above the minimum are cut to it, and workers are kept only while recent profits cover their wages.
 
+**Turning to crime (built 2026-11-30).** The numbers are in `CAREER_RULES` (`src/simulation/careerSimulation.ts`):
+- Everyone has fixed traits from 0 to 1: ambition, ruthlessness and nerve. Ruthlessness is used so far.
+- Someone out of work with under 3 days of living costs is struggling, and on about 1 day in 5 rethinks: keep looking for work (weight 1 + 3 × (1 − ruthlessness)) or turn to crime (0.5 + 3 × ruthlessness, plus 1.5 if homeless).
+- They join a gang from their own town if it will have them: a gang takes a recruit if the split of its takings (current demands ÷ 3 days) still comes to 3+ coins a day each, or if the extra member lets it work another shop and one is free. Joining means moving into the gang's house, which is free.
+- With no local gang, they gather broke neighbours who lean to crime; 3 or more start a new gang, led by the most ruthless, based in the leader's home. Otherwise they wait, unless homeless, in which case they join any gang with a bed.
+- A gang works one shop per 3 members and claims the most profitable shop nobody squeezes. Each day it keeps 100 coins in reserve and shares the rest equally.
+
 **Growing with the map.** People and businesses are created from data, not hard-coded, so that later the map can decide how many there are: for example, so many shops and residents per building. As the map grows (bigger cities, a road to another town), the population grows with it. The user's longer-term picture is an NPC database: lots of varied characters, each starting somewhere on the map with fixed personality traits, free to move anywhere, take any job and choose any career.

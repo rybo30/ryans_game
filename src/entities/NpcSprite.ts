@@ -28,6 +28,7 @@ export class NpcSprite extends Phaser.Physics.Arcade.Sprite {
     const { home, facing, id } = definition;
     super(scene, (home.x + 0.5) * TILE_SIZE, (home.y + 0.5) * TILE_SIZE, characterTextureKey(id, facing));
     scene.add.existing(this);
+    this.facing = facing;
     // Immovable so the player can't push the NPC around.
     const body = addCharacterBody(this).setImmovable(true);
     body.pushable = false;
@@ -45,8 +46,17 @@ export class NpcSprite extends Phaser.Physics.Arcade.Sprite {
     return (this.body as Phaser.Physics.Arcade.Body).center;
   }
 
+  /** The way the NPC is facing. */
+  private facing: Direction = 'down';
+
   face(dir: Direction): void {
+    this.facing = dir;
     this.setTexture(characterTextureKey(this.definition.id, dir));
+  }
+
+  /** Picks up redrawn textures (after a change of clothes), keeping the way they face. */
+  refreshLook(): void {
+    this.face(this.facing);
   }
 
   /** Return to the NPC's usual idle direction. */

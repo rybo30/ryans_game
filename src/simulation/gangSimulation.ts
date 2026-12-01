@@ -1,5 +1,5 @@
 import type { FoodMarketState } from './foodMarketSimulation';
-import { TIN_STREET_CREW_MEMBERS } from './people';
+import { HOMES, TIN_STREET_CREW_MEMBERS } from './people';
 import { pickByScore } from './random';
 
 /**
@@ -35,6 +35,8 @@ export interface GangState {
   bank: number;
   /** The people in the gang, by person id. */
   memberIds: string[];
+  /** The gang's house (a world building id), where members sleep for free; null if it has none. */
+  homeId: string | null;
   /** The gang's protection racket on each market it targets, by market id. */
   rackets: Record<string, RacketState>;
 }
@@ -62,15 +64,21 @@ export function createTinStreetCrew(targetMarketId: string): GangState {
     name: 'the Tin Street Crew',
     bank: 0,
     memberIds: Object.keys(TIN_STREET_CREW_MEMBERS),
+    homeId: HOMES.crewHouse,
     rackets: {
-      [targetMarketId]: {
-        demand: GANG_RULES.startingDemand,
-        nextCollectionDay: GANG_RULES.collectEveryDays,
-        strikes: 0,
-        timesPunished: 0,
-        incomeSeen: 0,
-      },
+      [targetMarketId]: newRacket(0),
     },
+  };
+}
+
+/** A gang's racket on a market it has just set its sights on: first visit a few days after `day`. */
+export function newRacket(day: number): RacketState {
+  return {
+    demand: GANG_RULES.startingDemand,
+    nextCollectionDay: day + GANG_RULES.collectEveryDays,
+    strikes: 0,
+    timesPunished: 0,
+    incomeSeen: 0,
   };
 }
 

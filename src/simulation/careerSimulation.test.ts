@@ -1,0 +1,195 @@
+import { describe, expect, it } from 'vitest';
+import { createMartasMarket, type FoodMarketState } from './foodMarketSimulation';
+import { createTinStreetCrew, GANG_RULES } from './gangSimulation';
+import { createPerson, HOMES, type PersonState } from './people';
+import { createWorldState, endDay, type GangFormedEvent, type WorldEvent, type WorldState } from './world';
+import {
+  CAREER_RULES,
+  claimShop,
+  formGang,
+  gangIdFor,
+  isStruggling,
+  joinGang,
+  leansToCrime,
+  newGangName,
+  racketsFor,
+  richestUnclaimedShop,
+  scoreCareerChoice,
+  shareTakings,
+  willTakeOn,
+} from './careerSimulation';
+import { WORK_RULES } from './workSimulation';
+
+const broke = (ruthlessness: number, homeless = false): PersonState => ({
+  ...createPerson('Abel Coyle', 'unemployed', 5, homeless ? null : HOMES.southHouse, { ambition: 0.5, ruthlessness, nerve: 0.5 }),
+});
+
+describe('the career decision', () => {
+  it('only people out of work and nearly out of money are struggling', () => {
+    expect(isStruggling(broke(0.5))).toBe(true);
+    expect(isStruggling({ ...broke(0.5), bank: WORK_RULES.livingCost * CAREER_RULES.strugglingBelowDaysOfLiving })).toBe(false);
+    expect(isStruggling({ ...broke(0.5), role: 'worker' })).toBe(false);
+  });
+
+  it('the ruthless lean to crime; the rest keep looking for work', () => {
+    expect(leansToCrime(broke(0.9))).toBe(true);
+    expect(leansToCrime(broke(0.1))).toBe(false);
+  });
+
+  it('having nowhere to sleep pushes anyone towards a gang', () => {
+    const housed = scoreCareerChoice(broke(0.4));
+    const homeless = scoreCareerChoice(broke(0.4, true));
+    expect(homeless['turn-to-crime']).toBeGreaterThan(housed['turn-to-crime']);
+    expect(leansToCrime(broke(0.4))).toBe(false);
+    expect(leansToCrime(broke(0.4, true))).toBe(true);
+  });
+});
+
+describe('gangs taking people on', () => {
+  const crew = createTinStreetCrew('marta-shop');
+
+  it('a gang can work one shop for every 3 members', () => {
+    expect(racketsFor(2)).toBe(0);
+    expect(racketsFor(3)).toBe(1);
+    expect(racketsFor(7)).toBe(2);
+  });
+
+  it('takes on a recruit while the split is still worth having', () => {
+    // 3 members, one shop paying 50 every 3 days: about 4 coins each with a fourth member.
+    expect(willTakeOn(crew, 0)).toBe(true);
+    const crowded = { ...crew, memberIds: ['a', 'b', 'c', 'd', 'e'] };
+    expect(willTakeOn(crowded, 0)).toBe(false);
+  });
+
+  it('takes on a recruit who lets it work another shop, if there is one to take', () => {
+    const crowded = { ...crew, memberIds: ['a', 'b', 'c', 'd', 'e'] };
+    expect(willTakeOn(crowded, 1)).toBe(true);
+  });
+
+  it('a new member moves into the gang house', () => {
+    const { gang, person } = joinGang(crew, broke(0.9, true), 'abel-coyle');
+    expect(gang.memberIds).toContain('abel-coyle');
+    expect(person).toMatchObject({ role: 'gang-member', homeId: HOMES.crewHouse, homeless: false });
+  });
+
+  it('shares out what it has beyond its reserve, equally and in whole coins', () => {
+    const { gang, each } = shareTakings({ ...crew, bank: CAREER_RULES.reserve + 31 });
+    expect(each).toBe(10);
+    expect(gang.bank).toBe(CAREER_RULES.reserve + 1);
+    expect(shareTakings({ ...crew, bank: 50 }).each).toBe(0);
+  });
+});
+
+describe('new gangs', () => {
+  const founders = [
+    { id: 'meek', person: { ...broke(0.6), homeId: null, homeless: true } },
+    { id: 'boss', person: { ...broke(0.95), homeId: 'crestview/building-5-6' } },
+    { id: 'middle', person: broke(0.7) },
+  ];
+
+  it('the most ruthless founder leads, and the gang makes its house in their home', () => {
+    const gang = formGang('the Ash Lane Mob', founders);
+    expect(gang).toMatchObject({ id: 'ash-lane-mob', name: 'the Ash Lane Mob', bank: 0, rackets: {} });
+    expect(gang.memberIds).toEqual(['boss', 'middle', 'meek']);
+    expect(gang.homeId).toBe('crestview/building-5-6');
+  });
+
+  it('gets a name nobody else has', () => {
+    const taken = ['the Ash Lane Mob'];
+    for (let i = 0; i < 10; i++) expect(newGangName(taken, () => i / 10)).not.toBe('the Ash Lane Mob');
+    expect(gangIdFor('the Low Road Lot')).toBe('low-road-lot');
+  });
+
+  it('goes after the shop no gang squeezes that has been making the most money', () => {
+    const shop = (id: string, profit: number): FoodMarketState => ({ ...createMartasMarket(), id, profitHistory: [profit] });
+    const markets = { poor: shop('poor', 5), rich: shop('rich', 60), richest: shop('richest', 90) };
+    const crew = { ...createTinStreetCrew('richest') };
+    expect(richestUnclaimedShop(markets, { crew })).toBe('rich');
+    expect(richestUnclaimedShop(markets, { crew: claimShop(claimShop(crew, 'rich', 1), 'poor', 1) })).toBeNull();
+  });
+
+  it('claiming a shop starts a fresh racket, with the first visit a few days later', () => {
+    const gang = claimShop(createTinStreetCrew('marta-shop'), 'crestview-shop-1', 20);
+    expect(gang.rackets['crestview-shop-1']).toMatchObject({ demand: GANG_RULES.startingDemand, nextCollectionDay: 20 + GANG_RULES.collectEveryDays });
+  });
+});
+
+describe('careers across whole worlds', () => {
+  function run(seed: number, days: number): { states: WorldState[]; events: WorldEvent[] } {
+    let world = createWorldState(seed);
+    const states = [world];
+    const events: WorldEvent[] = [];
+    for (let i = 0; i < days; i++) {
+      const ended = endDay(world);
+      world = ended.world;
+      states.push(world);
+      events.push(...ended.events);
+    }
+    return { states, events };
+  }
+  const worlds = [1, 2, 3, 4].map((seed) => run(seed, 160));
+
+  it('broke people turn to crime and join gangs, and poor people band together as new gangs', () => {
+    for (const { events } of worlds) {
+      expect(events.some((e) => e.type === 'joined-gang')).toBe(true);
+      expect(events.some((e) => e.type === 'gang-formed')).toBe(true);
+    }
+  });
+
+  it('new gangs start with at least 3 members, who all lived in the same town', () => {
+    for (const { states, events } of worlds) {
+      for (const formed of events.filter((e): e is GangFormedEvent => e.type === 'gang-formed')) {
+        expect(formed.memberIds.length).toBeGreaterThanOrEqual(CAREER_RULES.foundersNeeded);
+        const before = states[formed.day - 1];
+        const towns = new Set(formed.memberIds.map((id) => before.people[id].homeId?.split('/')[0] ?? 'nowhere'));
+        expect(towns.size).toBe(1);
+      }
+    }
+  });
+
+  it('everyone in a gang has the gang-member role, and nobody is in two gangs', () => {
+    for (const { states } of worlds) {
+      for (const world of states) {
+        const members = Object.values(world.gangs).flatMap((g) => g.memberIds);
+        expect(new Set(members).size).toBe(members.length);
+        for (const [id, person] of Object.entries(world.people)) {
+          expect(person.role === 'gang-member').toBe(members.includes(id));
+        }
+      }
+    }
+  });
+
+  it('no gang works more shops than it has hands for, and no shop has two gangs', () => {
+    for (const { states } of worlds) {
+      for (const world of states) {
+        const claimed = Object.values(world.gangs).flatMap((g) => Object.keys(g.rackets));
+        expect(new Set(claimed).size).toBe(claimed.length);
+        for (const gang of Object.values(world.gangs)) {
+          expect(Object.keys(gang.rackets).length).toBeLessThanOrEqual(Math.max(1, racketsFor(gang.memberIds.length)));
+        }
+      }
+    }
+  });
+
+  it('gang members living in the gang house pay nothing for it: their money only changes by their share', () => {
+    let checked = 0;
+    for (const { states } of worlds) {
+      for (let day = 1; day < states.length; day++) {
+        const before = states[day - 1];
+        const crew = before.gangs['tin-street-crew'];
+        const atHome = crew.memberIds.filter((id) => before.people[id].homeId === crew.homeId);
+        const changes = new Set(atHome.map((id) => states[day].people[id].bank - before.people[id].bank));
+        expect(changes.size).toBeLessThanOrEqual(1);
+        for (const change of changes) expect(change).toBeGreaterThanOrEqual(0);
+        checked += atHome.length;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+  });
+
+  it('gangs spread into shops that were making good money, up the road in Crestview', () => {
+    const claims = worlds.flatMap(({ events }) => events.filter((e) => e.type === 'shop-claimed'));
+    expect(claims.length).toBeGreaterThan(0);
+    expect(claims.some((e) => e.marketId.startsWith('crestview-'))).toBe(true);
+  });
+});

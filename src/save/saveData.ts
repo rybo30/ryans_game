@@ -22,7 +22,17 @@ import {
   type OfferHistory,
   type PoliticianState,
 } from '../simulation/politicsSimulation';
-import { createStartingPeople, JOB_SEEKERS, ROLES, TIN_STREET_CREW_MEMBERS, type PersonState, type Role } from '../simulation/people';
+import {
+  createStartingPeople,
+  HOMES,
+  JOB_SEEKERS,
+  ROLES,
+  TIN_STREET_CREW_MEMBERS,
+  type PersonState,
+  type Role,
+  type Traits,
+} from '../simulation/people';
+import { SeededRandom } from '../simulation/random';
 import { WORK_RULES, type Worker } from '../simulation/workSimulation';
 import {
   createWorldState,
@@ -37,7 +47,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 9;
+export const SAVE_VERSION = 10;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -57,7 +67,7 @@ export interface SaveData {
   playerState: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
-  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v9. */
+  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v10. */
   world: WorldState;
 }
 
@@ -214,7 +224,33 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
         : { ...world, people, markets },
     };
   },
+  // v10 added personality traits and gang houses. The starting cast gets
+  // its usual traits; anyone else gets random ones that always come out the
+  // same for them. The Tin Street Crew's house is the one its members share.
+  9: (old) => {
+    const world = asObject(old.world, 'world');
+    const cast = createStartingPeople();
+    const people: Record<string, unknown> = {};
+    for (const [id, raw] of Object.entries(asObject(world.people, 'world.people'))) {
+      const person = asObject(raw, `world.people.${id}`);
+      people[id] = { traits: cast[id]?.traits ?? traitsFromId(id), ...person };
+    }
+    const gangs: Record<string, unknown> = {};
+    for (const [id, raw] of Object.entries(asObject(world.gangs, 'world.gangs'))) {
+      gangs[id] = { homeId: id === 'tin-street-crew' ? HOMES.crewHouse : null, ...asObject(raw, `world.gangs.${id}`) };
+    }
+    return { ...old, version: 10, world: { ...world, people, gangs } };
+  },
 };
+
+/** Random traits that always come out the same for the same id. */
+function traitsFromId(id: string): Traits {
+  let seed = 2166136261;
+  for (let i = 0; i < id.length; i++) seed = Math.imul(seed ^ id.charCodeAt(i), 16777619);
+  const random = new SeededRandom(seed >>> 0);
+  const trait = () => Math.round(random.next() * 100) / 100;
+  return { ambition: trait(), ruthlessness: trait(), nerve: trait() };
+}
 
 /**
  * Checks that some data (for example, parsed from localStorage or an
@@ -295,6 +331,7 @@ function asWorldState(value: unknown): WorldState {
       bank: asWholeNumber(person.bank, `world.people.${id}.bank`, 0),
       homeless: asBoolean(person.homeless, `world.people.${id}.homeless`),
       homeId: person.homeId === null ? null : asBuildingId(person.homeId, `world.people.${id}.homeId`),
+      traits: asTraits(person.traits, `world.people.${id}.traits`),
     };
     if (people[id].homeless !== (people[id].homeId === null)) {
       throw new Error(`world.people.${id} must be homeless exactly when they have no home`);
@@ -350,6 +387,7 @@ function asWorldState(value: unknown): WorldState {
       memberIds: asArray(gang.memberIds, `world.gangs.${id}.memberIds`).map((m, i) =>
         asString(m, `world.gangs.${id}.memberIds[${i}]`),
       ),
+      homeId: gang.homeId === null ? null : asBuildingId(gang.homeId, `world.gangs.${id}.homeId`),
       rackets,
     };
   }
@@ -422,6 +460,20 @@ const JOB_CHANGES: readonly string[] = ['hired', 'fired', 'fired-by-new-owner', 
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);
+  if (e.type === 'joined-gang' || e.type === 'gang-formed') {
+    // About a person and a gang, not a shop.
+    if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
+    const common = {
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      gangId: asString(e.gangId, `${what}.gangId`),
+      gangName: asString(e.gangName, `${what}.gangName`),
+    };
+    if (e.type === 'joined-gang') return { type: 'joined-gang', ...common };
+    const memberIds = asArray(e.memberIds, `${what}.memberIds`).map((m, i) => asString(m, `${what}.memberIds[${i}]`));
+    return { type: 'gang-formed', ...common, memberIds };
+  }
   const base = {
     day: asWholeNumber(e.day, `${what}.day`, 1),
     marketId: asString(e.marketId, `${what}.marketId`),
@@ -497,6 +549,14 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       accepted: asBoolean(e.accepted, `${what}.accepted`),
     };
   }
+  if (e.type === 'shop-claimed') {
+    return {
+      type: 'shop-claimed',
+      ...base,
+      gangId: asString(e.gangId, `${what}.gangId`),
+      gangName: asString(e.gangName, `${what}.gangName`),
+    };
+  }
   if (e.type === 'job') {
     return {
       type: 'job',
@@ -507,6 +567,16 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     };
   }
   throw new Error(`${what}.type is not a known event type`);
+}
+
+function asTraits(value: unknown, what: string): Traits {
+  const traits = asObject(value, what);
+  const trait = (key: keyof Traits) => {
+    const n = asFiniteNumber(traits[key], `${what}.${key}`);
+    if (n < 0 || n > 1) throw new Error(`${what}.${key} is not between 0 and 1`);
+    return n;
+  };
+  return { ambition: trait('ambition'), ruthlessness: trait('ruthlessness'), nerve: trait('nerve') };
 }
 
 /** A building on the map, by id; optionally of one kind. */

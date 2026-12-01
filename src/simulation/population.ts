@@ -88,7 +88,8 @@ export function populateTowns(seed: number, existing: Readonly<Record<string, Pe
     let id = base;
     for (let n = 2; usedIds.has(id); n++) id = `${base}-${n}`;
     usedIds.add(id);
-    people[id] = createPerson(name, role, bank, homeId);
+    const trait = () => Math.round(roll() * 100) / 100;
+    people[id] = createPerson(name, role, bank, homeId, { ambition: trait(), ruthlessness: trait(), nerve: trait() });
     return id;
   };
 

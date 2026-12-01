@@ -17,6 +17,7 @@ import {
   type WorldState,
 } from './world';
 import { POLITICS_RULES } from './politicsSimulation';
+import { CAREER_RULES } from './careerSimulation';
 import { WORK_RULES } from './workSimulation';
 
 /** Marta's shop's day among a day's events. */
@@ -40,6 +41,7 @@ describe('createWorldState', () => {
       bank: 0,
       homeless: false,
       homeId: 'tin-street/building-26-8',
+      traits: { ambition: 0.4, ruthlessness: 0.1, nerve: 0.5 },
     });
     expect(world.events).toEqual([]);
   });
@@ -120,12 +122,15 @@ describe('endDay', () => {
       world = ended.world;
       events.push(...ended.events);
     }
-    const protection = events.filter((e): e is ProtectionEvent => e.type === 'protection');
+    const protection = events.filter((e): e is ProtectionEvent => e.type === 'protection' && e.gangId === 'tin-street-crew');
     const paid = protection.filter((e) => e.paid).reduce((sum, e) => sum + e.demand, 0);
     const bribes = events
-      .filter((e): e is PoliceVisitEvent => e.type === 'police-visit' && (e.lookedAway || e.gangReaction === 'bribe-accepted'))
+      .filter((e): e is PoliceVisitEvent => e.type === 'police-visit' && e.gangId === 'tin-street-crew')
+      .filter((e) => e.lookedAway || e.gangReaction === 'bribe-accepted')
       .reduce((sum, e) => sum + e.bribe, 0);
-    expect(world.gangs['tin-street-crew'].bank).toBe(paid - bribes);
+    // What it hasn't kept, it has shared out among its members.
+    expect(world.gangs['tin-street-crew'].bank).toBeLessThanOrEqual(paid - bribes);
+    expect(world.gangs['tin-street-crew'].bank).toBeGreaterThanOrEqual(Math.min(paid - bribes, CAREER_RULES.reserve));
   });
 
   it('does not change the state it was given', () => {
@@ -311,44 +316,55 @@ describe('the gang, the officer and the owner', () => {
 
   it('Officer Pike offers protection right after the gang first visits, and only then', () => {
     const events = allEvents(1, 60);
-    const offers = events.filter((e) => e.type === 'police-offer');
+    const offers = events.filter((e) => e.type === 'police-offer' && e.marketId === 'marta-shop');
     expect(offers).toHaveLength(1);
     const firstVisit = events.findIndex((e) => e.type === 'protection');
     expect(events[firstVisit + 1]).toMatchObject({ type: 'police-offer', day: 3, fee: 40, ownerId: 'marta' });
     expect(events.slice(0, firstVisit).some((e) => e.type.startsWith('police'))).toBe(false);
   });
 
-  it('no money appears from nowhere: the gang and the officer only have what Marta paid them', () => {
+  it("no money appears from nowhere: the gang only has what owners paid it, less bribes and its members' shares", () => {
+    let shared = 0;
     for (const seed of [1, 2, 3, 4, 5]) {
       let world = createWorldState(seed);
       for (let i = 0; i < 120; i++) {
-        const gangBefore = world.gangs['tin-street-crew'].bank;
+        const before = world.gangs['tin-street-crew'];
         const pikeBefore = world.people['officer-pike'].bank;
         const ended = endDay(world);
         world = ended.world;
         let paidToGang = 0;
         let paidToPike = 0;
-        let bribes = 0;
+        let bribesFromCrew = 0;
+        let allBribes = 0;
         for (const e of ended.events) {
-          if (e.type === 'protection' && e.paid) paidToGang += e.demand;
+          if (e.type === 'protection' && e.paid && e.gangId === 'tin-street-crew') paidToGang += e.demand;
           if (e.type === 'police-visit') {
             paidToPike += e.fee;
-            if (e.lookedAway || e.gangReaction === 'bribe-accepted') bribes += e.bribe;
+            const bribe = e.lookedAway || e.gangReaction === 'bribe-accepted' ? e.bribe : 0;
+            allBribes += bribe;
+            if (e.gangId === 'tin-street-crew') bribesFromCrew += bribe;
           }
         }
-        // Bribes only move money from the gang to the officer, who also pays his living costs.
-        expect(world.gangs['tin-street-crew'].bank).toBe(gangBefore + paidToGang - bribes);
-        const pikeIncome = pikeBefore + paidToPike + bribes;
+        // Whatever the gang didn't keep went to its members, in equal whole shares, down to its reserve.
+        const after = world.gangs['tin-street-crew'].bank;
+        const sharedToday = before.bank + paidToGang - bribesFromCrew - after;
+        expect(sharedToday).toBeGreaterThanOrEqual(0);
+        expect(sharedToday % before.memberIds.length).toBe(0);
+        if (sharedToday > 0) expect(after - CAREER_RULES.reserve).toBeLessThan(before.memberIds.length);
+        shared += sharedToday;
+        // Bribes only move money from gangs to the officer, who also pays his living costs.
+        const pikeIncome = pikeBefore + paidToPike + allBribes;
         expect(world.people['officer-pike'].bank).toBe(pikeIncome - Math.min(WORK_RULES.livingCost, pikeIncome));
       }
     }
+    expect(shared).toBeGreaterThan(0);
   });
 
   it('when the officer turns the gang away, the gang collects nothing that day', () => {
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
       const events = allEvents(seed, 120);
       for (const visit of events.filter((e) => e.type === 'police-visit' && !e.lookedAway)) {
-        expect(events.some((e) => e.type === 'protection' && e.day === visit.day)).toBe(false);
+        expect(events.some((e) => e.type === 'protection' && e.day === visit.day && e.marketId === visit.marketId)).toBe(false);
       }
     }
   });
@@ -441,7 +457,7 @@ describe('the politician', () => {
   }
 
   /** Seeds where Marta sells within 200 days (found by running them). */
-  const SELLING_SEEDS = [1, 3, 9, 16];
+  const SELLING_SEEDS = [4, 6, 9, 11];
 
   it("only makes an offer on a day when something bad happened at Marta's shop", () => {
     let offers = 0;
@@ -468,8 +484,11 @@ describe('the politician', () => {
       const offers = history(seed, 200)
         .flatMap(({ events }) => events)
         .filter((e): e is BuyoutOfferEvent => e.type === 'buyout-offer');
-      for (let i = 1; i < offers.length; i++) {
-        expect(offers[i].day - offers[i - 1].day).toBeGreaterThanOrEqual(POLITICS_RULES.daysBetweenOffers);
+      for (const marketId of new Set(offers.map((o) => o.marketId))) {
+        const here = offers.filter((o) => o.marketId === marketId);
+        for (let i = 1; i < here.length; i++) {
+          expect(here[i].day - here[i - 1].day).toBeGreaterThanOrEqual(POLITICS_RULES.daysBetweenOffers);
+        }
       }
     }
   });
@@ -477,9 +496,9 @@ describe('the politician', () => {
   it('when Marta sells, the money changes hands and she loses her home', () => {
     for (const seed of SELLING_SEEDS) {
       const days = history(seed, 200);
-      const saleDay = days.findIndex(({ events }) => events.some((e) => e.type === 'buyout-offer' && e.accepted));
+      const saleDay = days.findIndex(({ events }) => events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'));
       expect(saleDay).toBeGreaterThanOrEqual(0);
-      const sale = days[saleDay].events.find((e): e is BuyoutOfferEvent => e.type === 'buyout-offer')!;
+      const sale = days[saleDay].events.find((e): e is BuyoutOfferEvent => e.type === 'buyout-offer' && e.marketId === 'marta-shop')!;
       const before = days[saleDay].before;
       const after = days[saleDay + 1].before;
 
@@ -504,7 +523,7 @@ describe('the politician', () => {
   it('after the sale, Voss runs the shop, the gang and police deal with him, and he never makes another offer for it', () => {
     for (const seed of SELLING_SEEDS) {
       const events = history(seed, 200).flatMap(({ events }) => events);
-      const sale = events.findIndex((e) => e.type === 'buyout-offer' && e.accepted);
+      const sale = events.findIndex((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop');
       const later = events.slice(sale + 1).filter((e) => e.marketId === 'marta-shop');
       expect(later.length).toBeGreaterThan(0);
       expect(later.some((e) => e.type === 'buyout-offer')).toBe(false);
@@ -611,8 +630,8 @@ describe('jobs and living costs', () => {
   });
 
   it("when Voss buys the shop, he cuts the worker's pay to the minimum wage, or lets them go", () => {
-    // Seed 16: Marta sells on day 42, with a worker paid above the minimum wage.
-    const days = history(16, 50);
+    // Seed 11: Marta sells on day 48, with a worker paid above the minimum wage.
+    const days = history(11, 60);
     const i = days.findIndex(({ events }) =>
       events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'),
     );
