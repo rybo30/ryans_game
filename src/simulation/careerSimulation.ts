@@ -89,11 +89,16 @@ export function willTakeOn(gang: GangState, unclaimedShops: number): boolean {
   return extraShop || dailyTakings(gang) / members >= CAREER_RULES.minSharePerDay;
 }
 
-/** Someone joins a gang and moves into its house. */
-export function joinGang(gang: GangState, person: PersonState, personId: string): { gang: GangState; person: PersonState } {
+/** Someone joins a gang on `day` and moves into its house. They have the usual time to prove themselves. */
+export function joinGang(
+  gang: GangState,
+  person: PersonState,
+  personId: string,
+  day: number,
+): { gang: GangState; person: PersonState } {
   const moved = gang.homeId ? { homeId: gang.homeId, homeless: false } : {};
   return {
-    gang: { ...gang, memberIds: [...gang.memberIds, personId] },
+    gang: { ...gang, memberIds: [...gang.memberIds, personId], lastProvided: { ...gang.lastProvided, [personId]: day } },
     person: { ...addNotoriety(person, JUSTICE_RULES.notorietyForJoining), role: 'gang-member', ...moved },
   };
 }
@@ -131,6 +136,7 @@ export function gangIdFor(name: string): string {
 export function formGang(
   name: string,
   founders: readonly { id: string; person: PersonState }[],
+  day: number,
 ): GangState {
   const byRuthlessness = [...founders].sort((a, b) => b.person.traits.ruthlessness - a.person.traits.ruthlessness);
   return {
@@ -138,6 +144,7 @@ export function formGang(
     name,
     bank: 0,
     memberIds: byRuthlessness.map((f) => f.id),
+    lastProvided: Object.fromEntries(founders.map((f) => [f.id, day])),
     homeId: byRuthlessness.find((f) => f.person.homeId)?.person.homeId ?? null,
     rackets: {},
   };

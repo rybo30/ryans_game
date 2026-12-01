@@ -355,7 +355,9 @@ export class WorldScene extends Phaser.Scene {
         this.npcs = this.npcs.filter((other) => other !== npc);
         npc.destroy();
       };
-      const town = this.world.departed[id]?.townId;
+      const departed = this.world.departed[id];
+      const town = departed?.fate === 'left' ? departed.townId : undefined;
+      // The killed simply vanish; those who moved away walk out of town.
       if (authored.has(id) || !town) gone();
       else this.dailyLife.sendAway(npc, gateOf(town), gone);
     }

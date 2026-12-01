@@ -12,8 +12,11 @@ import {
 } from './foodMarketSimulation';
 import {
   collect,
+  chooseCollectors,
   createTinStreetCrew,
+  creditCollectors,
   isCollectionDue,
+  slackers,
   newOwner,
   payFromOwner,
   turnAway,
@@ -177,6 +180,8 @@ export interface ProtectionEvent {
   /** Items stolen from the shelves. */
   stolen: number;
   nextDemand: number;
+  /** The gang members who came to collect. */
+  collectorIds: string[];
 }
 
 /** A police officer heard about a gang's racket and offered the owner protection. */
@@ -214,6 +219,8 @@ export interface PoliceVisitEvent {
   bribe: number;
   /** The owner's trust in the officer afterwards, from 0 to 1. */
   trust: number;
+  /** The gang members who came to collect. */
+  collectorIds: string[];
 }
 
 /** A politician offered to buy a market from its owner after some bad news. */
@@ -362,7 +369,32 @@ export interface ArrivedEvent {
   reason: 'work' | 'fresh-start';
 }
 
+/** A gang killed one of its own for not providing. */
+export interface KilledEvent {
+  type: 'killed';
+  day: number;
+  marketId: null;
+  /** The person killed (now only in `departed`). */
+  ownerId: string;
+  gangId: string;
+  gangName: string;
+}
+
+/** A gang where nobody was providing fell apart. */
+export interface GangDisbandedEvent {
+  type: 'gang-disbanded';
+  day: number;
+  marketId: null;
+  /** Its leader. */
+  ownerId: string;
+  gangId: string;
+  gangName: string;
+  memberIds: string[];
+}
+
 export type WorldEvent =
+  | KilledEvent
+  | GangDisbandedEvent
   | MovedAwayEvent
   | ArrivedEvent
   | ShopClosedEvent
@@ -521,6 +553,9 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     for (const marketId of Object.keys(gangs[gangId].rackets).sort()) {
       const market = markets[marketId];
       if (!market || !isCollectionDue(gangs[gangId].rackets[marketId], market, world.day)) continue;
+      // Nobody free to go (all in the cells, say): no collection.
+      const collectorIds = chooseCollectors(gangs[gangId], people, roll);
+      if (collectorIds.length === 0) continue;
       const owner = personOf(people, market.ownerId);
       const officerId = officerFor(market, officers, people);
       const officerPerson = officerId ? personOf(people, officerId) : null;
@@ -533,6 +568,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
           officerName: officerPerson ? knownAs(officerPerson) : '',
           officerBank: officerPerson?.bank ?? 0,
           officerRuthlessness: officerPerson?.traits.ruthlessness ?? 0,
+          collectorIds,
         },
         world.day,
         roll,
@@ -613,16 +649,25 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     events.push({ type: 'released', day: world.day, marketId: null, ownerId: id, days: JUSTICE_RULES.jailDays });
   }
 
+  // The pack: a member who has stopped providing is killed; a gang where nobody provides falls apart.
+  let departedSoFar = world.departed;
+  const pack = runPack(people, gangs, world.day, money);
+  ({ people, gangs } = pack);
+  events.push(...pack.events);
+  for (const { id, person } of pack.killed) {
+    departedSoFar = rememberDeparture(departedSoFar, id, { name: person.name, day: world.day, townId: person.townId, fate: 'killed' });
+  }
+
   const careers = runCareers(people, gangs, markets, world.day, roll);
   ({ people, gangs } = careers);
   events.push(...careers.events);
 
   // People come and go with the work: the broke who've given up leave for
   // good, and towns with jobs nobody can take may draw a newcomer.
-  let departed = world.departed;
+  let departed = departedSoFar;
   for (const id of careers.leaving) {
     const person = people[id];
-    departed = rememberDeparture(departed, id, { name: person.name, day: world.day, townId: person.townId });
+    departed = rememberDeparture(departed, id, { name: person.name, day: world.day, townId: person.townId, fate: 'left' });
     addFlow(money.out, "leavers' savings", person.bank);
     delete people[id];
     events.push({ type: 'moved-away', day: world.day, marketId: null, ownerId: id, townId: person.townId });
@@ -883,6 +928,67 @@ function townOf(person: PersonState): string {
 }
 
 /**
+ * The gangs as packs. Nobody pays to live, but everyone must provide: the
+ * member who has gone longest without doing the pack's work (collecting
+ * money, or punishing a refusal) past the limit is killed, one a day per
+ * gang, and the gang takes whatever they had. If nobody in a gang has provided for that
+ * long, it isn't one bad apple but a gang with nothing to hunt, and it
+ * falls apart instead: its members split the kitty and go back to
+ * ordinary life, with no free bed. Records of members who've gone are tidied away.
+ */
+function runPack(
+  startPeople: Record<string, PersonState>,
+  startGangs: Record<string, GangState>,
+  day: number,
+  money: MoneyFlows,
+): {
+  people: Record<string, PersonState>;
+  gangs: Record<string, GangState>;
+  events: WorldEvent[];
+  killed: { id: string; person: PersonState }[];
+} {
+  const people = { ...startPeople };
+  const gangs = { ...startGangs };
+  const events: WorldEvent[] = [];
+  const killed: { id: string; person: PersonState }[] = [];
+  for (const gangId of Object.keys(gangs).sort()) {
+    let gang = gangs[gangId];
+    if (gang.memberIds.length === 0) {
+      // Everyone's gone (to the cells, say): the gang is no more, and nobody is left to claim its kitty.
+      delete gangs[gangId];
+      addFlow(money.out, 'gang money nobody claimed', gang.bank);
+      continue;
+    }
+    const lastProvided = Object.fromEntries(Object.entries(gang.lastProvided).filter(([id]) => gang.memberIds.includes(id)));
+    gang = { ...gang, lastProvided };
+    const idle = slackers(gang, day);
+    if (gang.memberIds.length > 0 && idle.length === gang.memberIds.length) {
+      // They split what's left in the kitty; the leader keeps the odd coins.
+      const each = Math.floor(gang.bank / gang.memberIds.length);
+      const odd = gang.bank - each * gang.memberIds.length;
+      gang.memberIds.forEach((id, i) => {
+        people[id] = { ...people[id], role: 'unemployed', bank: people[id].bank + each + (i === 0 ? odd : 0) };
+      });
+      delete gangs[gangId];
+      events.push({ type: 'gang-disbanded', day, marketId: null, ownerId: gang.memberIds[0], gangId, gangName: gang.name, memberIds: gang.memberIds });
+      continue;
+    }
+    if (idle.length > 0) {
+      const victim = idle[0];
+      killed.push({ id: victim, person: people[victim] });
+      // The pack takes whatever they had.
+      const takings = people[victim].bank;
+      delete people[victim];
+      const { [victim]: _gone, ...rest } = gang.lastProvided;
+      gang = { ...gang, bank: gang.bank + takings, memberIds: gang.memberIds.filter((m) => m !== victim), lastProvided: rest };
+      events.push({ type: 'killed', day, marketId: null, ownerId: victim, gangId, gangName: gang.name });
+    }
+    gangs[gangId] = gang;
+  }
+  return { people, gangs, events, killed };
+}
+
+/**
  * Careers, once a day. Gangs share out what they've taken. Struggling
  * people sometimes stop to rethink, and those who turn to crime join a
  * gang that will have them (one in their own town first, then the
@@ -931,7 +1037,7 @@ function runCareers(
       .filter((g) => among(g) && willTakeOn(g, unclaimed()))
       .sort((a, b) => shareOf(b) - shareOf(a) || a.id.localeCompare(b.id))[0];
   const join = (id: string, gang: GangState) => {
-    const joined = joinGang(gang, people[id], id);
+    const joined = joinGang(gang, people[id], id, day);
     gangs[gang.id] = joined.gang;
     people[id] = joined.person;
     events.push({ type: 'joined-gang', day, marketId: null, ownerId: id, gangId: gang.id, gangName: gang.name });
@@ -960,9 +1066,9 @@ function runCareers(
     const founders = [...leftOver, ...sameBoat];
     if (leftOver.length > 0 && founders.length >= CAREER_RULES.foundersNeeded && unclaimed() > 0) {
       const name = newGangName(Object.values(gangs).map((g) => g.name), roll);
-      const gang = formGang(name, founders.map((id) => ({ id, person: people[id] })));
+      const gang = formGang(name, founders.map((id) => ({ id, person: people[id] })), day);
       if (!gangs[gang.id]) {
-        for (const id of gang.memberIds) people[id] = joinGang({ ...gang, memberIds: [] }, people[id], id).person;
+        for (const id of gang.memberIds) people[id] = joinGang({ ...gang, memberIds: [] }, people[id], id, day).person;
         gangs[gang.id] = gang;
         events.push({
           type: 'gang-formed',
@@ -1151,6 +1257,8 @@ interface CollectionParties {
   officerBank: number;
   /** How ruthless the officer is: the ruthless take bribes, the honest rarely do. */
   officerRuthlessness: number;
+  /** The gang members sent to collect. If they bring money in, they've provided for the gang. */
+  collectorIds: string[];
 }
 
 /**
@@ -1164,8 +1272,8 @@ interface CollectionParties {
  */
 function runCollection(parties: CollectionParties, day: number, roll: () => number): CollectionParties & { events: WorldEvent[] } {
   let { gang, market, ownerBank, officer, officerBank } = parties;
-  const { officerName, officerRuthlessness } = parties;
-  const done = () => ({ gang, market, ownerBank, officer, officerName, officerBank, officerRuthlessness, events });
+  const { officerName, officerRuthlessness, collectorIds } = parties;
+  const done = () => ({ gang, market, ownerBank, officer, officerName, officerBank, officerRuthlessness, collectorIds, events });
   const events: WorldEvent[] = [];
   const marketId = market.id;
   const racket = gang.rackets[marketId];
@@ -1176,6 +1284,8 @@ function runCollection(parties: CollectionParties, day: number, roll: () => numb
     const result = collect(gang, market, ownerBank, day, roll, ownerChoice);
     ({ gang, market, ownerBank } = result);
     const c = result.collection;
+    // Collecting the money, or punishing a refusal, is doing the pack's work.
+    if (c.outcome === 'pay' || c.punishment !== null) gang = creditCollectors(gang, collectorIds, day);
     events.push({
       type: 'protection',
       day,
@@ -1190,6 +1300,7 @@ function runCollection(parties: CollectionParties, day: number, roll: () => numb
       punishment: c.punishment,
       stolen: c.stolen,
       nextDemand: c.nextDemand,
+      collectorIds,
     });
   };
 
@@ -1233,6 +1344,7 @@ function runCollection(parties: CollectionParties, day: number, roll: () => numb
     marketId,
     ownerId: market.ownerId,
     fee: beat.fee,
+    collectorIds,
   };
 
   const bribe = beat.bribe;
@@ -1322,6 +1434,10 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return `${capitalise(event.gangName)} set their sights on ${nameOf(event.ownerId)}'s shop.`;
     case 'investigation':
       return describeInvestigation(event, nameOf);
+    case 'killed':
+      return `${nameOf(event.ownerId)} was found dead. ${capitalise(event.gangName)} had stopped carrying anyone who didn't bring money in.`;
+    case 'gang-disbanded':
+      return `${capitalise(event.gangName)} fell apart: with nothing left to squeeze, its members went their own ways.`;
     case 'moved-away':
       return `With no work and no money left, ${nameOf(event.ownerId)} left ${TOWNS[event.townId]?.name ?? 'town'} for good.`;
     case 'arrived':

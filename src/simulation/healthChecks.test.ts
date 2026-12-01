@@ -29,9 +29,10 @@ describe('health checks', () => {
     }, /share a storefront/],
     ['a racket on a shop that is gone', (w) => delete w.markets['marta-shop'], /squeezing marta-shop, which doesn't exist/],
     ['a homeless person with a home', (w) => (w.people.marta.homeless = true), /homeless but has a home/],
-    ['someone who left but is still here', (w) => (w.departed.marta = { name: 'Marta Quill', day: 1, townId: 'tin-street' }), /has left town but is still here/],
+    ['someone who left but is still here', (w) => (w.departed.marta = { name: 'Marta Quill', day: 1, townId: 'tin-street', fate: 'left' }), /has left town but is still here/],
     ['a gang member in the cells', (w) => (w.people['dace-mercer'].jailedUntil = 9), /in the cells/],
     ['negative food money', (w) => (w.spending['tin-street'] = -1), /food money is -1/],
+    ['a gang with nobody in it', (w) => (w.gangs['tin-street-crew'].memberIds = []), /has no members left/],
   ];
   for (const [name, breakIt, message] of cases) {
     it(`notice ${name}`, () => {

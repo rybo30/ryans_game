@@ -85,11 +85,13 @@ export function checkWorld(world: WorldState): string[] {
   const memberOf = new Map<string, string>();
   for (const [id, g] of Object.entries(world.gangs)) {
     if (g.bank < 0) problem(`${id} has ${g.bank} coins`);
+    if (g.memberIds.length === 0) problem(`${id} has no members left`);
     if (g.homeId && !isBuilding(g.homeId)) problem(`${id}'s house ${g.homeId} isn't on the map`);
     for (const m of g.memberIds) {
       if (!isPerson(m)) problem(`${id} has a member ${m} who doesn't exist`);
       else if (world.people[m].role !== 'gang-member') problem(`${m} is in ${id} but is a ${world.people[m].role}`);
       else if (world.people[m].jailedUntil !== null) problem(`${m} is in ${id} while in the cells`);
+      if (g.lastProvided[m] === undefined) problem(`${id} has no record of when ${m} last provided`);
       if (memberOf.has(m)) problem(`${m} is in both ${id} and ${memberOf.get(m)}`);
       memberOf.set(m, id);
     }

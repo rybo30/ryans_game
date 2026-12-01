@@ -14,7 +14,7 @@ describe('leaving town', () => {
   it(`remembers the last ${MIGRATION_RULES.departedRemembered} people who left, forgetting the oldest`, () => {
     let departed = {};
     for (let day = 1; day <= MIGRATION_RULES.departedRemembered + 5; day++) {
-      departed = rememberDeparture(departed, `person-${day}`, { name: `Person ${day}`, day, townId: 'tin-street' });
+      departed = rememberDeparture(departed, `person-${day}`, { name: `Person ${day}`, day, townId: 'tin-street', fate: 'left' });
     }
     expect(Object.keys(departed)).toHaveLength(MIGRATION_RULES.departedRemembered);
     expect(departed).not.toHaveProperty('person-1');
@@ -76,7 +76,7 @@ describe('people coming and going across whole worlds', () => {
         const after = states[e.day];
         expect(before.role).toBe('unemployed');
         expect(after.people[e.ownerId]).toBeUndefined();
-        if (after.departed[e.ownerId]) expect(after.departed[e.ownerId]).toMatchObject({ name: before.name, day: e.day, townId: e.townId });
+        if (after.departed[e.ownerId]) expect(after.departed[e.ownerId]).toMatchObject({ name: before.name, day: e.day, townId: e.townId, fate: 'left' });
         for (const gang of Object.values(after.gangs)) expect(gang.memberIds).not.toContain(e.ownerId);
         for (const market of Object.values(after.markets)) {
           expect(market.ownerId).not.toBe(e.ownerId);

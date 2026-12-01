@@ -50,7 +50,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 13;
+export const SAVE_VERSION = 14;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -70,7 +70,7 @@ export interface SaveData {
   playerState: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
-  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v13. */
+  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v14. */
   world: WorldState;
 }
 
@@ -292,6 +292,28 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     const world = asObject(old.world, 'world');
     return { ...old, version: 13, world: { departed: {}, ...world } };
   },
+  // v14 made gangs packs: each member's last day of providing is tracked
+  // (everyone starts fresh), people can be killed as well as leave, and
+  // gang news records who went collecting (unknown for older news).
+  13: (old) => {
+    const world = asObject(old.world, 'world');
+    const day = asWholeNumber(world.day, 'world.day', 1);
+    const gangs: Record<string, unknown> = {};
+    for (const [id, raw] of Object.entries(asObject(world.gangs, 'world.gangs'))) {
+      const gang = asObject(raw, `world.gangs.${id}`);
+      const members = asArray(gang.memberIds, `world.gangs.${id}.memberIds`);
+      gangs[id] = { lastProvided: Object.fromEntries(members.map((m) => [m, day])), ...gang };
+    }
+    const departed: Record<string, unknown> = {};
+    for (const [id, raw] of Object.entries(asObject(world.departed, 'world.departed'))) {
+      departed[id] = { fate: 'left', ...asObject(raw, `world.departed.${id}`) };
+    }
+    const events = asArray(world.events, 'world.events').map((raw) => {
+      const event = asObject(raw, 'event');
+      return event.type === 'protection' || event.type === 'police-visit' ? { collectorIds: [], ...event } : event;
+    });
+    return { ...old, version: 14, world: { ...world, gangs, departed, events } };
+  },
 };
 
 /** Random traits that always come out the same for the same id. */
@@ -444,6 +466,12 @@ function asWorldState(value: unknown): WorldState {
         asString(m, `world.gangs.${id}.memberIds[${i}]`),
       ),
       homeId: gang.homeId === null ? null : asBuildingId(gang.homeId, `world.gangs.${id}.homeId`),
+      lastProvided: Object.fromEntries(
+        Object.entries(asObject(gang.lastProvided, `world.gangs.${id}.lastProvided`)).map(([member, provided]) => [
+          member,
+          asWholeNumber(provided, `world.gangs.${id}.lastProvided.${member}`, 0),
+        ]),
+      ),
       rackets,
     };
   }
@@ -508,6 +536,7 @@ function asWorldState(value: unknown): WorldState {
       name: asString(gone.name, `${what}.name`),
       day: asWholeNumber(gone.day, `${what}.day`, 1),
       townId: asTown(gone.townId, `${what}.townId`),
+      fate: asOneOf(gone.fate, ['left', 'killed'], `${what}.fate`) as 'left' | 'killed',
     };
   }
 
@@ -535,6 +564,18 @@ const JOB_CHANGES: readonly string[] = ['hired', 'fired', 'fired-by-new-owner', 
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);
+  if (e.type === 'killed' || e.type === 'gang-disbanded') {
+    if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
+    const common = {
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      gangId: asString(e.gangId, `${what}.gangId`),
+      gangName: asString(e.gangName, `${what}.gangName`),
+    };
+    if (e.type === 'killed') return { type: 'killed', ...common };
+    return { type: 'gang-disbanded', ...common, memberIds: asStringList(e.memberIds, `${what}.memberIds`) };
+  }
   if (e.type === 'moved-away' || e.type === 'arrived') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
     const common = {
@@ -605,6 +646,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       punishment: e.punishment === null ? null : (asOneOf(e.punishment, PUNISHMENTS, `${what}.punishment`) as Punishment),
       stolen: asWholeNumber(e.stolen, `${what}.stolen`, 0),
       nextDemand: asWholeNumber(e.nextDemand, `${what}.nextDemand`, 0),
+      collectorIds: asStringList(e.collectorIds, `${what}.collectorIds`),
     };
   }
   if (e.type === 'police-offer') {
@@ -633,6 +675,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
         e.gangReaction === null ? null : (asOneOf(e.gangReaction, TURNED_AWAY_REACTIONS, `${what}.gangReaction`) as TurnedAwayReaction),
       bribe: asWholeNumber(e.bribe, `${what}.bribe`, 0),
       trust,
+      collectorIds: asStringList(e.collectorIds, `${what}.collectorIds`),
     };
   }
   if (e.type === 'buyout-offer') {
@@ -690,6 +733,10 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     };
   }
   throw new Error(`${what}.type is not a known event type`);
+}
+
+function asStringList(value: unknown, what: string): string[] {
+  return asArray(value, what).map((item, i) => asString(item, `${what}[${i}]`));
 }
 
 /** A town on the map, by id. */

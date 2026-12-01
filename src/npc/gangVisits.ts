@@ -71,8 +71,10 @@ export function planVisits(world: WorldState, todaysEvents: readonly WorldEvent[
     const gang = gangId ? world.gangs[gangId] : undefined;
     if (!market || !gang) return [];
 
+    // The members the simulation sent (or, for older news, the first who were free).
     const free = gang.memberIds.filter((id) => world.people[id] && !isJailed(world.people[id]));
-    const gangIds = free.slice(0, VISIT_TIMING.membersWhoCome);
+    const sent = (protection ?? policeVisit)?.collectorIds?.filter((id) => world.people[id]) ?? [];
+    const gangIds = sent.length > 0 ? [...sent] : free.slice(0, VISIT_TIMING.membersWhoCome);
     const arrestedId = investigation?.arrestedId ?? null;
     if (arrestedId && !gangIds.includes(arrestedId)) gangIds.push(arrestedId);
     if (gangIds.length === 0) return [];

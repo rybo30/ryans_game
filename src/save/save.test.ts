@@ -9,14 +9,39 @@ import { JUSTICE_RULES } from '../simulation/justiceSimulation';
 import { MIGRATED_WORLD_SEED, parseSave, SAVE_VERSION, savedGrid, type SaveData } from './saveData';
 import { BROKEN_SAVE_KEY, deleteSave, loadGame, SAVE_KEY, saveGame, type KeyValueStore } from './storage';
 
-function runDays(world: WorldState, days: number): WorldState {
-  for (let i = 0; i < days; i++) world = endDay(world).world;
-  return world;
-}
-
 /** Where the first event of this type sits in a save's history. */
 function eventIndex(save: Record<string, any>, type: string): number {
   return save.world.events.findIndex((e: { type: string }) => e.type === type);
+}
+
+let sample: WorldState | null = null;
+
+/**
+ * The first world (by seed), stopped within its first 24 days, whose news
+ * has a market day, a protection visit, a police offer and visit, a buyout
+ * offer for Marta and a job change, with Pike watching Marta's shop and a
+ * worker there. Found once and reused.
+ */
+function sampleWorld(): WorldState {
+  if (sample) return structuredClone(sample);
+  const wanted = ['market-day', 'protection', 'police-offer', 'police-visit', 'buyout-offer', 'job'];
+  for (let seed = 1; seed <= 500; seed++) {
+    let world = createWorldState(seed);
+    for (let day = 1; day <= 24; day++) {
+      world = endDay(world).world;
+      const types = new Set(world.events.map((e) => e.type));
+      const ready =
+        wanted.every((t) => types.has(t as WorldEvent['type'])) &&
+        world.events.some((e) => e.type === 'buyout-offer' && e.marketId === 'marta-shop') &&
+        world.officers['officer-pike'].beats['marta-shop'] &&
+        world.markets['marta-shop']?.workers.length > 0;
+      if (ready) {
+        sample = world;
+        return structuredClone(sample);
+      }
+    }
+  }
+  throw new Error('No world in the first 500 seeds makes a good sample save');
 }
 
 /** Adds a new gang forming, someone joining it, and it claiming a shop. */
@@ -29,7 +54,15 @@ function withGangNews(world: WorldState): WorldState {
     .slice(0, 3);
   const people = { ...world.people };
   for (const id of recruits) people[id] = { ...people[id], role: 'gang-member', homeId: 'tin-street/building-25-16', homeless: false };
-  const gang = { id: 'ash-lane-mob', name: 'the Ash Lane Mob', bank: 0, memberIds: recruits, homeId: 'tin-street/building-25-16', rackets: {} };
+  const gang = {
+    id: 'ash-lane-mob',
+    name: 'the Ash Lane Mob',
+    bank: 0,
+    memberIds: recruits,
+    homeId: 'tin-street/building-25-16',
+    lastProvided: Object.fromEntries(recruits.map((id) => [id, day])),
+    rackets: {},
+  };
   const shop = Object.values(world.markets).find((m) => m.buildingId.startsWith('crestview/') && m.ownerId !== 'councillor-voss')!;
   const events: WorldEvent[] = [
     { type: 'gang-formed', day, marketId: null, ownerId: recruits[0], gangId: gang.id, gangName: gang.name, memberIds: recruits.slice(0, 2) },
@@ -55,6 +88,8 @@ function withGangNews(world: WorldState): WorldState {
     { type: 'shop-opened', day, marketId: shop.id, ownerId: shop.ownerId, cost: 300, formerRole: 'worker' },
     { type: 'arrived', day, marketId: null, ownerId: recruits[0], townId: 'tin-street', reason: 'work' },
     { type: 'moved-away', day, marketId: null, ownerId: 'someone-gone', townId: 'crestview' },
+    { type: 'killed', day, marketId: null, ownerId: 'someone-dead', gangId: gang.id, gangName: gang.name },
+    { type: 'gang-disbanded', day, marketId: null, ownerId: recruits[0], gangId: 'old-gang', gangName: 'the Old Gang', memberIds: [recruits[0]] },
   ];
   return { ...world, people, gangs: { ...world.gangs, [gang.id]: gang }, events: [...world.events, ...events] };
 }
@@ -97,9 +132,9 @@ function validSave(): SaveData {
       ],
     },
     npcs: { marta: { timesTalkedTo: 2 } },
-    // A world fifteen days in, so its history has most kinds of event (seed 6 happens to), plus
-    // gang and police news that only happens later in a world.
-    world: withGangNews({ ...runDays(createWorldState(6), 15), msIntoDay: 4500 }),
+    // A world a few weeks in whose history has most kinds of event, plus gang and police
+    // news that only happens later in a world.
+    world: withGangNews({ ...sampleWorld(), msIntoDay: 4500 }),
   };
 }
 
@@ -193,6 +228,10 @@ describe('parseSave', () => {
     ['a missing record of who has left', (s) => delete s.world.departed],
     ['someone who has left but is still here', (s) => (s.world.departed.marta = { name: 'Marta Quill', day: 2, townId: 'tin-street' })],
     ['a newcomer who came for no reason', (s) => (s.world.events[eventIndex(s, 'arrived')].reason = 'boredom')],
+    ['someone gone in an unknown way', (s) => (s.world.departed['someone'] = { name: 'Some One', day: 3, townId: 'crestview', fate: 'abducted' })],
+    ['a gang with no record of who provides', (s) => delete s.world.gangs['tin-street-crew'].lastProvided],
+    ['a collection with no list of who came', (s) => delete s.world.events[eventIndex(s, 'protection')].collectorIds],
+    ['a gang falling apart with no members listed', (s) => delete s.world.events[eventIndex(s, 'gang-disbanded')].memberIds],
     ['a person from a town that does not exist', (s) => (s.world.people.marta.townId = 'atlantis')],
     ['a shop with no regulars count', (s) => delete s.world.markets['marta-shop'].regulars],
     ['negative spending money', (s) => (s.world.spending['tin-street'] = -5)],
@@ -229,6 +268,8 @@ describe('parseSave', () => {
       'shop-opened',
       'arrived',
       'moved-away',
+      'killed',
+      'gang-disbanded',
     ].sort());
   });
 

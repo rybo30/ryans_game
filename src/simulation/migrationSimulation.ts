@@ -31,6 +31,8 @@ export interface DepartedPerson {
   day: number;
   /** The town they left. */
   townId: string;
+  /** Whether they moved away or were killed. */
+  fate: 'left' | 'killed';
 }
 
 /**

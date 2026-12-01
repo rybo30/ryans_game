@@ -178,6 +178,8 @@ Every NPC in the simulation is the same kind of thing: a person with money, a ho
 - With no local gang, they gather broke neighbours who lean to crime; 3 or more start a new gang, led by the most ruthless, based in the leader's home. Otherwise they wait, unless homeless, in which case they join any gang with a bed.
 - A gang works one shop per 3 members and claims the most profitable shop nobody squeezes. Each day it keeps 100 coins in reserve and shares the rest equally.
 
+**Gangs as packs (built 2026-12-01).** Members pay nothing to live. Each collection sends `GANG_RULES.collectorsPerVisit` (2) members, chosen with weight 0.2 + nerve; a visit where the owner pays, or where the gang punishes a refusal, counts as providing for the members who went. A member who hasn't provided for `provideWithinDays` (30) days (joining resets the count) is killed, the longest-idle first, one per gang per day, and the gang takes their savings. If nobody in a gang has provided for that long, it falls apart instead: the members split its kitty and return to ordinary life. A gang with nobody free (all in the cells) makes no collections, and one with no members left ceases to exist.
+
 **Consequences (built 2026-11-30).** The numbers are in `JUSTICE_RULES` (`src/simulation/justiceSimulation.ts`):
 - Notoriety (0 to 100): +20 for joining a gang, +40 for an arrest, fading 1 a day for anyone not in a gang. Shop owners won't hire anyone at 30 or more, and people who know they can't get hired weigh honest work at 30%.
 - After every robbery or wrecking, the officer who polices that shop (the one already watching it, else the one living in its town) investigates. Arrest chance: 60% × honesty (1 − ruthlessness); 0 if the gang pays that officer to look away.

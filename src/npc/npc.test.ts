@@ -204,6 +204,7 @@ describe('news from the world simulation', () => {
       punishment: null,
       stolen: 0,
       nextDemand: 50,
+      collectorIds: [],
     };
     expect(newsKindFor(visit)).toBe('paid-gang');
     expect(newsKindFor({ ...visit, paid: false, response: 'lower' })).toBe('gang-backed-off');
@@ -240,6 +241,7 @@ describe('the most notable news of the day', () => {
     gangReaction: null,
     bribe: 50,
     trust: 0.6,
+    collectorIds: [],
   };
   const paidGang: ProtectionEvent = {
     type: 'protection',
@@ -253,6 +255,7 @@ describe('the most notable news of the day', () => {
     punishment: null,
     stolen: 0,
     nextDemand: 60,
+    collectorIds: [],
   };
 
   it('talks about being betrayed by the officer, not the gang visit that followed', () => {

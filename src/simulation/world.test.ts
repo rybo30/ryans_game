@@ -297,6 +297,7 @@ describe('describeWorldEvent', () => {
     punishment: null,
     stolen: 0,
     nextDemand: 60,
+    collectorIds: [],
   };
 
   it('describes a protection payment', () => {
@@ -349,7 +350,7 @@ describe('the gang, the officer and the owner', () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       let world = createWorldState(seed);
       for (let i = 0; i < 120; i++) {
-        const before = world.gangs['tin-street-crew'];
+        const before = world.gangs['tin-street-crew'] as (typeof world.gangs)[string] | undefined;
         const pikeBefore = world.people['officer-pike'].bank;
         const ended = endDay(world);
         world = ended.world;
@@ -368,15 +369,21 @@ describe('the gang, the officer and the owner', () => {
           }
         }
         // Whatever the gang didn't keep went to its members, in equal whole shares, down to its reserve.
-        const after = world.gangs['tin-street-crew'].bank;
-        const sharedToday = before.bank + paidToGang - bribesFromCrew - after;
-        expect(sharedToday).toBeGreaterThanOrEqual(0);
-        const lostSomeone = ended.events.some((e) => e.type === 'investigation' && e.jailed && e.gangId === 'tin-street-crew');
-        if (!lostSomeone) {
+        // (Days when the crew lost someone, to the cells or killed by their own with their savings
+        // taken, don't add up this simply; the daily money ledger covers those.)
+        const after = world.gangs['tin-street-crew']?.bank ?? 0;
+        const lostSomeone = ended.events.some(
+          (e) =>
+            ((e.type === 'investigation' && e.jailed) || e.type === 'killed' || e.type === 'gang-disbanded') &&
+            e.gangId === 'tin-street-crew',
+        );
+        if (!lostSomeone && before && world.gangs['tin-street-crew']) {
+          const sharedToday = before.bank + paidToGang - bribesFromCrew - after;
+          expect(sharedToday).toBeGreaterThanOrEqual(0);
           expect(sharedToday % before.memberIds.length).toBe(0);
           if (sharedToday > 0) expect(after - CAREER_RULES.reserve).toBeLessThan(before.memberIds.length);
+          shared += sharedToday;
         }
-        shared += sharedToday;
         // Bribes only move money from gangs to Pike, who also pays his living costs.
         const pikeIncome = pikeBefore + paidToPike + allBribes;
         expect(world.people['officer-pike'].bank).toBe(pikeIncome - Math.min(WORK_RULES.livingCost, pikeIncome));
@@ -445,6 +452,7 @@ describe('describing police events', () => {
     gangReaction: 'backed-off',
     bribe: 0,
     trust: 1,
+    collectorIds: [],
   };
 
   it('describes the offer', () => {
@@ -625,6 +633,8 @@ describe('jobs and living costs', () => {
         const marketDay = martaDay(events);
         expect(marketDay.wages).toBe(market.workers.reduce((sum, w) => sum + w.wage, 0));
         for (const worker of market.workers) {
+          // Days when something else touched their money (say, opening a shop) are left out.
+          if (events.some((e) => e.ownerId === worker.personId)) continue;
           const was = before.people[worker.personId].bank + worker.wage;
           const living = Math.min(WORK_RULES.livingCost, was);
           expect(days[i + 1].before.people[worker.personId].bank).toBe(was - living);

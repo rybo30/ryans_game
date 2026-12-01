@@ -1,6 +1,6 @@
 import type { FoodMarketState } from './foodMarketSimulation';
-import { HOMES, TIN_STREET_CREW_MEMBERS } from './people';
-import { pickByScore } from './random';
+import { HOMES, TIN_STREET_CREW_MEMBERS, type PersonState } from './people';
+import { pickByScore, pickWeighted } from './random';
 
 /**
  * The gang simulation: a gang runs a protection racket on food markets.
@@ -25,6 +25,10 @@ export const GANG_RULES = {
   lowerPercent: 20,
   /** The gang never asks for less than this. */
   minDemand: 20,
+  /** How many members go on each collection. */
+  collectorsPerVisit: 2,
+  /** A member who hasn't done the pack's work (collected, or punished a refusal) for this many days is killed by the gang. */
+  provideWithinDays: 30,
 } as const;
 
 /** One gang. Its takings go into its own bank, kept apart from its members' personal money. */
@@ -37,6 +41,12 @@ export interface GangState {
   memberIds: string[];
   /** The gang's house (a world building id), where members sleep for free; null if it has none. */
   homeId: string | null;
+  /**
+   * The day each member last brought money in (or joined, which counts as
+   * a fresh start). The gang is a pack: everyone eats for free, but a
+   * member who stops providing is killed.
+   */
+  lastProvided: Record<string, number>;
   /** The gang's protection racket on each market it targets, by market id. */
   rackets: Record<string, RacketState>;
 }
@@ -65,6 +75,7 @@ export function createTinStreetCrew(targetMarketId: string): GangState {
     bank: 0,
     memberIds: Object.keys(TIN_STREET_CREW_MEMBERS),
     homeId: HOMES.crewHouse,
+    lastProvided: Object.fromEntries(Object.keys(TIN_STREET_CREW_MEMBERS).map((id) => [id, 1])),
     rackets: {
       [targetMarketId]: newRacket(0),
     },
@@ -80,6 +91,41 @@ export function newRacket(day: number): RacketState {
     timesPunished: 0,
     incomeSeen: 0,
   };
+}
+
+/**
+ * Who goes on a collection: members who aren't in the cells, the bolder
+ * more often (like a pack's strongest doing the hunting). Up to
+ * `collectorsPerVisit` of them.
+ */
+export function chooseCollectors(
+  gang: GangState,
+  people: Readonly<Record<string, PersonState>>,
+  roll: () => number,
+): string[] {
+  const free = gang.memberIds.filter((id) => people[id] && people[id].jailedUntil === null);
+  const chosen: string[] = [];
+  while (chosen.length < GANG_RULES.collectorsPerVisit && chosen.length < free.length) {
+    const left = free.filter((id) => !chosen.includes(id));
+    const picked = pickWeighted(left.map((id) => ({ item: id, weight: 0.2 + people[id].traits.nerve })), roll);
+    if (!picked) break;
+    chosen.push(picked);
+  }
+  return chosen;
+}
+
+/** Members who went on a collection that brought money in (or punished a refusal) have provided for the gang today. */
+export function creditCollectors(gang: GangState, collectorIds: readonly string[], day: number): GangState {
+  const lastProvided = { ...gang.lastProvided };
+  for (const id of collectorIds) if (gang.memberIds.includes(id)) lastProvided[id] = day;
+  return { ...gang, lastProvided };
+}
+
+/** Members who haven't brought money in for too long, the longest first. */
+export function slackers(gang: GangState, day: number): string[] {
+  return gang.memberIds
+    .filter((id) => day - (gang.lastProvided[id] ?? 0) > GANG_RULES.provideWithinDays)
+    .sort((a, b) => (gang.lastProvided[a] ?? 0) - (gang.lastProvided[b] ?? 0) || a.localeCompare(b));
 }
 
 /**

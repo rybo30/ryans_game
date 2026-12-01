@@ -11,12 +11,14 @@ The simulation is the game. It runs by itself, outside any player involvement, a
 - **One rulebook, any size.** One small town or a thousand must run on exactly the same code, with no special cases.
 - **Built once, then shaped by the people.** The world (a big map of many connected towns, and its population) is generated once, not continually. After that, the NPCs change it themselves: the wealthy expand their towns (new housing, new businesses), and towns overrun by crime or poverty empty out as people leave. It must be possible to add onto the world later.
 - **Wealth begets wealth.** As in the real world, the rich get richer: property, rent, investment and building.
+- **A closed economy, from farm to city.** Money only moves between people; nothing appears from nowhere. Food is grown on rural farms (honest work, decent wages, far from everywhere), smaller homesteads beside the suburbs, and shipped to dense inner cities that depend on the supply chain. The progression from rural to suburb to city is the world's economic hierarchy.
+- **Gangs are packs.** Members pay nothing to live, but must provide: a member who stops bringing money in is killed, and a gang with nothing left to squeeze falls apart.
 - **Marta's town is the tutorial.** Tin Street, with Marta and its hand-written cast, is a story seed placed into the world to teach the game. Everything beyond it is free range.
 - **The story comes last.** Once the world runs on its own at full size, the player's story is built on top of it.
 
 ## Where we are
 
-All phases up to and including *Closing the cycle* are complete (see *History*). Phase A step 1 (the world runner and health checks) is done; `npm run world` runs worlds for years and checks them every day. Next is deciding how to handle what the long runs revealed (see *Findings from the first long runs*), then **Phase A, step 2**.
+All phases up to and including *Closing the cycle* are complete (see *History*). Phase A step 1 (the world runner and health checks) is done, and gangs now work as packs. Next is **Phase A, step 2: everything generated, with Tin Street as a story seed**.
 
 ## Phase A — One rulebook, any size (next)
 
@@ -24,21 +26,30 @@ All phases up to and including *Closing the cycle* are complete (see *History*).
 
 1. [x] **A world runner and health checks.** Run the simulation without the game, for years of game time, and check every day that nothing is broken: no money appearing from nowhere, no references to people, shops or gangs that don't exist, no impossible states (a worker with no job, a gang member in no gang, a shop with two owners). Report what the world looks like over time (population, wealth, crime) and how long each day takes to simulate. This is the "it never breaks" guarantee, and it measures the rest of Phase A. Built: `checkWorld()` and a daily money ledger (`checkMoney()`), `runWorld()`, `npm run world` (`WORLD_SEEDS`, `WORLD_YEARS`), and a test that runs 8 worlds for 2 years on every `npm test`. 100 world-years (10 worlds × 10 years) ran with no problems at about 0.1 ms per simulated day.
 
-   **Findings from the first long runs** (10 worlds × 10 years, averages): the population grows from 28 to about 64, mostly into gangs (3 → about 47 members), and one gang often ends up squeezing every shop. Total money grows about 30-fold (passing trade brings in more than rent, suppliers and roofs take out), and the richest 10% end up holding about 75% of everyone's savings. Gang members, who pay nothing to live, pile up savings (over 1,000 coins each in one world) with nothing to spend them on, since every storefront is taken. Already changed: drifters only come to a town with a free room. Still open (decisions for the user): whether gang members should pay for food (so their money circulates), whether gangs should let members go when the split gets thin, and whether to move Phase B (investment and construction, somewhere for wealth to go) ahead.
+   **Findings from the first long runs** (10 worlds × 10 years, averages): the population grows from 28 to about 64, mostly into gangs (3 → about 47 members), and one gang often ends up squeezing every shop. Total money grows about 30-fold (passing trade brings in more than rent, suppliers and roofs take out), and the richest 10% end up holding about 75% of everyone's savings. Gang members, who pay nothing to live, pile up savings (over 1,000 coins each in one world) with nothing to spend them on, since every storefront is taken. Already changed: drifters only come to a town with a free room. The user's decisions (2026-12-01): gang members keep paying nothing to live ("a dog pack mentality"); a member who doesn't provide consistently is killed (built, see *Gangs as packs* below); and the money problem is solved by a real supply chain (Phase B).
+
+   **Gangs as packs (built 2026-12-01).** Each collection sends two members, the bolder more often. Collecting the money, or punishing a refusal, counts as providing. A member who hasn't provided for 30 days (new members get 30 days' grace) is killed by the gang, the worst first, one a day, and the gang takes their savings. A gang where nobody has provided for 30 days falls apart and its members split the kitty. A gang with nobody free makes no collections, and a gang with no members left ceases to exist. In 10 worlds × 10 years: gangs stay at about 3–4 members (down from about 47), the population holds at about 20, and each world sees about 8 people join gangs, 4 killed and 10 leave each year. Money still grows (the remaining open finding), which Phase B addresses. (The user also mentioned enslavement as an alternative; not built.) The money ledger caught two leaks while this was built: a dead member's savings, and a disbanded gang's kitty, both now accounted for.
 2. [ ] **Everything generated, with Tin Street as a story seed.** Every town comes from the same generator, with police officers, a council seat and gangs set by ratios (like the storefront rule) instead of a hand-written cast. Tin Street, Marta and her cast become an optional story seed placed into the generated world as the tutorial. The rules never depend on any named person.
 3. [ ] **Towns simulate themselves.** Each town runs its own day with its own random stream, and towns interact only along their road links (people moving, gangs expanding, buyers looking for bargains), so the cost of a day grows in step with the number of towns, not faster.
-4. [ ] **A generated world of connected towns.** A large map of many towns built from text templates, joined by a road network. Only the towns near the player are drawn; the rest run in the simulation alone. Includes **the world map**: a high-level view of where the towns are and how the roads join them.
+4. [ ] **A generated world of connected towns.** A large map of many towns built from text templates, joined by a road network. Town types: **rural farming communities** (spread out, mostly honest farm work), **suburbs** (like Crestview, with small homesteads), and **dense inner cities**, so the world has the shape of a supply chain. Only the towns near the player are drawn; the rest run in the simulation alone. Includes **the world map**: a high-level view of where the towns are and how the roads join them.
 5. [ ] **Storage that grows.** Saves big enough for a large world (beyond the browser's ~5 MB local storage), news kept per town, and enough names for a large population.
 
-## Phase B — Wealth begets wealth
+## Phase B — A closed economy: the supply chain (requested 2026-12-01)
+
+**Goal:** Money only ever moves between people. Today some appears from nowhere (passing trade) and some vanishes (suppliers, rent, roofs), and the long runs show the world's money growing about 30-fold in 10 years. Closing the loop keeps a world of any size stable.
+
+1. [ ] **Farms and the supply chain.** Shops buy their stock from farms instead of an invisible supplier. Rural farms grow most of the food and offer plenty of honest, decently paid work, but they're far from everywhere. Suburbs have small homesteads that supply their local shops. Inner cities have no farmland and depend on food shipped in along the roads. Suburbs can take part in the supply chain too (homesteads, and the businesses that move food).
+2. [ ] **Landlords.** Homes and storefronts are owned, and rent and the roof part of living costs go to their owners.
+3. [ ] **Real customers.** Passing trade "from outside" is replaced by real people: travellers along the roads, and city folk buying from farther afield.
+
+## Phase C — Wealth begets wealth
 
 **Goal:** The rich get richer, and the world changes shape as they do.
 
-1. [ ] **Property and landlords.** Homes are owned, and the roof part of living costs becomes rent paid to their owners.
-2. [ ] **Investing.** Anyone with money (not just politicians) buys struggling businesses and builds up several.
-3. [ ] **Construction.** Towns have empty plots. When homelessness and unmet demand pile up, the wealthy build housing and businesses on them, and the town grows on the map. Towns overrun by crime and poverty empty out and decay.
+1. [ ] **Investing.** Anyone with money (not just politicians) buys struggling businesses and property, and builds up several.
+2. [ ] **Construction.** Towns have empty plots. When homelessness and unmet demand pile up, the wealthy build housing and businesses on them, and the town grows on the map. Towns overrun by crime and poverty empty out and decay.
 
-## Phase C — Hierarchies
+## Phase D — Hierarchies
 
 **Goal:** Gangs, police and politics become organisations with ranks, territory and power over each other.
 
@@ -47,13 +58,13 @@ All phases up to and including *Closing the cycle* are complete (see *History*).
 3. [ ] **Police.** A force per town with ranks and a chief; joining the police is a career (limited badges, an entry fee or a politician's backing); corruption.
 4. [ ] **Politics.** Council seats and a mayor; seats are bought or won; politicians appoint police chiefs; gangs pay politicians, who order officers to look the other way.
 
-## Phase D — Let it run
+## Phase E — Let it run
 
 **Goal:** The full-size world runs by itself.
 
 - [ ] Generate the big world with its random people and connected towns, run it, watch it, and tune it until it stays interesting without breaking.
 
-## Phase E — The player and the story
+## Phase F — The player and the story
 
 **Goal:** The player joins the world as one more person, and the story is built on top of it.
 
@@ -62,7 +73,7 @@ All phases up to and including *Closing the cycle* are complete (see *History*).
 - [ ] Consequences never mean waiting (no jail time for the player; fines and reputation instead).
 - [ ] Storylines and subplots drawn from what the world actually does.
 
-## Phase F — Multiplayer and community hosting (later)
+## Phase G — Multiplayer and community hosting (later)
 
 - [ ] Decide the multiplayer model and player authority rules.
 - [ ] Add a dedicated authoritative server, with the shared world state persisted on it.
@@ -72,7 +83,8 @@ All phases up to and including *Closing the cycle* are complete (see *History*).
 
 ## Ideas not yet scheduled
 
-- Deaths (old age, gang violence).
+- Other deaths (old age, gang wars). Gangs already kill members who don't provide.
+- Enslavement as an alternative to killing (the user's idea; not built).
 - Health, injury and hospitals; courts and justice beyond fines and the cells.
 - Creature breeding, trading and expanded abilities.
 - A longer world day (night currently lasts about 18 seconds of a 2-minute day).

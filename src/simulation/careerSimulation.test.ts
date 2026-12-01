@@ -67,7 +67,7 @@ describe('gangs taking people on', () => {
   });
 
   it('a new member moves into the gang house', () => {
-    const { gang, person } = joinGang(crew, broke(0.9, true), 'abel-coyle');
+    const { gang, person } = joinGang(crew, broke(0.9, true), 'abel-coyle', 12);
     expect(gang.memberIds).toContain('abel-coyle');
     expect(person).toMatchObject({ role: 'gang-member', homeId: HOMES.crewHouse, homeless: false });
   });
@@ -88,7 +88,7 @@ describe('new gangs', () => {
   ];
 
   it('the most ruthless founder leads, and the gang makes its house in their home', () => {
-    const gang = formGang('the Ash Lane Mob', founders);
+    const gang = formGang('the Ash Lane Mob', founders, 12);
     expect(gang).toMatchObject({ id: 'ash-lane-mob', name: 'the Ash Lane Mob', bank: 0, rackets: {} });
     expect(gang.memberIds).toEqual(['boss', 'middle', 'meek']);
     expect(gang.homeId).toBe('crestview/building-5-6');
@@ -179,10 +179,14 @@ describe('careers across whole worlds', () => {
       for (let day = 1; day < states.length; day++) {
         const before = states[day - 1];
         const crew = before.gangs['tin-street-crew'];
+        if (!crew) continue; // The crew may have died out.
         const fined = new Set(
           events.filter((e) => e.type === 'investigation' && e.day === day).map((e) => (e.type === 'investigation' ? e.arrestedId : null)),
         );
-        const atHome = crew.memberIds.filter((id) => before.people[id].homeId === crew.homeId && !fined.has(id));
+        // (Leaving out anyone fined, killed or gone today.)
+        const atHome = crew.memberIds.filter(
+          (id) => before.people[id].homeId === crew.homeId && !fined.has(id) && states[day].people[id] !== undefined,
+        );
         const changes = new Set(atHome.map((id) => states[day].people[id].bank - before.people[id].bank));
         expect(changes.size).toBeLessThanOrEqual(1);
         for (const change of changes) expect(change).toBeGreaterThanOrEqual(0);
