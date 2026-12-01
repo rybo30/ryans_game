@@ -11,7 +11,8 @@ The simulation is the game. It runs by itself, outside any player involvement, a
 - **One rulebook, any size.** One small town or a thousand must run on exactly the same code, with no special cases.
 - **Built once, then shaped by the people.** The world (a big map of many connected towns, and its population) is generated once, not continually. After that, the NPCs change it themselves: the wealthy expand their towns (new housing, new businesses), and towns overrun by crime or poverty empty out as people leave. It must be possible to add onto the world later.
 - **Wealth begets wealth.** As in the real world, the rich get richer: property, rent, investment and building.
-- **A closed economy, from farm to city.** Money only moves between people; nothing appears from nowhere. Food is grown on rural farms (honest work, decent wages, far from everywhere), smaller homesteads beside the suburbs, and shipped to dense inner cities that depend on the supply chain. The progression from rural to suburb to city is the world's economic hierarchy.
+- **A closed world.** Nobody and nothing appears from nowhere or vanishes. Money only moves between people, and people only move between towns: someone who leaves one town turns up at the nearest one with what they had. New people are born; people die and leave what they had to someone. Money flows up to the rich and back down through wages (especially building), spending, taxes and the gangs, so the world goes through cycles (towns rise, rot and are rebuilt elsewhere) rather than winding down for good.
+- **From farm to city.** Food is grown on rural farms (honest work, decent wages, far from everywhere), smaller homesteads beside the suburbs, and shipped to dense inner cities that depend on the supply chain. The progression from rural to suburb to city is the world's economic hierarchy.
 - **Gangs are packs.** Members pay nothing to live, but must provide: a member who stops bringing money in is killed, and a gang with nothing left to squeeze falls apart.
 - **Marta's town is the tutorial.** Tin Street, with Marta and its hand-written cast, is a story seed placed into the world to teach the game. Everything beyond it is free range.
 - **The story comes last.** Once the world runs on its own at full size, the player's story is built on top of it.
@@ -34,20 +35,22 @@ All phases up to and including *Closing the cycle* are complete (see *History*).
 4. [ ] **A generated world of connected towns.** A large map of many towns built from text templates, joined by a road network. Town types: **rural farming communities** (spread out, mostly honest farm work), **suburbs** (like Crestview, with small homesteads), and **dense inner cities**, so the world has the shape of a supply chain. Only the towns near the player are drawn; the rest run in the simulation alone. Includes **the world map**: a high-level view of where the towns are and how the roads join them.
 5. [ ] **Storage that grows.** Saves big enough for a large world (beyond the browser's ~5 MB local storage), news kept per town, and enough names for a large population.
 
-## Phase B — A closed economy: the supply chain (requested 2026-12-01)
+## Phase B — A closed world (agreed 2026-12-01)
 
-**Goal:** Money only ever moves between people. Today some appears from nowhere (passing trade) and some vanishes (suppliers, rent, roofs), and the long runs show the world's money growing about 30-fold in 10 years. Closing the loop keeps a world of any size stable.
+**Goal:** Nothing appears from nowhere or vanishes: money only moves between people, and people only move between towns, are born, or die. Today some money appears from nowhere (passing trade) and some vanishes (suppliers, rent, roofs), and the long runs show the world's money growing about 30-fold in 10 years. Closing the loop keeps a world of any size stable. A closed population needs many towns within reach, so this comes after Phase A has generated the big connected world. The health checks gain "every person accounted for" alongside the money ledger.
 
 1. [ ] **Farms and the supply chain.** Shops buy their stock from farms instead of an invisible supplier. Rural farms grow most of the food and offer plenty of honest, decently paid work, but they're far from everywhere. Suburbs have small homesteads that supply their local shops. Inner cities have no farmland and depend on food shipped in along the roads. Suburbs can take part in the supply chain too (homesteads, and the businesses that move food).
-2. [ ] **Landlords.** Homes and storefronts are owned, and rent and the roof part of living costs go to their owners.
+2. [ ] **Landlords.** Homes, storefronts and farms are owned, and rent and the roof part of living costs go to their owners.
 3. [ ] **Real customers.** Passing trade "from outside" is replaced by real people: travellers along the roads, and city folk buying from farther afield.
+4. [ ] **A closed population.** Someone who leaves a town walks to the nearest town by road and arrives there with only what they had. Drifters stop appearing from nowhere; towns with work pull people in from neighbouring towns. People drift from town to town looking for work or a gang, save up, and buy shops, property or farms, and the rich can go into politics.
+5. [ ] **Births, and death with inheritance.** Families in towns that are doing well have children, so the population renews itself from within; people who die (of old age, or killed) leave what they had to someone.
 
 ## Phase C — Wealth begets wealth
 
 **Goal:** The rich get richer, and the world changes shape as they do.
 
-1. [ ] **Investing.** Anyone with money (not just politicians) buys struggling businesses and property, and builds up several.
-2. [ ] **Construction.** Towns have empty plots. When homelessness and unmet demand pile up, the wealthy build housing and businesses on them, and the town grows on the map. Towns overrun by crime and poverty empty out and decay.
+1. [ ] **Investing.** Anyone with money (not just politicians) buys struggling businesses, property and farms, and builds up several.
+2. [ ] **Construction, which pays.** Building is how wealth flows back down: the rich pay builders to put up homes, businesses and whole new towns. Towns have empty plots. When homelessness and unmet demand pile up, the wealthy build housing and businesses on them, and the town grows on the map. Towns overrun by crime and poverty empty out and decay.
 
 ## Phase D — Hierarchies
 
