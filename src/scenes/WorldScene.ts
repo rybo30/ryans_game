@@ -24,6 +24,7 @@ import {
 import { downloadSave, pickSaveFile } from '../save/backup';
 import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveData';
 import { browserStore, deleteSave, loadGame, saveGame, type KeyValueStore } from '../save/storage';
+import { knownAs } from '../simulation/people';
 import { newSeed } from '../simulation/random';
 import {
   advanceTime,
@@ -278,9 +279,10 @@ export class WorldScene extends Phaser.Scene {
     return describeWorldEvent(event, (id) => this.shortNameOf(id));
   }
 
-  /** A person's name for the news: an NPC's first name, or a politician's title and name. */
+  /** What the news calls a person: e.g. "Marta", or "Councillor Voss". */
   private shortNameOf(id: string): string {
-    return NPCS.find((npc) => npc.id === id)?.name.split(' ')[0] ?? this.world.politicians[id]?.name ?? id;
+    const person = this.world.people[id];
+    return person ? knownAs(person) : id;
   }
 
   /** Opens (or refreshes) the town news panel with the latest events, newest first. */

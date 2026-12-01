@@ -28,7 +28,6 @@ import {
   loseTrust,
   newOwnerOnBeat,
   offerProtection,
-  receive,
   regainTrust,
   scoreBribe,
   scoreOwnerChoice,
@@ -36,10 +35,10 @@ import {
   updateBeat,
   type OfficerState,
 } from './policeSimulation';
+import { createStartingPeople, knownAs, personOf, type PersonState } from './people';
 import {
   createCouncillorVoss,
   offerPrice,
-  POLITICS_RULES,
   readyToOffer,
   recordOffer,
   scoreSellOffer,
@@ -70,32 +69,20 @@ export interface WorldState {
   msIntoDay: number;
   /** Seed for the simulation's random choices; changes as they are made. */
   rngSeed: number;
-  /** The simulation's view of each NPC, by NPC id. */
+  /** Everyone the simulation tracks, by person id (the same id as their NPC, if they're on the map). */
   people: Record<string, PersonState>;
   /** Food markets by id. */
   markets: Record<string, FoodMarketState>;
   /** Gangs by id. */
   gangs: Record<string, GangState>;
-  /** Police officers by id. */
+  /** Police officers' work, by person id. */
   officers: Record<string, OfficerState>;
-  /** Politicians by id. Their personal money is in `people`. */
+  /** Politicians' dealings, by person id. */
   politicians: Record<string, PoliticianState>;
   /** What has happened, oldest first. */
   events: WorldEvent[];
 }
 
-/** What the simulation tracks about one NPC. Will grow as systems need it. */
-export interface PersonState {
-  /** Personal money, kept apart from any business they run. */
-  bank: number;
-  /** True once they have lost their home (for example, by selling the shop they lived above). */
-  homeless: boolean;
-}
-
-/** Someone the simulation hasn't tracked before: no money, a roof over their head. */
-function personOrNew(person: PersonState | undefined): PersonState {
-  return person ?? { bank: 0, homeless: false };
-}
 
 /**
  * Something that happened in the world. Stored as facts rather than text,
@@ -211,10 +198,7 @@ export function createWorldState(seed: number): WorldState {
     day: 1,
     msIntoDay: 0,
     rngSeed: seed >>> 0,
-    people: {
-      [market.ownerId]: { bank: 0, homeless: false },
-      [politician.id]: { bank: POLITICS_RULES.startingBank, homeless: false },
-    },
+    people: createStartingPeople(),
     markets: { [market.id]: market },
     gangs: { [gang.id]: gang },
     officers: { [officer.id]: officer },
@@ -258,7 +242,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   // never depends on object key order.
   for (const id of Object.keys(world.markets).sort()) {
     const traded = tradeOneDay(world.markets[id], roll);
-    const owner = personOrNew(people[traded.market.ownerId]);
+    const owner = personOf(people, traded.market.ownerId);
     const action = decideMarketAction(traded.market, traded.sales, roll, owner.bank);
     const acted = applyMarketAction(traded.market, action);
     const settled = settleWithOwner(acted, owner.bank);
@@ -289,19 +273,30 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     for (const marketId of Object.keys(gangs[gangId].rackets).sort()) {
       const market = markets[marketId];
       if (!market || !isCollectionDue(gangs[gangId].rackets[marketId], market, world.day)) continue;
-      const owner = personOrNew(people[market.ownerId]);
+      const owner = personOf(people, market.ownerId);
       // The officer already watching this market, or else the first one free to step in.
       const officerIds = Object.keys(officers).sort();
       const officerId = officerIds.find((id) => officers[id].beats[marketId]) ?? officerIds[0];
+      const officerPerson = officerId ? personOf(people, officerId) : null;
       const result = runCollection(
-        { gang: gangs[gangId], market, ownerBank: owner.bank, officer: officerId ? officers[officerId] : null },
+        {
+          gang: gangs[gangId],
+          market,
+          ownerBank: owner.bank,
+          officer: officerId ? officers[officerId] : null,
+          officerName: officerPerson ? knownAs(officerPerson) : '',
+          officerBank: officerPerson?.bank ?? 0,
+        },
         world.day,
         roll,
       );
       gangs[gangId] = result.gang;
       markets[marketId] = result.market;
       people[market.ownerId] = { ...owner, bank: result.ownerBank };
-      if (officerId && result.officer) officers[officerId] = result.officer;
+      if (officerId && officerPerson && result.officer) {
+        officers[officerId] = result.officer;
+        people[officerId] = { ...officerPerson, bank: result.officerBank };
+      }
       events.push(...result.events);
     }
   }
@@ -323,7 +318,14 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       markets[marketId] = result.market;
       ({ people, gangs, officers } = result);
       events.push(result.event);
-      if (result.event.accepted) break; // Sold: nobody else can buy it today.
+      if (result.event.accepted) {
+        // The seller is out of work, unless they own another business.
+        const seller = result.event.ownerId;
+        if (!Object.values(markets).some((m) => m.ownerId === seller)) {
+          people[seller] = { ...personOf(people, seller), role: 'unemployed' };
+        }
+        break; // Sold: nobody else can buy it today.
+      }
     }
   }
 
@@ -382,8 +384,8 @@ function runBuyoutOffer(
   const { politician, market } = parties;
   const history = politician.offers[market.id];
   if (!readyToOffer(history, day)) return null;
-  const owner = personOrNew(parties.people[market.ownerId]);
-  const buyer = personOrNew(parties.people[politician.id]);
+  const owner = personOf(parties.people, market.ownerId);
+  const buyer = personOf(parties.people, politician.id);
   const price = offerPrice(history, market.rent, market.wrecked ? repairCost(market) : 0);
   if (price <= 0 || buyer.bank < price) return null;
 
@@ -402,7 +404,7 @@ function runBuyoutOffer(
     type: 'buyout-offer',
     day,
     politicianId: politician.id,
-    politicianName: politician.name,
+    politicianName: knownAs(buyer),
     marketId: market.id,
     ownerId: market.ownerId,
     reason,
@@ -437,6 +439,10 @@ interface CollectionParties {
   ownerBank: number;
   /** The police officer who could protect this market, if there is one. */
   officer: OfficerState | null;
+  /** What the news calls the officer. */
+  officerName: string;
+  /** The officer's personal money. */
+  officerBank: number;
 }
 
 /**
@@ -449,7 +455,9 @@ interface CollectionParties {
  * case the officer pockets both payments and the gang collects as usual.
  */
 function runCollection(parties: CollectionParties, day: number, roll: () => number): CollectionParties & { events: WorldEvent[] } {
-  let { gang, market, ownerBank, officer } = parties;
+  let { gang, market, ownerBank, officer, officerBank } = parties;
+  const { officerName } = parties;
+  const done = () => ({ gang, market, ownerBank, officer, officerName, officerBank, events });
   const events: WorldEvent[] = [];
   const marketId = market.id;
   const racket = gang.rackets[marketId];
@@ -485,14 +493,14 @@ function runCollection(parties: CollectionParties, day: number, roll: () => numb
         type: 'police-offer',
         day,
         officerId: officer.id,
-        officerName: officer.name,
+        officerName,
         gangName: gang.name,
         marketId,
         ownerId: market.ownerId,
         fee: officer.beats[marketId].fee,
       });
     }
-    return { gang, market, ownerBank, officer, events };
+    return done();
   }
 
   const ownerMoney = ownerBank + Math.max(0, market.cash);
@@ -501,17 +509,17 @@ function runCollection(parties: CollectionParties, day: number, roll: () => numb
     // Not paying the officer, so there's no protection for the gang to buy off.
     officer = updateBeat(officer, marketId, { ...regainTrust(beat), bribe: null });
     gangCollects(choice === 'pay-gang' ? 'pay' : 'refuse');
-    return { gang, market, ownerBank, officer, events };
+    return done();
   }
 
   // The owner pays the officer for protection.
   ({ market, ownerBank } = payFromOwner(market, ownerBank, beat.fee));
-  officer = receive(officer, beat.fee);
+  officerBank += beat.fee;
   const visit = {
     type: 'police-visit' as const,
     day,
     officerId: officer.id,
-    officerName: officer.name,
+    officerName,
     gangId: gang.id,
     gangName: gang.name,
     marketId,
@@ -523,12 +531,12 @@ function runCollection(parties: CollectionParties, day: number, roll: () => numb
   if (bribe && bribe.payerId === gang.id && gang.bank >= bribe.amount) {
     // The officer has been bought: takes the gang's money too, and lets them in.
     gang = { ...gang, bank: gang.bank - bribe.amount };
-    officer = receive(officer, bribe.amount);
+    officerBank += bribe.amount;
     const betrayed = loseTrust(beat);
     officer = updateBeat(officer, marketId, betrayed);
     events.push({ ...visit, lookedAway: true, gangReaction: null, bribe: bribe.amount, trust: betrayed.trust });
     gangCollects();
-    return { gang, market, ownerBank, officer, events };
+    return done();
   }
 
   // The officer turns the gang away. The gang may try to buy the officer for next time.
@@ -541,7 +549,7 @@ function runCollection(parties: CollectionParties, day: number, roll: () => numb
     if (pickByScore(scoreBribe(beat, offer), roll) === 'accept') {
       reaction = 'bribe-accepted';
       gang = { ...gang, bank: gang.bank - offer };
-      officer = receive(officer, offer);
+      officerBank += offer;
       nextBeat = { ...nextBeat, bribe: { payerId: gang.id, amount: offer } };
     } else {
       reaction = 'bribe-refused';
@@ -549,7 +557,7 @@ function runCollection(parties: CollectionParties, day: number, roll: () => numb
   }
   officer = updateBeat(officer, marketId, nextBeat);
   events.push({ ...visit, lookedAway: false, gangReaction: reaction, bribe: offer, trust: nextBeat.trust });
-  return { gang, market, ownerBank, officer, events };
+  return done();
 }
 
 /** Everything involving this NPC on the most recent day anything involved them. */

@@ -20,9 +20,9 @@ import {
   type OfferHistory,
   type PoliticianState,
 } from '../simulation/politicsSimulation';
+import { createStartingPeople, ROLES, TIN_STREET_CREW_MEMBERS, type PersonState, type Role } from '../simulation/people';
 import {
   createWorldState,
-  type PersonState,
   type TurnedAwayReaction,
   type WorldEvent,
   type WorldState,
@@ -33,7 +33,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -53,7 +53,7 @@ export interface SaveData {
   playerState: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
-  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v6. */
+  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v7. */
   world: WorldState;
 }
 
@@ -126,6 +126,38 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
       version: 6,
       world: { ...world, people, politicians: world.politicians ?? { [politician.id]: politician } },
     };
+  },
+  // v7 made everyone the same kind of person, with a name and a role.
+  // Officers' and politicians' names and money moved into `people`, and the
+  // Tin Street Crew gained its members.
+  6: (old) => {
+    const world = asObject(old.world, 'world');
+    const cast = createStartingPeople();
+    const officers = asObject(world.officers, 'world.officers');
+    const politicians = asObject(world.politicians, 'world.politicians');
+    const owners = new Set(Object.values(asObject(world.markets, 'world.markets')).map((m) => asObject(m, 'market').ownerId));
+    /** A name for someone: from the starting cast, else what the old save called them, else their id. */
+    const nameFor = (id: string, stored: unknown) => cast[id]?.name ?? (typeof stored === 'string' ? stored : id);
+
+    const people: Record<string, unknown> = {};
+    for (const [id, raw] of Object.entries(asObject(world.people, 'world.people'))) {
+      const person = asObject(raw, `world.people.${id}`);
+      const role: Role = politicians[id] ? 'politician' : officers[id] ? 'officer' : owners.has(id) ? 'shop-owner' : 'unemployed';
+      const stored = politicians[id] ? asObject(politicians[id], `world.politicians.${id}`).name : undefined;
+      people[id] = { name: nameFor(id, stored), role, ...person };
+    }
+    for (const [id, raw] of Object.entries(officers)) {
+      const officer = asObject(raw, `world.officers.${id}`);
+      people[id] ??= { name: nameFor(id, officer.name), role: 'officer', bank: officer.bank ?? 0, homeless: false };
+    }
+    const gangs: Record<string, unknown> = {};
+    for (const [id, raw] of Object.entries(asObject(world.gangs, 'world.gangs'))) {
+      const gang = asObject(raw, `world.gangs.${id}`);
+      const memberIds = id === 'tin-street-crew' ? Object.keys(TIN_STREET_CREW_MEMBERS) : [];
+      for (const memberId of memberIds) people[memberId] ??= TIN_STREET_CREW_MEMBERS[memberId];
+      gangs[id] = { memberIds, ...gang };
+    }
+    return { ...old, version: 7, world: { ...world, people, gangs } };
   },
 };
 
@@ -203,6 +235,8 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(asObject(world.people, 'world.people'))) {
     const person = asObject(raw, `world.people.${id}`);
     people[id] = {
+      name: asString(person.name, `world.people.${id}.name`),
+      role: asOneOf(person.role, ROLES, `world.people.${id}.role`) as Role,
       bank: asWholeNumber(person.bank, `world.people.${id}.bank`, 0),
       homeless: asBoolean(person.homeless, `world.people.${id}.homeless`),
     };
@@ -243,6 +277,9 @@ function asWorldState(value: unknown): WorldState {
       id,
       name: asString(gang.name, `world.gangs.${id}.name`),
       bank: asWholeNumber(gang.bank, `world.gangs.${id}.bank`, 0),
+      memberIds: asArray(gang.memberIds, `world.gangs.${id}.memberIds`).map((m, i) =>
+        asString(m, `world.gangs.${id}.memberIds[${i}]`),
+      ),
       rackets,
     };
   }
@@ -263,12 +300,7 @@ function asWorldState(value: unknown): WorldState {
       }
       beats[marketId] = { fee: asWholeNumber(beat.fee, `${what}.fee`, 0), trust, bribe };
     }
-    officers[id] = {
-      id,
-      name: asString(officer.name, `world.officers.${id}.name`),
-      bank: asWholeNumber(officer.bank, `world.officers.${id}.bank`, 0),
-      beats,
-    };
+    officers[id] = { id, beats };
   }
 
   const politicians: Record<string, PoliticianState> = {};
@@ -283,8 +315,17 @@ function asWorldState(value: unknown): WorldState {
         refusals: asWholeNumber(offer.refusals, `${what}.refusals`, 0),
       };
     }
-    politicians[id] = { id, name: asString(politician.name, `world.politicians.${id}.name`), offers };
+    politicians[id] = { id, offers };
   }
+
+  // Everyone the simulation refers to must be a person.
+  const mustBePerson = (personId: string, what: string) => {
+    if (!people[personId]) throw new Error(`${what} (${personId}) is not one of world.people`);
+  };
+  for (const market of Object.values(markets)) mustBePerson(market.ownerId, `world.markets.${market.id}.ownerId`);
+  for (const gang of Object.values(gangs)) for (const m of gang.memberIds) mustBePerson(m, `a member of world.gangs.${gang.id}`);
+  for (const id of Object.keys(officers)) mustBePerson(id, `world.officers.${id}`);
+  for (const id of Object.keys(politicians)) mustBePerson(id, `world.politicians.${id}`);
 
   return {
     day: asWholeNumber(world.day, 'world.day', 1),

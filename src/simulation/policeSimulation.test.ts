@@ -25,7 +25,7 @@ function beat(overrides: Partial<BeatState> = {}): BeatState {
 
 describe('Officer Pike', () => {
   it('starts with no beats and no money', () => {
-    expect(createOfficerPike()).toEqual({ id: 'officer-pike', name: 'Officer Pike', bank: 0, beats: {} });
+    expect(createOfficerPike()).toEqual({ id: 'officer-pike', beats: {} });
   });
 
   it('offers protection at the standard fee, fully trusted, unbribed', () => {

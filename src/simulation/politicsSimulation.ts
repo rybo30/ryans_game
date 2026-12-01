@@ -37,10 +37,12 @@ export const POLITICS_RULES = {
   sellWeight: 1,
 } as const;
 
+/**
+ * A politician's dealings. The politician is a person (same id in the
+ * world's `people`), whose name and money are kept there.
+ */
 export interface PoliticianState {
   id: string;
-  /** Shown in the news, e.g. "Councillor Voss". */
-  name: string;
   /** His dealings with each business he has made an offer for, by market id. */
   offers: Record<string, OfferHistory>;
 }
@@ -53,7 +55,7 @@ export interface OfferHistory {
 }
 
 export function createCouncillorVoss(): PoliticianState {
-  return { id: 'councillor-voss', name: 'Councillor Voss', offers: {} };
+  return { id: 'councillor-voss', offers: {} };
 }
 
 /** The kinds of bad news that bring the politician round with an offer. */

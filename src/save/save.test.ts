@@ -99,7 +99,13 @@ describe('parseSave', () => {
     ['an unknown reaction to being turned away', (s) => (s.world.events[eventIndex(s, 'police-visit')].gangReaction = 'cried')],
     ['a homeless flag that is not true or false', (s) => (s.world.people.marta.homeless = 'sort of')],
     ['a missing politicians list', (s) => delete s.world.politicians],
-    ['a politician with no name', (s) => delete s.world.politicians['councillor-voss'].name],
+    ['a person with no name', (s) => delete s.world.people.marta.name],
+    ['an unknown role', (s) => (s.world.people.marta.role = 'astronaut')],
+    ['a shop owned by nobody the world knows', (s) => (s.world.markets['marta-shop'].ownerId = 'ghost')],
+    ['a gang member who is not a person', (s) => s.world.gangs['tin-street-crew'].memberIds.push('ghost')],
+    ['an officer who is not a person', (s) => delete s.world.people['officer-pike']],
+    ['a politician who is not a person', (s) => delete s.world.people['councillor-voss']],
+    ['a missing list of gang members', (s) => delete s.world.gangs['tin-street-crew'].memberIds],
     ['a negative number of refusals', (s) => (s.world.politicians['councillor-voss'].offers['marta-shop'].refusals = -1)],
     ['an unknown reason for a buyout offer', (s) => (s.world.events[eventIndex(s, 'buyout-offer')].reason = 'boredom')],
     ['a buyout offer that is neither accepted nor refused', (s) => delete s.world.events[eventIndex(s, 'buyout-offer')].accepted],
@@ -123,13 +129,39 @@ describe('parseSave', () => {
     const v5Events = v5World.events.filter((e) => e.type !== 'buyout-offer');
     const result = parseSave({ ...validSave(), version: 5, world: { ...v5World, people: v5People, events: v5Events } });
     if (!result.ok) throw new Error(result.error);
-    expect(result.save.world.politicians).toEqual({
-      'councillor-voss': { id: 'councillor-voss', name: 'Councillor Voss', offers: {} },
-    });
-    expect(result.save.world.people).toEqual({
-      marta: { bank: 321, homeless: false },
-      'councillor-voss': { bank: POLITICS_RULES.startingBank, homeless: false },
-    });
+    expect(result.save.world.politicians).toEqual({ 'councillor-voss': { id: 'councillor-voss', offers: {} } });
+    expect(result.save.world.people.marta).toEqual({ name: 'Marta Quill', role: 'shop-owner', bank: 321, homeless: false });
+    expect(result.save.world.people['councillor-voss']).toMatchObject({ role: 'politician', bank: POLITICS_RULES.startingBank });
+  });
+
+  it("upgrades a v6 save: everyone gets a name and role, Pike's money moves to him, and the gang gets its members", () => {
+    const v7 = validSave().world;
+    const v6People: Record<string, unknown> = {
+      marta: { bank: 300, homeless: true },
+      'councillor-voss': { bank: 1500, homeless: false },
+    };
+    const v6Officers = { 'officer-pike': { ...v7.officers['officer-pike'], name: 'Officer Pike', bank: 777 } };
+    const v6Politicians = { 'councillor-voss': { ...v7.politicians['councillor-voss'], name: 'Councillor Voss' } };
+    const { memberIds: _m, ...v6Gang } = v7.gangs['tin-street-crew'];
+    const v6Markets = { 'marta-shop': { ...v7.markets['marta-shop'], ownerId: 'councillor-voss' } };
+    const v6World = {
+      ...v7,
+      people: v6People,
+      officers: v6Officers,
+      politicians: v6Politicians,
+      gangs: { 'tin-street-crew': v6Gang },
+      markets: v6Markets,
+    };
+    const result = parseSave({ ...validSave(), version: 6, world: v6World });
+    if (!result.ok) throw new Error(result.error);
+    const { people, officers, politicians, gangs } = result.save.world;
+    expect(people.marta).toEqual({ name: 'Marta Quill', role: 'unemployed', bank: 300, homeless: true });
+    expect(people['councillor-voss']).toEqual({ name: 'Edmund Voss', role: 'politician', bank: 1500, homeless: false });
+    expect(people['officer-pike']).toEqual({ name: 'Dale Pike', role: 'officer', bank: 777, homeless: false });
+    expect(officers['officer-pike']).toEqual(v7.officers['officer-pike']);
+    expect(politicians['councillor-voss']).toEqual(v7.politicians['councillor-voss']);
+    expect(gangs['tin-street-crew'].memberIds).toEqual(v7.gangs['tin-street-crew'].memberIds);
+    for (const id of gangs['tin-street-crew'].memberIds) expect(people[id]).toMatchObject({ role: 'gang-member' });
   });
 
   it('accepts an officer who has been bribed', () => {
@@ -140,9 +172,11 @@ describe('parseSave', () => {
 
   it('upgrades a v4 save: Officer Pike arrives with no beats yet', () => {
     const { officers: _o, ...v4World } = validSave().world;
-    const result = parseSave({ ...validSave(), version: 4, world: v4World });
+    const { 'officer-pike': _pike, ...v4People } = v4World.people; // Before v7, officers weren't people.
+    const result = parseSave({ ...validSave(), version: 4, world: { ...v4World, people: v4People } });
     if (!result.ok) throw new Error(result.error);
-    expect(result.save.world.officers).toEqual({ 'officer-pike': { id: 'officer-pike', name: 'Officer Pike', bank: 0, beats: {} } });
+    expect(result.save.world.officers).toEqual({ 'officer-pike': { id: 'officer-pike', beats: {} } });
+    expect(result.save.world.people['officer-pike']).toMatchObject({ role: 'officer', bank: 0 });
   });
 
   it('upgrades a v3 save: rent is stored, buildings intact, and the gang arrives a few days later', () => {

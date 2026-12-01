@@ -130,3 +130,37 @@ A sensible long-term sequence is:
 8. More advanced time progression and offline catch-up.
 
 Each stage should be playable or testable before adding the next.
+
+## People and careers (agreed 2026-11-30)
+
+Every NPC in the simulation is the same kind of thing: a person with money, a home, a role and a personality. A role is something a person *has*, not something they *are*, so anyone can change careers when their circumstances change. A shop owner who is bought out is not a special case; they become an ordinary person who has to find a way to live.
+
+**The person.** Each person has:
+- **Money:** their own bank, kept apart from any business or organisation they belong to.
+- **Living costs:** a daily cost for food and a roof. This pressure drives career changes.
+- **A home:** rented, owned (for example, the flat above their shop), or none. Being homeless is cheaper, but it closes doors (see barriers).
+- **A role:** unemployed, worker, shop owner, gang member, police officer or politician. The role decides where their income comes from and what they do each day. Owning a business is separate from the role: a politician can own a shop.
+- **A personality:** a few fixed traits set when the person is created, such as ambition (wanting more than survival), ruthlessness (willingness to hurt or betray) and perhaps nerve (risk tolerance). Two people in the same situation can choose differently.
+
+**The career decision.** When a person's situation changes (they lose their income, their savings run low, or at a periodic check), they score each role they are eligible for, with the same weighted-choice approach as every other decision: expected income times how well the role suits their personality. Then they pick one.
+
+**Why people end up where they do.** This is the intended shape of the society, and it should emerge from the rules rather than be scripted:
+- **Gang** is the default for the desperate. Surviving pushes most people towards crime, and criminals who stick together become a gang. It is the easiest path to enter.
+- **Police** attract the particularly corrupt (high ruthlessness), because an officer can take money from both sides.
+- **Politicians** are the most ambitious. They make the most money and are indirectly behind the most corruption without extorting anyone directly. They profit from what gangs and police do to owners: buying businesses cheap, paying gangs off, and paying for their own protection.
+- **Legitimate work** exists but is scarce and badly paid. Jobs exist only as long as a business can afford wages, and wages barely cover living costs. When jobs disappear, crime becomes the rational choice.
+
+**Organisations hold the barriers.** The gang, the police force and the council each have members and their own rules for letting people in, so barriers come from scarcity and gatekeepers:
+
+| Path | Barrier |
+|---|---|
+| Gang | The gang must accept you, which it does when it can use more hands. A low bar. |
+| Police | A limited number of badges. Joining costs an entry fee, or the backing of a politician (who therefore controls appointments). |
+| Politics | A large sum to run for or buy a seat, and few seats. Only people who already have money get in. |
+| Legit work | A business must have an opening and be able to pay the wage. |
+
+**The intended story path** (example): a worker is employed at a shop. A politician buys the shop. The new owner fires the worker or cuts their pay. They can't cover their living costs, lose their home or fall into debt, and join the gang.
+
+**Starting population.** Worlds start with a small seeded cast of varied backgrounds and personalities (a few gang members, an officer, a politician, workers, drifters), not everyone at zero, so every path is occupied from the start. Newcomers (like a bought-out owner) enter with whatever they actually have: an ambitious owner who sold for a good price might go into politics rather than the gang.
+
+**Growing with the map.** People and businesses are created from data, not hard-coded, so that later the map can decide how many there are: for example, so many shops and residents per building. As the map grows (bigger cities, a road to another town), the population grows with it.

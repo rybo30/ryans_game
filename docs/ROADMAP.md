@@ -102,8 +102,12 @@ Agreed plan (2026-11-30): every NPC decides their own fate by weighing their opt
 - [x] **Police officer.** Officer Pike offers Marta protection (40 coins a visit) right after the gang's first visit. From then on, whenever the gang comes, Marta chooses between paying the gang, paying the officer, or refusing both. A paid officer turns the gang away, and the gang may bribe the officer to look the other way next time. A bribed officer takes both payments and lets the gang in; each betrayal costs the officer some of Marta's trust, which slowly returns while she isn't paying them.
 - [ ] **Politician.** Offers to buy the business when Marta is struggling. If Marta sells, she becomes homeless and may join the gang. The gang can also pay the politician, who orders the officer to look the other way (the same bribe pattern, one level up). Split into three parts (agreed 2026-11-30):
   - [x] **Buyout.** Councillor Voss turns up right after bad news at the shop (robbed, wrecked, betrayed by the officer, or in debt) and lowballs: 40% of the shop's value (50 days of rent), less any repairs, rising 15% with each refusal, at most one offer a week. Marta weighs it against how desperate she is and how much the money means next to her savings. A shop doing fine never sells. If she sells, Voss pays her, runs the shop for profit under the usual rules (the gang and Pike now deal with him), and she loses the flat above it. In 300 test worlds of 200 days she sells in about 29%, usually around day 90; a sale in the first 20 days happens in about 2%.
-  - [ ] **Marta after the sale.** Homeless Marta has living costs, so her money runs down, and she weighs joining the Tin Street Crew.
-  - [ ] **The gang pays the politician**, who orders the officer to look the other way.
+  - [ ] **Ordinary people and careers** (replaces "Marta after the sale"; design agreed 2026-11-30, see *People and careers* in `WORLD_SIMULATION.md`). A bought-out owner becomes an ordinary person who must choose a career. Built in steps:
+    - [x] **One kind of person.** Everyone in the simulation (Marta, Officer Pike, Councillor Voss, and the Tin Street Crew's three members: Dace Mercer, Lonnie Vick and Tamsin Rook) is a person with a name, role and bank. Behaviour stayed exactly the same: 60 seeded worlds of 200 days produce identical histories before and after. A seller who has no other business becomes unemployed.
+    - [ ] **Living costs and legit jobs.** Everyone pays daily living costs. Businesses can employ workers for low wages; a new owner may fire workers or cut their pay.
+    - [ ] **The career decision.** People without enough income weigh the roles they can get into, shaped by personality traits (ambition, ruthlessness), with each path's barriers.
+    - [ ] **Organisations that matter.** Gang takings are shared among members; the police have a limited number of badges; the council has seats.
+  - [ ] **The gang pays the politician**, who orders the officer to look the other way (politicians control police appointments).
 - [ ] **Alliances.** NPCs work with or against each other (e.g. a gang that isn't paid enough teams up with the politician).
 - Later (after the system runs on its own): the player can step into any role, such as offering Marta protection, extorting her, or investing in her business (she still runs it but no longer owns it).
 
@@ -120,6 +124,11 @@ Potential systems, to be prioritized based on playtesting:
 - More factions, NPCs, neighborhoods, and world events.
 
 Do not attempt all systems at once. Add only what supports a coherent gameplay loop.
+
+## Expanding the map (requested 2026-11-30, not yet scheduled)
+
+- [ ] An expandable map: bigger cities, and roads leading to other towns, built by copying and pasting existing pieces.
+- [ ] Population that scales with the map: the number of shops, owners and residents follows the number of buildings, so the simulation grows as the map does.
 
 ## Phase 8 — Multiplayer and community hosting
 
@@ -138,7 +147,7 @@ Multiplayer should begin only after the core game and world-state model are stab
 
 ## Current priority
 
-Phases 0–5 are complete. The player can walk around a small test map, talk to Marta Quill, choose a starter creature from her, battle and recruit (with food scraps) wild creatures in the empty lot, and use a creature's big move outside battle to destroy nearby map tiles. The game saves automatically. Since Phase 5, the world runs on its own: every 2 minutes of play is a world day in which Marta's shop trades and she decides what to do next, recorded in the Town news. Her shop follows the shared food market rules (fixed rent of 2× her average product price, supplier cost = 25% of it), and her profits go into her own bank account. **Phase 6 is in progress** (steps 1 and 2 of 4 done, and the first part of step 3, above): the Tin Street Crew runs a protection racket on her shop, Officer Pike sells her protection from it while being open to bribes from the gang, and Councillor Voss offers to buy the shop after each run of bad luck. In 200-day test runs Marta ends up with about 5,000 coins if she keeps the shop, the officer about 1,700 and the gang about 900. In the roughly 29% of worlds where she sells, Voss ends about 1,850 coins up on his purchase. Next is **Marta after the sale** (living costs and joining the gang).
+Phases 0–5 are complete. The player can walk around a small test map, talk to Marta Quill, choose a starter creature from her, battle and recruit (with food scraps) wild creatures in the empty lot, and use a creature's big move outside battle to destroy nearby map tiles. The game saves automatically. Since Phase 5, the world runs on its own: every 2 minutes of play is a world day in which Marta's shop trades and she decides what to do next, recorded in the Town news. Her shop follows the shared food market rules (fixed rent of 2× her average product price, supplier cost = 25% of it), and her profits go into her own bank account. **Phase 6 is in progress** (steps 1 and 2 of 4 done, and the first part of step 3, above): the Tin Street Crew runs a protection racket on her shop, Officer Pike sells her protection from it while being open to bribes from the gang, and Councillor Voss offers to buy the shop after each run of bad luck. In 200-day test runs Marta ends up with about 5,000 coins if she keeps the shop, the officer about 1,700 and the gang about 900. In the roughly 29% of worlds where she sells, Voss ends about 1,850 coins up on his purchase. Next is **ordinary people and careers**: everyone is now one kind of person, and the next step is **living costs and legit jobs**.
 
 Open questions for Phase 6:
 - What happens when a shop fails for good? Selling to Councillor Voss is now the way out, but only if he can afford it and she accepts; a shop he can't buy still stays closed and falls into debt.

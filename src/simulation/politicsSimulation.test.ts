@@ -16,7 +16,7 @@ const fine: OwnerSituation = { money: 300, stuckWrecked: false, inDebt: false, t
 
 describe('Councillor Voss', () => {
   it('starts with no offers made', () => {
-    expect(createCouncillorVoss()).toEqual({ id: 'councillor-voss', name: 'Councillor Voss', offers: {} });
+    expect(createCouncillorVoss()).toEqual({ id: 'councillor-voss', offers: {} });
   });
 });
 

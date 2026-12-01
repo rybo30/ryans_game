@@ -31,14 +31,33 @@ describe('createWorldState', () => {
     const world = createWorldState(1);
     expect(world.day).toBe(1);
     expect(world.markets['marta-shop']).toMatchObject({ ownerId: 'marta' });
-    expect(world.people.marta).toEqual({ bank: 0, homeless: false });
+    expect(world.people.marta).toEqual({ name: 'Marta Quill', role: 'shop-owner', bank: 0, homeless: false });
     expect(world.events).toEqual([]);
   });
 
   it('starts with Councillor Voss, who has savings but has made no offers', () => {
     const world = createWorldState(1);
-    expect(world.politicians['councillor-voss']).toEqual({ id: 'councillor-voss', name: 'Councillor Voss', offers: {} });
-    expect(world.people['councillor-voss']).toEqual({ bank: POLITICS_RULES.startingBank, homeless: false });
+    expect(world.politicians['councillor-voss']).toEqual({ id: 'councillor-voss', offers: {} });
+    expect(world.people['councillor-voss']).toMatchObject({ role: 'politician', bank: POLITICS_RULES.startingBank });
+  });
+
+  it('starts with Officer Pike and the Tin Street Crew, whose members are people too', () => {
+    const world = createWorldState(1);
+    expect(world.people['officer-pike']).toMatchObject({ role: 'officer', bank: 0 });
+    const crew = world.gangs['tin-street-crew'];
+    expect(crew.memberIds.length).toBeGreaterThan(0);
+    for (const id of crew.memberIds) expect(world.people[id]).toMatchObject({ role: 'gang-member' });
+  });
+
+  it('everyone the simulation refers to is one of its people', () => {
+    const world = createWorldState(1);
+    const ids = [
+      ...Object.values(world.markets).map((m) => m.ownerId),
+      ...Object.values(world.gangs).flatMap((g) => g.memberIds),
+      ...Object.keys(world.officers),
+      ...Object.keys(world.politicians),
+    ];
+    for (const id of ids) expect(world.people[id]).toBeDefined();
   });
 });
 
@@ -281,7 +300,7 @@ describe('the gang, the officer and the owner', () => {
         }
       }
       // Bribes only move money from the gang to the officer.
-      expect(world.gangs['tin-street-crew'].bank + world.officers['officer-pike'].bank).toBe(paid);
+      expect(world.gangs['tin-street-crew'].bank + world.people['officer-pike'].bank).toBe(paid);
     }
   });
 
@@ -425,8 +444,8 @@ describe('the politician', () => {
       const after = days[saleDay + 1].before;
 
       expect(after.markets['marta-shop'].ownerId).toBe('councillor-voss');
-      expect(before.people.marta.homeless).toBe(false);
-      expect(after.people.marta.homeless).toBe(true);
+      expect(before.people.marta).toMatchObject({ homeless: false, role: 'shop-owner' });
+      expect(after.people.marta).toMatchObject({ homeless: true, role: 'unemployed' });
       // Voss's only dealing that day is the purchase (the shop's takings that day were still Marta's).
       expect(after.people['councillor-voss'].bank).toBe(before.people['councillor-voss'].bank - sale.price);
       // A new owner: the gang hasn't punished him and the police haven't betrayed him.

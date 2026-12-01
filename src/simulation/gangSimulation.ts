@@ -1,4 +1,5 @@
 import type { FoodMarketState } from './foodMarketSimulation';
+import { TIN_STREET_CREW_MEMBERS } from './people';
 import { pickByScore } from './random';
 
 /**
@@ -26,12 +27,14 @@ export const GANG_RULES = {
   minDemand: 20,
 } as const;
 
-/** One gang. Its takings go into its own bank. */
+/** One gang. Its takings go into its own bank, kept apart from its members' personal money. */
 export interface GangState {
   id: string;
   /** Shown in the news, e.g. "the Tin Street Crew". */
   name: string;
   bank: number;
+  /** The people in the gang, by person id. */
+  memberIds: string[];
   /** The gang's protection racket on each market it targets, by market id. */
   rackets: Record<string, RacketState>;
 }
@@ -58,6 +61,7 @@ export function createTinStreetCrew(targetMarketId: string): GangState {
     id: 'tin-street-crew',
     name: 'the Tin Street Crew',
     bank: 0,
+    memberIds: Object.keys(TIN_STREET_CREW_MEMBERS),
     rackets: {
       [targetMarketId]: {
         demand: GANG_RULES.startingDemand,

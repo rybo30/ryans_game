@@ -29,11 +29,12 @@ export const POLICE_RULES = {
   preferenceForPolice: 1.5,
 } as const;
 
+/**
+ * A police officer's work. The officer is a person (same id in the world's
+ * `people`), whose name and money are kept there.
+ */
 export interface OfficerState {
   id: string;
-  /** Shown in the news, e.g. "Officer Pike". */
-  name: string;
-  bank: number;
   /** The markets the officer has offered protection to, by market id. */
   beats: Record<string, BeatState>;
 }
@@ -57,7 +58,7 @@ export interface Bribe {
 }
 
 export function createOfficerPike(): OfficerState {
-  return { id: 'officer-pike', name: 'Officer Pike', bank: 0, beats: {} };
+  return { id: 'officer-pike', beats: {} };
 }
 
 /** The officer offers protection to a market's owner, starting a beat there. */
@@ -131,13 +132,6 @@ export type BribeResponse = 'accept' | 'refuse';
 /** How tempting a bribe is to the officer: the more it beats the owner's fee, the more tempting. */
 export function scoreBribe(beat: BeatState, offer: number): Record<BribeResponse, number> {
   return { accept: 3 * (offer / beat.fee), refuse: 3 };
-}
-
-// --- money ---
-
-/** The officer receives a payment. */
-export function receive(officer: OfficerState, amount: number): OfficerState {
-  return { ...officer, bank: officer.bank + amount };
 }
 
 export function updateBeat(officer: OfficerState, marketId: string, beat: BeatState): OfficerState {
