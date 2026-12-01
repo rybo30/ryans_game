@@ -3,6 +3,8 @@ import { TEST_MAP } from '../world/testMap';
 import { parseAsciiMap } from '../world/tiles';
 import { createWorldState, endDay, type WorldState } from '../simulation/world';
 import { POLITICS_RULES } from '../simulation/politicsSimulation';
+import { JOB_SEEKERS } from '../simulation/people';
+import { WORK_RULES } from '../simulation/workSimulation';
 import { MIGRATED_WORLD_SEED, parseSave, SAVE_VERSION, savedGrid, type SaveData } from './saveData';
 import { BROKEN_SAVE_KEY, deleteSave, loadGame, SAVE_KEY, saveGame, type KeyValueStore } from './storage';
 
@@ -30,8 +32,8 @@ function validSave(): SaveData {
       ],
     },
     npcs: { marta: { timesTalkedTo: 2 } },
-    // A world six days in, so its history has every kind of event (seed 16 happens to).
-    world: { ...runDays(createWorldState(16), 6), msIntoDay: 4500 },
+    // A world nine days in, so its history has every kind of event (seed 6 happens to).
+    world: { ...runDays(createWorldState(6), 9), msIntoDay: 4500 },
   };
 }
 
@@ -109,11 +111,18 @@ describe('parseSave', () => {
     ['a negative number of refusals', (s) => (s.world.politicians['councillor-voss'].offers['marta-shop'].refusals = -1)],
     ['an unknown reason for a buyout offer', (s) => (s.world.events[eventIndex(s, 'buyout-offer')].reason = 'boredom')],
     ['a buyout offer that is neither accepted nor refused', (s) => delete s.world.events[eventIndex(s, 'buyout-offer')].accepted],
+    ['a missing list of workers', (s) => delete s.world.markets['marta-shop'].workers],
+    ['a worker who is not a person', (s) => (s.world.markets['marta-shop'].workers[0].personId = 'ghost')],
+    ['a wage below the minimum wage', (s) => (s.world.markets['marta-shop'].workers[0].wage = WORK_RULES.minimumWage - 1)],
+    ['a profit that is not a whole number', (s) => (s.world.markets['marta-shop'].profitHistory[0] = 2.5)],
+    ['too many days of profit remembered', (s) => s.world.markets['marta-shop'].profitHistory.push(...Array(10).fill(1))],
+    ['market news with no wages', (s) => delete s.world.events[eventIndex(s, 'market-day')].wages],
+    ['an unknown change to a job', (s) => (s.world.events[eventIndex(s, 'job')].change = 'promoted')],
   ];
 
   it('has every kind of event in the test save', () => {
     const types = new Set(validSave().world.events.map((e) => e.type));
-    expect([...types].sort()).toEqual(['buyout-offer', 'market-day', 'police-offer', 'police-visit', 'protection']);
+    expect([...types].sort()).toEqual(['buyout-offer', 'job', 'market-day', 'police-offer', 'police-visit', 'protection']);
   });
 
   it('accepts a world where the shop has been sold and its owner is homeless', () => {
@@ -162,6 +171,31 @@ describe('parseSave', () => {
     expect(politicians['councillor-voss']).toEqual(v7.politicians['councillor-voss']);
     expect(gangs['tin-street-crew'].memberIds).toEqual(v7.gangs['tin-street-crew'].memberIds);
     for (const id of gangs['tin-street-crew'].memberIds) expect(people[id]).toMatchObject({ role: 'gang-member' });
+  });
+
+  it('upgrades a v7 save: shops have no workers yet, people looking for work arrive, and old news paid no wages', () => {
+    const v8 = validSave().world;
+    const v7Markets: Record<string, unknown> = {};
+    for (const [id, market] of Object.entries(v8.markets)) {
+      const { workers: _w, profitHistory: _p, ...rest } = market;
+      v7Markets[id] = rest;
+    }
+    const v7People = { ...v8.people };
+    for (const id of Object.keys(JOB_SEEKERS)) delete v7People[id];
+    const v7Events = v8.events
+      .filter((e) => e.type !== 'job')
+      .map((e) => {
+        if (e.type !== 'market-day') return e;
+        const { wages: _w, ...rest } = e;
+        return rest;
+      });
+    const v7World = { ...v8, markets: v7Markets, people: v7People, events: v7Events };
+    const result = parseSave({ ...validSave(), version: 7, world: v7World });
+    if (!result.ok) throw new Error(result.error);
+    const { markets, people, events } = result.save.world;
+    expect(markets['marta-shop']).toMatchObject({ workers: [], profitHistory: [] });
+    for (const [id, seeker] of Object.entries(JOB_SEEKERS)) expect(people[id]).toEqual(seeker);
+    for (const e of events) if (e.type === 'market-day') expect(e.wages).toBe(0);
   });
 
   it('accepts an officer who has been bribed', () => {

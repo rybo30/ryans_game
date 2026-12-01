@@ -163,4 +163,12 @@ Every NPC in the simulation is the same kind of thing: a person with money, a ho
 
 **Starting population.** Worlds start with a small seeded cast of varied backgrounds and personalities (a few gang members, an officer, a politician, workers, drifters), not everyone at zero, so every path is occupied from the start. Newcomers (like a bought-out owner) enter with whatever they actually have: an ambitious owner who sold for a good price might go into politics rather than the gang.
 
-**Growing with the map.** People and businesses are created from data, not hard-coded, so that later the map can decide how many there are: for example, so many shops and residents per building. As the map grows (bigger cities, a road to another town), the population grows with it.
+**Living costs and jobs (built 2026-11-30).** The numbers are in `WORK_RULES` (`src/simulation/workSimulation.ts`):
+- Everyone pays 6 coins a day for food and a roof, or 2 while homeless, as far as their money goes. Savings never go below zero.
+- The minimum wage is 8 coins a day, so a minimum-wage worker saves about 2 coins a day. Nobody may pay less, and nobody pays more than 10.
+- An owner remembers the last 7 days of profit (after rent and wages). After a full week averaging at least 16 coins a day (twice the minimum wage), they take on someone looking for work, chosen at random. The wage is the minimum plus 10% of the average profit above that line.
+- Each worker brings in 20% more customers, so a worker roughly pays for themselves. A small shop has room for one worker, so jobs are scarce.
+- After 3 losing days in a row, if the till and the owner's savings wouldn't cover the wages for 10 days, the owner lets the newest worker go. A rich owner can carry losses for a long time.
+- A new owner owes the old staff nothing: wages above the minimum are cut to it, and workers are kept only while recent profits cover their wages.
+
+**Growing with the map.** People and businesses are created from data, not hard-coded, so that later the map can decide how many there are: for example, so many shops and residents per building. As the map grows (bigger cities, a road to another town), the population grows with it. The user's longer-term picture is an NPC database: lots of varied characters, each starting somewhere on the map with fixed personality traits, free to move anywhere, take any job and choose any career.

@@ -1,4 +1,5 @@
 import { pickWeighted } from './random';
+import type { Worker } from './workSimulation';
 
 /**
  * The food market simulation: a small food shop run by an NPC, simulated
@@ -36,6 +37,8 @@ export const FOOD_MARKET_RULES = {
   reserveDaysOfRent: 2,
   /** What it costs to repair a wrecked building, in days of rent. */
   repairDaysOfRent: 10,
+  /** Each worker keeps the shop open longer, bringing in this many percent more customers. */
+  extraCustomersPerWorkerPercent: 20,
 } as const;
 
 /** One food market's business state. The owner's personal money is kept separately, in their bank account. */
@@ -55,6 +58,10 @@ export interface FoodMarketState {
   rent: number;
   /** A wrecked building can't trade until it is repaired. */
   wrecked: boolean;
+  /** The people employed here, oldest hire first. */
+  workers: Worker[];
+  /** The business's profit on each of the last few days, oldest first (see WORK_RULES). */
+  profitHistory: number[];
 }
 
 export function createFoodMarket(id: string, ownerId: string, basePrice: number): FoodMarketState {
@@ -67,6 +74,8 @@ export function createFoodMarket(id: string, ownerId: string, basePrice: number)
     cash: 4 * basePrice,
     rent: Math.round(percentOf(basePrice, FOOD_MARKET_RULES.rentPercent)),
     wrecked: false,
+    workers: [],
+    profitHistory: [],
   };
 }
 
@@ -121,10 +130,11 @@ export function workingReserve(market: FoodMarketState): number {
 /**
  * How many customers come in on an average day at the market's current
  * price. Higher prices drive people away quickly: double the price, a
- * quarter of the customers.
+ * quarter of the customers. Each worker brings in a few more.
  */
 export function expectedCustomers(market: FoodMarketState, price = market.price): number {
-  return FOOD_MARKET_RULES.baseCustomers * (market.basePrice / price) ** 2;
+  const staffing = 1 + (market.workers.length * FOOD_MARKET_RULES.extraCustomersPerWorkerPercent) / 100;
+  return FOOD_MARKET_RULES.baseCustomers * staffing * (market.basePrice / price) ** 2;
 }
 
 // --- one day of trading ---

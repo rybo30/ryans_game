@@ -11,9 +11,9 @@
 
 import { POLITICS_RULES } from './politicsSimulation';
 
-export type Role = 'unemployed' | 'shop-owner' | 'gang-member' | 'officer' | 'politician';
+export type Role = 'unemployed' | 'worker' | 'shop-owner' | 'gang-member' | 'officer' | 'politician';
 
-export const ROLES: readonly Role[] = ['unemployed', 'shop-owner', 'gang-member', 'officer', 'politician'];
+export const ROLES: readonly Role[] = ['unemployed', 'worker', 'shop-owner', 'gang-member', 'officer', 'politician'];
 
 /** What the simulation tracks about one person. Will grow as systems need it. */
 export interface PersonState {
@@ -65,8 +65,16 @@ export function createStartingPeople(): Record<string, PersonState> {
     'officer-pike': createPerson('Dale Pike', 'officer'),
     'councillor-voss': createPerson('Edmund Voss', 'politician', POLITICS_RULES.startingBank),
     ...TIN_STREET_CREW_MEMBERS,
+    ...JOB_SEEKERS,
   };
 }
+
+/** People looking for work at the start, with a little money put by. */
+export const JOB_SEEKERS: Readonly<Record<string, PersonState>> = {
+  'abel-coyle': createPerson('Abel Coyle', 'unemployed', 40),
+  'ivy-marsh': createPerson('Ivy Marsh', 'unemployed', 40),
+  'wren-halloway': createPerson('Wren Halloway', 'unemployed', 40),
+};
 
 /** The Tin Street Crew's members at the start. */
 export const TIN_STREET_CREW_MEMBERS: Readonly<Record<string, PersonState>> = {

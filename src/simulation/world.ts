@@ -46,6 +46,18 @@ import {
   type PoliticianState,
 } from './politicsSimulation';
 import { pickByScore, SeededRandom } from './random';
+import {
+  averageProfit,
+  hire,
+  letGo,
+  mustLetSomeoneGo,
+  offeredWage,
+  payLivingCosts,
+  rememberProfit,
+  reviewStaffForNewOwner,
+  wageBill,
+  wantsToHire,
+} from './workSimulation';
 
 /** How long one world day lasts in real time while the game is open. */
 export const DAY_LENGTH_MS = 2 * 60 * 1000;
@@ -105,6 +117,8 @@ export interface MarketDayEvent {
   action: MarketActionKind;
   /** Items bought, the new price, or the repair cost, depending on the action. */
   amount: number;
+  /** Coins paid to the market's workers. */
+  wages: number;
   /** Coins moved into the owner's bank at the end of the day (negative: taken out to cover debt). */
   banked: number;
   /** The market's cash after the day. Below zero means it is in debt. */
@@ -187,7 +201,23 @@ export interface BuyoutOfferEvent {
   accepted: boolean;
 }
 
-export type WorldEvent = MarketDayEvent | ProtectionEvent | PoliceOfferEvent | PoliceVisitEvent | BuyoutOfferEvent;
+/** What happened to someone's job. */
+export type JobChange = 'hired' | 'fired' | 'fired-by-new-owner' | 'pay-cut';
+
+/** An owner took someone on, let them go, or cut their pay. */
+export interface JobEvent {
+  type: 'job';
+  day: number;
+  marketId: string;
+  /** The employer. */
+  ownerId: string;
+  workerId: string;
+  change: JobChange;
+  /** The daily wage: what they were hired at, were earning when let go, or were cut to. */
+  wage: number;
+}
+
+export type WorldEvent = MarketDayEvent | ProtectionEvent | PoliceOfferEvent | PoliceVisitEvent | BuyoutOfferEvent | JobEvent;
 
 export function createWorldState(seed: number): WorldState {
   const market = createMartasMarket();
@@ -224,11 +254,13 @@ export function advanceTime(world: WorldState, ms: number): { world: WorldState;
 }
 
 /**
- * Finishes the current day: every food market trades, its owner decides
- * what to do next and settles up with their bank account. Then each gang
- * notes what its target markets earned and, if a collection is due, comes
- * to collect. Last, politicians look for owners who had bad news today and
- * offer to buy them out. The day counter then moves on.
+ * Finishes the current day: every food market trades and pays its
+ * workers, its owner decides what to do next, settles up with their bank
+ * account, and hires or lets someone go. Then each gang notes what its
+ * target markets earned and, if a collection is due, comes to collect.
+ * Then politicians look for owners who had bad news today and offer to buy
+ * them out. Last, everyone pays their living costs, and the day counter
+ * moves on.
  */
 export function endDay(world: WorldState): { world: WorldState; events: WorldEvent[] } {
   const random = new SeededRandom(world.rngSeed);
@@ -242,12 +274,22 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   // never depends on object key order.
   for (const id of Object.keys(world.markets).sort()) {
     const traded = tradeOneDay(world.markets[id], roll);
-    const owner = personOf(people, traded.market.ownerId);
-    const action = decideMarketAction(traded.market, traded.sales, roll, owner.bank);
-    const acted = applyMarketAction(traded.market, action);
+    const wages = wageBill(traded.market);
+    const paidUp = { ...traded.market, cash: traded.market.cash - wages };
+    for (const worker of paidUp.workers) {
+      const person = personOf(people, worker.personId);
+      people[worker.personId] = { ...person, bank: person.bank + worker.wage };
+    }
+    const owner = personOf(people, paidUp.ownerId);
+    const action = decideMarketAction(paidUp, traded.sales, roll, owner.bank);
+    const acted = applyMarketAction(paidUp, action);
     const settled = settleWithOwner(acted, owner.bank);
-    markets[id] = settled.market;
     people[acted.ownerId] = { ...owner, bank: settled.ownerBank };
+    // The day's profit: sales, less what those goods cost, less rent and wages.
+    const dayIncome = traded.sales.takings - restockCost(traded.market, traded.sales.sold) - traded.market.rent - wages;
+    const staffed = runStaffing(rememberProfit(settled.market, dayIncome), people, world.day, roll);
+    markets[id] = staffed.market;
+    people = staffed.people;
     events.push({
       type: 'market-day',
       day: world.day,
@@ -259,12 +301,12 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       closed: world.markets[id].wrecked,
       action: action.kind,
       amount: action.amount,
+      wages,
       banked: settled.transfer,
       cash: settled.market.cash,
       ownerBank: settled.ownerBank,
     });
-    // The day's profit: sales, less what those goods cost, less rent.
-    const dayIncome = traded.sales.takings - restockCost(traded.market, traded.sales.sold) - traded.market.rent;
+    events.push(...staffed.events);
     for (const gangId of Object.keys(gangs)) gangs[gangId] = watchMarket(gangs[gangId], id, dayIncome);
   }
 
@@ -324,10 +366,28 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
         if (!Object.values(markets).some((m) => m.ownerId === seller)) {
           people[seller] = { ...personOf(people, seller), role: 'unemployed' };
         }
+        // The new owner reviews the staff.
+        const reviewed = reviewStaffForNewOwner(markets[marketId]);
+        markets[marketId] = reviewed.market;
+        for (const change of reviewed.changes) {
+          if (change.change === 'fired') people[change.personId] = { ...personOf(people, change.personId), role: 'unemployed' };
+          events.push({
+            type: 'job',
+            day: world.day,
+            marketId,
+            ownerId: politicianId,
+            workerId: change.personId,
+            change: change.change === 'fired' ? 'fired-by-new-owner' : 'pay-cut',
+            wage: change.wage,
+          });
+        }
         break; // Sold: nobody else can buy it today.
       }
     }
   }
+
+  // Everyone pays for food and a roof, as far as their money goes.
+  for (const id of Object.keys(people).sort()) people[id] = payLivingCosts(people[id]).person;
 
   return {
     world: {
@@ -342,6 +402,51 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       events: [...world.events, ...events].slice(-MAX_EVENTS),
     },
     events,
+  };
+}
+
+/**
+ * The owner looks at how the business has been doing: lets the newest
+ * worker go if it keeps losing money and looks like going under, or takes
+ * on someone looking for work if it has been doing well.
+ */
+function runStaffing(
+  market: FoodMarketState,
+  people: Record<string, PersonState>,
+  day: number,
+  roll: () => number,
+): { market: FoodMarketState; people: Record<string, PersonState>; events: JobEvent[] } {
+  const job = (workerId: string, change: JobChange, wage: number): JobEvent => ({
+    type: 'job',
+    day,
+    marketId: market.id,
+    ownerId: market.ownerId,
+    workerId,
+    change,
+    wage,
+  });
+
+  if (mustLetSomeoneGo(market, personOf(people, market.ownerId).bank)) {
+    const { market: smaller, worker } = letGo(market);
+    const person = personOf(people, worker.personId);
+    return {
+      market: smaller,
+      people: { ...people, [worker.personId]: { ...person, role: 'unemployed' } },
+      events: [job(worker.personId, 'fired', worker.wage)],
+    };
+  }
+
+  if (!wantsToHire(market, day)) return { market, people, events: [] };
+  const seekers = Object.keys(people)
+    .sort()
+    .filter((id) => people[id].role === 'unemployed');
+  if (seekers.length === 0) return { market, people, events: [] };
+  const chosen = seekers[Math.min(seekers.length - 1, Math.floor(roll() * seekers.length))];
+  const wage = offeredWage(averageProfit(market));
+  return {
+    market: hire(market, chosen, wage, day),
+    people: { ...people, [chosen]: { ...personOf(people, chosen), role: 'worker' } },
+    events: [job(chosen, 'hired', wage)],
   };
 }
 
@@ -591,6 +696,24 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describePoliceVisit(event, nameOf);
     case 'buyout-offer':
       return describeBuyoutOffer(event, nameOf);
+    case 'job':
+      return describeJob(event, nameOf);
+  }
+}
+
+/** e.g. "Marta took on Wren at the shop for 8 coins a day." */
+function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string {
+  const boss = nameOf(event.ownerId);
+  const worker = nameOf(event.workerId);
+  switch (event.change) {
+    case 'hired':
+      return `${boss} took on ${worker} at the shop for ${coins(event.wage)} a day.`;
+    case 'fired':
+      return `The shop kept losing money, and ${boss} had to let ${worker} go.`;
+    case 'fired-by-new-owner':
+      return `${boss} took over the shop and let ${worker} go.`;
+    case 'pay-cut':
+      return `${boss} took over the shop and cut ${worker}'s pay to ${coins(event.wage)} a day.`;
   }
 }
 
@@ -640,6 +763,7 @@ function describeMarketDay(event: MarketDayEvent, nameOf: (npcId: string) => str
     repair: `Repaired the building for ${coins(event.amount)}.`,
     'carry-on': event.closed ? "Can't afford repairs." : 'No changes.',
   };
+  const wages = event.wages > 0 ? ` Paid ${coins(event.wages)} in wages.` : '';
   const money =
     event.banked > 0
       ? ` Banked ${coins(event.banked)}.`
@@ -647,7 +771,7 @@ function describeMarketDay(event: MarketDayEvent, nameOf: (npcId: string) => str
         ? ` Took ${coins(-event.banked)} from savings to cover debts.`
         : '';
   const debt = event.cash < 0 ? ` Now ${coins(-event.cash)} in debt.` : '';
-  return `${nameOf(event.ownerId)}'s shop: ${sales} ${decision[event.action]}${money}${debt}`;
+  return `${nameOf(event.ownerId)}'s shop: ${sales} ${decision[event.action]}${wages}${money}${debt}`;
 }
 
 /** e.g. "The Tin Street Crew demanded 50 coins from Marta. Marta paid. They'll want 60 next time." */

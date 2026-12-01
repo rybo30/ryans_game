@@ -40,7 +40,8 @@ export interface NpcDefinition {
 /**
  * The kinds of news an NPC can talk about: what they last decided for
  * their shop, being in debt or closed, their latest run-in with a gang,
- * dealings with the police, or an offer to buy them out.
+ * dealings with the police, an offer to buy them out, or taking on or
+ * letting go of a worker.
  */
 export type NewsKind =
   | MarketActionKind
@@ -54,7 +55,10 @@ export type NewsKind =
   | 'police-protected'
   | 'police-betrayed'
   | 'buyout-refused'
-  | 'sold-shop';
+  | 'sold-shop'
+  | 'hired-worker'
+  | 'let-worker-go'
+  | 'cut-pay';
 
 /** What kind of news a world event is for the NPC it involves. */
 export function newsKindFor(event: WorldEvent | null): NewsKind | null {
@@ -72,6 +76,9 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
       return event.lookedAway ? 'police-betrayed' : 'police-protected';
     case 'buyout-offer':
       return event.accepted ? 'sold-shop' : 'buyout-refused';
+    case 'job':
+      if (event.change === 'hired') return 'hired-worker';
+      return event.change === 'pay-cut' ? 'cut-pay' : 'let-worker-go';
     case 'market-day':
       if (event.cash < 0) return 'in-debt';
       if (event.closed && event.action !== 'repair') return 'closed';
@@ -88,10 +95,13 @@ const NEWS_PRIORITY: readonly NewsKind[] = [
   'robbed',
   'in-debt',
   'closed',
+  'let-worker-go',
+  'cut-pay',
   'police-offer',
   'police-protected',
   'gang-backed-off',
   'paid-gang',
+  'hired-worker',
   'repair',
   'raise-price',
   'lower-price',

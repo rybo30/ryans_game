@@ -10,7 +10,7 @@ import {
   starterChosenLines,
   type NpcDefinition,
 } from './npc';
-import type { BuyoutOfferEvent, MarketDayEvent, PoliceVisitEvent, ProtectionEvent } from '../simulation/world';
+import type { BuyoutOfferEvent, JobEvent, MarketDayEvent, PoliceVisitEvent, ProtectionEvent } from '../simulation/world';
 import { addToParty, chooseStarter, createPlayerState, updatePartyCreature } from '../player/playerState';
 
 const noCreatures = createPlayerState();
@@ -172,6 +172,7 @@ describe('news from the world simulation', () => {
     closed: false,
     action: 'lower-price',
     amount: 4,
+    wages: 0,
     banked: 0,
     cash: -5,
     ownerBank: 0,
@@ -222,6 +223,7 @@ describe('the most notable news of the day', () => {
     closed: false,
     action: 'restock',
     amount: 10,
+    wages: 0,
     banked: 20,
     cash: 50,
     ownerBank: 300,
@@ -291,6 +293,20 @@ describe('the most notable news of the day', () => {
   it('talks about selling the shop above everything else', () => {
     const wrecked: ProtectionEvent = { ...robbed, punishment: 'wrecked' };
     expect(mostNotableNews([marketDay, wrecked, { ...offer, reason: 'wrecked', accepted: true }])).toBe('sold-shop');
+  });
+
+  const hired: JobEvent = { type: 'job', ...base, workerId: 'w', change: 'hired', wage: 9 };
+
+  it('turns changes to jobs into news', () => {
+    expect(newsKindFor(hired)).toBe('hired-worker');
+    expect(newsKindFor({ ...hired, change: 'fired' })).toBe('let-worker-go');
+    expect(newsKindFor({ ...hired, change: 'fired-by-new-owner' })).toBe('let-worker-go');
+    expect(newsKindFor({ ...hired, change: 'pay-cut' })).toBe('cut-pay');
+  });
+
+  it('talks about taking someone on over an ordinary day, and about letting them go over a gang payment', () => {
+    expect(mostNotableNews([marketDay, hired])).toBe('hired-worker');
+    expect(mostNotableNews([paidGang, { ...hired, change: 'fired' }])).toBe('let-worker-go');
   });
 });
 

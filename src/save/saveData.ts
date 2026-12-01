@@ -20,9 +20,11 @@ import {
   type OfferHistory,
   type PoliticianState,
 } from '../simulation/politicsSimulation';
-import { createStartingPeople, ROLES, TIN_STREET_CREW_MEMBERS, type PersonState, type Role } from '../simulation/people';
+import { createStartingPeople, JOB_SEEKERS, ROLES, TIN_STREET_CREW_MEMBERS, type PersonState, type Role } from '../simulation/people';
+import { WORK_RULES, type Worker } from '../simulation/workSimulation';
 import {
   createWorldState,
+  type JobChange,
   type TurnedAwayReaction,
   type WorldEvent,
   type WorldState,
@@ -33,7 +35,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 7;
+export const SAVE_VERSION = 8;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -53,7 +55,7 @@ export interface SaveData {
   playerState: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
-  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v7. */
+  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v8. */
   world: WorldState;
 }
 
@@ -159,6 +161,23 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     }
     return { ...old, version: 7, world: { ...world, people, gangs } };
   },
+  // v8 added jobs and living costs. Markets start with no workers and no
+  // memory of past profits, three people looking for work arrive, and old
+  // market news paid no wages.
+  7: (old) => {
+    const world = asObject(old.world, 'world');
+    const markets: Record<string, unknown> = {};
+    for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
+      markets[id] = { workers: [], profitHistory: [], ...asObject(raw, `world.markets.${id}`) };
+    }
+    const people: Record<string, unknown> = { ...asObject(world.people, 'world.people') };
+    for (const [id, person] of Object.entries(JOB_SEEKERS)) people[id] ??= person;
+    const events = asArray(world.events, 'world.events').map((raw) => {
+      const event = asObject(raw, 'event');
+      return event.type === 'market-day' ? { wages: 0, ...event } : event;
+    });
+    return { ...old, version: 8, world: { ...world, markets, people, events } };
+  },
 };
 
 /**
@@ -255,7 +274,14 @@ function asWorldState(value: unknown): WorldState {
       cash: asInteger(market.cash, `${what}.cash`),
       rent: asWholeNumber(market.rent, `${what}.rent`, 0),
       wrecked: asBoolean(market.wrecked, `${what}.wrecked`),
+      workers: asArray(market.workers, `${what}.workers`).map((w, i) => asWorker(w, `${what}.workers[${i}]`)),
+      profitHistory: asArray(market.profitHistory, `${what}.profitHistory`).map((p, i) =>
+        asInteger(p, `${what}.profitHistory[${i}]`),
+      ),
     };
+    if (markets[id].profitHistory.length > WORK_RULES.profitDaysRemembered) {
+      throw new Error(`${what}.profitHistory remembers more than ${WORK_RULES.profitDaysRemembered} days`);
+    }
   }
 
   const gangs: Record<string, GangState> = {};
@@ -322,7 +348,10 @@ function asWorldState(value: unknown): WorldState {
   const mustBePerson = (personId: string, what: string) => {
     if (!people[personId]) throw new Error(`${what} (${personId}) is not one of world.people`);
   };
-  for (const market of Object.values(markets)) mustBePerson(market.ownerId, `world.markets.${market.id}.ownerId`);
+  for (const market of Object.values(markets)) {
+    mustBePerson(market.ownerId, `world.markets.${market.id}.ownerId`);
+    for (const w of market.workers) mustBePerson(w.personId, `a worker at world.markets.${market.id}`);
+  }
   for (const gang of Object.values(gangs)) for (const m of gang.memberIds) mustBePerson(m, `a member of world.gangs.${gang.id}`);
   for (const id of Object.keys(officers)) mustBePerson(id, `world.officers.${id}`);
   for (const id of Object.keys(politicians)) mustBePerson(id, `world.politicians.${id}`);
@@ -345,6 +374,7 @@ const GANG_RESPONSES: readonly string[] = ['raise', 'keep', 'lower', 'punish'];
 const PUNISHMENTS: readonly string[] = ['stole-half', 'stole-all', 'wrecked'];
 const TURNED_AWAY_REACTIONS: readonly string[] = ['backed-off', 'bribe-refused', 'bribe-accepted'];
 const BAD_NEWS: readonly string[] = ['wrecked', 'robbed', 'betrayed', 'in-debt'];
+const JOB_CHANGES: readonly string[] = ['hired', 'fired', 'fired-by-new-owner', 'pay-cut'];
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);
@@ -363,6 +393,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       closed: asBoolean(e.closed, `${what}.closed`),
       action: asOneOf(e.action, MARKET_ACTIONS, `${what}.action`) as MarketActionKind,
       amount: asWholeNumber(e.amount, `${what}.amount`, 0),
+      wages: asWholeNumber(e.wages, `${what}.wages`, 0),
       banked: asInteger(e.banked, `${what}.banked`),
       cash: asInteger(e.cash, `${what}.cash`),
       ownerBank: asWholeNumber(e.ownerBank, `${what}.ownerBank`, 0),
@@ -422,7 +453,25 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       accepted: asBoolean(e.accepted, `${what}.accepted`),
     };
   }
+  if (e.type === 'job') {
+    return {
+      type: 'job',
+      ...base,
+      workerId: asString(e.workerId, `${what}.workerId`),
+      change: asOneOf(e.change, JOB_CHANGES, `${what}.change`) as JobChange,
+      wage: asWholeNumber(e.wage, `${what}.wage`, 0),
+    };
+  }
   throw new Error(`${what}.type is not a known event type`);
+}
+
+function asWorker(value: unknown, what: string): Worker {
+  const w = asObject(value, what);
+  return {
+    personId: asString(w.personId, `${what}.personId`),
+    wage: asWholeNumber(w.wage, `${what}.wage`, WORK_RULES.minimumWage),
+    hiredDay: asWholeNumber(w.hiredDay, `${what}.hiredDay`, 1),
+  };
 }
 
 function asOneOf(value: unknown, allowed: readonly string[], what: string): string {

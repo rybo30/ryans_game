@@ -1,0 +1,152 @@
+import { describe, expect, it } from 'vitest';
+import { createMartasMarket, expectedCustomers, type FoodMarketState } from './foodMarketSimulation';
+import { createPerson } from './people';
+import {
+  averageProfit,
+  hire,
+  hiringLine,
+  letGo,
+  livingCost,
+  maxWage,
+  mustLetSomeoneGo,
+  offeredWage,
+  payLivingCosts,
+  rememberProfit,
+  reviewStaffForNewOwner,
+  wageBill,
+  wantsToHire,
+  WORK_RULES,
+} from './workSimulation';
+
+/** Marta's shop after a week of making `profit` coins a day. */
+function shopMaking(profit: number): FoodMarketState {
+  let market = createMartasMarket();
+  for (let day = 0; day < WORK_RULES.profitDaysRemembered; day++) market = rememberProfit(market, profit);
+  return market;
+}
+
+describe('living costs', () => {
+  it('a roof costs more than sleeping rough', () => {
+    const housed = createPerson('Abel Coyle', 'unemployed', 50);
+    expect(livingCost(housed)).toBe(WORK_RULES.livingCost);
+    expect(livingCost({ ...housed, homeless: true })).toBe(WORK_RULES.homelessLivingCost);
+    expect(WORK_RULES.homelessLivingCost).toBeLessThan(WORK_RULES.livingCost);
+  });
+
+  it('are paid from savings each day', () => {
+    const paid = payLivingCosts(createPerson('Abel Coyle', 'unemployed', 50));
+    expect(paid.person.bank).toBe(50 - WORK_RULES.livingCost);
+    expect(paid.short).toBe(0);
+  });
+
+  it("go unpaid when the money runs out, and savings never go below nothing", () => {
+    const paid = payLivingCosts(createPerson('Abel Coyle', 'unemployed', 2));
+    expect(paid.person.bank).toBe(0);
+    expect(paid.short).toBe(WORK_RULES.livingCost - 2);
+  });
+
+  it('the minimum wage only just covers living costs', () => {
+    expect(WORK_RULES.minimumWage).toBeGreaterThan(WORK_RULES.livingCost);
+    expect(WORK_RULES.minimumWage - WORK_RULES.livingCost).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("how the business is doing", () => {
+  it(`the owner remembers the last ${WORK_RULES.profitDaysRemembered} days of profit`, () => {
+    let market = createMartasMarket();
+    for (let day = 1; day <= 10; day++) market = rememberProfit(market, day);
+    expect(market.profitHistory).toEqual([4, 5, 6, 7, 8, 9, 10]);
+    expect(averageProfit(market)).toBe(7);
+  });
+
+  it('a new shop has no profit to go on', () => {
+    expect(averageProfit(createMartasMarket())).toBe(0);
+  });
+
+  it('each worker brings in more customers', () => {
+    const market = createMartasMarket();
+    const staffed = hire(market, 'abel-coyle', WORK_RULES.minimumWage, 1);
+    expect(expectedCustomers(staffed)).toBeGreaterThan(expectedCustomers(market));
+  });
+});
+
+describe('hiring', () => {
+  it('offers the minimum wage, more when business is good, and never more than the most anyone pays', () => {
+    expect(offeredWage(-50)).toBe(WORK_RULES.minimumWage);
+    expect(offeredWage(hiringLine())).toBe(WORK_RULES.minimumWage);
+    expect(offeredWage(hiringLine() + 20)).toBeGreaterThan(WORK_RULES.minimumWage);
+    expect(offeredWage(10_000)).toBe(maxWage());
+  });
+
+  it('hires once the shop has been making enough money for a week', () => {
+    expect(wantsToHire(shopMaking(hiringLine()), 8)).toBe(true);
+    expect(wantsToHire(shopMaking(hiringLine() - 1), 8)).toBe(false);
+  });
+
+  it("doesn't hire before it can judge how the shop is doing", () => {
+    const market = rememberProfit(createMartasMarket(), 100);
+    expect(wantsToHire(market, 2)).toBe(false);
+  });
+
+  it("doesn't hire when the building is wrecked or there's no room for anyone else", () => {
+    const market = shopMaking(100);
+    expect(wantsToHire({ ...market, wrecked: true }, 30)).toBe(false);
+    let full = market;
+    for (let i = 0; i < WORK_RULES.maxWorkersPerShop; i++) full = hire(full, `worker-${i}`, WORK_RULES.minimumWage, 1);
+    expect(wantsToHire(full, 30)).toBe(false);
+  });
+
+  it('never pays below the minimum wage', () => {
+    expect(() => hire(createMartasMarket(), 'abel-coyle', WORK_RULES.minimumWage - 1, 1)).toThrow(/minimum wage/);
+  });
+
+  it('adds up the wage bill', () => {
+    const market = hire(hire(createMartasMarket(), 'a', 8, 1), 'b', 9, 1);
+    expect(wageBill(market)).toBe(17);
+  });
+});
+
+describe('letting people go', () => {
+  const staffed = (profit: number) => hire(shopMaking(profit), 'abel-coyle', 10, 1);
+
+  it('when the shop keeps losing money and the money left would not pay the wages for long', () => {
+    expect(mustLetSomeoneGo({ ...staffed(-5), cash: 0 }, 50)).toBe(true);
+  });
+
+  it('not while there is plenty of money to fall back on', () => {
+    expect(mustLetSomeoneGo({ ...staffed(-5), cash: 0 }, 5000)).toBe(false);
+  });
+
+  it('not after a single bad day', () => {
+    const market = rememberProfit(staffed(20), -30);
+    expect(mustLetSomeoneGo({ ...market, cash: 0 }, 0)).toBe(false);
+  });
+
+  it('lets the newest worker go first', () => {
+    const market = hire(hire(createMartasMarket(), 'old-hand', 8, 1), 'new-hire', 8, 20);
+    const { market: smaller, worker } = letGo(market);
+    expect(worker.personId).toBe('new-hire');
+    expect(smaller.workers.map((w) => w.personId)).toEqual(['old-hand']);
+  });
+});
+
+describe('a new owner', () => {
+  it('cuts anyone paid above the minimum wage down to it', () => {
+    const market = hire(shopMaking(40), 'abel-coyle', 10, 1);
+    const { market: after, changes } = reviewStaffForNewOwner(market);
+    expect(changes).toEqual([{ personId: 'abel-coyle', change: 'pay-cut', wage: WORK_RULES.minimumWage }]);
+    expect(after.workers[0]).toMatchObject({ personId: 'abel-coyle', wage: WORK_RULES.minimumWage, hiredDay: 1 });
+  });
+
+  it('leaves someone already on the minimum wage alone', () => {
+    const market = hire(shopMaking(40), 'abel-coyle', WORK_RULES.minimumWage, 1);
+    expect(reviewStaffForNewOwner(market).changes).toEqual([]);
+  });
+
+  it("lets everyone go when the shop hasn't been making enough to pay them", () => {
+    const market = hire(shopMaking(-10), 'abel-coyle', 10, 1);
+    const { market: after, changes } = reviewStaffForNewOwner(market);
+    expect(changes).toEqual([{ personId: 'abel-coyle', change: 'fired', wage: 10 }]);
+    expect(after.workers).toEqual([]);
+  });
+});

@@ -30,8 +30,8 @@ describe('people', () => {
     expect(() => personOf(people, 'nobody')).toThrow(/Unknown person: nobody/);
   });
 
-  it('the starting cast has someone in every career except unemployed', () => {
+  it('the starting cast has someone in every career, and people looking for work, but nobody employed yet', () => {
     const roles = new Set(Object.values(createStartingPeople()).map((p) => p.role));
-    expect([...roles].sort()).toEqual(ROLES.filter((r) => r !== 'unemployed').sort());
+    expect([...roles].sort()).toEqual(ROLES.filter((r) => r !== 'worker').sort());
   });
 });
