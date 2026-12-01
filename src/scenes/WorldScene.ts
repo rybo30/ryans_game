@@ -33,6 +33,7 @@ import {
   createWorldState,
   DAY_LENGTH_MS,
   describeWorldEvent,
+  endDay,
   isNewsworthy,
   latestDayEventsFor,
   type WorldEvent,
@@ -40,13 +41,15 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { PLAYER_SPAWN, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { buildingById, PLAYER_SPAWN, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { pickWildSpecies, WILD_SPAWNS, type WildSpawn } from '../world/wildCreatures';
 import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
+import { planVisits } from '../npc/gangVisits';
 import { DailyLife } from './DailyLife';
+import { GangVisits, isNear } from './GangVisits';
 import type { UIScene } from './UIScene';
 
 /** Camera zoom. 2x gives a chunky retro look at the 640x360 game size. */
@@ -119,6 +122,8 @@ export class WorldScene extends Phaser.Scene {
   private npcs: NpcSprite[] = [];
   /** Moves the townsfolk through their day. */
   private dailyLife!: DailyLife;
+  /** Stages the gangs' visits to shops on the street. */
+  private gangVisits!: GangVisits;
   /** How each townsperson is currently dressed, to notice when it should change. */
   private readonly looks = new Map<string, string>();
   private ui!: UIScene;
@@ -186,6 +191,24 @@ export class WorldScene extends Phaser.Scene {
     );
     for (const npc of this.npcs) if (!authored.has(npc.definition.id)) this.dailyLife.add(npc, this.time.now);
     this.dressTownsfolk();
+    this.gangVisits = new GangVisits(this, {
+      sprites: () => this.npcs,
+      grid: () => this.grid,
+      staysPut: (npc) => authored.has(npc.definition.id),
+      isTalking: (npc) => this.conversation?.npc === npc,
+      isBlocked: (tile) => tile.x === Math.floor(this.player.x / TILE_SIZE) && tile.y === Math.floor(this.player.y / TILE_SIZE),
+      onStart: (script) => {
+        if (!isNear(this.player, buildingById(script.buildingId).door)) return;
+        const gang = script.gangName[0].toUpperCase() + script.gangName.slice(1);
+        this.ui.showNotice(`${gang} have turned up at ${this.shortNameOf(script.ownerId)}'s shop.`);
+      },
+      onEffect: (effect, door) => {
+        if (!isNear(this.player, door)) return;
+        if (effect === 'wrecked') this.cameras.main.shake(500, 0.008);
+        else this.cameras.main.flash(150, 120, 30, 30);
+      },
+    });
+    this.planTodaysVisits();
     for (const npc of this.npcs) {
       const remembered = save?.npcs[npc.definition.id];
       if (remembered) npc.npcState = remembered;
@@ -270,10 +293,11 @@ export class WorldScene extends Phaser.Scene {
     // not while the browser tab is hidden (Phaser stops the loop then).
     this.passTime(Math.min(delta, MAX_FRAME_MS));
     const playerTile = { x: Math.floor(this.player.x / TILE_SIZE), y: Math.floor(this.player.y / TILE_SIZE) };
+    this.gangVisits.update(this.time.now, Math.min(delta, MAX_FRAME_MS), this.world.msIntoDay / DAY_LENGTH_MS);
     this.dailyLife.update(
       this.time.now,
       Math.min(delta, MAX_FRAME_MS),
-      (npc) => this.conversation?.npc === npc,
+      (npc) => this.conversation?.npc === npc || this.gangVisits.isBusy(npc),
       (tile) => tile.x === playerTile.x && tile.y === playerTile.y,
     );
 
@@ -299,10 +323,21 @@ export class WorldScene extends Phaser.Scene {
   private onDaysEnded(events: readonly WorldEvent[]): void {
     this.ui.setDay(this.world.day);
     this.dressTownsfolk();
+    this.planTodaysVisits();
     if (this.ui.isNewsOpen) this.showNews();
     else this.ui.showNotice(`Day ${this.world.day} begins. Press N for town news.`);
     for (const event of events) console.info(`[world] Day ${event.day}:`, this.describeEvent(event), event);
     this.saveNow();
+  }
+
+  /**
+   * Works out what the gangs will do today and plans it on the street. The
+   * simulation is deterministic, so running today ahead gives exactly the
+   * events the day will end with.
+   */
+  private planTodaysVisits(): void {
+    const today = endDay(this.world).events;
+    this.gangVisits.setDay(planVisits(this.world, today), this.world.msIntoDay / DAY_LENGTH_MS);
   }
 
   /** Changes townsfolk's clothes when their role has changed (say, someone has joined a gang). */
