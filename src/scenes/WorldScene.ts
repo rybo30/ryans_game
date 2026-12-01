@@ -46,6 +46,7 @@ import { parseAsciiMap, SOLID_TILES, TILE_SIZE, toAsciiMap, type TileId } from '
 import { pickWildSpecies, WILD_SPAWNS, type WildSpawn } from '../world/wildCreatures';
 import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
+import { DailyLife } from './DailyLife';
 import type { UIScene } from './UIScene';
 
 /** Camera zoom. 2x gives a chunky retro look at the 640x360 game size. */
@@ -116,6 +117,8 @@ interface ConversationState {
 export class WorldScene extends Phaser.Scene {
   private player!: Player;
   private npcs: NpcSprite[] = [];
+  /** Moves the townsfolk through their day. */
+  private dailyLife!: DailyLife;
   private ui!: UIScene;
   private directionInput = new DirectionInput();
   private conversation: ConversationState | null = null;
@@ -174,6 +177,12 @@ export class WorldScene extends Phaser.Scene {
     const townsfolk = townsfolkFor(this.world, this.grid, authored, taken);
     for (const def of townsfolk) ensureCharacterTextures(this, def.id, def.appearance);
     this.npcs = [...NPCS, ...townsfolk].map((def) => new NpcSprite(this, def));
+    // Hand-written NPCs stay where the story puts them; everyone else goes about their day.
+    this.dailyLife = new DailyLife(
+      () => this.world,
+      () => this.grid,
+    );
+    for (const npc of this.npcs) if (!authored.has(npc.definition.id)) this.dailyLife.add(npc, this.time.now);
     for (const npc of this.npcs) {
       const remembered = save?.npcs[npc.definition.id];
       if (remembered) npc.npcState = remembered;
@@ -257,6 +266,13 @@ export class WorldScene extends Phaser.Scene {
     // The world clock runs whenever this scene does: not during battles, and
     // not while the browser tab is hidden (Phaser stops the loop then).
     this.passTime(Math.min(delta, MAX_FRAME_MS));
+    const playerTile = { x: Math.floor(this.player.x / TILE_SIZE), y: Math.floor(this.player.y / TILE_SIZE) };
+    this.dailyLife.update(
+      this.time.now,
+      Math.min(delta, MAX_FRAME_MS),
+      (npc) => this.conversation?.npc === npc,
+      (tile) => tile.x === playerTile.x && tile.y === playerTile.y,
+    );
 
     if (this.conversation || this.ui.isNewsOpen) {
       this.player.move(null);
@@ -317,7 +333,7 @@ export class WorldScene extends Phaser.Scene {
   /** The NPC the player is facing and close enough to talk to, if any. */
   private findInteractionTarget(): NpcSprite | null {
     const point = interactionPoint(this.player.feetCenter, this.player.facing, INTERACT_REACH);
-    return this.npcs.find((npc) => rectContains(inflateRect(npc.feetRect, INTERACT_MARGIN), point)) ?? null;
+    return this.npcs.find((npc) => !npc.isIndoors && rectContains(inflateRect(npc.feetRect, INTERACT_MARGIN), point)) ?? null;
   }
 
   private onInteract(): void {
