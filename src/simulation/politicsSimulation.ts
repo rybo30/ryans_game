@@ -20,7 +20,7 @@
 
 export const POLITICS_RULES = {
   /** The politician's savings at the start. */
-  startingBank: 2000,
+  startingBank: 6000,
   /** What a working business is worth to him, in days of its rent. */
   valueDaysOfRent: 50,
   /** His first offer for a business: this share of its value. */

@@ -27,20 +27,20 @@ function shopMaking(profit: number): FoodMarketState {
 
 describe('living costs', () => {
   it('a roof costs more than sleeping rough', () => {
-    const housed = createPerson('Abel Coyle', 'unemployed', 50);
+    const housed = createPerson('Abel Coyle', 'unemployed', 50, 'home');
     expect(livingCost(housed)).toBe(WORK_RULES.livingCost);
     expect(livingCost({ ...housed, homeless: true })).toBe(WORK_RULES.homelessLivingCost);
     expect(WORK_RULES.homelessLivingCost).toBeLessThan(WORK_RULES.livingCost);
   });
 
   it('are paid from savings each day', () => {
-    const paid = payLivingCosts(createPerson('Abel Coyle', 'unemployed', 50));
+    const paid = payLivingCosts(createPerson('Abel Coyle', 'unemployed', 50, 'home'));
     expect(paid.person.bank).toBe(50 - WORK_RULES.livingCost);
     expect(paid.short).toBe(0);
   });
 
   it("go unpaid when the money runs out, and savings never go below nothing", () => {
-    const paid = payLivingCosts(createPerson('Abel Coyle', 'unemployed', 2));
+    const paid = payLivingCosts(createPerson('Abel Coyle', 'unemployed', 2, 'home'));
     expect(paid.person.bank).toBe(0);
     expect(paid.short).toBe(WORK_RULES.livingCost - 2);
   });

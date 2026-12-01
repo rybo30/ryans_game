@@ -45,6 +45,7 @@ import {
   type BadNews,
   type PoliticianState,
 } from './politicsSimulation';
+import { populateTowns } from './population';
 import { pickByScore, SeededRandom } from './random';
 import {
   averageProfit,
@@ -63,7 +64,7 @@ import {
 export const DAY_LENGTH_MS = 2 * 60 * 1000;
 
 /** Only the most recent events are kept, so saves don't grow forever. */
-export const MAX_EVENTS = 50;
+export const MAX_EVENTS = 200;
 
 /**
  * Everything the world simulation owns. Plain JSON-friendly data with no
@@ -219,17 +220,23 @@ export interface JobEvent {
 
 export type WorldEvent = MarketDayEvent | ProtectionEvent | PoliceOfferEvent | PoliceVisitEvent | BuyoutOfferEvent | JobEvent;
 
+/**
+ * A new world: Tin Street's cast and Marta's shop, plus the generated
+ * people and shops of the other towns (see population.ts).
+ */
 export function createWorldState(seed: number): WorldState {
   const market = createMartasMarket();
   const gang = createTinStreetCrew(market.id);
   const officer = createOfficerPike();
   const politician = createCouncillorVoss();
+  const cast = createStartingPeople();
+  const towns = populateTowns(seed >>> 0, cast);
   return {
     day: 1,
     msIntoDay: 0,
     rngSeed: seed >>> 0,
-    people: createStartingPeople(),
-    markets: { [market.id]: market },
+    people: { ...cast, ...towns.people },
+    markets: { [market.id]: market, ...towns.markets },
     gangs: { [gang.id]: gang },
     officers: { [officer.id]: officer },
     politicians: { [politician.id]: politician },
@@ -477,7 +484,7 @@ interface BuyoutParties {
  * and the owner decides. Returns null if he isn't ready to make another
  * offer yet, or can't afford one. If the owner sells, the politician pays
  * them and takes over the business as it stands (stock, till and any
- * debt), and the owner loses the home above the shop. The gang and police
+ * debt), and an owner who lived above the shop loses their home. The gang and police
  * deal with him from now on, starting afresh.
  */
 function runBuyoutOffer(
@@ -528,7 +535,11 @@ function runBuyoutOffer(
     market: { ...market, ownerId: politician.id },
     people: {
       ...parties.people,
-      [market.ownerId]: { ...owner, bank: owner.bank + price, homeless: true },
+      [market.ownerId]: {
+        ...owner,
+        bank: owner.bank + price,
+        ...(owner.homeId === market.buildingId ? { homeless: true, homeId: null } : {}),
+      },
       [politician.id]: { ...buyer, bank: buyer.bank - price },
     },
     gangs,
@@ -678,6 +689,16 @@ export function latestEventFor(world: WorldState, npcId: string): WorldEvent | n
     if (world.events[i].ownerId === npcId) return world.events[i];
   }
   return null;
+}
+
+/**
+ * Whether an event belongs in the town news: everything except a shop's
+ * ordinary day, which is only news when the shop is in debt, closed, or
+ * being repaired.
+ */
+export function isNewsworthy(event: WorldEvent): boolean {
+  if (event.type !== 'market-day') return true;
+  return event.cash < 0 || event.closed || event.action === 'repair';
 }
 
 const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;

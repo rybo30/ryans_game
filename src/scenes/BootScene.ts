@@ -1,10 +1,8 @@
 import * as Phaser from 'phaser';
 import { createCreatureTextures } from '../entities/creatureArt';
-import { CHARACTER_HEIGHT, CHARACTER_WIDTH, characterTextureKey } from '../entities/character';
+import { ensureCharacterTextures } from '../entities/character';
 import { PLAYER_APPEARANCE, PLAYER_ID } from '../entities/Player';
 import { NPCS } from '../npc/npcs';
-import type { CharacterAppearance } from '../world/appearance';
-import type { Direction } from '../world/direction';
 import { TILE, TILE_COUNT, TILE_SIZE } from '../world/tiles';
 
 export const TILESET_KEY = 'tiles';
@@ -21,8 +19,8 @@ export class BootScene extends Phaser.Scene {
 
   create(): void {
     this.createTileset();
-    this.createCharacterTextures(PLAYER_ID, PLAYER_APPEARANCE);
-    for (const npc of NPCS) this.createCharacterTextures(npc.id, npc.appearance);
+    ensureCharacterTextures(this, PLAYER_ID, PLAYER_APPEARANCE);
+    for (const npc of NPCS) ensureCharacterTextures(this, npc.id, npc.appearance);
     createCreatureTextures(this);
     this.scene.start('WorldScene');
   }
@@ -82,28 +80,5 @@ export class BootScene extends Phaser.Scene {
 
     g.generateTexture(TILESET_KEY, S * TILE_COUNT, S);
     g.destroy();
-  }
-
-  /** A 12x16 placeholder character, one texture per facing direction. */
-  private createCharacterTextures(characterId: string, look: CharacterAppearance): void {
-    const eyes: Record<Direction, [number, number][]> = {
-      down: [[4, 5], [7, 5]],
-      up: [],
-      left: [[3, 5]],
-      right: [[8, 5]],
-    };
-
-    for (const dir of Object.keys(eyes) as Direction[]) {
-      const g = this.add.graphics();
-      g.fillStyle(look.legs).fillRect(3, 13, 2, 3).fillRect(7, 13, 2, 3);
-      g.fillStyle(look.shirt).fillRect(2, 8, 8, 6);
-      g.fillStyle(look.skin).fillRect(3, 2, 6, 6); // head
-      g.fillStyle(look.hair).fillRect(3, 1, 6, 2);
-      if (dir === 'up') g.fillRect(3, 3, 6, 4); // back of head
-      g.fillStyle(0x1a1a1a);
-      for (const [x, y] of eyes[dir]) g.fillRect(x, y, 1, 1);
-      g.generateTexture(characterTextureKey(characterId, dir), CHARACTER_WIDTH, CHARACTER_HEIGHT);
-      g.destroy();
-    }
   }
 }

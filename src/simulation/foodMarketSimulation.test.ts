@@ -49,7 +49,7 @@ describe("Marta's market", () => {
 
 describe('the rules are shared by every food market', () => {
   it("work out a market's costs from its base price", () => {
-    const big = createFoodMarket('big', 'someone', 20);
+    const big = createFoodMarket('big', 'someone', 20, 'b');
     expect(dailyRent(big)).toBe(40);
     expect(supplierCost(big)).toBe(5);
     expect(minPrice(big)).toBe(10);
@@ -58,7 +58,7 @@ describe('the rules are shared by every food market', () => {
   });
 
   it('round restock bills up to whole coins when the supplier cost is fractional', () => {
-    const cheap = createFoodMarket('cheap', 'someone', 5); // 1.25 coins per item
+    const cheap = createFoodMarket('cheap', 'someone', 5, 'b'); // 1.25 coins per item
     expect(restockCost(cheap, 3)).toBe(4);
   });
 });
@@ -189,7 +189,7 @@ describe('settleWithOwner', () => {
 
 describe('fixed rent', () => {
   it('is set from the base price when the market is created', () => {
-    expect(createFoodMarket('m', 'o', 8).rent).toBe(16);
+    expect(createFoodMarket('m', 'o', 8, 'b').rent).toBe(16);
   });
 
   it('does not change when the owner changes the price', () => {

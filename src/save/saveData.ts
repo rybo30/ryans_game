@@ -3,7 +3,9 @@ import { getSpecies } from '../creatures/creatures';
 import type { NpcState } from '../npc/npc';
 import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
 import { DIRECTIONS, type Direction } from '../world/direction';
-import { createFoodMarket, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
+import { createFoodMarket, createMartasMarket, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
+import { populateTowns } from '../simulation/population';
+import { buildingById } from '../world/worldMap';
 import {
   createTinStreetCrew,
   GANG_RULES,
@@ -35,7 +37,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 8;
+export const SAVE_VERSION = 9;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -55,7 +57,7 @@ export interface SaveData {
   playerState: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
-  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v8. */
+  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v9. */
   world: WorldState;
 }
 
@@ -93,7 +95,7 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
       const market = asObject(raw, `world.markets.${id}`);
       const basePrice = asWholeNumber(market.basePrice, `world.markets.${id}.basePrice`, 1);
-      const { rent, wrecked } = createFoodMarket(id, '', basePrice);
+      const { rent, wrecked } = createFoodMarket(id, '', basePrice, '');
       markets[id] = { rent, wrecked, ...market };
     }
     let gangs = world.gangs;
@@ -178,6 +180,40 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     });
     return { ...old, version: 8, world: { ...world, markets, people, events } };
   },
+  // v9 gave people homes and shops buildings on the map, and filled the
+  // other towns (Crestview) with people and shops. Councillor Voss takes
+  // over the High Street shops he owns in new worlds.
+  8: (old) => {
+    const world = asObject(old.world, 'world');
+    const cast = createStartingPeople();
+    const people: Record<string, PersonState> = {};
+    for (const [id, raw] of Object.entries(asObject(world.people, 'world.people'))) {
+      const person = asObject(raw, `world.people.${id}`) as unknown as PersonState;
+      if (person.homeId !== undefined) {
+        people[id] = person; // Saves upgraded from v1 or v2 got a brand new world, which already has homes.
+        continue;
+      }
+      const homeId = person.homeless ? null : (cast[id]?.homeId ?? null);
+      people[id] = { ...person, homeId, homeless: homeId === null };
+    }
+    const markets: Record<string, Record<string, unknown>> = {};
+    for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
+      const market = asObject(raw, `world.markets.${id}`);
+      if (market.buildingId === undefined && id !== 'marta-shop') throw new Error(`Don't know which building ${id} is in`);
+      markets[id] = { buildingId: createMartasMarket().buildingId, ...market };
+    }
+    // Fill the other towns, unless they already have their shops.
+    const placed = new Set(Object.values(markets).map((m) => m.buildingId));
+    const towns = populateTowns(asWholeNumber(world.rngSeed, 'world.rngSeed', 0), people);
+    const newTowns = Object.values(towns.markets).every((m) => !placed.has(m.buildingId));
+    return {
+      ...old,
+      version: 9,
+      world: newTowns
+        ? { ...world, people: { ...people, ...towns.people }, markets: { ...markets, ...towns.markets } }
+        : { ...world, people, markets },
+    };
+  },
 };
 
 /**
@@ -258,7 +294,11 @@ function asWorldState(value: unknown): WorldState {
       role: asOneOf(person.role, ROLES, `world.people.${id}.role`) as Role,
       bank: asWholeNumber(person.bank, `world.people.${id}.bank`, 0),
       homeless: asBoolean(person.homeless, `world.people.${id}.homeless`),
+      homeId: person.homeId === null ? null : asBuildingId(person.homeId, `world.people.${id}.homeId`),
     };
+    if (people[id].homeless !== (people[id].homeId === null)) {
+      throw new Error(`world.people.${id} must be homeless exactly when they have no home`);
+    }
   }
 
   const markets: Record<string, FoodMarketState> = {};
@@ -268,6 +308,7 @@ function asWorldState(value: unknown): WorldState {
     markets[id] = {
       id,
       ownerId: asString(market.ownerId, `${what}.ownerId`),
+      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, 'storefront'),
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
@@ -279,6 +320,9 @@ function asWorldState(value: unknown): WorldState {
         asInteger(p, `${what}.profitHistory[${i}]`),
       ),
     };
+    if (Object.values(markets).some((m) => m.id !== id && m.buildingId === markets[id].buildingId)) {
+      throw new Error(`${what} shares its building with another market`);
+    }
     if (markets[id].profitHistory.length > WORK_RULES.profitDaysRemembered) {
       throw new Error(`${what}.profitHistory remembers more than ${WORK_RULES.profitDaysRemembered} days`);
     }
@@ -463,6 +507,19 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     };
   }
   throw new Error(`${what}.type is not a known event type`);
+}
+
+/** A building on the map, by id; optionally of one kind. */
+function asBuildingId(value: unknown, what: string, kind?: 'home' | 'storefront'): string {
+  const id = asString(value, what);
+  let building;
+  try {
+    building = buildingById(id);
+  } catch {
+    throw new Error(`${what} is not a building on the map`);
+  }
+  if (kind && building.kind !== kind) throw new Error(`${what} is not a ${kind}`);
+  return id;
 }
 
 function asWorker(value: unknown, what: string): Worker {

@@ -46,6 +46,8 @@ export interface FoodMarketState {
   id: string;
   /** The NPC who runs the market and makes its decisions. */
   ownerId: string;
+  /** The storefront it trades from (a world building id, see worldMap.ts). */
+  buildingId: string;
   /** The usual price of its average product. All of its costs come from this. */
   basePrice: number;
   /** The current price per item, in coins. Starts at the base price. */
@@ -64,10 +66,11 @@ export interface FoodMarketState {
   profitHistory: number[];
 }
 
-export function createFoodMarket(id: string, ownerId: string, basePrice: number): FoodMarketState {
+export function createFoodMarket(id: string, ownerId: string, basePrice: number, buildingId: string): FoodMarketState {
   return {
     id,
     ownerId,
+    buildingId,
     basePrice,
     price: basePrice,
     stock: 12,
@@ -81,7 +84,7 @@ export function createFoodMarket(id: string, ownerId: string, basePrice: number)
 
 /** Marta's corner shop: average product 8 coins, so rent is 16 and items cost 2. */
 export function createMartasMarket(): FoodMarketState {
-  return createFoodMarket('marta-shop', 'marta', 8);
+  return createFoodMarket('marta-shop', 'marta', 8, 'tin-street/building-26-8');
 }
 
 // --- costs, all worked out from the base price ---

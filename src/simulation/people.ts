@@ -24,11 +24,26 @@ export interface PersonState {
   bank: number;
   /** True once they have lost their home (for example, by selling the shop they lived above). */
   homeless: boolean;
+  /** The building they live in (a world building id, see worldMap.ts), or null if they have nowhere. */
+  homeId: string | null;
 }
 
-export function createPerson(name: string, role: Role, bank = 0): PersonState {
-  return { name, role, bank, homeless: false };
+/** A new person. Someone with no home to go to is homeless. */
+export function createPerson(name: string, role: Role, bank: number, homeId: string | null): PersonState {
+  return { name, role, bank, homeless: homeId === null, homeId };
 }
+
+/** Where the starting cast lives. */
+export const HOMES = {
+  /** The flat above Marta's shop. */
+  martasShop: 'tin-street/building-26-8',
+  /** The house the Tin Street Crew shares. */
+  crewHouse: 'tin-street/building-6-8',
+  /** A shared house on Tin Street's south side. */
+  southHouse: 'tin-street/building-25-16',
+  /** Councillor Voss's house on Crestview's top street, by the avenue. */
+  vossHouse: 'crestview/building-34-6',
+} as const;
 
 /**
  * What the town calls someone in the news: officers and politicians by
@@ -61,9 +76,9 @@ export function personOf(people: Readonly<Record<string, PersonState>>, id: stri
 /** Everyone in a new world, by id. Created from data so that, later, the map can decide who lives where. */
 export function createStartingPeople(): Record<string, PersonState> {
   return {
-    marta: createPerson('Marta Quill', 'shop-owner'),
-    'officer-pike': createPerson('Dale Pike', 'officer'),
-    'councillor-voss': createPerson('Edmund Voss', 'politician', POLITICS_RULES.startingBank),
+    marta: createPerson('Marta Quill', 'shop-owner', 0, HOMES.martasShop),
+    'officer-pike': createPerson('Dale Pike', 'officer', 0, HOMES.southHouse),
+    'councillor-voss': createPerson('Edmund Voss', 'politician', POLITICS_RULES.startingBank, HOMES.vossHouse),
     ...TIN_STREET_CREW_MEMBERS,
     ...JOB_SEEKERS,
   };
@@ -71,14 +86,14 @@ export function createStartingPeople(): Record<string, PersonState> {
 
 /** People looking for work at the start, with a little money put by. */
 export const JOB_SEEKERS: Readonly<Record<string, PersonState>> = {
-  'abel-coyle': createPerson('Abel Coyle', 'unemployed', 40),
-  'ivy-marsh': createPerson('Ivy Marsh', 'unemployed', 40),
-  'wren-halloway': createPerson('Wren Halloway', 'unemployed', 40),
+  'abel-coyle': createPerson('Abel Coyle', 'unemployed', 40, HOMES.southHouse),
+  'ivy-marsh': createPerson('Ivy Marsh', 'unemployed', 40, HOMES.southHouse),
+  'wren-halloway': createPerson('Wren Halloway', 'unemployed', 40, HOMES.southHouse),
 };
 
 /** The Tin Street Crew's members at the start. */
 export const TIN_STREET_CREW_MEMBERS: Readonly<Record<string, PersonState>> = {
-  'dace-mercer': createPerson('Dace Mercer', 'gang-member'),
-  'lonnie-vick': createPerson('Lonnie Vick', 'gang-member'),
-  'tamsin-rook': createPerson('Tamsin Rook', 'gang-member'),
+  'dace-mercer': createPerson('Dace Mercer', 'gang-member', 0, HOMES.crewHouse),
+  'lonnie-vick': createPerson('Lonnie Vick', 'gang-member', 0, HOMES.crewHouse),
+  'tamsin-rook': createPerson('Tamsin Rook', 'gang-member', 0, HOMES.crewHouse),
 };

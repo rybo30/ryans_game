@@ -9,6 +9,7 @@
  * `TOWNS`, place it in `WORLD_LAYOUT`, and join it up with a road piece.
  */
 
+import { findBuildings, type Building } from './buildings';
 import { CRESTVIEW } from './towns/crestview';
 import { TIN_STREET } from './towns/tinStreet';
 
@@ -92,6 +93,36 @@ export function inTown(townId: string, x: number, y: number): { x: number; y: nu
   const piece = WORLD_LAYOUT.find((p) => p.id === townId);
   if (!piece || !TOWNS[townId]) throw new Error(`Unknown town: ${townId}`);
   return { x: piece.at.x + x, y: piece.at.y + y };
+}
+
+/** A building somewhere in the world, with its position in world tiles. */
+export interface WorldBuilding extends Building {
+  /** The town it's in. */
+  townId: string;
+}
+
+/**
+ * Every building in every town, in world tiles. Ids are the town's id plus
+ * the building's id within the town (e.g. "tin-street/building-26-8"), so
+ * they stay the same when a town is moved.
+ */
+export const WORLD_BUILDINGS: readonly WorldBuilding[] = Object.values(TOWNS).flatMap((town) => {
+  const origin = inTown(town.id, 0, 0);
+  return findBuildings(town.rows).map((b) => ({
+    ...b,
+    id: `${town.id}/${b.id}`,
+    townId: town.id,
+    x: b.x + origin.x,
+    y: b.y + origin.y,
+    door: { x: b.door.x + origin.x, y: b.door.y + origin.y },
+  }));
+});
+
+/** A building by id. Throws on an unknown id. */
+export function buildingById(id: string): WorldBuilding {
+  const building = WORLD_BUILDINGS.find((b) => b.id === id);
+  if (!building) throw new Error(`Unknown building: ${id}`);
+  return building;
 }
 
 /** Where the player appears in a new game: Tin Street's main crossroads. */

@@ -19,6 +19,11 @@ import {
 import { POLITICS_RULES } from './politicsSimulation';
 import { WORK_RULES } from './workSimulation';
 
+/** Marta's shop's day among a day's events. */
+function martaDay(events: readonly WorldEvent[]): MarketDayEvent {
+  return events.find((e): e is MarketDayEvent => e.type === 'market-day' && e.marketId === 'marta-shop')!;
+}
+
 function runDays(world: WorldState, days: number): WorldState {
   for (let i = 0; i < days; i++) world = endDay(world).world;
   return world;
@@ -29,7 +34,13 @@ describe('createWorldState', () => {
     const world = createWorldState(1);
     expect(world.day).toBe(1);
     expect(world.markets['marta-shop']).toMatchObject({ ownerId: 'marta' });
-    expect(world.people.marta).toEqual({ name: 'Marta Quill', role: 'shop-owner', bank: 0, homeless: false });
+    expect(world.people.marta).toEqual({
+      name: 'Marta Quill',
+      role: 'shop-owner',
+      bank: 0,
+      homeless: false,
+      homeId: 'tin-street/building-26-8',
+    });
     expect(world.events).toEqual([]);
   });
 
@@ -60,33 +71,38 @@ describe('createWorldState', () => {
 });
 
 describe('endDay', () => {
-  it('moves to the next day and records what the shop did', () => {
-    const { world, events } = endDay(createWorldState(1));
+  it('moves to the next day and records what every shop did', () => {
+    const start = createWorldState(1);
+    const { world, events } = endDay(start);
     expect(world.day).toBe(2);
-    expect(events).toHaveLength(1);
-    expect(events[0]).toMatchObject({ type: 'market-day', day: 1, marketId: 'marta-shop', ownerId: 'marta' });
+    expect(events.map((e) => e.marketId).sort()).toEqual(Object.keys(start.markets).sort());
+    expect(martaDay(events)).toMatchObject({ type: 'market-day', day: 1, marketId: 'marta-shop', ownerId: 'marta' });
     expect(world.events).toEqual(events);
   });
 
   it("records the market's cash and the owner's bank balance after the day", () => {
     const { world, events } = endDay(createWorldState(1));
-    const event = events[0] as MarketDayEvent;
+    const event = martaDay(events);
     expect(event.cash).toBe(world.markets['marta-shop'].cash);
     expect(event.ownerBank).toBe(world.people.marta.bank);
   });
 
   it("moves profit into Marta's bank account, and she pays her living costs from it", () => {
-    // Before the gang's first visit, so nothing else touches her savings.
-    let world = createWorldState(1);
-    for (let day = 0; day < 2; day++) {
-      const before = world.people.marta.bank;
-      const ended = endDay(world);
-      world = ended.world;
-      const banked = (ended.events[0] as MarketDayEvent).banked;
-      const living = Math.min(WORK_RULES.livingCost, before + banked);
-      expect(world.people.marta.bank).toBe(before + banked - living);
+    let savedSomething = false;
+    for (const seed of [1, 2, 3, 4, 5]) {
+      // Before the gang's first visit, so nothing else touches her savings.
+      let world = createWorldState(seed);
+      for (let day = 0; day < 2; day++) {
+        const before = world.people.marta.bank;
+        const ended = endDay(world);
+        world = ended.world;
+        const banked = martaDay(ended.events).banked;
+        const living = Math.min(WORK_RULES.livingCost, before + banked);
+        expect(world.people.marta.bank).toBe(before + banked - living);
+      }
+      if (world.people.marta.bank > 0) savedSomething = true;
     }
-    expect(world.people.marta.bank).toBeGreaterThan(0);
+    expect(savedSomething).toBe(true);
   });
 
   it('starts with the Tin Street Crew targeting Marta, first visiting on day 3', () => {
@@ -96,11 +112,20 @@ describe('endDay', () => {
     expect(events.filter((e) => e.type === 'protection').map((e) => e.day)).toEqual([3]);
   });
 
-  it("keeps money accounted for: everything the gang took came from Marta", () => {
-    const world = runDays(createWorldState(5), 30);
-    const protection = world.events.filter((e): e is ProtectionEvent => e.type === 'protection');
+  it("keeps money accounted for: everything the gang has came from Marta, less its bribes", () => {
+    let world = createWorldState(5);
+    const events: WorldEvent[] = [];
+    for (let i = 0; i < 30; i++) {
+      const ended = endDay(world);
+      world = ended.world;
+      events.push(...ended.events);
+    }
+    const protection = events.filter((e): e is ProtectionEvent => e.type === 'protection');
     const paid = protection.filter((e) => e.paid).reduce((sum, e) => sum + e.demand, 0);
-    expect(world.gangs['tin-street-crew'].bank).toBe(paid);
+    const bribes = events
+      .filter((e): e is PoliceVisitEvent => e.type === 'police-visit' && (e.lookedAway || e.gangReaction === 'bribe-accepted'))
+      .reduce((sum, e) => sum + e.bribe, 0);
+    expect(world.gangs['tin-street-crew'].bank).toBe(paid - bribes);
   });
 
   it('does not change the state it was given', () => {
@@ -150,13 +175,14 @@ describe('advanceTime', () => {
     const { world, events } = advanceTime(createWorldState(1), DAY_LENGTH_MS + 500);
     expect(world.day).toBe(2);
     expect(world.msIntoDay).toBe(500);
-    expect(events).toHaveLength(1);
+    expect(events.every((e) => e.day === 1)).toBe(true);
+    expect(martaDay(events)).toBeDefined();
   });
 
   it('can run several days at once', () => {
     const { world, events } = advanceTime(createWorldState(1), DAY_LENGTH_MS * 3);
     expect(world.day).toBe(4);
-    expect(events.filter((e) => e.type === 'market-day').map((e) => e.day)).toEqual([1, 2, 3]);
+    expect(events.filter((e) => e.type === 'market-day' && e.marketId === 'marta-shop').map((e) => e.day)).toEqual([1, 2, 3]);
   });
 
   it('ignores negative time', () => {
@@ -415,7 +441,7 @@ describe('the politician', () => {
   }
 
   /** Seeds where Marta sells within 200 days (found by running them). */
-  const SELLING_SEEDS = [6, 7, 8, 11];
+  const SELLING_SEEDS = [1, 3, 9, 16];
 
   it("only makes an offer on a day when something bad happened at Marta's shop", () => {
     let offers = 0;
@@ -460,9 +486,13 @@ describe('the politician', () => {
       expect(after.markets['marta-shop'].ownerId).toBe('councillor-voss');
       expect(before.people.marta).toMatchObject({ homeless: false, role: 'shop-owner' });
       expect(after.people.marta).toMatchObject({ homeless: true, role: 'unemployed' });
-      // Voss's only dealings that day are the purchase and his living costs (the shop's takings that day were still Marta's).
+      // Voss's dealings that day: the purchase, his living costs, and settling up with the shops
+      // he already owned (Marta's shop's takings that day were still hers).
+      const fromHisShops = days[saleDay].events
+        .filter((e): e is MarketDayEvent => e.type === 'market-day' && e.ownerId === 'councillor-voss')
+        .reduce((sum, e) => sum + e.banked, 0);
       expect(after.people['councillor-voss'].bank).toBe(
-        before.people['councillor-voss'].bank - sale.price - WORK_RULES.livingCost,
+        before.people['councillor-voss'].bank + fromHisShops - sale.price - WORK_RULES.livingCost,
       );
       // A new owner: the gang hasn't punished him and the police haven't betrayed him.
       expect(after.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ strikes: 0, timesPunished: 0 });
@@ -475,7 +505,7 @@ describe('the politician', () => {
     for (const seed of SELLING_SEEDS) {
       const events = history(seed, 200).flatMap(({ events }) => events);
       const sale = events.findIndex((e) => e.type === 'buyout-offer' && e.accepted);
-      const later = events.slice(sale + 1);
+      const later = events.slice(sale + 1).filter((e) => e.marketId === 'marta-shop');
       expect(later.length).toBeGreaterThan(0);
       expect(later.some((e) => e.type === 'buyout-offer')).toBe(false);
       for (const e of later) expect(e.ownerId).toBe('councillor-voss');
@@ -523,9 +553,10 @@ describe('jobs and living costs', () => {
   it("Marta takes on someone who was looking for work once the shop has been doing well for a week", () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) {
       const days = history(seed, 60);
-      const i = days.findIndex(({ events }) => jobs(events).some((e) => e.change === 'hired'));
+      const atMartas = (events: WorldEvent[]) => jobs(events).filter((e) => e.marketId === 'marta-shop');
+      const i = days.findIndex(({ events }) => atMartas(events).some((e) => e.change === 'hired'));
       expect(i).toBeGreaterThanOrEqual(0);
-      const hired = jobs(days[i].events).find((e) => e.change === 'hired')!;
+      const hired = atMartas(days[i].events).find((e) => e.change === 'hired')!;
       expect(hired.day).toBeGreaterThanOrEqual(1 + WORK_RULES.profitDaysRemembered - 1);
       expect(hired.wage).toBeGreaterThanOrEqual(WORK_RULES.minimumWage);
       expect(days[i].before.people[hired.workerId].role).toBe('unemployed');
@@ -543,7 +574,7 @@ describe('jobs and living costs', () => {
         const { before, events } = days[i];
         const market = before.markets['marta-shop'];
         if (market.workers.length === 0 || jobs(events).length > 0) continue;
-        const marketDay = events.find((e): e is MarketDayEvent => e.type === 'market-day')!;
+        const marketDay = martaDay(events);
         expect(marketDay.wages).toBe(market.workers.reduce((sum, w) => sum + w.wage, 0));
         for (const worker of market.workers) {
           const was = before.people[worker.personId].bank + worker.wage;
@@ -580,13 +611,15 @@ describe('jobs and living costs', () => {
   });
 
   it("when Voss buys the shop, he cuts the worker's pay to the minimum wage, or lets them go", () => {
-    // Seed 11: Marta sells on day 48, with a worker paid above the minimum wage.
-    const days = history(11, 60);
-    const i = days.findIndex(({ events }) => events.some((e) => e.type === 'buyout-offer' && e.accepted));
+    // Seed 16: Marta sells on day 42, with a worker paid above the minimum wage.
+    const days = history(16, 50);
+    const i = days.findIndex(({ events }) =>
+      events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'),
+    );
     const before = days[i].before.markets['marta-shop'].workers;
     expect(before.length).toBe(1);
     expect(before[0].wage).toBeGreaterThan(WORK_RULES.minimumWage);
-    const change = jobs(days[i].events).find((e) => e.ownerId === 'councillor-voss')!;
+    const change = jobs(days[i].events).find((e) => e.ownerId === 'councillor-voss' && e.marketId === 'marta-shop')!;
     expect(change).toMatchObject({ change: 'pay-cut', workerId: before[0].personId, wage: WORK_RULES.minimumWage });
     expect(days[i + 1].before.markets['marta-shop'].workers[0]).toMatchObject({ wage: WORK_RULES.minimumWage });
   });

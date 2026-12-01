@@ -4,12 +4,14 @@ import type { BattleState } from '../battle/battle';
 import { outsideBattleMove } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { TYPE_COLORS } from '../entities/creatureArt';
+import { ensureCharacterTextures } from '../entities/character';
 import { NpcSprite } from '../entities/NpcSprite';
 import { Player } from '../entities/Player';
 import { WildCreatureSprite } from '../entities/WildCreatureSprite';
 import { DirectionInput, KEY_DIRECTIONS } from '../input/DirectionInput';
 import { conversationFor, mostNotableNews, recordConversation, starterChosenLines } from '../npc/npc';
 import { NPCS } from '../npc/npcs';
+import { occupationFor, townsfolkFor } from '../npc/townsfolk';
 import {
   chooseStarter,
   addToParty,
@@ -31,6 +33,7 @@ import {
   createWorldState,
   DAY_LENGTH_MS,
   describeWorldEvent,
+  isNewsworthy,
   latestDayEventsFor,
   type WorldEvent,
   type WorldState,
@@ -165,7 +168,12 @@ export class WorldScene extends Phaser.Scene {
     if (save) this.player.face(save.player.facing);
     this.physics.add.collider(this.player, ground);
 
-    this.npcs = NPCS.map((def) => new NpcSprite(this, def));
+    // Everyone else the simulation tracks appears as townsfolk, around the hand-written NPCs.
+    const authored = new Set(NPCS.map((def) => def.id));
+    const taken = [PLAYER_SPAWN, ...NPCS.map((def) => def.home), ...WILD_SPAWNS.map((spawn) => spawn.tile)];
+    const townsfolk = townsfolkFor(this.world, this.grid, authored, taken);
+    for (const def of townsfolk) ensureCharacterTextures(this, def.id, def.appearance);
+    this.npcs = [...NPCS, ...townsfolk].map((def) => new NpcSprite(this, def));
     for (const npc of this.npcs) {
       const remembered = save?.npcs[npc.definition.id];
       if (remembered) npc.npcState = remembered;
@@ -289,7 +297,7 @@ export class WorldScene extends Phaser.Scene {
 
   /** Opens (or refreshes) the town news panel with the latest events, newest first. */
   private showNews(): void {
-    const recent = this.world.events.slice(-NEWS_ENTRIES).reverse();
+    const recent = this.world.events.filter(isNewsworthy).slice(-NEWS_ENTRIES).reverse();
     this.ui.showNews(
       this.world.day,
       recent.map((event) => `Day ${event.day} · ${this.describeEvent(event)}`),
@@ -330,12 +338,18 @@ export class WorldScene extends Phaser.Scene {
     const news = mostNotableNews(latestDayEventsFor(this.world, npc.definition.id));
     const homeless = this.world.people[npc.definition.id]?.homeless ?? false;
     const { lines, choices, heals } = conversationFor(npc.definition, npc.npcState, this.playerState, news, { homeless });
-    const { name, occupation } = npc.definition;
+    const { id, name, occupation } = npc.definition;
+    // Hand-written NPCs have their own job title; townsfolk are described by what they do today.
+    const subtitle = !NPCS.some((def) => def.id === id)
+      ? occupationFor(id, this.world)
+      : homeless
+        ? `Formerly ${occupation[0].toLowerCase()}${occupation.slice(1)}`
+        : occupation;
     this.conversation = {
       kind: 'talk',
       npc,
       speaker: name,
-      subtitle: homeless ? `Formerly ${occupation[0].toLowerCase()}${occupation.slice(1)}` : occupation,
+      subtitle,
       dialogue: new Conversation(lines, choices),
       heals,
     };

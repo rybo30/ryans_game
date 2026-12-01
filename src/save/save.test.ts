@@ -3,7 +3,7 @@ import { WORLD_MAP } from '../world/worldMap';
 import { parseAsciiMap } from '../world/tiles';
 import { createWorldState, endDay, type WorldState } from '../simulation/world';
 import { POLITICS_RULES } from '../simulation/politicsSimulation';
-import { JOB_SEEKERS } from '../simulation/people';
+import { createStartingPeople, JOB_SEEKERS } from '../simulation/people';
 import { WORK_RULES } from '../simulation/workSimulation';
 import { MIGRATED_WORLD_SEED, parseSave, SAVE_VERSION, savedGrid, type SaveData } from './saveData';
 import { BROKEN_SAVE_KEY, deleteSave, loadGame, SAVE_KEY, saveGame, type KeyValueStore } from './storage';
@@ -16,6 +16,26 @@ function runDays(world: WorldState, days: number): WorldState {
 /** Where the first event of this type sits in a save's history. */
 function eventIndex(save: Record<string, any>, type: string): number {
   return save.world.events.findIndex((e: { type: string }) => e.type === type);
+}
+
+/**
+ * A world as it was before v9: only Tin Street's cast and Marta's shop,
+ * with no homes or buildings recorded.
+ */
+function tinStreetOnly(world: WorldState): WorldState {
+  const cast = Object.keys(createStartingPeople());
+  const people: Record<string, any> = {};
+  for (const id of cast) {
+    if (!world.people[id]) continue;
+    const { homeId: _h, ...person } = world.people[id];
+    people[id] = person;
+  }
+  const { buildingId: _b, ...marta } = world.markets['marta-shop'];
+  const workers = marta.workers.filter((w) => cast.includes(w.personId));
+  const events = world.events.filter(
+    (e) => e.marketId === 'marta-shop' && (e.type !== 'job' || cast.includes(e.workerId)),
+  );
+  return { ...world, people, markets: { 'marta-shop': { ...marta, workers } as any }, events };
 }
 
 function validSave(): SaveData {
@@ -32,8 +52,8 @@ function validSave(): SaveData {
       ],
     },
     npcs: { marta: { timesTalkedTo: 2 } },
-    // A world nine days in, so its history has every kind of event (seed 6 happens to).
-    world: { ...runDays(createWorldState(6), 9), msIntoDay: 4500 },
+    // A world nine days in, so its history has every kind of event (seed 8 happens to).
+    world: { ...runDays(createWorldState(8), 9), msIntoDay: 4500 },
   };
 }
 
@@ -118,6 +138,12 @@ describe('parseSave', () => {
     ['too many days of profit remembered', (s) => s.world.markets['marta-shop'].profitHistory.push(...Array(10).fill(1))],
     ['market news with no wages', (s) => delete s.world.events[eventIndex(s, 'market-day')].wages],
     ['an unknown change to a job', (s) => (s.world.events[eventIndex(s, 'job')].change = 'promoted')],
+    ['a home that is not on the map', (s) => (s.world.people.marta.homeId = 'atlantis/building-1-1')],
+    ['someone with a home who is marked homeless', (s) => (s.world.people.marta.homeless = true)],
+    ['a homeless person with a home', (s) => (s.world.people.marta.homeId = null)],
+    ['a shop in a home', (s) => (s.world.markets['marta-shop'].buildingId = 'tin-street/building-6-8')],
+    ['two shops in one building', (s) => (s.world.markets['marta-shop'].buildingId = 'crestview/building-5-15')],
+    ['a shop with no building', (s) => delete s.world.markets['marta-shop'].buildingId],
   ];
 
   it('has every kind of event in the test save', () => {
@@ -129,22 +155,29 @@ describe('parseSave', () => {
     const save = structuredClone(validSave());
     save.world.markets['marta-shop'].ownerId = 'councillor-voss';
     save.world.people.marta.homeless = true;
+    save.world.people.marta.homeId = null;
     expect(parseSave(save)).toEqual({ ok: true, save });
   });
 
   it("upgrades a v5 save: Councillor Voss arrives with his savings, and nobody is homeless", () => {
-    const { politicians: _p, ...v5World } = validSave().world;
+    const { politicians: _p, ...v5World } = tinStreetOnly(validSave().world);
     const v5People = { marta: { bank: 321 } };
     const v5Events = v5World.events.filter((e) => e.type !== 'buyout-offer');
     const result = parseSave({ ...validSave(), version: 5, world: { ...v5World, people: v5People, events: v5Events } });
     if (!result.ok) throw new Error(result.error);
     expect(result.save.world.politicians).toEqual({ 'councillor-voss': { id: 'councillor-voss', offers: {} } });
-    expect(result.save.world.people.marta).toEqual({ name: 'Marta Quill', role: 'shop-owner', bank: 321, homeless: false });
+    expect(result.save.world.people.marta).toEqual({
+      name: 'Marta Quill',
+      role: 'shop-owner',
+      bank: 321,
+      homeless: false,
+      homeId: 'tin-street/building-26-8',
+    });
     expect(result.save.world.people['councillor-voss']).toMatchObject({ role: 'politician', bank: POLITICS_RULES.startingBank });
   });
 
   it("upgrades a v6 save: everyone gets a name and role, Pike's money moves to him, and the gang gets its members", () => {
-    const v7 = validSave().world;
+    const v7 = tinStreetOnly(validSave().world);
     const v6People: Record<string, unknown> = {
       marta: { bank: 300, homeless: true },
       'councillor-voss': { bank: 1500, homeless: false },
@@ -164,9 +197,9 @@ describe('parseSave', () => {
     const result = parseSave({ ...validSave(), version: 6, world: v6World });
     if (!result.ok) throw new Error(result.error);
     const { people, officers, politicians, gangs } = result.save.world;
-    expect(people.marta).toEqual({ name: 'Marta Quill', role: 'unemployed', bank: 300, homeless: true });
-    expect(people['councillor-voss']).toEqual({ name: 'Edmund Voss', role: 'politician', bank: 1500, homeless: false });
-    expect(people['officer-pike']).toEqual({ name: 'Dale Pike', role: 'officer', bank: 777, homeless: false });
+    expect(people.marta).toMatchObject({ name: 'Marta Quill', role: 'unemployed', bank: 300, homeless: true, homeId: null });
+    expect(people['councillor-voss']).toMatchObject({ name: 'Edmund Voss', role: 'politician', bank: 1500, homeless: false });
+    expect(people['officer-pike']).toMatchObject({ name: 'Dale Pike', role: 'officer', bank: 777, homeless: false });
     expect(officers['officer-pike']).toEqual(v7.officers['officer-pike']);
     expect(politicians['councillor-voss']).toEqual(v7.politicians['councillor-voss']);
     expect(gangs['tin-street-crew'].memberIds).toEqual(v7.gangs['tin-street-crew'].memberIds);
@@ -174,7 +207,7 @@ describe('parseSave', () => {
   });
 
   it('upgrades a v7 save: shops have no workers yet, people looking for work arrive, and old news paid no wages', () => {
-    const v8 = validSave().world;
+    const v8 = tinStreetOnly(validSave().world);
     const v7Markets: Record<string, unknown> = {};
     for (const [id, market] of Object.entries(v8.markets)) {
       const { workers: _w, profitHistory: _p, ...rest } = market;
@@ -198,6 +231,19 @@ describe('parseSave', () => {
     for (const e of events) if (e.type === 'market-day') expect(e.wages).toBe(0);
   });
 
+  it("upgrades a v8 save: everyone gets a home, Marta's shop its building, and Crestview fills with people and shops", () => {
+    const v8 = tinStreetOnly(validSave().world);
+    const result = parseSave({ ...validSave(), version: 8, world: { ...v8, people: { ...v8.people, marta: { ...v8.people.marta, homeless: true } } } });
+    if (!result.ok) throw new Error(result.error);
+    const { people, markets } = result.save.world;
+    expect(people.marta).toMatchObject({ homeless: true, homeId: null });
+    expect(people['dace-mercer'].homeId).toBe('tin-street/building-6-8');
+    expect(markets['marta-shop'].buildingId).toBe('tin-street/building-26-8');
+    const crestviewShops = Object.values(markets).filter((m) => m.buildingId.startsWith('crestview/'));
+    expect(crestviewShops).toHaveLength(6);
+    expect(crestviewShops.filter((m) => m.ownerId === 'councillor-voss')).toHaveLength(2);
+  });
+
   it('accepts an officer who has been bribed', () => {
     const save = structuredClone(validSave());
     save.world.officers['officer-pike'].beats['marta-shop'].bribe = { payerId: 'tin-street-crew', amount: 50 };
@@ -205,7 +251,7 @@ describe('parseSave', () => {
   });
 
   it('upgrades a v4 save: Officer Pike arrives with no beats yet', () => {
-    const { officers: _o, ...v4World } = validSave().world;
+    const { officers: _o, ...v4World } = tinStreetOnly(validSave().world);
     const { 'officer-pike': _pike, ...v4People } = v4World.people; // Before v7, officers weren't people.
     const result = parseSave({ ...validSave(), version: 4, world: { ...v4World, people: v4People } });
     if (!result.ok) throw new Error(result.error);
@@ -215,9 +261,9 @@ describe('parseSave', () => {
 
   it('upgrades a v3 save: rent is stored, buildings intact, and the gang arrives a few days later', () => {
     const v4 = validSave();
-    const market = v4.world.markets['marta-shop'];
+    const market = tinStreetOnly(v4.world).markets['marta-shop'];
     const { rent: _r, wrecked: _w, ...v3Market } = market;
-    const { gangs: _g, ...v3World } = v4.world;
+    const { gangs: _g, ...v3World } = tinStreetOnly(v4.world);
     const v3 = {
       ...v4,
       version: 3,
@@ -225,7 +271,12 @@ describe('parseSave', () => {
     };
     const result = parseSave(v3);
     if (!result.ok) throw new Error(result.error);
-    expect(result.save.world.markets['marta-shop']).toEqual({ ...market, rent: 16, wrecked: false });
+    expect(result.save.world.markets['marta-shop']).toEqual({
+      ...market,
+      rent: 16,
+      wrecked: false,
+      buildingId: 'tin-street/building-26-8',
+    });
     expect(result.save.world.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ demand: 50, nextCollectionDay: 43 });
     expect(result.save.world.events).toEqual([]);
   });
