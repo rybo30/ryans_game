@@ -43,6 +43,10 @@ export interface PersonState {
   /** The building they live in (a world building id, see worldMap.ts), or null if they have nowhere. */
   homeId: string | null;
   traits: Traits;
+  /** How known they are for crime, from 0 to 100. Shop owners won't hire the notorious (see justiceSimulation.ts). */
+  notoriety: number;
+  /** The day they get out of the cells, or null if they're free. */
+  jailedUntil: number | null;
 }
 
 /** A new person. Someone with no home to go to is homeless. */
@@ -53,7 +57,7 @@ export function createPerson(
   homeId: string | null,
   traits: Traits = AVERAGE_TRAITS,
 ): PersonState {
-  return { name, role, bank, homeless: homeId === null, homeId, traits };
+  return { name, role, bank, homeless: homeId === null, homeId, traits, notoriety: 0, jailedUntil: null };
 }
 
 const t = (ambition: number, ruthlessness: number, nerve: number): Traits => ({ ambition, ruthlessness, nerve });
@@ -68,6 +72,8 @@ export const HOMES = {
   southHouse: 'tin-street/building-25-16',
   /** Councillor Voss's house on Crestview's top street, by the avenue. */
   vossHouse: 'crestview/building-34-6',
+  /** Officer Hale's house, further along Crestview's top street. */
+  haleHouse: 'crestview/building-43-6',
 } as const;
 
 /**
@@ -103,6 +109,7 @@ export function createStartingPeople(): Record<string, PersonState> {
   return {
     marta: createPerson('Marta Quill', 'shop-owner', 0, HOMES.martasShop, t(0.4, 0.1, 0.5)),
     'officer-pike': createPerson('Dale Pike', 'officer', 0, HOMES.southHouse, t(0.5, 0.8, 0.6)),
+    'officer-hale': createPerson('June Hale', 'officer', 0, HOMES.haleHouse, t(0.4, 0.15, 0.7)),
     'councillor-voss': createPerson('Edmund Voss', 'politician', POLITICS_RULES.startingBank, HOMES.vossHouse, t(0.95, 0.7, 0.6)),
     ...TIN_STREET_CREW_MEMBERS,
     ...JOB_SEEKERS,
@@ -116,9 +123,17 @@ export const JOB_SEEKERS: Readonly<Record<string, PersonState>> = {
   'wren-halloway': createPerson('Wren Halloway', 'unemployed', 40, HOMES.southHouse, t(0.5, 0.5, 0.6)),
 };
 
+/** Someone already known around town as a gang member. */
+function known(person: PersonState): PersonState {
+  return { ...person, notoriety: GANG_MEMBER_NOTORIETY };
+}
+
+/** How known a gang member is for it (the same as joining a gang adds; see JUSTICE_RULES). */
+const GANG_MEMBER_NOTORIETY = 20;
+
 /** The Tin Street Crew's members at the start. */
 export const TIN_STREET_CREW_MEMBERS: Readonly<Record<string, PersonState>> = {
-  'dace-mercer': createPerson('Dace Mercer', 'gang-member', 0, HOMES.crewHouse, t(0.6, 0.9, 0.7)),
-  'lonnie-vick': createPerson('Lonnie Vick', 'gang-member', 0, HOMES.crewHouse, t(0.3, 0.8, 0.6)),
-  'tamsin-rook': createPerson('Tamsin Rook', 'gang-member', 0, HOMES.crewHouse, t(0.5, 0.85, 0.8)),
+  'dace-mercer': known(createPerson('Dace Mercer', 'gang-member', 0, HOMES.crewHouse, t(0.6, 0.9, 0.7))),
+  'lonnie-vick': known(createPerson('Lonnie Vick', 'gang-member', 0, HOMES.crewHouse, t(0.3, 0.8, 0.6))),
+  'tamsin-rook': known(createPerson('Tamsin Rook', 'gang-member', 0, HOMES.crewHouse, t(0.5, 0.85, 0.8))),
 };

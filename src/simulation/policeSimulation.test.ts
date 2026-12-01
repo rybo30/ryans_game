@@ -89,9 +89,15 @@ describe('bribes', () => {
   });
 
   it('the officer is more tempted the more the bribe beats the owner’s fee', () => {
-    const small = scoreBribe(beat({ fee: 40 }), 40);
-    const big = scoreBribe(beat({ fee: 40 }), 120);
+    const small = scoreBribe(beat({ fee: 40 }), 40, 0.8);
+    const big = scoreBribe(beat({ fee: 40 }), 120, 0.8);
     expect(big.accept).toBeGreaterThan(small.accept);
     expect(small.refuse).toBe(big.refuse);
+  });
+
+  it('a bent officer usually takes the bribe; an honest one rarely does', () => {
+    const chance = (s: { accept: number; refuse: number }) => s.accept / (s.accept + s.refuse);
+    expect(chance(scoreBribe(beat({ fee: 40 }), 50, 0.8))).toBeGreaterThan(0.8);
+    expect(chance(scoreBribe(beat({ fee: 40 }), 50, 0.15))).toBeLessThan(0.05);
   });
 });

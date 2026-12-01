@@ -11,6 +11,8 @@ describe('people', () => {
       homeless: false,
       homeId: 'tin-street/building-26-8',
       traits: AVERAGE_TRAITS,
+      notoriety: 0,
+      jailedUntil: null,
     });
   });
 

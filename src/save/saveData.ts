@@ -14,7 +14,8 @@ import {
   type Punishment,
   type RacketState,
 } from '../simulation/gangSimulation';
-import { createOfficerPike, type BeatState, type Bribe, type OfficerState } from '../simulation/policeSimulation';
+import { createOfficerHale, createOfficerPike, type BeatState, type Bribe, type OfficerState } from '../simulation/policeSimulation';
+import { JUSTICE_RULES } from '../simulation/justiceSimulation';
 import {
   createCouncillorVoss,
   POLITICS_RULES,
@@ -47,7 +48,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 10;
+export const SAVE_VERSION = 11;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -67,7 +68,7 @@ export interface SaveData {
   playerState: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
-  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v10. */
+  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v11. */
   world: WorldState;
 }
 
@@ -241,6 +242,25 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     }
     return { ...old, version: 10, world: { ...world, people, gangs } };
   },
+  // v11 added consequences: notoriety and jail. Gang members are already
+  // known for it; nobody is in the cells yet. Officer Hale arrives to police
+  // Crestview.
+  10: (old) => {
+    const world = asObject(old.world, 'world');
+    const people: Record<string, unknown> = {};
+    for (const [id, raw] of Object.entries(asObject(world.people, 'world.people'))) {
+      const person = asObject(raw, `world.people.${id}`);
+      const notoriety = person.role === 'gang-member' ? JUSTICE_RULES.notorietyForJoining : 0;
+      people[id] = { notoriety, jailedUntil: null, ...person };
+    }
+    const officers = { ...asObject(world.officers, 'world.officers') };
+    const hale = createOfficerHale();
+    if (!officers[hale.id] && !people[hale.id]) {
+      officers[hale.id] = hale;
+      people[hale.id] = createStartingPeople()[hale.id];
+    }
+    return { ...old, version: 11, world: { ...world, people, officers } };
+  },
 };
 
 /** Random traits that always come out the same for the same id. */
@@ -332,7 +352,10 @@ function asWorldState(value: unknown): WorldState {
       homeless: asBoolean(person.homeless, `world.people.${id}.homeless`),
       homeId: person.homeId === null ? null : asBuildingId(person.homeId, `world.people.${id}.homeId`),
       traits: asTraits(person.traits, `world.people.${id}.traits`),
+      notoriety: asWholeNumber(person.notoriety, `world.people.${id}.notoriety`, 0),
+      jailedUntil: person.jailedUntil === null ? null : asWholeNumber(person.jailedUntil, `world.people.${id}.jailedUntil`, 1),
     };
+    if (people[id].notoriety > JUSTICE_RULES.maxNotoriety) throw new Error(`world.people.${id}.notoriety is above ${JUSTICE_RULES.maxNotoriety}`);
     if (people[id].homeless !== (people[id].homeId === null)) {
       throw new Error(`world.people.${id} must be homeless exactly when they have no home`);
     }
@@ -460,6 +483,16 @@ const JOB_CHANGES: readonly string[] = ['hired', 'fired', 'fired-by-new-owner', 
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);
+  if (e.type === 'released') {
+    if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
+    return {
+      type: 'released',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      days: asWholeNumber(e.days, `${what}.days`, 0),
+    };
+  }
   if (e.type === 'joined-gang' || e.type === 'gang-formed') {
     // About a person and a gang, not a shop.
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
@@ -547,6 +580,21 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       reason: asOneOf(e.reason, BAD_NEWS, `${what}.reason`) as BadNews,
       price: asWholeNumber(e.price, `${what}.price`, 0),
       accepted: asBoolean(e.accepted, `${what}.accepted`),
+    };
+  }
+  if (e.type === 'investigation') {
+    return {
+      type: 'investigation',
+      ...base,
+      officerId: asString(e.officerId, `${what}.officerId`),
+      officerName: asString(e.officerName, `${what}.officerName`),
+      gangId: asString(e.gangId, `${what}.gangId`),
+      gangName: asString(e.gangName, `${what}.gangName`),
+      crime: asOneOf(e.crime, ['robbery', 'wrecking'], `${what}.crime`) as 'robbery' | 'wrecking',
+      arrestedId: e.arrestedId === null ? null : asString(e.arrestedId, `${what}.arrestedId`),
+      paidToLookAway: asBoolean(e.paidToLookAway, `${what}.paidToLookAway`),
+      fine: asWholeNumber(e.fine, `${what}.fine`, 0),
+      jailed: asBoolean(e.jailed, `${what}.jailed`),
     };
   }
   if (e.type === 'shop-claimed') {

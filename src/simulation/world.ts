@@ -24,6 +24,7 @@ import {
 } from './gangSimulation';
 import {
   bribeOffer,
+  createOfficerHale,
   createOfficerPike,
   loseTrust,
   newOwnerOnBeat,
@@ -61,6 +62,7 @@ import {
   shareTakings,
   willTakeOn,
 } from './careerSimulation';
+import { arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
 import { populateTowns } from './population';
 import { pickByScore, SeededRandom } from './random';
 import {
@@ -269,7 +271,42 @@ export interface ShopClaimedEvent {
   gangName: string;
 }
 
+/** An officer looked into a gang's robbery or wrecking of a shop. */
+export interface InvestigationEvent {
+  type: 'investigation';
+  day: number;
+  marketId: string;
+  /** The shop's owner. */
+  ownerId: string;
+  officerId: string;
+  officerName: string;
+  gangId: string;
+  gangName: string;
+  crime: 'robbery' | 'wrecking';
+  /** Who was arrested, or null if nobody was. */
+  arrestedId: string | null;
+  /** True if nobody was arrested because the gang pays the officer to look away. */
+  paidToLookAway: boolean;
+  /** The fine handed out (0 if nobody was arrested). */
+  fine: number;
+  /** True if the person arrested couldn't pay, and went to the cells. */
+  jailed: boolean;
+}
+
+/** Someone came out of the cells. */
+export interface ReleasedEvent {
+  type: 'released';
+  day: number;
+  marketId: null;
+  /** The person released. */
+  ownerId: string;
+  /** How long they were inside. */
+  days: number;
+}
+
 export type WorldEvent =
+  | InvestigationEvent
+  | ReleasedEvent
   | MarketDayEvent
   | ProtectionEvent
   | PoliceOfferEvent
@@ -288,6 +325,7 @@ export function createWorldState(seed: number): WorldState {
   const market = createMartasMarket();
   const gang = createTinStreetCrew(market.id);
   const officer = createOfficerPike();
+  const hale = createOfficerHale();
   const politician = createCouncillorVoss();
   const cast = createStartingPeople();
   const towns = populateTowns(seed >>> 0, cast);
@@ -298,7 +336,7 @@ export function createWorldState(seed: number): WorldState {
     people: { ...cast, ...towns.people },
     markets: { [market.id]: market, ...towns.markets },
     gangs: { [gang.id]: gang },
-    officers: { [officer.id]: officer },
+    officers: { [officer.id]: officer, [hale.id]: hale },
     politicians: { [politician.id]: politician },
     events: [],
   };
@@ -386,9 +424,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       const market = markets[marketId];
       if (!market || !isCollectionDue(gangs[gangId].rackets[marketId], market, world.day)) continue;
       const owner = personOf(people, market.ownerId);
-      // The officer already watching this market, or else the first one free to step in.
-      const officerIds = Object.keys(officers).sort();
-      const officerId = officerIds.find((id) => officers[id].beats[marketId]) ?? officerIds[0];
+      const officerId = officerFor(market, officers, people);
       const officerPerson = officerId ? personOf(people, officerId) : null;
       const result = runCollection(
         {
@@ -398,6 +434,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
           officer: officerId ? officers[officerId] : null,
           officerName: officerPerson ? knownAs(officerPerson) : '',
           officerBank: officerPerson?.bank ?? 0,
+          officerRuthlessness: officerPerson?.traits.ruthlessness ?? 0,
         },
         world.day,
         roll,
@@ -411,6 +448,14 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       }
       events.push(...result.events);
     }
+  }
+
+  // After a robbery or a wrecking, the local officer may arrest someone.
+  for (const crime of events.filter((e): e is ProtectionEvent => e.type === 'protection' && e.punishment !== null)) {
+    const result = investigate(crime, { people, gangs, officers, markets }, world.day, roll);
+    if (!result) continue;
+    ({ people, gangs } = result);
+    events.push(result.event);
   }
 
   const politicians: Record<string, PoliticianState> = { ...world.politicians };
@@ -456,6 +501,13 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     }
   }
 
+  // Anyone whose time is up walks out of the cells.
+  for (const id of Object.keys(people).sort()) {
+    if (!isReleased(people[id], world.day)) continue;
+    people[id] = { ...people[id], jailedUntil: null };
+    events.push({ type: 'released', day: world.day, marketId: null, ownerId: id, days: JUSTICE_RULES.jailDays });
+  }
+
   const careers = runCareers(people, gangs, markets, world.day, roll);
   ({ people, gangs } = careers);
   events.push(...careers.events);
@@ -464,8 +516,10 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   const freeBeds = new Set(
     Object.values(gangs).flatMap((g) => g.memberIds.filter((m) => g.homeId !== null && people[m].homeId === g.homeId)),
   );
+  // The cells feed their guests. Bad names fade for anyone out of the gangs.
   for (const id of Object.keys(people).sort()) {
-    if (!freeBeds.has(id)) people[id] = payLivingCosts(people[id]).person;
+    if (!freeBeds.has(id) && !isJailed(people[id])) people[id] = payLivingCosts(people[id]).person;
+    people[id] = fadeNotoriety(people[id]);
   }
 
   return {
@@ -482,6 +536,78 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     },
     events,
   };
+}
+
+/**
+ * The officer for a market: the one already watching it, or else the one
+ * who polices its town (lives there), or else the first officer free.
+ */
+function officerFor(
+  market: FoodMarketState,
+  officers: Readonly<Record<string, OfficerState>>,
+  people: Readonly<Record<string, PersonState>>,
+): string | null {
+  const ids = Object.keys(officers).sort();
+  const town = buildingById(market.buildingId).townId;
+  return ids.find((id) => officers[id].beats[market.id]) ?? ids.find((id) => townOf(people[id]) === town) ?? ids[0] ?? null;
+}
+
+/**
+ * The local officer looks into a gang's robbery or wrecking. One the gang
+ * is paying to look away finds nothing; otherwise the more honest the
+ * officer, the likelier an arrest. Someone from the gang (not already in
+ * the cells) is arrested and fined, or, if they can't pay, jailed, and the
+ * gang drops them: they lose their place, and the bed at its house.
+ */
+function investigate(
+  crime: ProtectionEvent,
+  world: {
+    people: Record<string, PersonState>;
+    gangs: Record<string, GangState>;
+    officers: Record<string, OfficerState>;
+    markets: Record<string, FoodMarketState>;
+  },
+  day: number,
+  roll: () => number,
+): { people: Record<string, PersonState>; gangs: Record<string, GangState>; event: InvestigationEvent } | null {
+  const market = world.markets[crime.marketId];
+  const gang = world.gangs[crime.gangId];
+  const officerId = market && gang ? officerFor(market, world.officers, world.people) : null;
+  if (!officerId) return null;
+  const officer = world.people[officerId];
+  const paid = world.officers[officerId].beats[market.id]?.bribe?.payerId === gang.id;
+  const base = {
+    type: 'investigation' as const,
+    day,
+    marketId: market.id,
+    ownerId: market.ownerId,
+    officerId,
+    officerName: knownAs(officer),
+    gangId: gang.id,
+    gangName: gang.name,
+    crime: crime.punishment === 'wrecked' ? ('wrecking' as const) : ('robbery' as const),
+  };
+  const suspects = gang.memberIds.filter((id) => !isJailed(world.people[id]));
+  const caught = suspects.length > 0 && roll() < arrestChance(officer.traits, paid);
+  if (!caught) {
+    const event: InvestigationEvent = { ...base, arrestedId: null, paidToLookAway: paid, fine: 0, jailed: false };
+    return { people: world.people, gangs: world.gangs, event };
+  }
+  const arrestedId = suspects[Math.min(suspects.length - 1, Math.floor(roll() * suspects.length))];
+  const sentenced = sentence(world.people[arrestedId], day);
+  const people = { ...world.people, [arrestedId]: sentenced.person };
+  const gangs = { ...world.gangs };
+  if (sentenced.jailed) {
+    gangs[gang.id] = { ...gang, memberIds: gang.memberIds.filter((id) => id !== arrestedId) };
+    const lostBed = people[arrestedId].homeId !== null && people[arrestedId].homeId === gang.homeId;
+    people[arrestedId] = {
+      ...people[arrestedId],
+      role: 'unemployed',
+      ...(lostBed ? { homeId: null, homeless: true } : {}),
+    };
+  }
+  const event: InvestigationEvent = { ...base, arrestedId, paidToLookAway: false, fine: JUSTICE_RULES.fine, jailed: sentenced.jailed };
+  return { people, gangs, event };
 }
 
 /** The town someone lives in, or null if they have no home. */
@@ -637,9 +763,10 @@ function runStaffing(
   }
 
   if (!wantsToHire(market, day)) return { market, people, events: [] };
+  // Nobody hires someone in the cells, or with a name for crime.
   const seekers = Object.keys(people)
     .sort()
-    .filter((id) => people[id].role === 'unemployed');
+    .filter((id) => people[id].role === 'unemployed' && isHireable(people[id]));
   if (seekers.length === 0) return { market, people, events: [] };
   const chosen = seekers[Math.min(seekers.length - 1, Math.floor(roll() * seekers.length))];
   const wage = offeredWage(averageProfit(market));
@@ -752,6 +879,8 @@ interface CollectionParties {
   officerName: string;
   /** The officer's personal money. */
   officerBank: number;
+  /** How ruthless the officer is: the ruthless take bribes, the honest rarely do. */
+  officerRuthlessness: number;
 }
 
 /**
@@ -765,8 +894,8 @@ interface CollectionParties {
  */
 function runCollection(parties: CollectionParties, day: number, roll: () => number): CollectionParties & { events: WorldEvent[] } {
   let { gang, market, ownerBank, officer, officerBank } = parties;
-  const { officerName } = parties;
-  const done = () => ({ gang, market, ownerBank, officer, officerName, officerBank, events });
+  const { officerName, officerRuthlessness } = parties;
+  const done = () => ({ gang, market, ownerBank, officer, officerName, officerBank, officerRuthlessness, events });
   const events: WorldEvent[] = [];
   const marketId = market.id;
   const racket = gang.rackets[marketId];
@@ -855,7 +984,7 @@ function runCollection(parties: CollectionParties, day: number, roll: () => numb
   let nextBeat = { ...beat, bribe: null as typeof beat.bribe };
   if (pickByScore(scoreTurnedAway(gang, racket, beat), roll) === 'bribe') {
     offer = bribeOffer(beat);
-    if (pickByScore(scoreBribe(beat, offer), roll) === 'accept') {
+    if (pickByScore(scoreBribe(beat, offer, officerRuthlessness), roll) === 'accept') {
       reaction = 'bribe-accepted';
       gang = { ...gang, bank: gang.bank - offer };
       officerBank += offer;
@@ -921,7 +1050,26 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     }
     case 'shop-claimed':
       return `${capitalise(event.gangName)} set their sights on ${nameOf(event.ownerId)}'s shop.`;
+    case 'investigation':
+      return describeInvestigation(event, nameOf);
+    case 'released':
+      return `${nameOf(event.ownerId)} came out of the cells after ${event.days} days, with no money and a name nobody will hire.`;
   }
+}
+
+/** e.g. "Officer Hale arrested Milo of the Lamplighters for the robbery at Edda's shop. Milo paid a 60-coin fine." */
+function describeInvestigation(event: InvestigationEvent, nameOf: (npcId: string) => string): string {
+  const at = `the ${event.crime} at ${nameOf(event.ownerId)}'s shop`;
+  if (!event.arrestedId) {
+    return event.paidToLookAway
+      ? `${event.officerName} looked into ${at}, and somehow found nothing. ${capitalise(event.gangName)} pay well.`
+      : `${event.officerName} looked into ${at}, but couldn't make an arrest.`;
+  }
+  const who = nameOf(event.arrestedId);
+  const arrest = `${event.officerName} arrested ${who} of ${event.gangName} for ${at}.`;
+  return event.jailed
+    ? `${arrest} ${who} couldn't pay the ${event.fine}-coin fine, went to the cells for ${JUSTICE_RULES.jailDays} days, and was dropped by the gang.`
+    : `${arrest} ${who} paid a ${event.fine}-coin fine.`;
 }
 
 const capitalise = (text: string) => text[0].toUpperCase() + text.slice(1);

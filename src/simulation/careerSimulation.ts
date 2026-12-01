@@ -12,6 +12,7 @@
 
 import type { FoodMarketState } from './foodMarketSimulation';
 import { GANG_RULES, newRacket, type GangState } from './gangSimulation';
+import { addNotoriety, isHireable, isJailed, JUSTICE_RULES } from './justiceSimulation';
 import type { PersonState } from './people';
 import { WORK_RULES } from './workSimulation';
 
@@ -34,6 +35,7 @@ export const CAREER_RULES = {
 
 /** Whether someone is out of work and nearly out of money. */
 export function isStruggling(person: PersonState): boolean {
+  if (isJailed(person)) return false;
   return person.role === 'unemployed' && person.bank < WORK_RULES.livingCost * CAREER_RULES.strugglingBelowDaysOfLiving;
 }
 
@@ -42,12 +44,14 @@ export type CareerChoice = 'look-for-work' | 'turn-to-crime';
 /**
  * How appealing each path is to someone struggling. The ruthless lean
  * towards crime; the rest keep looking for honest work. Having nowhere to
- * sleep pushes anyone towards a gang, which puts a roof over its members.
+ * sleep pushes anyone towards a gang, which puts a roof over its members,
+ * and so does a bad name: nobody hires the notorious, and they know it.
  */
 export function scoreCareerChoice(person: PersonState): Record<CareerChoice, number> {
   const { ruthlessness } = person.traits;
+  const workChance = isHireable(person) ? 1 : 0.3;
   return {
-    'look-for-work': 1 + 3 * (1 - ruthlessness),
+    'look-for-work': (1 + 3 * (1 - ruthlessness)) * workChance,
     'turn-to-crime': 0.5 + 3 * ruthlessness + (person.homeless ? 1.5 : 0),
   };
 }
@@ -88,7 +92,7 @@ export function joinGang(gang: GangState, person: PersonState, personId: string)
   const moved = gang.homeId ? { homeId: gang.homeId, homeless: false } : {};
   return {
     gang: { ...gang, memberIds: [...gang.memberIds, personId] },
-    person: { ...person, role: 'gang-member', ...moved },
+    person: { ...addNotoriety(person, JUSTICE_RULES.notorietyForJoining), role: 'gang-member', ...moved },
   };
 }
 

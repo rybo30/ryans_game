@@ -48,6 +48,12 @@ export class DailyLife {
     const part = this.part();
     for (const [npc, plan] of this.plans) {
       if (isBusy(npc)) continue;
+      // Someone in the cells is off the streets until they're released.
+      if (this.world().people[npc.definition.id]?.jailedUntil != null) {
+        if (!npc.isIndoors) npc.goIndoors();
+        plan.decideAt = now;
+        continue;
+      }
       if (npc.isWalking) {
         if (npc.stepAlong(deltaMs, isBlocked)) this.arrive(npc, plan, now);
         continue;

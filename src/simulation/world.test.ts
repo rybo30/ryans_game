@@ -42,6 +42,8 @@ describe('createWorldState', () => {
       homeless: false,
       homeId: 'tin-street/building-26-8',
       traits: { ambition: 0.4, ruthlessness: 0.1, nerve: 0.5 },
+      notoriety: 0,
+      jailedUntil: null,
     });
     expect(world.events).toEqual([]);
   });
@@ -339,20 +341,24 @@ describe('the gang, the officer and the owner', () => {
         for (const e of ended.events) {
           if (e.type === 'protection' && e.paid && e.gangId === 'tin-street-crew') paidToGang += e.demand;
           if (e.type === 'police-visit') {
-            paidToPike += e.fee;
             const bribe = e.lookedAway || e.gangReaction === 'bribe-accepted' ? e.bribe : 0;
-            allBribes += bribe;
             if (e.gangId === 'tin-street-crew') bribesFromCrew += bribe;
+            if (e.officerId !== 'officer-pike') continue;
+            paidToPike += e.fee;
+            allBribes += bribe;
           }
         }
         // Whatever the gang didn't keep went to its members, in equal whole shares, down to its reserve.
         const after = world.gangs['tin-street-crew'].bank;
         const sharedToday = before.bank + paidToGang - bribesFromCrew - after;
         expect(sharedToday).toBeGreaterThanOrEqual(0);
-        expect(sharedToday % before.memberIds.length).toBe(0);
-        if (sharedToday > 0) expect(after - CAREER_RULES.reserve).toBeLessThan(before.memberIds.length);
+        const lostSomeone = ended.events.some((e) => e.type === 'investigation' && e.jailed && e.gangId === 'tin-street-crew');
+        if (!lostSomeone) {
+          expect(sharedToday % before.memberIds.length).toBe(0);
+          if (sharedToday > 0) expect(after - CAREER_RULES.reserve).toBeLessThan(before.memberIds.length);
+        }
         shared += sharedToday;
-        // Bribes only move money from gangs to the officer, who also pays his living costs.
+        // Bribes only move money from gangs to Pike, who also pays his living costs.
         const pikeIncome = pikeBefore + paidToPike + allBribes;
         expect(world.people['officer-pike'].bank).toBe(pikeIncome - Math.min(WORK_RULES.livingCost, pikeIncome));
       }
@@ -457,7 +463,7 @@ describe('the politician', () => {
   }
 
   /** Seeds where Marta sells within 200 days (found by running them). */
-  const SELLING_SEEDS = [4, 6, 9, 11];
+  const SELLING_SEEDS = [2, 3, 8, 9];
 
   it("only makes an offer on a day when something bad happened at Marta's shop", () => {
     let offers = 0;
@@ -630,8 +636,8 @@ describe('jobs and living costs', () => {
   });
 
   it("when Voss buys the shop, he cuts the worker's pay to the minimum wage, or lets them go", () => {
-    // Seed 11: Marta sells on day 48, with a worker paid above the minimum wage.
-    const days = history(11, 60);
+    // Seed 2: Marta sells on day 33, with a worker paid above the minimum wage.
+    const days = history(2, 40);
     const i = days.findIndex(({ events }) =>
       events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'),
     );

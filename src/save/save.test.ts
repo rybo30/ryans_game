@@ -5,6 +5,7 @@ import { createWorldState, endDay, type WorldEvent, type WorldState } from '../s
 import { POLITICS_RULES } from '../simulation/politicsSimulation';
 import { createStartingPeople, JOB_SEEKERS, TIN_STREET_CREW_MEMBERS } from '../simulation/people';
 import { WORK_RULES } from '../simulation/workSimulation';
+import { JUSTICE_RULES } from '../simulation/justiceSimulation';
 import { MIGRATED_WORLD_SEED, parseSave, SAVE_VERSION, savedGrid, type SaveData } from './saveData';
 import { BROKEN_SAVE_KEY, deleteSave, loadGame, SAVE_KEY, saveGame, type KeyValueStore } from './storage';
 
@@ -30,6 +31,22 @@ function withGangNews(world: WorldState): WorldState {
     { type: 'gang-formed', day, marketId: null, ownerId: recruits[0], gangId: gang.id, gangName: gang.name, memberIds: recruits.slice(0, 2) },
     { type: 'joined-gang', day, marketId: null, ownerId: recruits[2], gangId: gang.id, gangName: gang.name },
     { type: 'shop-claimed', day, marketId: shop.id, ownerId: shop.ownerId, gangId: gang.id, gangName: gang.name },
+    {
+      type: 'investigation',
+      day,
+      marketId: shop.id,
+      ownerId: shop.ownerId,
+      officerId: 'officer-hale',
+      officerName: 'Officer Hale',
+      gangId: gang.id,
+      gangName: gang.name,
+      crime: 'robbery',
+      arrestedId: recruits[1],
+      paidToLookAway: false,
+      fine: 60,
+      jailed: false,
+    },
+    { type: 'released', day, marketId: null, ownerId: recruits[2], days: 10 },
   ];
   return { ...world, people, gangs: { ...world.gangs, [gang.id]: gang }, events: [...world.events, ...events] };
 }
@@ -70,9 +87,9 @@ function validSave(): SaveData {
       ],
     },
     npcs: { marta: { timesTalkedTo: 2 } },
-    // A world ten days in, so its history has most kinds of event (seed 9 happens to), plus
-    // gang news that only happens later in a world.
-    world: withGangNews({ ...runDays(createWorldState(9), 10), msIntoDay: 4500 }),
+    // A world fifteen days in, so its history has most kinds of event (seed 6 happens to), plus
+    // gang and police news that only happens later in a world.
+    world: withGangNews({ ...runDays(createWorldState(6), 15), msIntoDay: 4500 }),
   };
 }
 
@@ -158,6 +175,10 @@ describe('parseSave', () => {
     ['market news with no wages', (s) => delete s.world.events[eventIndex(s, 'market-day')].wages],
     ['an unknown change to a job', (s) => (s.world.events[eventIndex(s, 'job')].change = 'promoted')],
     ['a trait above 1', (s) => (s.world.people.marta.traits.nerve = 1.5)],
+    ['notoriety above 100', (s) => (s.world.people.marta.notoriety = 101)],
+    ['a jail term that is not a day', (s) => (s.world.people.marta.jailedUntil = 'soon')],
+    ['an investigation into an unknown crime', (s) => (s.world.events[eventIndex(s, 'investigation')].crime = 'jaywalking')],
+    ['a release with no length of stay', (s) => delete s.world.events[eventIndex(s, 'released')].days],
     ['a person with no traits', (s) => delete s.world.people.marta.traits],
     ['a gang house that is not on the map', (s) => (s.world.gangs['tin-street-crew'].homeId = 'nowhere')],
     ['a new gang with no members listed', (s) => delete s.world.events[eventIndex(s, 'gang-formed')].memberIds],
@@ -176,12 +197,14 @@ describe('parseSave', () => {
     expect([...types].sort()).toEqual([
       'buyout-offer',
       'gang-formed',
+      'investigation',
       'job',
       'joined-gang',
       'market-day',
       'police-offer',
       'police-visit',
       'protection',
+      'released',
       'shop-claimed',
     ]);
   });
@@ -208,6 +231,8 @@ describe('parseSave', () => {
       homeless: false,
       homeId: 'tin-street/building-26-8',
       traits: { ambition: 0.4, ruthlessness: 0.1, nerve: 0.5 },
+      notoriety: 0,
+      jailedUntil: null,
     });
     expect(result.save.world.people['councillor-voss']).toMatchObject({ role: 'politician', bank: POLITICS_RULES.startingBank });
   });
@@ -293,6 +318,24 @@ describe('parseSave', () => {
     expect(again.save.world.people[someone].traits).toEqual(people[someone].traits); // The same every time.
     expect(gangs['tin-street-crew'].homeId).toBe('tin-street/building-6-8');
     expect(gangs['ash-lane-mob'].homeId).toBeNull();
+  });
+
+  it('upgrades a v10 save: gang members are known for it, nobody is in the cells, and Officer Hale arrives', () => {
+    const v11 = validSave().world;
+    const v10People: Record<string, unknown> = {};
+    for (const [id, person] of Object.entries(v11.people)) {
+      if (id === 'officer-hale') continue;
+      const { notoriety: _n, jailedUntil: _j, ...rest } = person;
+      v10People[id] = rest;
+    }
+    const { 'officer-hale': _hale, ...v10Officers } = v11.officers;
+    const result = parseSave({ ...validSave(), version: 10, world: { ...v11, people: v10People, officers: v10Officers } });
+    if (!result.ok) throw new Error(result.error);
+    const { people, officers } = result.save.world;
+    expect(people['dace-mercer']).toMatchObject({ notoriety: JUSTICE_RULES.notorietyForJoining, jailedUntil: null });
+    expect(people.marta).toMatchObject({ notoriety: 0, jailedUntil: null });
+    expect(people['officer-hale']).toMatchObject({ name: 'June Hale', role: 'officer', homeId: 'crestview/building-43-6' });
+    expect(officers['officer-hale']).toEqual({ id: 'officer-hale', beats: {} });
   });
 
   it("upgrades a v8 save: everyone gets a home, Marta's shop its building, and Crestview fills with people and shops", () => {

@@ -178,4 +178,10 @@ Every NPC in the simulation is the same kind of thing: a person with money, a ho
 - With no local gang, they gather broke neighbours who lean to crime; 3 or more start a new gang, led by the most ruthless, based in the leader's home. Otherwise they wait, unless homeless, in which case they join any gang with a bed.
 - A gang works one shop per 3 members and claims the most profitable shop nobody squeezes. Each day it keeps 100 coins in reserve and shares the rest equally.
 
+**Consequences (built 2026-11-30).** The numbers are in `JUSTICE_RULES` (`src/simulation/justiceSimulation.ts`):
+- Notoriety (0 to 100): +20 for joining a gang, +40 for an arrest, fading 1 a day for anyone not in a gang. Shop owners won't hire anyone at 30 or more, and people who know they can't get hired weigh honest work at 30%.
+- After every robbery or wrecking, the officer who polices that shop (the one already watching it, else the one living in its town) investigates. Arrest chance: 60% × honesty (1 − ruthlessness); 0 if the gang pays that officer to look away.
+- Someone arrested pays a 60-coin fine; if they can't, they hand over what they have and spend 10 days in the cells (fed for free, off the map, unable to work or rethink), and their gang drops them, so they come out with no bed and a bad name.
+- Bribes: an officer accepts with weight 3 × (offer ÷ fee) × 8 × ruthlessness³, against 3 to refuse. That's about 85% for Pike (0.8) and about 3% for Hale (0.15).
+
 **Growing with the map.** People and businesses are created from data, not hard-coded, so that later the map can decide how many there are: for example, so many shops and residents per building. As the map grows (bigger cities, a road to another town), the population grows with it. The user's longer-term picture is an NPC database: lots of varied characters, each starting somewhere on the map with fixed personality traits, free to move anywhere, take any job and choose any career.

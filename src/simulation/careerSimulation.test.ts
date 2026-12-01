@@ -159,12 +159,15 @@ describe('careers across whole worlds', () => {
     }
   });
 
-  it('no gang works more shops than it has hands for, and no shop has two gangs', () => {
+  it('a gang only takes on a shop when it has the hands for it, and no shop has two gangs', () => {
     for (const { states } of worlds) {
-      for (const world of states) {
-        const claimed = Object.values(world.gangs).flatMap((g) => Object.keys(g.rackets));
+      for (let day = 1; day < states.length; day++) {
+        const claimed = Object.values(states[day].gangs).flatMap((g) => Object.keys(g.rackets));
         expect(new Set(claimed).size).toBe(claimed.length);
-        for (const gang of Object.values(world.gangs)) {
+        for (const gang of Object.values(states[day].gangs)) {
+          const before = states[day - 1].gangs[gang.id];
+          if (before && Object.keys(gang.rackets).length <= Object.keys(before.rackets).length) continue;
+          // (A gang that later loses members to the cells keeps its turf.)
           expect(Object.keys(gang.rackets).length).toBeLessThanOrEqual(Math.max(1, racketsFor(gang.memberIds.length)));
         }
       }
@@ -173,11 +176,14 @@ describe('careers across whole worlds', () => {
 
   it('gang members living in the gang house pay nothing for it: their money only changes by their share', () => {
     let checked = 0;
-    for (const { states } of worlds) {
+    for (const { states, events } of worlds) {
       for (let day = 1; day < states.length; day++) {
         const before = states[day - 1];
         const crew = before.gangs['tin-street-crew'];
-        const atHome = crew.memberIds.filter((id) => before.people[id].homeId === crew.homeId);
+        const fined = new Set(
+          events.filter((e) => e.type === 'investigation' && e.day === day).map((e) => (e.type === 'investigation' ? e.arrestedId : null)),
+        );
+        const atHome = crew.memberIds.filter((id) => before.people[id].homeId === crew.homeId && !fined.has(id));
         const changes = new Set(atHome.map((id) => states[day].people[id].bank - before.people[id].bank));
         expect(changes.size).toBeLessThanOrEqual(1);
         for (const change of changes) expect(change).toBeGreaterThanOrEqual(0);

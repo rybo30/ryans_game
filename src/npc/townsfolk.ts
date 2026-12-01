@@ -103,6 +103,8 @@ const LINES: Record<Role, readonly (readonly string[])[]> = {
 /** What shop owners say about their latest news, after the first meeting. */
 const SHOP_OWNER_NEWS: Partial<Record<NewsKind, string>> = {
   'in-debt': "I'm behind on the rent this week. Keep that to yourself.",
+  'gang-arrested': 'The police took one of them away after what they did to my shop. About time.',
+  'police-found-nothing': "The police looked into it and found nothing. Funny, that. Everybody knows who did it.",
   'new-gang': "There's a new crowd hanging round outside my shop. They've got that look. I know what comes next.",
   'hired-worker': "I've taken someone on. Business is good enough for that, for now.",
   'let-worker-go': 'I had to let my worker go. The money just stopped coming in.',

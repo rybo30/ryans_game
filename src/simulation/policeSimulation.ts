@@ -61,6 +61,11 @@ export function createOfficerPike(): OfficerState {
   return { id: 'officer-pike', beats: {} };
 }
 
+/** Officer Hale, who polices Crestview. */
+export function createOfficerHale(): OfficerState {
+  return { id: 'officer-hale', beats: {} };
+}
+
 /** The officer offers protection to a market's owner, starting a beat there. */
 export function offerProtection(officer: OfficerState, marketId: string): OfficerState {
   if (officer.beats[marketId]) return officer;
@@ -129,9 +134,13 @@ export function scoreTurnedAway(gang: GangState, racket: RacketState, beat: Beat
 
 export type BribeResponse = 'accept' | 'refuse';
 
-/** How tempting a bribe is to the officer: the more it beats the owner's fee, the more tempting. */
-export function scoreBribe(beat: BeatState, offer: number): Record<BribeResponse, number> {
-  return { accept: 3 * (offer / beat.fee), refuse: 3 };
+/**
+ * How tempting a bribe is to the officer: the more it beats the owner's
+ * fee, the more tempting, and far more so to a ruthless officer. An honest
+ * one rarely takes it.
+ */
+export function scoreBribe(beat: BeatState, offer: number, ruthlessness: number): Record<BribeResponse, number> {
+  return { accept: 3 * (offer / beat.fee) * 8 * ruthlessness ** 3, refuse: 3 };
 }
 
 export function updateBeat(officer: OfficerState, marketId: string, beat: BeatState): OfficerState {

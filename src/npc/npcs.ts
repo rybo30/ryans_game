@@ -64,6 +64,9 @@ export const NPCS: readonly NpcDefinition[] = [
       'police-betrayed': 'I paid Officer Pike to keep them away, and the Tin Street Crew walked right in anyway. Paid twice. I know who the officer works for now.',
       'buyout-refused':
         'Councillor Voss came round right after, all sympathy, offering to take the shop off my hands. Cheap. I told him no. Funny how he always knows when to call.',
+      'gang-arrested': "Officer Pike actually arrested one of them after the last time. I'll believe the law's on my side when I see it twice.",
+      'police-found-nothing':
+        "They robbed me blind and Officer Pike says there's nothing to go on. Nothing to go on! Everyone on this street knows who did it.",
       'hired-worker': "I've taken someone on to help behind the counter. Can't pay much, but it's honest work, and there's not a lot of that about.",
       'let-worker-go': "I had to let my helper go. Three bad days running and the money just isn't there. I hated telling them.",
       'sold-shop': "I've done it. I sold the shop to Councillor Voss. I couldn't keep going like that. He barely haggled. He didn't need to.",
