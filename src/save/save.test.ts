@@ -22,7 +22,11 @@ function eventIndex(save: Record<string, any>, type: string): number {
 /** Adds a new gang forming, someone joining it, and it claiming a shop. */
 function withGangNews(world: WorldState): WorldState {
   const day = world.day - 1;
-  const recruits = ['abel-coyle', 'ivy-marsh', 'wren-halloway'];
+  // Three people still in town who aren't in the starting cast's key roles.
+  const recruits = Object.keys(world.people)
+    .filter((id) => !['marta', 'officer-pike', 'officer-hale', 'councillor-voss'].includes(id))
+    .filter((id) => !world.gangs['tin-street-crew'].memberIds.includes(id) && world.people[id].role !== 'shop-owner')
+    .slice(0, 3);
   const people = { ...world.people };
   for (const id of recruits) people[id] = { ...people[id], role: 'gang-member', homeId: 'tin-street/building-25-16', homeless: false };
   const gang = { id: 'ash-lane-mob', name: 'the Ash Lane Mob', bank: 0, memberIds: recruits, homeId: 'tin-street/building-25-16', rackets: {} };
@@ -49,6 +53,8 @@ function withGangNews(world: WorldState): WorldState {
     { type: 'released', day, marketId: null, ownerId: recruits[2], days: 10 },
     { type: 'shop-closed', day, marketId: 'gone-shop', ownerId: recruits[0], debt: 200 },
     { type: 'shop-opened', day, marketId: shop.id, ownerId: shop.ownerId, cost: 300, formerRole: 'worker' },
+    { type: 'arrived', day, marketId: null, ownerId: recruits[0], townId: 'tin-street', reason: 'work' },
+    { type: 'moved-away', day, marketId: null, ownerId: 'someone-gone', townId: 'crestview' },
   ];
   return { ...world, people, gangs: { ...world.gangs, [gang.id]: gang }, events: [...world.events, ...events] };
 }
@@ -72,7 +78,9 @@ function tinStreetOnly(world: WorldState): WorldState {
   );
   const crew = world.gangs['tin-street-crew'];
   const gangs = { 'tin-street-crew': { ...crew, memberIds: crew.memberIds.filter((id) => cast.includes(id)) } };
-  return { ...world, people, gangs, markets: { 'marta-shop': { ...marta, workers } as any }, events };
+  // (Before v13 nobody ever left, so there's no record of leavers either.)
+  const { departed: _d, ...rest } = world;
+  return { ...rest, people, gangs, markets: { 'marta-shop': { ...marta, workers } as any }, events } as unknown as WorldState;
 }
 
 function validSave(): SaveData {
@@ -182,6 +190,9 @@ describe('parseSave', () => {
     ['an investigation into an unknown crime', (s) => (s.world.events[eventIndex(s, 'investigation')].crime = 'jaywalking')],
     ['a release with no length of stay', (s) => delete s.world.events[eventIndex(s, 'released')].days],
     ['a person with no town', (s) => delete s.world.people.marta.townId],
+    ['a missing record of who has left', (s) => delete s.world.departed],
+    ['someone who has left but is still here', (s) => (s.world.departed.marta = { name: 'Marta Quill', day: 2, townId: 'tin-street' })],
+    ['a newcomer who came for no reason', (s) => (s.world.events[eventIndex(s, 'arrived')].reason = 'boredom')],
     ['a person from a town that does not exist', (s) => (s.world.people.marta.townId = 'atlantis')],
     ['a shop with no regulars count', (s) => delete s.world.markets['marta-shop'].regulars],
     ['negative spending money', (s) => (s.world.spending['tin-street'] = -5)],
@@ -216,7 +227,9 @@ describe('parseSave', () => {
       'shop-claimed',
       'shop-closed',
       'shop-opened',
-    ]);
+      'arrived',
+      'moved-away',
+    ].sort());
   });
 
   it('accepts a world where the shop has been sold and its owner is homeless', () => {

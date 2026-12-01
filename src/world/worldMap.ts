@@ -20,6 +20,8 @@ export interface Town {
   name: string;
   /** The town's tiles as text, one character per tile. */
   rows: readonly string[];
+  /** Where the road out of town leaves it (inside the town): newcomers walk in here, and leavers walk out. */
+  gate: { x: number; y: number };
 }
 
 /** A block of map text placed somewhere in the world. */
@@ -123,6 +125,13 @@ export function buildingById(id: string): WorldBuilding {
   const building = WORLD_BUILDINGS.find((b) => b.id === id);
   if (!building) throw new Error(`Unknown building: ${id}`);
   return building;
+}
+
+/** A town's gate in world tiles. */
+export function gateOf(townId: string): { x: number; y: number } {
+  const town = TOWNS[townId];
+  if (!town) throw new Error(`Unknown town: ${townId}`);
+  return inTown(townId, town.gate.x, town.gate.y);
 }
 
 /** Where the player appears in a new game: Tin Street's main crossroads. */

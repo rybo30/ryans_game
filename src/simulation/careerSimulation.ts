@@ -39,13 +39,14 @@ export function isStruggling(person: PersonState): boolean {
   return person.role === 'unemployed' && person.bank < WORK_RULES.livingCost * CAREER_RULES.strugglingBelowDaysOfLiving;
 }
 
-export type CareerChoice = 'look-for-work' | 'turn-to-crime';
+export type CareerChoice = 'look-for-work' | 'turn-to-crime' | 'leave-town';
 
 /**
  * How appealing each path is to someone struggling. The ruthless lean
  * towards crime; the rest keep looking for honest work. Having nowhere to
  * sleep pushes anyone towards a gang, which puts a roof over its members,
  * and so does a bad name: nobody hires the notorious, and they know it.
+ * The bold may pack up and leave town to try their luck somewhere else.
  */
 export function scoreCareerChoice(person: PersonState): Record<CareerChoice, number> {
   const { ruthlessness } = person.traits;
@@ -53,6 +54,7 @@ export function scoreCareerChoice(person: PersonState): Record<CareerChoice, num
   return {
     'look-for-work': (1 + 3 * (1 - ruthlessness)) * workChance,
     'turn-to-crime': 0.5 + 3 * ruthlessness + (person.homeless ? 1.5 : 0),
+    'leave-town': 0.3 + 1.5 * person.traits.nerve,
   };
 }
 

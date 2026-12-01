@@ -41,7 +41,7 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { buildingById, PLAYER_SPAWN, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { buildingById, gateOf, PLAYER_SPAWN, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { pickWildSpecies, WILD_SPAWNS, type WildSpawn } from '../world/wildCreatures';
@@ -322,6 +322,7 @@ export class WorldScene extends Phaser.Scene {
 
   private onDaysEnded(events: readonly WorldEvent[]): void {
     this.ui.setDay(this.world.day);
+    this.comeAndGo();
     this.dressTownsfolk();
     this.planTodaysVisits();
     if (this.ui.isNewsOpen) this.showNews();
@@ -338,6 +339,37 @@ export class WorldScene extends Phaser.Scene {
   private planTodaysVisits(): void {
     const today = endDay(this.world).events;
     this.gangVisits.setDay(planVisits(this.world, today), this.world.msIntoDay / DAY_LENGTH_MS);
+  }
+
+  /**
+   * People who have left town walk out through its gate and vanish;
+   * newcomers appear at the gate and walk in to start their lives.
+   */
+  private comeAndGo(): void {
+    const authored = new Set(NPCS.map((def) => def.id));
+    for (const npc of [...this.npcs]) {
+      const { id } = npc.definition;
+      if (this.world.people[id]) continue;
+      const gone = () => {
+        this.dailyLife.forget(npc);
+        this.npcs = this.npcs.filter((other) => other !== npc);
+        npc.destroy();
+      };
+      const town = this.world.departed[id]?.townId;
+      if (authored.has(id) || !town) gone();
+      else this.dailyLife.sendAway(npc, gateOf(town), gone);
+    }
+    const shown = new Set(this.npcs.map((npc) => npc.definition.id));
+    const newcomers = Object.keys(this.world.people).filter((id) => !shown.has(id) && !authored.has(id));
+    if (newcomers.length === 0) return;
+    const onlyThem = { ...this.world, people: Object.fromEntries(newcomers.map((id) => [id, this.world.people[id]])) };
+    for (const def of townsfolkFor(onlyThem, this.grid, authored, [])) {
+      ensureCharacterTextures(this, def.id, def.appearance);
+      const npc = new NpcSprite(this, { ...def, home: gateOf(this.world.people[def.id].townId) });
+      this.physics.add.collider(this.player, npc);
+      this.npcs.push(npc);
+      this.dailyLife.add(npc, this.time.now);
+    }
   }
 
   /** Changes townsfolk's clothes when their role has changed (say, someone has joined a gang). */
@@ -364,7 +396,9 @@ export class WorldScene extends Phaser.Scene {
   /** What the news calls a person: e.g. "Marta", or "Councillor Voss". */
   private shortNameOf(id: string): string {
     const person = this.world.people[id];
-    return person ? knownAs(person) : id;
+    if (person) return knownAs(person);
+    // Someone who has left town: the news still knows them by their first name.
+    return this.world.departed[id]?.name.split(' ')[0] ?? id;
   }
 
   /** Opens (or refreshes) the town news panel with the latest events, newest first. */

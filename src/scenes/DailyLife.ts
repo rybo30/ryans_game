@@ -20,6 +20,8 @@ interface Plan {
  */
 export class DailyLife {
   private readonly plans = new Map<NpcSprite, Plan>();
+  /** People walking out of town for good, and what to do once they're gone. */
+  private readonly leaving = new Map<NpcSprite, () => void>();
 
   constructor(
     private readonly world: () => WorldState,
@@ -29,6 +31,25 @@ export class DailyLife {
   /** Starts running someone's day. They stay put for a moment first, so the town doesn't all move at once. */
   add(npc: NpcSprite, now: number): void {
     this.plans.set(npc, { decideAt: now + Math.random() * 4000, stop: null, part: this.part() });
+  }
+
+  /** Stops running someone's day (they're gone from the map). */
+  forget(npc: NpcSprite): void {
+    this.plans.delete(npc);
+    this.leaving.delete(npc);
+  }
+
+  /** Someone leaves town for good: they walk to `gate`, then `onGone` is called. */
+  sendAway(npc: NpcSprite, gate: { x: number; y: number }, onGone: () => void): void {
+    this.plans.delete(npc);
+    if (npc.isIndoors) npc.comeOutdoors();
+    const route = findPath(this.grid(), npc.tile, gate);
+    if (!route || route.length === 0) {
+      onGone();
+      return;
+    }
+    npc.walk(route);
+    this.leaving.set(npc, onGone);
   }
 
   private part(): DayPart {
@@ -45,6 +66,13 @@ export class DailyLife {
     isBusy: (npc: NpcSprite) => boolean,
     isBlocked: (tile: { x: number; y: number }) => boolean,
   ): void {
+    for (const [npc, onGone] of this.leaving) {
+      if (isBusy(npc)) continue;
+      if (npc.stepAlong(deltaMs, isBlocked) || !npc.isWalking) {
+        this.leaving.delete(npc);
+        onGone();
+      }
+    }
     const part = this.part();
     for (const [npc, plan] of this.plans) {
       if (isBusy(npc)) continue;

@@ -465,7 +465,7 @@ describe('the politician', () => {
   }
 
   /** Seeds where Marta sells within 200 days (found by running them). */
-  const SELLING_SEEDS = [1, 5, 6, 10];
+  const SELLING_SEEDS = [3, 4, 6, 12];
 
   it("only makes an offer on a day when something bad happened at Marta's shop", () => {
     let offers = 0;
@@ -642,17 +642,25 @@ describe('jobs and living costs', () => {
   });
 
   it("when Voss buys the shop, he cuts the worker's pay to the minimum wage, or lets them go", () => {
-    // Seed 5: Marta sells on day 51, with a worker paid above the minimum wage.
-    const days = history(5, 60);
-    const i = days.findIndex(({ events }) =>
-      events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'),
-    );
-    const before = days[i].before.markets['marta-shop'].workers;
-    expect(before.length).toBe(1);
-    expect(before[0].wage).toBeGreaterThan(WORK_RULES.minimumWage);
-    const change = jobs(days[i].events).find((e) => e.ownerId === 'councillor-voss' && e.marketId === 'marta-shop')!;
-    expect(change).toMatchObject({ change: 'pay-cut', workerId: before[0].personId, wage: WORK_RULES.minimumWage });
-    expect(days[i + 1].before.markets['marta-shop'].workers[0]).toMatchObject({ wage: WORK_RULES.minimumWage });
+    /** The day Voss buys Marta's shop: the worker before, and what he does about them. */
+    const takeover = (seed: number) => {
+      const days = history(seed, 90);
+      const i = days.findIndex(({ events }) =>
+        events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'),
+      );
+      const worker = days[i].before.markets['marta-shop'].workers[0];
+      const change = jobs(days[i].events).find((e) => e.ownerId === 'councillor-voss' && e.marketId === 'marta-shop')!;
+      return { worker, change, after: days[i + 1].before.markets['marta-shop'] };
+    };
+    // Seed 6: the shop still pays its way, so the worker stays, at the minimum wage.
+    const cut = takeover(6);
+    expect(cut.worker.wage).toBeGreaterThan(WORK_RULES.minimumWage);
+    expect(cut.change).toMatchObject({ change: 'pay-cut', workerId: cut.worker.personId, wage: WORK_RULES.minimumWage });
+    expect(cut.after.workers[0]).toMatchObject({ personId: cut.worker.personId, wage: WORK_RULES.minimumWage });
+    // Seed 3: it doesn't, so the worker is let go.
+    const fired = takeover(3);
+    expect(fired.change).toMatchObject({ change: 'fired-by-new-owner', workerId: fired.worker.personId });
+    expect(fired.after.workers).toEqual([]);
   });
 
   it('nobody is ever employed in two places, and every worker has the worker role', () => {

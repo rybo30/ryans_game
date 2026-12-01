@@ -127,13 +127,12 @@ describe('careers across whole worlds', () => {
     }
     return { states, events };
   }
-  const worlds = [1, 2, 3, 4].map((seed) => run(seed, 160));
+  const worlds = Array.from({ length: 8 }, (_, i) => run(i + 1, 160));
 
   it('broke people turn to crime and join gangs, and poor people band together as new gangs', () => {
-    for (const { events } of worlds) {
-      expect(events.some((e) => e.type === 'joined-gang')).toBe(true);
-      expect(events.some((e) => e.type === 'gang-formed')).toBe(true);
-    }
+    // Not in every world: some leave town instead.
+    expect(worlds.some(({ events }) => events.some((e) => e.type === 'joined-gang'))).toBe(true);
+    expect(worlds.some(({ events }) => events.some((e) => e.type === 'gang-formed'))).toBe(true);
   });
 
   it('new gangs start with at least 3 members, who all lived in the same town', () => {

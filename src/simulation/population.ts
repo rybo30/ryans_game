@@ -12,7 +12,7 @@
 
 import { WORLD_BUILDINGS, type WorldBuilding } from '../world/worldMap';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
-import { createPerson, type PersonState } from './people';
+import { createPerson, townOfBuilding, type PersonState } from './people';
 import { SeededRandom } from './random';
 import { hire, WORK_RULES } from './workSimulation';
 
@@ -59,6 +59,33 @@ const SURNAMES = [
   'Underhill', 'Vane', 'Whitlock', 'Yardley', 'Abbot', 'Blythe', 'Corbin', 'Dray', 'Ewart',
 ];
 
+/**
+ * Someone new: a random name nobody has (added to `usedNames`), an id from
+ * it nobody has (added to `usedIds`), and random personality traits.
+ */
+export function inventPerson(
+  roll: () => number,
+  usedNames: Set<string>,
+  usedIds: Set<string>,
+  role: PersonState['role'],
+  bank: number,
+  homeId: string | null,
+  townId: string,
+): { id: string; person: PersonState } {
+  let name = '';
+  for (let tries = 0; tries < 50 && (!name || usedNames.has(name)); tries++) {
+    name = `${FIRST_NAMES[Math.floor(roll() * FIRST_NAMES.length)]} ${SURNAMES[Math.floor(roll() * SURNAMES.length)]}`;
+  }
+  usedNames.add(name);
+  const base = name.toLowerCase().replace(/\s+/g, '-');
+  let id = base;
+  for (let n = 2; usedIds.has(id); n++) id = `${base}-${n}`;
+  usedIds.add(id);
+  const trait = () => Math.round(roll() * 100) / 100;
+  const traits = { ambition: trait(), ruthlessness: trait(), nerve: trait() };
+  return { id, person: createPerson(name, role, bank, homeId, traits, townId) };
+}
+
 /** Everything generated for the towns. */
 export interface Population {
   people: Record<string, PersonState>;
@@ -82,17 +109,8 @@ export function populateTowns(seed: number, existing: Readonly<Record<string, Pe
   const usedIds = new Set(Object.keys(existing));
 
   const newPerson = (role: PersonState['role'], bank: number, homeId: string): string => {
-    let name = '';
-    do {
-      name = `${FIRST_NAMES[Math.floor(roll() * FIRST_NAMES.length)]} ${SURNAMES[Math.floor(roll() * SURNAMES.length)]}`;
-    } while (usedNames.has(name));
-    usedNames.add(name);
-    const base = name.toLowerCase().replace(/\s+/g, '-');
-    let id = base;
-    for (let n = 2; usedIds.has(id); n++) id = `${base}-${n}`;
-    usedIds.add(id);
-    const trait = () => Math.round(roll() * 100) / 100;
-    people[id] = createPerson(name, role, bank, homeId, { ambition: trait(), ruthlessness: trait(), nerve: trait() });
+    const { id, person } = inventPerson(roll, usedNames, usedIds, role, bank, homeId, townOfBuilding(homeId));
+    people[id] = person;
     return id;
   };
 

@@ -16,6 +16,7 @@ import {
 } from '../simulation/gangSimulation';
 import { createOfficerHale, createOfficerPike, type BeatState, type Bribe, type OfficerState } from '../simulation/policeSimulation';
 import { JUSTICE_RULES } from '../simulation/justiceSimulation';
+import type { DepartedPerson } from '../simulation/migrationSimulation';
 import {
   createCouncillorVoss,
   POLITICS_RULES,
@@ -49,7 +50,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 12;
+export const SAVE_VERSION = 13;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -69,7 +70,7 @@ export interface SaveData {
   playerState: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
-  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v12. */
+  /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v13. */
   world: WorldState;
 }
 
@@ -286,6 +287,11 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     }
     return { ...old, version: 12, world: { spending, ...world, people, markets } };
   },
+  // v13 let people come and go. Nobody has left yet.
+  12: (old) => {
+    const world = asObject(old.world, 'world');
+    return { ...old, version: 13, world: { departed: {}, ...world } };
+  },
 };
 
 /** Random traits that always come out the same for the same id. */
@@ -493,12 +499,25 @@ function asWorldState(value: unknown): WorldState {
     spending[asTown(town, 'a town in world.spending')] = asWholeNumber(amount, `world.spending.${town}`, 0);
   }
 
+  const departed: Record<string, DepartedPerson> = {};
+  for (const [id, raw] of Object.entries(asObject(world.departed, 'world.departed'))) {
+    const what = `world.departed.${id}`;
+    const gone = asObject(raw, what);
+    if (people[id]) throw new Error(`${what} has left, but is still one of world.people`);
+    departed[id] = {
+      name: asString(gone.name, `${what}.name`),
+      day: asWholeNumber(gone.day, `${what}.day`, 1),
+      townId: asTown(gone.townId, `${what}.townId`),
+    };
+  }
+
   return {
     day: asWholeNumber(world.day, 'world.day', 1),
     msIntoDay,
     rngSeed,
     people,
     spending,
+    departed,
     markets,
     gangs,
     officers,
@@ -516,6 +535,18 @@ const JOB_CHANGES: readonly string[] = ['hired', 'fired', 'fired-by-new-owner', 
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);
+  if (e.type === 'moved-away' || e.type === 'arrived') {
+    if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
+    const common = {
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      townId: asTown(e.townId, `${what}.townId`),
+    };
+    if (e.type === 'moved-away') return { type: 'moved-away', ...common };
+    const reason = asOneOf(e.reason, ['work', 'fresh-start'], `${what}.reason`) as 'work' | 'fresh-start';
+    return { type: 'arrived', ...common, reason };
+  }
   if (e.type === 'released') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
     return {

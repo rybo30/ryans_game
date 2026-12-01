@@ -11,6 +11,8 @@ import type { Town } from '../worldMap';
 export const TIN_STREET: Town = {
   id: 'tin-street',
   name: 'Tin Street',
+  // The gap in the top edge, where the road north to Crestview starts.
+  gate: { x: 18, y: 0 },
   rows: [
     'TTTTTTTTTTTTTTTTTT==TTTTTTTTTTTTTTTTTTTT',
     'T.................==...................T',

@@ -47,7 +47,7 @@ import {
   type BadNews,
   type PoliticianState,
 } from './politicsSimulation';
-import { buildingById, WORLD_BUILDINGS } from '../world/worldMap';
+import { buildingById, TOWNS, WORLD_BUILDINGS } from '../world/worldMap';
 import {
   CAREER_RULES,
   claimShop,
@@ -65,7 +65,8 @@ import {
 } from './careerSimulation';
 import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, NEW_SHOP_PRICES, openingCost, openShop } from './businessSimulation';
 import { arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
-import { populateTowns } from './population';
+import { homeWithRoom, MIGRATION_RULES, rememberDeparture, type DepartedPerson } from './migrationSimulation';
+import { inventPerson, populateTowns } from './population';
 import { pickByScore, pickWeighted, SeededRandom } from './random';
 import {
   averageProfit,
@@ -118,6 +119,8 @@ export interface WorldState {
    * its people paid for food, which becomes the next day's customers.
    */
   spending: Record<string, number>;
+  /** People who have left town, by their old id, remembered so old news can still name them. */
+  departed: Record<string, DepartedPerson>;
   /** What has happened, oldest first. */
   events: WorldEvent[];
 }
@@ -336,7 +339,31 @@ export interface ShopOpenedEvent {
   formerRole: Role;
 }
 
+/** Someone broke and out of work left town for good. */
+export interface MovedAwayEvent {
+  type: 'moved-away';
+  day: number;
+  marketId: null;
+  /** The person who left (now only in `departed`). */
+  ownerId: string;
+  townId: string;
+}
+
+/** Someone new came to town looking for work. */
+export interface ArrivedEvent {
+  type: 'arrived';
+  day: number;
+  marketId: null;
+  /** The newcomer. */
+  ownerId: string;
+  townId: string;
+  /** Whether they came for a job nobody could take, or just for a fresh start. */
+  reason: 'work' | 'fresh-start';
+}
+
 export type WorldEvent =
+  | MovedAwayEvent
+  | ArrivedEvent
   | ShopClosedEvent
   | ShopOpenedEvent
   | InvestigationEvent
@@ -370,6 +397,7 @@ export function createWorldState(seed: number): WorldState {
     rngSeed: seed >>> 0,
     people,
     spending: startingSpending(people),
+    departed: {},
     markets: { [market.id]: market, ...towns.markets },
     gangs: { [gang.id]: gang },
     officers: { [officer.id]: officer, [hale.id]: hale },
@@ -418,6 +446,8 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   // appealing each one is; what isn't spent waits for tomorrow.
   const spending: Record<string, number> = { ...world.spending };
   const budgets = shareSpending(world.markets, spending);
+  /** Towns where a shop wanted to hire today and found nobody. */
+  const townsNeedingWorkers = new Set<string>();
 
   // Everything is visited in sorted id order, so the order of random rolls
   // never depends on object key order.
@@ -440,6 +470,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     const staffed = runStaffing(rememberProfit(settled.market, dayIncome), people, world.day, roll);
     markets[id] = staffed.market;
     people = staffed.people;
+    if (staffed.unfilled) townsNeedingWorkers.add(townOfBuilding(staffed.market.buildingId));
     events.push({
       type: 'market-day',
       day: world.day,
@@ -560,6 +591,28 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   ({ people, gangs } = careers);
   events.push(...careers.events);
 
+  // People come and go with the work: the broke who've given up leave for
+  // good, and towns with jobs nobody can take may draw a newcomer.
+  let departed = world.departed;
+  for (const id of careers.leaving) {
+    const person = people[id];
+    departed = rememberDeparture(departed, id, { name: person.name, day: world.day, townId: person.townId });
+    delete people[id];
+    events.push({ type: 'moved-away', day: world.day, marketId: null, ownerId: id, townId: person.townId });
+  }
+  for (const townId of Object.keys(TOWNS).sort()) {
+    const reason = townsNeedingWorkers.has(townId) ? 'work' : 'fresh-start';
+    const chance = reason === 'work' ? MIGRATION_RULES.arrivalChancePercent : MIGRATION_RULES.drifterChancePercent;
+    if (roll() * 100 >= chance) continue;
+    const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
+    const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
+    const [low, high] = MIGRATION_RULES.newcomerSavings;
+    const savings = low + Math.floor(roll() * (high - low + 1));
+    const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', savings, homeWithRoom(townId, people), townId);
+    people[id] = person;
+    events.push({ type: 'arrived', day: world.day, marketId: null, ownerId: id, townId, reason });
+  }
+
   // Everyone pays for food and a roof, as far as their money goes; a gang's house is free for its members.
   const freeBeds = new Set(
     Object.values(gangs).flatMap((g) => g.memberIds.filter((m) => g.homeId !== null && people[m].homeId === g.homeId)),
@@ -586,6 +639,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       officers,
       politicians,
       spending,
+      departed,
       events: [...world.events, ...events].slice(-MAX_EVENTS),
     },
     events,
@@ -806,7 +860,7 @@ function runCareers(
   markets: Record<string, FoodMarketState>,
   day: number,
   roll: () => number,
-): { people: Record<string, PersonState>; gangs: Record<string, GangState>; events: WorldEvent[] } {
+): { people: Record<string, PersonState>; gangs: Record<string, GangState>; events: WorldEvent[]; leaving: string[] } {
   const people = { ...startPeople };
   const gangs = { ...startGangs };
   const events: WorldEvent[] = [];
@@ -821,9 +875,12 @@ function runCareers(
   }
 
   const turning: string[] = [];
+  const leaving: string[] = [];
   for (const id of Object.keys(people).sort()) {
     if (!isStruggling(people[id]) || roll() * 100 >= CAREER_RULES.rethinkChancePercent) continue;
-    if (pickByScore(scoreCareerChoice(people[id]), roll) === 'turn-to-crime') turning.push(id);
+    const choice = pickByScore(scoreCareerChoice(people[id]), roll);
+    if (choice === 'turn-to-crime') turning.push(id);
+    if (choice === 'leave-town') leaving.push(id);
   }
 
   const unclaimed = () => {
@@ -863,7 +920,7 @@ function runCareers(
     }
     const sameBoat = Object.keys(people)
       .sort()
-      .filter((id) => !leftOver.includes(id) && townOf(people[id]) === town && leansToCrime(people[id]));
+      .filter((id) => !leftOver.includes(id) && !leaving.includes(id) && townOf(people[id]) === town && leansToCrime(people[id]));
     const founders = [...leftOver, ...sameBoat];
     if (leftOver.length > 0 && founders.length >= CAREER_RULES.foundersNeeded && unclaimed() > 0) {
       const name = newGangName(Object.values(gangs).map((g) => g.name), roll);
@@ -905,7 +962,7 @@ function runCareers(
       });
     }
   }
-  return { people, gangs, events };
+  return { people, gangs, events, leaving };
 }
 
 /**
@@ -918,7 +975,7 @@ function runStaffing(
   people: Record<string, PersonState>,
   day: number,
   roll: () => number,
-): { market: FoodMarketState; people: Record<string, PersonState>; events: JobEvent[] } {
+): { market: FoodMarketState; people: Record<string, PersonState>; events: JobEvent[]; unfilled?: boolean } {
   const job = (workerId: string, change: JobChange, wage: number): JobEvent => ({
     type: 'job',
     day,
@@ -944,7 +1001,7 @@ function runStaffing(
   const seekers = Object.keys(people)
     .sort()
     .filter((id) => people[id].role === 'unemployed' && isHireable(people[id]));
-  if (seekers.length === 0) return { market, people, events: [] };
+  if (seekers.length === 0) return { market, people, events: [], unfilled: true };
   const chosen = seekers[Math.min(seekers.length - 1, Math.floor(roll() * seekers.length))];
   const wage = offeredWage(averageProfit(market));
   return {
@@ -1229,6 +1286,12 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return `${capitalise(event.gangName)} set their sights on ${nameOf(event.ownerId)}'s shop.`;
     case 'investigation':
       return describeInvestigation(event, nameOf);
+    case 'moved-away':
+      return `With no work and no money left, ${nameOf(event.ownerId)} left ${TOWNS[event.townId]?.name ?? 'town'} for good.`;
+    case 'arrived':
+      return event.reason === 'work'
+        ? `${nameOf(event.ownerId)} came to ${TOWNS[event.townId]?.name ?? 'town'}, hearing there was work.`
+        : `${nameOf(event.ownerId)} drifted into ${TOWNS[event.townId]?.name ?? 'town'}, looking for a fresh start.`;
     case 'shop-closed':
       return `${nameOf(event.ownerId)}'s shop closed for good, ${coins(event.debt)} in debt.`;
     case 'shop-opened': {
