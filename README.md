@@ -28,6 +28,8 @@ Then open http://localhost:5173 in your browser. The page reloads automatically 
 
 **Saving:** the game saves automatically in your browser and loads when you return. Use the Esc menu to export a backup file, import one, or start a new game. Clearing your browser's site data for localhost erases the save.
 
+**Watching worlds run by themselves:** `npm run world` runs 10 worlds for 5 years each with no game attached, checks every day that nothing is broken (including that all the money adds up), and prints how the worlds change: population, jobs, gangs, homelessness, money and how much of it the richest hold. Change the size with `WORLD_SEEDS=20 WORLD_YEARS=10 npm run world` (in PowerShell: `$env:WORLD_YEARS=10; npm run world`).
+
 **Editing the map:** the world is made of towns typed as plain text in `src/world/towns/` (Tin Street, and Crestview to the north), joined in `src/world/worldMap.ts`. See `docs/EDITING_TOWNS.md` for the characters, the rules, and how to add a town.
 
 **Editing NPCs:** NPCs, including what they say, are defined in `src/npc/npcs.ts`.

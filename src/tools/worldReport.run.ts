@@ -1,0 +1,54 @@
+/**
+ * `npm run world`: runs several worlds by themselves for years, checks their
+ * health every day, and prints how they change. Settings come from the
+ * environment, e.g. `WORLD_SEEDS=20 WORLD_YEARS=10 npm run world`.
+ *
+ * It runs through Vitest (see vitest.world.config.ts) so it can load the
+ * game's TypeScript without extra tools.
+ */
+import { it } from 'vitest';
+import { createWorldState } from '../simulation/world';
+import { runWorld, type WorldSnapshot } from '../simulation/worldRunner';
+
+/** Settings from the environment (Node's `process.env`; this file only ever runs under Node). */
+const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+const seeds = Number(env.WORLD_SEEDS ?? 10);
+const years = Number(env.WORLD_YEARS ?? 5);
+
+it(`runs ${seeds} worlds for ${years} years`, () => {
+  const reports = Array.from({ length: seeds }, (_, i) => runWorld(createWorldState(i + 1), years * 365));
+  const average = (pick: (s: WorldSnapshot) => number, at: number) =>
+    reports.reduce((sum, r) => sum + pick(r.snapshots[at]), 0) / reports.length;
+  const columns: [string, (s: WorldSnapshot) => number, number][] = [
+    ['people', (s) => s.people, 0],
+    ['workers', (s) => s.workers, 0],
+    ['jobless', (s) => s.unemployed, 0],
+    ['in gangs', (s) => s.gangMembers, 0],
+    ['homeless', (s) => s.homeless, 1],
+    ['in cells', (s) => s.inTheCells, 1],
+    ['shops', (s) => s.shops, 1],
+    ['gangs', (s) => s.gangs, 1],
+    ['money', (s) => s.money, 0],
+    ['richest 10%', (s) => s.richestTenthShare * 100, 0],
+  ];
+  const lines = [
+    `World report: ${seeds} worlds, ${years} years each (averages across worlds; "richest 10%" is their share of everyone's savings)`,
+    '',
+    ['year', ...columns.map(([name]) => name)].map((c) => c.padStart(13)).join(''),
+  ];
+  for (let at = 0; at < reports[0].snapshots.length; at++) {
+    const year = String(at);
+    const cells = columns.map(([name, pick, places]) => {
+      const value = average(pick, at);
+      return name === 'richest 10%' ? `${value.toFixed(places)}%` : value.toFixed(places);
+    });
+    lines.push([year, ...cells].map((c) => c.padStart(13)).join(''));
+  }
+  const problems = reports.flatMap((r, i) => r.problems.map((p) => `world ${i + 1}, day ${p.day}: ${p.problem}`));
+  const msPerDay = reports.reduce((sum, r) => sum + r.msPerDay, 0) / reports.length;
+  lines.push('', `Simulating a day takes ${msPerDay.toFixed(3)} ms on average.`);
+  lines.push(problems.length === 0 ? 'Health checks: no problems found.' : `Health checks found ${problems.length} problems:`);
+  lines.push(...problems.slice(0, 20));
+  console.log(lines.join('\n'));
+  if (problems.length > 0) throw new Error('The world broke; see the problems above.');
+});

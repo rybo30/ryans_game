@@ -75,6 +75,7 @@ import {
   mustLetSomeoneGo,
   offeredWage,
   foodCost,
+  livingCost,
   payLivingCosts,
   rememberProfit,
   reviewStaffForNewOwner,
@@ -407,6 +408,25 @@ export function createWorldState(seed: number): WorldState {
 }
 
 /**
+ * Money that came into the world from outside, or left it, during a day,
+ * by what it was for (e.g. "rent", "passing trade"). Everything else that
+ * happens to money is someone paying someone else inside the world, so the
+ * world's total money changes by exactly in minus out. See healthChecks.ts.
+ */
+export interface MoneyFlows {
+  in: Record<string, number>;
+  out: Record<string, number>;
+}
+
+function createMoneyFlows(): MoneyFlows {
+  return { in: {}, out: {} };
+}
+
+function addFlow(flows: Record<string, number>, what: string, amount: number): void {
+  if (amount !== 0) flows[what] = (flows[what] ?? 0) + amount;
+}
+
+/**
  * Lets real time pass. Runs one simulated day for every full day of time
  * that has passed, and returns the new state plus the events those days
  * produced (empty if no day ended).
@@ -434,7 +454,8 @@ export function advanceTime(world: WorldState, ms: number): { world: WorldState;
  * members living at their gang's house stay free), and the day counter
  * moves on.
  */
-export function endDay(world: WorldState): { world: WorldState; events: WorldEvent[] } {
+export function endDay(world: WorldState): { world: WorldState; events: WorldEvent[]; money: MoneyFlows } {
+  const money = createMoneyFlows();
   const random = new SeededRandom(world.rngSeed);
   const roll = () => random.next();
   const markets: Record<string, FoodMarketState> = {};
@@ -454,6 +475,8 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   for (const id of Object.keys(world.markets).sort()) {
     const traded = tradeOneDay(world.markets[id], roll, budgets[id] ?? 0);
     spending[townOfBuilding(world.markets[id].buildingId)] -= traded.sales.localSpending;
+    addFlow(money.in, 'passing trade', traded.sales.takings - traded.sales.localSpending);
+    addFlow(money.out, 'rent', traded.market.rent);
     const wages = wageBill(traded.market);
     const paidUp = { ...traded.market, cash: traded.market.cash - wages };
     for (const worker of paidUp.workers) {
@@ -463,6 +486,8 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     const owner = personOf(people, paidUp.ownerId);
     const action = decideMarketAction(paidUp, traded.sales, roll, owner.bank);
     const acted = applyMarketAction(paidUp, action);
+    if (action.kind === 'restock') addFlow(money.out, 'supplier', restockCost(paidUp, action.amount));
+    if (action.kind === 'repair') addFlow(money.out, 'repairs', action.amount);
     const settled = settleWithOwner(acted, owner.bank);
     people[acted.ownerId] = { ...owner, bank: settled.ownerBank };
     // The day's profit: sales, less what those goods cost, less rent and wages.
@@ -527,6 +552,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   for (const crime of events.filter((e): e is ProtectionEvent => e.type === 'protection' && e.punishment !== null)) {
     const result = investigate(crime, { people, gangs, officers, markets }, world.day, roll);
     if (!result) continue;
+    addFlow(money.out, 'fines', result.finePaid);
     ({ people, gangs } = result);
     events.push(result.event);
   }
@@ -574,7 +600,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     }
   }
 
-  const business = runBusinesses({ people, markets, gangs, officers }, world.day, roll);
+  const business = runBusinesses({ people, markets, gangs, officers }, world.day, roll, money);
   ({ people, gangs, officers } = business);
   for (const id of Object.keys(markets)) delete markets[id];
   Object.assign(markets, business.markets);
@@ -597,6 +623,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   for (const id of careers.leaving) {
     const person = people[id];
     departed = rememberDeparture(departed, id, { name: person.name, day: world.day, townId: person.townId });
+    addFlow(money.out, "leavers' savings", person.bank);
     delete people[id];
     events.push({ type: 'moved-away', day: world.day, marketId: null, ownerId: id, townId: person.townId });
   }
@@ -604,12 +631,15 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     const reason = townsNeedingWorkers.has(townId) ? 'work' : 'fresh-start';
     const chance = reason === 'work' ? MIGRATION_RULES.arrivalChancePercent : MIGRATION_RULES.drifterChancePercent;
     if (roll() * 100 >= chance) continue;
+    // Drifters only come to a town with a room free; a crowded town doesn't draw them.
+    if (reason === 'fresh-start' && !homeWithRoom(townId, people)) continue;
     const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
     const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
     const [low, high] = MIGRATION_RULES.newcomerSavings;
     const savings = low + Math.floor(roll() * (high - low + 1));
     const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', savings, homeWithRoom(townId, people), townId);
     people[id] = person;
+    addFlow(money.in, "newcomers' savings", person.bank);
     events.push({ type: 'arrived', day: world.day, marketId: null, ownerId: id, townId, reason });
   }
 
@@ -622,6 +652,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   for (const id of Object.keys(people).sort()) {
     if (!freeBeds.has(id) && !isJailed(people[id])) {
       const paid = payLivingCosts(people[id]);
+      addFlow(money.out, 'roofs', livingCost(people[id]) - paid.short - paid.food);
       people[id] = paid.person;
       spending[people[id].townId] = (spending[people[id].townId] ?? 0) + paid.food;
     }
@@ -643,6 +674,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       events: [...world.events, ...events].slice(-MAX_EVENTS),
     },
     events,
+    money,
   };
 }
 
@@ -662,6 +694,7 @@ function runBusinesses(
   },
   day: number,
   roll: () => number,
+  money: MoneyFlows,
 ): {
   people: Record<string, PersonState>;
   markets: Record<string, FoodMarketState>;
@@ -696,6 +729,8 @@ function runBusinesses(
       officers[officerId] = { ...officers[officerId], beats };
     }
     events.push({ type: 'shop-closed', day, marketId: id, ownerId: market.ownerId, debt: -market.cash });
+    // Its debts die with it: the till's negative balance is written off.
+    addFlow(money.in, 'debts written off', -market.cash);
   }
 
   const used = new Set(Object.values(markets).map((m) => m.buildingId));
@@ -715,6 +750,7 @@ function runBusinesses(
     let marketId = `${storefront.townId}-shop-1`;
     for (let n = 2; markets[marketId]; n++) marketId = `${storefront.townId}-shop-${n}`;
     markets[marketId] = openShop(marketId, ownerId, basePrice, storefront.id);
+    addFlow(money.out, 'supplier', cost - markets[marketId].cash);
     for (const other of Object.keys(markets)) {
       const workers = markets[other].workers.filter((w) => w.personId !== ownerId);
       if (workers.length !== markets[other].workers.length) markets[other] = { ...markets[other], workers };
@@ -800,7 +836,7 @@ function investigate(
   },
   day: number,
   roll: () => number,
-): { people: Record<string, PersonState>; gangs: Record<string, GangState>; event: InvestigationEvent } | null {
+): { people: Record<string, PersonState>; gangs: Record<string, GangState>; event: InvestigationEvent; finePaid: number } | null {
   const market = world.markets[crime.marketId];
   const gang = world.gangs[crime.gangId];
   const officerId = market && gang ? officerFor(market, world.officers, world.people) : null;
@@ -822,7 +858,7 @@ function investigate(
   const caught = suspects.length > 0 && roll() < arrestChance(officer.traits, paid);
   if (!caught) {
     const event: InvestigationEvent = { ...base, arrestedId: null, paidToLookAway: paid, fine: 0, jailed: false };
-    return { people: world.people, gangs: world.gangs, event };
+    return { people: world.people, gangs: world.gangs, event, finePaid: 0 };
   }
   const arrestedId = suspects[Math.min(suspects.length - 1, Math.floor(roll() * suspects.length))];
   const sentenced = sentence(world.people[arrestedId], day);
@@ -838,7 +874,7 @@ function investigate(
     };
   }
   const event: InvestigationEvent = { ...base, arrestedId, paidToLookAway: false, fine: JUSTICE_RULES.fine, jailed: sentenced.jailed };
-  return { people, gangs, event };
+  return { people, gangs, event, finePaid: sentenced.paid };
 }
 
 /** The town someone belongs to (even if they've lost their home). */

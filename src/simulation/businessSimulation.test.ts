@@ -85,7 +85,7 @@ describe('money and shops across whole worlds', () => {
     }
     return { states, events };
   }
-  const worlds = Array.from({ length: 12 }, (_, i) => run(i + 1, 200));
+  const worlds = Array.from({ length: 12 }, (_, i) => run(i + 1, 365));
 
   it("a town's food money never runs below nothing: shops only sell to townsfolk what they've put aside", () => {
     for (const { states } of worlds) {
@@ -112,9 +112,12 @@ describe('money and shops across whole worlds', () => {
   });
 
   it('a shop that fails closes for good: its workers lose their jobs, and the gangs and police drop it', () => {
-    const closed = worlds.flatMap(({ states, events }) =>
-      events.filter((e): e is ShopClosedEvent => e.type === 'shop-closed').map((e) => ({ e, states })),
-    );
+    // Shops rarely fail, so look through worlds until a few have.
+    const closed: { e: ShopClosedEvent; states: WorldState[] }[] = [];
+    for (let seed = 1; closed.length < 3 && seed <= 80; seed++) {
+      const { states, events } = run(seed, 365);
+      for (const e of events) if (e.type === 'shop-closed') closed.push({ e, states });
+    }
     expect(closed.length).toBeGreaterThan(0);
     for (const { e, states } of closed) {
       const before = states[e.day - 1];

@@ -1,0 +1,123 @@
+/**
+ * Health checks: everything that must always be true of a world, however
+ * big it is and however long it has run. The world runner (worldRunner.ts)
+ * checks every day, and the tests run many worlds for years. A problem here
+ * means a bug in the rules, never "bad luck".
+ */
+
+import { JUSTICE_RULES } from './justiceSimulation';
+import { ROLES } from './people';
+import type { MoneyFlows, WorldState } from './world';
+import { buildingById, TOWNS } from '../world/worldMap';
+
+/** All the money in the world: everyone's savings, the shops' tills, the gangs' funds, and the towns' food money. */
+export function totalMoney(world: WorldState): number {
+  const sum = (values: number[]) => values.reduce((total, n) => total + n, 0);
+  return (
+    sum(Object.values(world.people).map((p) => p.bank)) +
+    sum(Object.values(world.markets).map((m) => m.cash)) +
+    sum(Object.values(world.gangs).map((g) => g.bank)) +
+    sum(Object.values(world.spending))
+  );
+}
+
+/**
+ * Checks one day's money: the world's total must have changed by exactly
+ * what came in from outside, less what went out. Returns a problem, or null.
+ */
+export function checkMoney(before: WorldState, after: WorldState, money: MoneyFlows): string | null {
+  const sum = (flows: Record<string, number>) => Object.values(flows).reduce((total, n) => total + n, 0);
+  const expected = totalMoney(before) + sum(money.in) - sum(money.out);
+  const actual = totalMoney(after);
+  if (actual === expected) return null;
+  return `money doesn't add up: expected ${expected} coins in the world, found ${actual} (${actual - expected > 0 ? '+' : ''}${actual - expected})`;
+}
+
+/** Everything wrong with a world, as plain sentences (empty if nothing is). */
+export function checkWorld(world: WorldState): string[] {
+  const problems: string[] = [];
+  const problem = (text: string) => problems.push(text);
+  const isPerson = (id: string) => world.people[id] !== undefined;
+  const isBuilding = (id: string) => {
+    try {
+      buildingById(id);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  // People.
+  for (const [id, p] of Object.entries(world.people)) {
+    if (!ROLES.includes(p.role)) problem(`${id} has an unknown role "${p.role}"`);
+    if (!Number.isInteger(p.bank) || p.bank < 0) problem(`${id} has ${p.bank} coins`);
+    if (p.homeless !== (p.homeId === null)) problem(`${id} is ${p.homeless ? 'homeless but has a home' : 'not homeless but has no home'}`);
+    if (p.homeId && !isBuilding(p.homeId)) problem(`${id} lives in ${p.homeId}, which isn't on the map`);
+    if (!TOWNS[p.townId]) problem(`${id} belongs to ${p.townId}, which isn't a town`);
+    if (p.notoriety < 0 || p.notoriety > JUSTICE_RULES.maxNotoriety) problem(`${id} has notoriety ${p.notoriety}`);
+    if (world.departed[id]) problem(`${id} has left town but is still here`);
+  }
+
+  // Shops, and who works at them.
+  const employedAt = new Map<string, string>();
+  const storefronts = new Map<string, string>();
+  for (const [id, m] of Object.entries(world.markets)) {
+    if (!isPerson(m.ownerId)) problem(`${id} is owned by ${m.ownerId}, who doesn't exist`);
+    if (!isBuilding(m.buildingId)) problem(`${id} is in ${m.buildingId}, which isn't on the map`);
+    else if (buildingById(m.buildingId).kind !== 'storefront') problem(`${id} is in a building that isn't a storefront`);
+    if (storefronts.has(m.buildingId)) problem(`${id} and ${storefronts.get(m.buildingId)} share a storefront`);
+    storefronts.set(m.buildingId, id);
+    if (m.stock < 0) problem(`${id} has ${m.stock} items on its shelves`);
+    if (m.price < 1) problem(`${id} charges ${m.price} coins`);
+    for (const w of m.workers) {
+      if (!isPerson(w.personId)) problem(`${id} employs ${w.personId}, who doesn't exist`);
+      else if (world.people[w.personId].role !== 'worker') problem(`${w.personId} works at ${id} but is a ${world.people[w.personId].role}`);
+      if (employedAt.has(w.personId)) problem(`${w.personId} works at both ${id} and ${employedAt.get(w.personId)}`);
+      employedAt.set(w.personId, id);
+    }
+  }
+  for (const [id, p] of Object.entries(world.people)) {
+    if (p.role === 'worker' && !employedAt.has(id)) problem(`${id} is a worker with no job`);
+    if (p.role === 'shop-owner' && !Object.values(world.markets).some((m) => m.ownerId === id)) problem(`${id} is a shop owner with no shop`);
+  }
+
+  // Gangs.
+  const memberOf = new Map<string, string>();
+  for (const [id, g] of Object.entries(world.gangs)) {
+    if (g.bank < 0) problem(`${id} has ${g.bank} coins`);
+    if (g.homeId && !isBuilding(g.homeId)) problem(`${id}'s house ${g.homeId} isn't on the map`);
+    for (const m of g.memberIds) {
+      if (!isPerson(m)) problem(`${id} has a member ${m} who doesn't exist`);
+      else if (world.people[m].role !== 'gang-member') problem(`${m} is in ${id} but is a ${world.people[m].role}`);
+      else if (world.people[m].jailedUntil !== null) problem(`${m} is in ${id} while in the cells`);
+      if (memberOf.has(m)) problem(`${m} is in both ${id} and ${memberOf.get(m)}`);
+      memberOf.set(m, id);
+    }
+    for (const marketId of Object.keys(g.rackets)) {
+      if (!world.markets[marketId]) problem(`${id} is squeezing ${marketId}, which doesn't exist`);
+    }
+  }
+  for (const [id, p] of Object.entries(world.people)) {
+    if (p.role === 'gang-member' && !memberOf.has(id)) problem(`${id} is a gang member in no gang`);
+  }
+
+  // Police and politicians.
+  for (const [id, o] of Object.entries(world.officers)) {
+    if (!isPerson(id)) problem(`officer ${id} doesn't exist`);
+    else if (world.people[id].role !== 'officer') problem(`officer ${id} is a ${world.people[id].role}`);
+    for (const marketId of Object.keys(o.beats)) {
+      if (!world.markets[marketId]) problem(`officer ${id} protects ${marketId}, which doesn't exist`);
+    }
+  }
+  for (const id of Object.keys(world.politicians)) {
+    if (!isPerson(id)) problem(`politician ${id} doesn't exist`);
+    else if (world.people[id].role !== 'politician') problem(`politician ${id} is a ${world.people[id].role}`);
+  }
+
+  // Towns' food money.
+  for (const [town, amount] of Object.entries(world.spending)) {
+    if (!TOWNS[town]) problem(`there's food money for ${town}, which isn't a town`);
+    if (amount < 0) problem(`${town}'s food money is ${amount}`);
+  }
+  return problems;
+}
