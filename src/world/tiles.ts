@@ -1,3 +1,5 @@
+import { DOOR_CHARS } from './buildings';
+
 /**
  * Tile types used by world maps. The numeric id is the tile's index in the
  * tileset texture, so the order here must match the tileset drawing order.
@@ -38,7 +40,8 @@ const CHAR_TO_TILE: Record<string, TileId> = {
 };
 
 /**
- * Convert an ASCII map into a grid of tile ids.
+ * Convert an ASCII map into a grid of tile ids. Door letters (see
+ * `buildings.ts`) become path.
  * Throws if rows differ in length or contain unknown characters, so map
  * typos fail loudly instead of rendering strangely.
  */
@@ -51,7 +54,7 @@ export function parseAsciiMap(rows: readonly string[]): TileId[][] {
       throw new Error(`Map row ${y} has length ${row.length}, expected ${width}`);
     }
     return [...row].map((ch, x) => {
-      const tile = CHAR_TO_TILE[ch];
+      const tile = DOOR_CHARS[ch] ? TILE.PATH : CHAR_TO_TILE[ch];
       if (tile === undefined) throw new Error(`Unknown map character '${ch}' at (${x}, ${y})`);
       return tile;
     });

@@ -47,6 +47,11 @@ describe('toAsciiMap', () => {
     expect(toAsciiMap(parseAsciiMap(rows))).toEqual(rows);
   });
 
+  it('reads door letters as path, and writes them back as path', () => {
+    expect(parseAsciiMap(['#s#h#'])).toEqual([[TILE.WALL, TILE.PATH, TILE.WALL, TILE.PATH, TILE.WALL]]);
+    expect(toAsciiMap(parseAsciiMap(['#s#h#']))).toEqual(['#=#=#']);
+  });
+
   it('has a character for every tile', () => {
     expect(() => toAsciiMap([Object.values(TILE)])).not.toThrow();
   });
