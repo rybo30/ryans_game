@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { TEST_MAP } from '../world/testMap';
+import { WORLD_MAP } from '../world/worldMap';
 import { parseAsciiMap } from '../world/tiles';
 import { createWorldState, endDay, type WorldState } from '../simulation/world';
 import { POLITICS_RULES } from '../simulation/politicsSimulation';
@@ -272,16 +272,16 @@ describe('parseSave', () => {
 });
 
 describe('savedGrid', () => {
-  const current = parseAsciiMap(TEST_MAP);
+  const current = parseAsciiMap(WORLD_MAP);
 
   it('uses the saved map when it matches the current map', () => {
-    const save = { ...validSave(), map: [...TEST_MAP] };
+    const save = { ...validSave(), map: [...WORLD_MAP] };
     expect(savedGrid(save, 'test-map', current)).toEqual(current);
   });
 
   it('ignores the saved map if the map has changed size or is a different map', () => {
     expect(savedGrid(validSave(), 'test-map', current)).toBeNull();
-    expect(savedGrid({ ...validSave(), map: [...TEST_MAP] }, 'other-map', current)).toBeNull();
+    expect(savedGrid({ ...validSave(), map: [...WORLD_MAP] }, 'other-map', current)).toBeNull();
   });
 });
 

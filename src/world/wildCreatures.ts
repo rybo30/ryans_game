@@ -1,3 +1,5 @@
+import { inTown } from './worldMap';
+
 /**
  * Places in the world where a wild creature can be found. Each time one
  * appears, its kind is picked at random from `speciesIds`.
@@ -20,7 +22,7 @@ export const WILD_SPAWNS: readonly WildSpawn[] = [
   {
     // The empty lot beside Marta's shop, where her eggs were found.
     id: 'empty-lot',
-    tile: { x: 35, y: 6 },
+    tile: inTown('tin-street', 35, 6),
     speciesIds: ['dragon', 'sharky', 'rhino'],
     level: 4,
     attack: 3,

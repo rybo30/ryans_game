@@ -1,8 +1,15 @@
 # Editing towns
 
-The town is typed as text, one character per tile, in **`src/world/testMap.ts`**. Open that file, change some characters and save. If `npm run dev` is running, the game in your browser reloads by itself.
+The world is one continuous map made of towns joined by roads. Each town is typed as text, one character per tile, in its own file:
 
-**To see your changes, start a new game** (Esc, then "Start a new game"). A saved game keeps its own copy of the town, which is how it remembers damage, so it ignores edits to the file. The one exception is changing the map's size (see below). Export a backup first from the same menu if you want to keep your game.
+- **`src/world/towns/tinStreet.ts`**: Tin Street, Marta's run-down neighbourhood (where you start).
+- **`src/world/towns/crestview.ts`**: Crestview, the richer uptown to the north.
+
+**`src/world/worldMap.ts`** says where each town and road sits in the world (`WORLD_LAYOUT`). Anything no town or road covers is forest.
+
+Open a town file, change some characters and save. If `npm run dev` is running, the game in your browser reloads by itself.
+
+**To see your changes, start a new game** (Esc, then "Start a new game"). A saved game keeps its own copy of the map, which is how it remembers damage, so it ignores edits to the files. The one exception is changing the world's size (see below). Export a backup first from the same menu if you want to keep your game.
 
 ## The characters
 
@@ -30,21 +37,33 @@ A building is a block of `#` with **exactly one door** in its wall. The door's l
 ...=...
 ```
 
-Put a path (`=`) outside the door so people can reach it.
+Put a path (`=`) outside the door so people can reach it. Leave at least one tile between buildings: walls that touch count as one building.
 
 ## Rules the game checks
 
-Run `npm test` after editing. It fails with a message saying what's wrong and where (as x, y tile positions, counting from 0 at the top left) if:
-- the rows aren't all the same length, or a character isn't in the table above;
+Run `npm test` after editing. It fails with a message saying what's wrong and where if:
+- a town's rows aren't all the same length, or a character isn't in the table above;
 - a building has no door, or more than one;
 - a door isn't set in a wall;
-- the town has fewer than **one storefront for every 4 buildings** (rounded down: 4 to 7 buildings need 1 storefront, 18 need 4);
+- a town has fewer than **one storefront for every 4 buildings** (rounded down: 4 to 7 buildings need 1 storefront, 18 need 4);
+- a door can't be reached on foot from where the player starts;
+- two towns or roads overlap in the world layout;
 - the player's starting spot, an NPC or a wild creature ends up inside something solid.
 
-Marta stands in front of the storefront (her position is in `src/npc/npcs.ts`), so move her too if you move her shop.
+Positions in error messages are (x, y) tiles, counting from 0 at the top left: of the town for town files, and of the whole world for world-map messages.
+
+## Moving things
+
+Positions inside a town are counted from that town's top-left corner, so moving a whole town in `WORLD_LAYOUT` takes everything in it along. Marta stands outside her shop (`src/npc/npcs.ts`, `inTown('tin-street', 27, 10)`), so move her too if you move her shop within Tin Street.
+
+## Adding a town
+
+1. Copy a town file (for example `crestview.ts`) to a new file in `src/world/towns/`, and give it a new `id` and `name`.
+2. Add it to `TOWNS` in `src/world/worldMap.ts`.
+3. Place it in `WORLD_LAYOUT`, and join it to another town with a road piece (see `NORTH_ROAD`), leaving a gap in each town's tree border where the road meets it.
+4. Run `npm test`: it checks the new town follows the rules and that you can walk to it.
 
 ## Things to know
 
-- If you change the map's **size** (add or remove rows or columns), an existing saved game switches to the new map, and any damage is repaired. Its money, creatures and the town's history are kept.
-- If you want to undo your experiments, `git checkout src/world/testMap.ts` puts the file back the way it was in the last commit.
-- This is the first step of the expandable map. Later, each town will be its own block of text, and towns will be joined by roads into one continuous world.
+- If the world's **size** changes (a town added or moved outward), an existing saved game switches to the new map, repairs any damage, and puts the player back at the start. Its money, creatures and the town's history are kept.
+- If you want to undo your experiments, `git checkout src/world` puts the map files back the way they were in the last commit.

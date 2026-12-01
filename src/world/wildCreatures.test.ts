@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { getSpecies } from '../creatures/creatures';
 import { NPCS } from '../npc/npcs';
-import { TEST_MAP, TEST_MAP_SPAWN } from './testMap';
+import { PLAYER_SPAWN, WORLD_MAP } from './worldMap';
 import { parseAsciiMap, SOLID_TILES } from './tiles';
 import { pickWildSpecies, WILD_SPAWNS } from './wildCreatures';
 
 // Guards against mistakes when wild spawns are added or edited by hand.
 describe('wild spawns', () => {
-  const grid = parseAsciiMap(TEST_MAP);
+  const grid = parseAsciiMap(WORLD_MAP);
 
   it('have unique ids', () => {
     const ids = WILD_SPAWNS.map((s) => s.id);
@@ -23,7 +23,7 @@ describe('wild spawns', () => {
       });
 
       it("isn't on the player's spawn point or an NPC", () => {
-        expect(spawn.tile).not.toEqual(TEST_MAP_SPAWN);
+        expect(spawn.tile).not.toEqual(PLAYER_SPAWN);
         for (const npc of NPCS) expect(spawn.tile).not.toEqual(npc.home);
       });
 

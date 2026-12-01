@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { TEST_MAP, TEST_MAP_SPAWN } from '../world/testMap';
+import { PLAYER_SPAWN, WORLD_MAP } from '../world/worldMap';
 import { parseAsciiMap, SOLID_TILES } from '../world/tiles';
 import { NPCS } from './npcs';
 
 // Guards against mistakes when NPCs are added or edited by hand.
 describe('NPC definitions', () => {
-  const grid = parseAsciiMap(TEST_MAP);
+  const grid = parseAsciiMap(WORLD_MAP);
 
   it('have unique ids', () => {
     const ids = NPCS.map((n) => n.id);
@@ -25,7 +25,7 @@ describe('NPC definitions', () => {
       });
 
       it("doesn't stand on the player's spawn point", () => {
-        expect(npc.home).not.toEqual(TEST_MAP_SPAWN);
+        expect(npc.home).not.toEqual(PLAYER_SPAWN);
       });
 
       it('has something to say every time', () => {

@@ -1,12 +1,14 @@
+import { inTown } from '../world/worldMap';
 import type { NpcDefinition } from './npc';
 
-/** The NPCs in the test map. */
+/** The NPCs on the map. */
 export const NPCS: readonly NpcDefinition[] = [
   {
     id: 'marta',
     name: 'Marta Quill',
     occupation: 'Corner shop owner',
-    home: { x: 27, y: 10 },
+    // Just outside her shop on Tin Street.
+    home: inTown('tin-street', 27, 10),
     facing: 'down',
     appearance: { skin: 0x8d5524, hair: 0xb8b8b8, shirt: 0x3d7dd9, legs: 0x3a3a48 },
     dialogue: {

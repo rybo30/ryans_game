@@ -37,7 +37,7 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { TEST_MAP, TEST_MAP_ID, TEST_MAP_SPAWN } from '../world/testMap';
+import { PLAYER_SPAWN, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { pickWildSpecies, WILD_SPAWNS, type WildSpawn } from '../world/wildCreatures';
@@ -139,8 +139,9 @@ export class WorldScene extends Phaser.Scene {
     const loaded = this.store ? loadGame(this.store) : null;
     const save = loaded?.status === 'loaded' ? loaded.save : null;
 
-    const freshGrid = parseAsciiMap(TEST_MAP);
-    this.grid = (save && savedGrid(save, TEST_MAP_ID, freshGrid)) ?? freshGrid;
+    const freshGrid = parseAsciiMap(WORLD_MAP);
+    const savedTiles = save && savedGrid(save, WORLD_MAP_ID, freshGrid);
+    this.grid = savedTiles ?? freshGrid;
     if (save) this.playerState = save.playerState;
     this.world = save?.world ?? createWorldState(newSeed());
 
@@ -158,7 +159,8 @@ export class WorldScene extends Phaser.Scene {
 
     this.physics.world.setBounds(0, 0, map.widthInPixels, map.heightInPixels);
 
-    const start = this.startPosition(save);
+    // A position saved on a different map means nothing here, so only trust it with the saved tiles.
+    const start = this.startPosition(savedTiles ? save : null);
     this.player = new Player(this, start.x, start.y);
     if (save) this.player.face(save.player.facing);
     this.physics.add.collider(this.player, ground);
@@ -198,7 +200,7 @@ export class WorldScene extends Phaser.Scene {
    * walkable tile inside the map, otherwise the map's spawn point.
    */
   private startPosition(save: SaveData | null): { x: number; y: number } {
-    const spawn = { x: (TEST_MAP_SPAWN.x + 0.5) * TILE_SIZE, y: (TEST_MAP_SPAWN.y + 0.5) * TILE_SIZE };
+    const spawn = { x: (PLAYER_SPAWN.x + 0.5) * TILE_SIZE, y: (PLAYER_SPAWN.y + 0.5) * TILE_SIZE };
     if (!save) return spawn;
     const { x, y } = save.player;
     const tile = this.grid[Math.floor(y / TILE_SIZE)]?.[Math.floor(x / TILE_SIZE)];
@@ -210,7 +212,7 @@ export class WorldScene extends Phaser.Scene {
     return {
       version: SAVE_VERSION,
       savedAt: new Date().toISOString(),
-      mapId: TEST_MAP_ID,
+      mapId: WORLD_MAP_ID,
       map: toAsciiMap(this.grid),
       player: { x: this.player.x, y: this.player.y, facing: this.player.facing },
       playerState: this.playerState,

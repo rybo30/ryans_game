@@ -48,7 +48,7 @@ export interface SaveData {
   savedAt: string;
   /** Which map the tiles belong to. */
   mapId: string;
-  /** The map's tiles as text rows, in the same format as testMap.ts. */
+  /** The map's tiles as text rows, in the same format as the town files in src/world/towns/. */
   map: string[];
   /** Where the player stands, in pixels, and which way they face. */
   player: { x: number; y: number; facing: Direction };
@@ -499,7 +499,7 @@ function asCreature(value: unknown, what: string): Creature {
 /**
  * The saved map as a tile grid, if it still fits the game's current map.
  * Returns null when the save is for a different map or the map's size has
- * changed since (for example, after editing testMap.ts), in which case the
+ * changed since (for example, after a town is added or moved), in which case the
  * game should use a fresh copy of the map instead.
  */
 export function savedGrid(save: SaveData, mapId: string, current: readonly (readonly TileId[])[]): TileId[][] | null {
