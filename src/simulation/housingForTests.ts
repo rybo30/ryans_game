@@ -1,0 +1,42 @@
+/**
+ * For tests that follow someone's money through a day: what their housing
+ * costs them, by the same rules the simulation uses (see
+ * propertySimulation.ts). Not used by the simulation itself.
+ */
+
+import { isJailed } from './justiceSimulation';
+import { housingFor } from './propertySimulation';
+import type { WorldState } from './world';
+
+/** Whether someone sleeps free tonight: in their gang's house, or in the cells. */
+function sleepsFree(world: WorldState, id: string): boolean {
+  const person = world.people[id];
+  if (isJailed(person)) return true;
+  return Object.values(world.gangs).some((g) => g.homeId !== null && g.memberIds.includes(id) && person.homeId === g.homeId);
+}
+
+/**
+ * What someone's housing costs them today, besides food: rent for where
+ * they live, plus what's due on property they're buying, less the rent
+ * their tenants pay them. Assumes everyone can pay; negative when the rent
+ * coming in is more.
+ */
+export function housingToday(world: WorldState, id: string): number {
+  let cost = 0;
+  if (!sleepsFree(world, id)) {
+    const housing = housingFor(id, world.people[id], world.property);
+    if (housing.kind === 'rent') cost += housing.amount;
+  }
+  for (const owned of Object.values(world.property)) if (owned.ownerId === id) cost += Math.min(owned.payment, owned.owed);
+  for (const [tenantId, tenant] of Object.entries(world.people)) {
+    if (tenantId === id || tenant.homeId === null || world.property[tenant.homeId]?.ownerId !== id || sleepsFree(world, tenantId)) continue;
+    const housing = housingFor(tenantId, tenant, world.property);
+    if (housing.kind === 'rent') cost -= housing.amount;
+  }
+  return cost;
+}
+
+/** Whether someone's housing money today is more than a plain rent: they own property, or are buying it. */
+export function hasProperty(world: WorldState, id: string): boolean {
+  return Object.values(world.property).some((p) => p.ownerId === id);
+}

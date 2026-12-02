@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { hasProperty, housingToday } from './housingForTests';
 import {
   advanceTime,
   DAY_LENGTH_MS,
@@ -17,7 +18,7 @@ import {
 } from './world';
 import { POLITICS_RULES } from './politicsSimulation';
 import { CAREER_RULES } from './careerSimulation';
-import { livingCost, WORK_RULES } from './workSimulation';
+import { foodCost, livingCost, WORK_RULES } from './workSimulation';
 import { tutorialWorld } from './tutorialWorld';
 
 /** The first `count` seeds where Marta sells her shop within 200 days. */
@@ -354,6 +355,7 @@ describe('the gang, the officer and the owner', () => {
       for (let i = 0; i < 120; i++) {
         const before = world.gangs['tin-street-crew'] as (typeof world.gangs)[string] | undefined;
         const pikeBefore = world.people['officer-pike'].bank;
+        const pikeCosts = foodCost(world.people['officer-pike']) + housingToday(world, 'officer-pike');
         const ended = endDay(world);
         world = ended.world;
         let paidToGang = 0;
@@ -388,7 +390,7 @@ describe('the gang, the officer and the owner', () => {
         }
         // Bribes only move money from gangs to Pike, who also pays his living costs.
         const pikeIncome = pikeBefore + paidToPike + allBribes;
-        expect(world.people['officer-pike'].bank).toBe(pikeIncome - Math.min(WORK_RULES.livingCost, pikeIncome));
+        expect(world.people['officer-pike'].bank).toBe(pikeIncome - Math.min(pikeCosts, pikeIncome));
       }
     }
     expect(shared).toBeGreaterThan(0);
@@ -549,7 +551,8 @@ describe('the politician', () => {
       const protectionHePaid = days[saleDay].events
         .filter((e) => e.ownerId === 'councillor-voss')
         .reduce((sum, e) => sum + (e.type === 'protection' && e.paid ? e.demand : e.type === 'police-visit' ? e.fee : 0), 0);
-      const expected = before.people['councillor-voss'].bank + fromHisShops - sale.price - WORK_RULES.livingCost;
+      const livingCosts = foodCost(before.people['councillor-voss']) + housingToday(before, 'councillor-voss');
+      const expected = before.people['councillor-voss'].bank + fromHisShops - sale.price - livingCosts;
       expect(after.people['councillor-voss'].bank).toBeLessThanOrEqual(expected);
       expect(after.people['councillor-voss'].bank).toBeGreaterThanOrEqual(expected - protectionHePaid);
       // A new owner: the gang hasn't punished him and the police haven't betrayed him.
@@ -635,8 +638,8 @@ describe('jobs and living costs', () => {
         const marketDay = martaDay(events);
         expect(marketDay.wages).toBe(market.workers.reduce((sum, w) => sum + w.wage, 0));
         for (const worker of market.workers) {
-          // Days when something else touched their money (say, opening a shop) are left out.
-          if (events.some((e) => e.ownerId === worker.personId)) continue;
+          // Days when something else touched their money (say, opening a shop, or property) are left out.
+          if (events.some((e) => e.ownerId === worker.personId) || hasProperty(before, worker.personId)) continue;
           const was = before.people[worker.personId].bank + worker.wage;
           const living = Math.min(livingCost(before.people[worker.personId]), was);
           expect(days[i + 1].before.people[worker.personId].bank).toBe(was - living);
@@ -662,10 +665,13 @@ describe('jobs and living costs', () => {
         for (const fired of jobs(days[i].events).filter((e) => e.change !== 'hired' && e.change !== 'pay-cut')) {
           firings++;
           const after = days[i + 1].before;
-          // Out of work, unless another business took them on (or they took one on) the same day.
+          // Out of work, unless another business or the council took them on (or they took one on) the same day.
           const role = after.people[fired.workerId].role;
           if (role === 'worker') {
-            expect(Object.values(after.markets).some((m) => m.id !== fired.marketId && m.workers.some((w) => w.personId === fired.workerId))).toBe(true);
+            const elsewhere =
+              Object.values(after.markets).some((m) => m.id !== fired.marketId && m.workers.some((w) => w.personId === fired.workerId)) ||
+              Object.values(after.councils).some((c) => c.staff.some((w) => w.personId === fired.workerId));
+            expect(elsewhere).toBe(true);
           } else expect(['unemployed', 'shop-owner', 'gang-member']).toContain(role);
           // (The shop may have closed for good the same day.)
           expect(after.markets[fired.marketId]?.workers.some((w) => w.personId === fired.workerId) ?? false).toBe(false);
@@ -709,7 +715,10 @@ describe('jobs and living costs', () => {
   it('nobody is ever employed in two places, and every worker has the worker role', () => {
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
       for (const { before } of history(seed, 200)) {
-        const employed = Object.values(before.markets).flatMap((m) => m.workers.map((w) => w.personId));
+        const employed = [
+          ...Object.values(before.markets).flatMap((m) => m.workers.map((w) => w.personId)),
+          ...Object.values(before.councils).flatMap((c) => c.staff.map((w) => w.personId)),
+        ];
         expect(new Set(employed).size).toBe(employed.length);
         for (const [id, person] of Object.entries(before.people)) {
           expect(person.role === 'worker').toBe(employed.includes(id));

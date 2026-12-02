@@ -27,6 +27,9 @@ export interface WorldSnapshot {
   /** City depots, and the hands working for them (also counted among the workers). */
   depots: number;
   depotHands: number;
+  /** People working for a town council, and people who have bought a home. */
+  councilWorkers: number;
+  homeOwners: number;
   gangs: number;
   /** All the money in the world. */
   money: number;
@@ -72,6 +75,8 @@ export function snapshot(world: WorldState): WorldSnapshot {
       .filter((m) => m.kind === 'distributor' || m.kind === 'farm')
       .reduce((n, m) => n + m.workers.filter((w) => m.kind === 'distributor' || w.duty === 'driver').length, 0),
     depots: Object.values(world.markets).filter((m) => m.kind === 'depot').length,
+    councilWorkers: Object.values(world.councils).reduce((n, c) => n + c.staff.length, 0),
+    homeOwners: Object.keys(world.property).length,
     depotHands: Object.values(world.markets)
       .filter((m) => m.kind === 'depot')
       .reduce((n, m) => n + m.workers.length, 0),

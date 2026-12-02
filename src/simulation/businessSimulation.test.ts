@@ -133,7 +133,8 @@ describe('money and shops across whole worlds', () => {
       for (const worker of before.markets[e.marketId].workers) expect(after.people[worker.personId].role).not.toBe('worker');
       for (const gang of Object.values(after.gangs)) expect(gang.rackets[e.marketId]).toBeUndefined();
       for (const officer of Object.values(after.officers)) expect(officer.beats[e.marketId]).toBeUndefined();
-      if (before.people[e.ownerId].homeId === before.markets[e.marketId].buildingId) {
+      // (Unless they left town the same day.)
+      if (before.people[e.ownerId].homeId === before.markets[e.marketId].buildingId && after.people[e.ownerId]) {
         expect(after.people[e.ownerId]).toMatchObject({ homeless: true, homeId: null });
       }
     }

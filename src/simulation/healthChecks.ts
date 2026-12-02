@@ -17,7 +17,8 @@ export function totalMoney(world: WorldState): number {
     sum(Object.values(world.people).map((p) => p.bank)) +
     sum(Object.values(world.markets).map((m) => m.cash)) +
     sum(Object.values(world.gangs).map((g) => g.bank)) +
-    sum(Object.values(world.spending))
+    sum(Object.values(world.spending)) +
+    sum(Object.values(world.councils).map((c) => c.treasury))
   );
 }
 
@@ -84,6 +85,24 @@ export function checkWorld(world: WorldState): string[] {
       if (employedAt.has(w.personId)) problem(`${w.personId} works at both ${id} and ${employedAt.get(w.personId)}`);
       employedAt.set(w.personId, id);
     }
+  }
+  // Councils: one for every town, paying people who work for nobody else.
+  for (const townId of world.towns) if (!world.councils[townId]) problem(`${townId} has no council`);
+  for (const [townId, c] of Object.entries(world.councils)) {
+    if (!world.towns.includes(townId)) problem(`there's a council for ${townId}, which isn't in this world`);
+    if (c.treasury < 0) problem(`the ${townId} council has ${c.treasury} coins`);
+    for (const w of c.staff) {
+      if (!isPerson(w.personId)) problem(`the ${townId} council employs ${w.personId}, who doesn't exist`);
+      else if (world.people[w.personId].role !== 'worker') problem(`${w.personId} works for the ${townId} council but is a ${world.people[w.personId].role}`);
+      if (employedAt.has(w.personId)) problem(`${w.personId} works for the ${townId} council and ${employedAt.get(w.personId)}`);
+      employedAt.set(w.personId, `the ${townId} council`);
+    }
+  }
+  // Property: bought buildings, owned by people who exist, never owing less than nothing.
+  for (const [buildingId, owned] of Object.entries(world.property)) {
+    if (!isBuilding(buildingId)) problem(`${buildingId} is owned by ${owned.ownerId}, but isn't on the map`);
+    if (!isPerson(owned.ownerId)) problem(`${buildingId} is owned by ${owned.ownerId}, who doesn't exist`);
+    if (owned.owed < 0) problem(`${owned.ownerId} owes ${owned.owed} coins on ${buildingId}`);
   }
   for (const [id, p] of Object.entries(world.people)) {
     if (p.role === 'worker' && !employedAt.has(id)) problem(`${id} is a worker with no job`);

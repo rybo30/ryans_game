@@ -58,6 +58,7 @@ export function occupationFor(id: string, world: WorldState): string {
     {
       const workplace = Object.values(world.markets).find((m) => m.workers.some((w) => w.personId === id));
       if (workplace?.workers.find((w) => w.personId === id)?.duty === 'driver') return 'Truck driver';
+      if (!workplace && Object.values(world.councils).some((c) => c.staff.some((w) => w.personId === id))) return 'Council worker';
       return { farm: 'Farm hand', distributor: 'Truck driver', depot: 'Depot hand', shop: 'Shop worker' }[workplace?.kind ?? 'shop'];
     }
     case 'gang-member': {

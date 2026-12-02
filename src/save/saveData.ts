@@ -4,6 +4,8 @@ import type { NpcState } from '../npc/npc';
 import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
 import { DIRECTIONS, type Direction } from '../world/direction';
 import { createFoodMarket, createMartasMarket, type BusinessKind, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
+import type { CouncilState } from '../simulation/councilSimulation';
+import type { PropertyState } from '../simulation/propertySimulation';
 import type { BuildingKind } from '../world/buildings';
 import { populateTowns } from '../simulation/population';
 import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
@@ -54,7 +56,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 21;
+export const SAVE_VERSION = 22;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -368,6 +370,14 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
   // v21 gave farms truck drivers (a worker's `duty`). Everyone working at a
   // farm so far works the fields, so nothing needs changing.
   20: (old) => ({ ...old, version: 21 }),
+  // v22 brought property and councils: every building belongs to its
+  // town's council, which starts with an empty treasury and no staff.
+  21: (old) => {
+    const world = asObject(old.world, 'world');
+    const towns = asStringList(world.towns, 'world.towns');
+    const councils = { ...Object.fromEntries(towns.map((t) => [t, { treasury: 0, staff: [], income: [] }])), ...((world.councils as Record<string, unknown>) ?? {}) };
+    return { ...old, version: 22, world: { ...world, councils, property: world.property ?? {} } };
+  },
 };
 
 /**
@@ -630,6 +640,30 @@ function asWorldState(value: unknown): WorldState {
     };
   }
 
+  const councils: Record<string, CouncilState> = {};
+  for (const [townId, raw] of Object.entries(asObject(world.councils, 'world.councils'))) {
+    const what = `world.councils.${townId}`;
+    asTown(townId, what);
+    const council = asObject(raw, what);
+    councils[townId] = {
+      treasury: asFiniteNumber(council.treasury, `${what}.treasury`),
+      staff: asArray(council.staff, `${what}.staff`).map((w, i) => asWorker(w, `${what}.staff[${i}]`)),
+      income: asArray(council.income, `${what}.income`).map((n, i) => asWholeNumber(n, `${what}.income[${i}]`, 0)),
+    };
+  }
+  const property: Record<string, PropertyState> = {};
+  for (const [buildingId, raw] of Object.entries(asObject(world.property, 'world.property'))) {
+    const what = `world.property.${buildingId}`;
+    asBuildingId(buildingId, what);
+    const owned = asObject(raw, what);
+    property[buildingId] = {
+      ownerId: asString(owned.ownerId, `${what}.ownerId`),
+      owed: asWholeNumber(owned.owed, `${what}.owed`, 0),
+      payment: asWholeNumber(owned.payment, `${what}.payment`, 1),
+      missed: asWholeNumber(owned.missed, `${what}.missed`, 0),
+    };
+  }
+
   return {
     day: asWholeNumber(world.day, 'world.day', 1),
     towns: [...towns].sort(),
@@ -638,6 +672,8 @@ function asWorldState(value: unknown): WorldState {
     people,
     spending,
     departed,
+    councils,
+    property,
     markets,
     gangs,
     officers,
@@ -678,6 +714,19 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     if (e.type === 'moved-away') return { type: 'moved-away', ...common };
     const reason = asOneOf(e.reason, ['work', 'fresh-start'], `${what}.reason`) as 'work' | 'fresh-start';
     return { type: 'arrived', ...common, reason };
+  }
+  if (e.type === 'home-bought' || e.type === 'home-lost' || e.type === 'council-job') {
+    if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
+    const common = {
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      townId: asTown(e.townId, `${what}.townId`),
+    };
+    if (e.type === 'home-bought') return { type: 'home-bought', ...common, buildingId: asBuildingId(e.buildingId, `${what}.buildingId`), price: asWholeNumber(e.price, `${what}.price`, 0) };
+    if (e.type === 'home-lost') return { type: 'home-lost', ...common, buildingId: asBuildingId(e.buildingId, `${what}.buildingId`), owed: asWholeNumber(e.owed, `${what}.owed`, 0) };
+    const change = asOneOf(e.change, ['hired', 'fired'], `${what}.change`) as 'hired' | 'fired';
+    return { type: 'council-job', ...common, change, wage: asWholeNumber(e.wage, `${what}.wage`, 0) };
   }
   if (e.type === 'released') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);

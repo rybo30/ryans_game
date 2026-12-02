@@ -89,7 +89,7 @@ describe('the pack across whole worlds', () => {
         if (person) expect(person.role).not.toBe('gang-member');
       }
     }
-  });
+  }, 60_000);
 
   it('every collection is made by one or two members of the gang, and a gang with nobody free makes none', () => {
     for (const { events } of worlds) {

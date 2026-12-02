@@ -65,6 +65,8 @@ import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice,
 import { arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
 import { homeWithRoom, MIGRATION_RULES, rememberDeparture, type DepartedPerson } from './migrationSimulation';
 import { inventPerson } from './population';
+import { createCouncil, runCouncil, type CouncilState } from './councilSimulation';
+import { buyChance, canBuyHome, HOME_RULES, homeToBuy, homeValue, housingFor, payMortgage, type PropertyState } from './propertySimulation';
 import { TIN_STREET_STORY } from './storySeeds';
 import { generateWorld, type StorySeed } from './worldGenerator';
 import { pickByScore, pickWeighted, SeededRandom } from './random';
@@ -75,8 +77,6 @@ import {
   mustLetSomeoneGo,
   offeredWage,
   foodCost,
-  livingCost,
-  payLivingCosts,
   rememberProfit,
   reviewStaffForNewOwner,
   wageBill,
@@ -140,6 +140,10 @@ export interface WorldState {
   officers: Record<string, OfficerState>;
   /** Politicians' dealings, by person id. */
   politicians: Record<string, PoliticianState>;
+  /** Each town's council: its treasury and public workers, by town id (see councilSimulation.ts). */
+  councils: Record<string, CouncilState>;
+  /** Buildings someone has bought, by building id; everything else belongs to its town's council (see propertySimulation.ts). */
+  property: Record<string, PropertyState>;
   /**
    * Each town's money waiting to be spent at its shops, by town id: what
    * its people paid for food, which becomes the next day's customers.
@@ -393,6 +397,42 @@ export interface ArrivedEvent {
   reason: 'work' | 'fresh-start';
 }
 
+/** Someone bought a home from the council, on a mortgage. */
+export interface HomeBoughtEvent {
+  type: 'home-bought';
+  day: number;
+  marketId: null;
+  /** The buyer. */
+  ownerId: string;
+  townId: string;
+  buildingId: string;
+  price: number;
+}
+
+/** A home owner fell too far behind on their payments, and the council took the home back. */
+export interface HomeLostEvent {
+  type: 'home-lost';
+  day: number;
+  marketId: null;
+  ownerId: string;
+  townId: string;
+  buildingId: string;
+  /** What they still owed. */
+  owed: number;
+}
+
+/** A town council took someone on, or let them go. */
+export interface CouncilJobEvent {
+  type: 'council-job';
+  day: number;
+  marketId: null;
+  /** The council worker. */
+  ownerId: string;
+  townId: string;
+  change: 'hired' | 'fired';
+  wage: number;
+}
+
 /** A gang killed one of its own for not providing. */
 export interface KilledEvent {
   type: 'killed';
@@ -417,6 +457,9 @@ export interface GangDisbandedEvent {
 }
 
 export type WorldEvent =
+  | HomeBoughtEvent
+  | HomeLostEvent
+  | CouncilJobEvent
   | KilledEvent
   | GangDisbandedEvent
   | MovedAwayEvent
@@ -457,6 +500,8 @@ export function createWorldState(seed: number, options: { story?: StorySeed | nu
     gangs: generated.gangs,
     officers: generated.officers,
     politicians: generated.politicians,
+    councils: Object.fromEntries(towns.map((t) => [t, createCouncil()])),
+    property: {},
     events: [],
   };
 }
@@ -847,15 +892,99 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     Object.values(gangs).flatMap((g) => g.memberIds.filter((m) => g.homeId !== null && people[m].homeId === g.homeId)),
   );
   // The cells feed their guests. Bad names fade for anyone out of the gangs.
-  // What people spend on food goes into their town's spending, for its shops tomorrow.
+  // What people spend on food goes into their town's spending, for its
+  // shops tomorrow. The roof is rent to whoever owns the home (a person or
+  // the council), or a payment on a home of their own.
+  const councils: Record<string, CouncilState> = { ...world.councils };
+  const property: Record<string, PropertyState> = { ...world.property };
+  const council = (townId: string) => (councils[townId] ??= createCouncil());
+  /** What each council takes in today. */
+  const councilIncome: Record<string, number> = {};
+  const payCouncil = (townId: string, coins: number) => {
+    councils[townId] = { ...council(townId), treasury: council(townId).treasury + coins };
+    councilIncome[townId] = (councilIncome[townId] ?? 0) + coins;
+  };
   for (const id of Object.keys(people).sort()) {
     if (!freeBeds.has(id) && !isJailed(people[id])) {
-      const paid = payLivingCosts(people[id]);
-      addFlow(money.out, 'roofs', livingCost(people[id]) - paid.short - paid.food);
-      people[id] = paid.person;
-      spending[people[id].townId] = (spending[people[id].townId] ?? 0) + paid.food;
+      const person = people[id];
+      const food = Math.min(foodCost(person), Math.max(0, person.bank));
+      let bank = person.bank - food;
+      spending[person.townId] = (spending[person.townId] ?? 0) + food;
+      const housing = housingFor(id, person, property);
+      if (housing.kind === 'rent') {
+        const paid = Math.min(housing.amount, Math.max(0, bank));
+        bank -= paid;
+        const landlord = housing.landlordId !== null ? people[housing.landlordId] : undefined;
+        if (housing.landlordId !== null && landlord) people[housing.landlordId] = { ...landlord, bank: landlord.bank + paid };
+        else payCouncil(housing.townId, paid);
+      }
+      people[id] = { ...people[id], bank };
     }
     people[id] = fadeNotoriety(people[id]);
+  }
+
+  // Owners pay the council what's due on what they're buying, wherever
+  // they live. Too far behind, the council takes it back and keeps what was
+  // paid; anyone living there stays on, renting.
+  for (const buildingId of Object.keys(property).sort()) {
+    const owned = property[buildingId];
+    const owner = people[owned.ownerId];
+    if (!owner) continue;
+    const townId = townOfBuilding(buildingId);
+    const paid = payMortgage(owned, owner.bank);
+    people[owned.ownerId] = { ...owner, bank: paid.bank };
+    payCouncil(townId, paid.paid);
+    if (paid.property) property[buildingId] = paid.property;
+    else {
+      delete property[buildingId];
+      events.push({ type: 'home-lost', day: world.day, marketId: null, ownerId: owned.ownerId, townId, buildingId, owed: owned.owed });
+    }
+  }
+
+  // A home whose owner has left or died goes back to the council.
+  for (const [buildingId, owned] of Object.entries(property)) if (!people[owned.ownerId]) delete property[buildingId];
+
+  // Some who could buy a home do: the one they live in, or an empty one in their town.
+  const owners = new Set(Object.values(property).map((p) => p.ownerId));
+  const occupied = new Set(Object.values(people).flatMap((p) => (p.homeId ? [p.homeId] : [])));
+  for (const id of Object.keys(people).sort()) {
+    const person = people[id];
+    if (!canBuyHome(person, owners.has(id)) || roll() >= buyChance(person)) continue;
+    const home = homeToBuy(person, property, occupied, buildingsIn(person.townId));
+    if (!home) continue;
+    const price = homeValue(person.townId, markets, gangs);
+    property[home] = { ownerId: id, owed: price, payment: HOME_RULES.mortgagePayment, missed: 0 };
+    owners.add(id);
+    occupied.add(home);
+    if (person.homeId !== home) people[id] = { ...person, homeId: home, homeless: false };
+    events.push({ type: 'home-bought', day: world.day, marketId: null, ownerId: id, townId: person.townId, buildingId: home, price });
+  }
+
+  // The councils pay their workers and take on more while they can afford
+  // to. (Anyone who has since left, opened a business, joined a gang or
+  // gone to the cells is no longer on the staff.)
+  const businessStaff = new Set(Object.values(markets).flatMap((m) => m.workers.map((w) => w.personId)));
+  const stillFree = (id: string) => people[id]?.role === 'worker' && !businessStaff.has(id);
+  const jobless = new Map<string, string[]>();
+  for (const id of Object.keys(people).sort()) {
+    if (people[id].role !== 'unemployed' || !isHireable(people[id])) continue;
+    jobless.set(people[id].townId, [...(jobless.get(people[id].townId) ?? []), id]);
+  }
+  for (const townId of world.towns) {
+    const ran = runCouncil(council(townId), councilIncome[townId] ?? 0, stillFree, jobless.get(townId) ?? [], world.day, roll);
+    councils[townId] = ran.council;
+    for (const worker of ran.letGo) {
+      people[worker.personId] = { ...people[worker.personId], role: 'unemployed' };
+      events.push({ type: 'council-job', day: world.day, marketId: null, ownerId: worker.personId, townId, change: 'fired', wage: worker.wage });
+    }
+    for (const worker of ran.council.staff) {
+      if (worker === ran.hired) continue;
+      people[worker.personId] = { ...people[worker.personId], bank: people[worker.personId].bank + worker.wage };
+    }
+    if (ran.hired) {
+      people[ran.hired.personId] = { ...people[ran.hired.personId], role: 'worker' };
+      events.push({ type: 'council-job', day: world.day, marketId: null, ownerId: ran.hired.personId, townId, change: 'hired', wage: ran.hired.wage });
+    }
   }
 
   return {
@@ -868,6 +997,8 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       gangs,
       officers,
       politicians,
+      councils,
+      property,
       spending,
       departed,
       events: [...world.events, ...events].slice(-MAX_EVENTS),
@@ -1012,6 +1143,8 @@ export function withEveryTown(world: WorldState): WorldState {
     gangs: { ...world.gangs, ...added.gangs },
     officers: { ...world.officers, ...added.officers },
     politicians: { ...world.politicians, ...added.politicians },
+    councils: { ...(world.councils ?? {}), ...Object.fromEntries(missing.map((t) => [t, createCouncil()])) },
+    property: world.property ?? {},
     spending: { ...world.spending, ...startingSpending(added.people) },
   };
 }
@@ -1046,8 +1179,20 @@ export function withoutTowns(world: WorldState, gone: readonly string[]): WorldS
       rackets: Object.fromEntries(Object.entries(gang.rackets).filter(([m]) => markets[m])),
     };
   }
+  // Councils and property in towns that are gone go too, as do homes whose owners are gone.
+  const councils = Object.fromEntries(
+    Object.entries(world.councils ?? {})
+      .filter(([t]) => !goneTowns.has(t))
+      .map(([t, c]) => [t, { ...c, staff: c.staff.filter((w) => people[w.personId]) }]),
+  );
+  const property = Object.fromEntries(
+    Object.entries(world.property ?? {}).filter(([b, p]) => !goneTowns.has(townOfId(b)) && people[p.ownerId]),
+  );
   // Workers at shops that are gone are out of work.
-  const working = new Set(Object.values(markets).flatMap((m) => m.workers.map((w) => w.personId)));
+  const working = new Set([
+    ...Object.values(markets).flatMap((m) => m.workers.map((w) => w.personId)),
+    ...Object.values(councils).flatMap((c) => c.staff.map((w) => w.personId)),
+  ]);
   for (const [id, p] of Object.entries(people)) if (p.role === 'worker' && !working.has(id)) people[id] = { ...p, role: 'unemployed' };
   const officers = Object.fromEntries(
     Object.entries(world.officers)
@@ -1072,6 +1217,8 @@ export function withoutTowns(world: WorldState, gone: readonly string[]): WorldS
     ...world,
     towns: world.towns.filter((t) => !goneTowns.has(t)),
     people,
+    councils,
+    property,
     markets,
     gangs,
     officers,
@@ -1735,6 +1882,14 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return `${capitalise(event.gangName)} fell apart: with nothing left to squeeze, its members went their own ways.`;
     case 'moved-away':
       return `With no work and no money left, ${nameOf(event.ownerId)} left ${TOWNS[event.townId]?.name ?? 'town'} for good.`;
+    case 'home-bought':
+      return `${nameOf(event.ownerId)} bought a home in ${TOWNS[event.townId]?.name ?? 'town'} from the council for ${coins(event.price)}, to be paid off at ${coins(HOME_RULES.mortgagePayment)} a day.`;
+    case 'home-lost':
+      return `${nameOf(event.ownerId)} fell ${HOME_RULES.missedPaymentsToLose} payments behind, and the council took their home back with ${coins(event.owed)} still owing.`;
+    case 'council-job':
+      return event.change === 'hired'
+        ? `The ${TOWNS[event.townId]?.name ?? 'town'} council took on ${nameOf(event.ownerId)} for ${coins(event.wage)} a day.`
+        : `Short of money, the ${TOWNS[event.townId]?.name ?? 'town'} council let ${nameOf(event.ownerId)} go.`;
     case 'arrived':
       return event.reason === 'work'
         ? `${nameOf(event.ownerId)} came to ${TOWNS[event.townId]?.name ?? 'town'}, hearing there was work.`
