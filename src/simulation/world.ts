@@ -54,11 +54,14 @@ import {
   formGang,
   isStruggling,
   joinGang,
+  newGangShare,
+  shareForRecruit,
   leansToCrime,
   newGangName,
   racketsFor,
   richestUnclaimedShop,
   scoreCareerChoice,
+  scoreTemptation,
   shareTakings,
   willTakeOn,
 } from './careerSimulation';
@@ -310,7 +313,7 @@ export interface BuyoutOfferEvent {
 }
 
 /** What happened to someone's job. */
-export type JobChange = 'hired' | 'fired' | 'fired-by-new-owner' | 'pay-cut';
+export type JobChange = 'hired' | 'fired' | 'fired-by-new-owner' | 'pay-cut' | 'quit';
 
 /** An owner took someone on, let them go, or cut their pay. */
 export interface JobEvent {
@@ -1277,6 +1280,14 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
 
   const careers = runCareers(people, gangs, markets, world.day, roll);
   ({ people, gangs } = careers);
+  // Workers who went to a gang walk out of their jobs.
+  for (const id of careers.quit) {
+    const market = Object.values(markets).find((m) => m.workers.some((w) => w.personId === id));
+    if (!market) continue;
+    const { market: smaller, worker } = letGo(market, (w) => w.personId === id);
+    markets[market.id] = smaller;
+    events.push({ type: 'job', day: world.day, marketId: market.id, ownerId: market.ownerId, workerId: id, change: 'quit', wage: worker.wage, ...(worker.duty ? { duty: worker.duty } : {}) });
+  }
   events.push(...careers.events);
 
   // People move with the work, but never out of the world: the broke
@@ -2076,7 +2087,7 @@ function runCareers(
   markets: Record<string, FoodMarketState>,
   day: number,
   roll: () => number,
-): { people: Record<string, PersonState>; gangs: Record<string, GangState>; events: WorldEvent[]; leaving: string[] } {
+): { people: Record<string, PersonState>; gangs: Record<string, GangState>; events: WorldEvent[]; leaving: string[]; quit: string[] } {
   const people = { ...startPeople };
   const gangs = { ...startGangs };
   const events: WorldEvent[] = [];
@@ -2111,10 +2122,30 @@ function runCareers(
       .filter((g) => among(g) && willTakeOn(g, unclaimed()))
       .sort((a, b) => shareOf(b) - shareOf(a) || a.id.localeCompare(b.id))[0];
   const join = (id: string, gang: GangState) => {
+    wasWorking(id);
     const joined = joinGang(gang, people[id], id, day);
     gangs[gang.id] = joined.gang;
     people[id] = joined.person;
     events.push({ type: 'joined-gang', day, marketId: null, ownerId: id, gangId: gang.id, gangName: gang.name });
+  };
+
+  // Now and then, people in work weigh their wage against the gang life:
+  // what a gang in their town would share with them (or, if none would
+  // take them on, what gang members get on average), against what's left of the wage
+  // after living costs. Those tempted walk out only once a gang has them.
+  const wageOf = new Map<string, number>();
+  for (const market of Object.values(markets)) for (const w of market.workers) wageOf.set(w.personId, w.wage);
+  for (const id of Object.keys(people).sort()) {
+    const wage = wageOf.get(id);
+    if (people[id].role !== 'worker' || wage === undefined || isJailed(people[id])) continue;
+    if (roll() * 100 >= CAREER_RULES.temptedChancePercent) continue;
+    const local = gangFor((g) => gangTown(g) === townOf(people[id]));
+    const share = local ? shareForRecruit(local) : newGangShare(Object.values(gangs));
+    if (pickByScore(scoreTemptation(people[id], wage, share), roll) === 'turn-to-crime') turning.push(id);
+  }
+  const quit: string[] = [];
+  const wasWorking = (id: string) => {
+    if (people[id].role === 'worker') quit.push(id);
   };
 
   // Loyalty is local: people join a gang from their own town if one will
@@ -2142,7 +2173,10 @@ function runCareers(
       const name = newGangName(Object.values(gangs).map((g) => g.name), roll);
       const gang = formGang(name, founders.map((id) => ({ id, person: people[id] })), day);
       if (!gangs[gang.id]) {
-        for (const id of gang.memberIds) people[id] = joinGang({ ...gang, memberIds: [] }, people[id], id, day).person;
+        for (const id of gang.memberIds) {
+          wasWorking(id);
+          people[id] = joinGang({ ...gang, memberIds: [] }, people[id], id, day).person;
+        }
         gangs[gang.id] = gang;
         events.push({
           type: 'gang-formed',
@@ -2178,7 +2212,7 @@ function runCareers(
       });
     }
   }
-  return { people, gangs, events, leaving };
+  return { people, gangs, events, leaving, quit };
 }
 
 /**
@@ -2684,6 +2718,8 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
       return `${boss} took over the ${place} and let ${worker} go.`;
     case 'pay-cut':
       return `${boss} took over the ${place} and cut ${worker}'s pay to ${coins(event.wage)} a day.`;
+    case 'quit':
+      return `${worker} walked out of ${boss}'s ${place}: ${coins(event.wage)} a day was never going to be enough. The gang pays better.`;
   }
 }
 

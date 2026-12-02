@@ -622,6 +622,7 @@ function asWorldState(value: unknown): WorldState {
         ]),
       ),
       rackets,
+      ...(gang.recentShare === undefined ? {} : { recentShare: asFiniteNumber(gang.recentShare, `world.gangs.${id}.recentShare`) }),
     };
   }
 
@@ -767,7 +768,7 @@ const GANG_RESPONSES: readonly string[] = ['raise', 'keep', 'lower', 'punish'];
 const PUNISHMENTS: readonly string[] = ['stole-half', 'stole-all', 'wrecked'];
 const TURNED_AWAY_REACTIONS: readonly string[] = ['backed-off', 'bribe-refused', 'bribe-accepted'];
 const BAD_NEWS: readonly string[] = ['wrecked', 'robbed', 'betrayed', 'in-debt'];
-const JOB_CHANGES: readonly string[] = ['hired', 'fired', 'fired-by-new-owner', 'pay-cut'];
+const JOB_CHANGES: readonly string[] = ['hired', 'fired', 'fired-by-new-owner', 'pay-cut', 'quit'];
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);

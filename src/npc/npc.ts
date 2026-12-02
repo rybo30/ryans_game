@@ -85,6 +85,7 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
       return event.accepted ? 'sold-shop' : 'buyout-refused';
     case 'job':
       if (event.change === 'hired') return 'hired-worker';
+      if (event.change === 'quit') return null;
       return event.change === 'pay-cut' ? 'cut-pay' : 'let-worker-go';
     case 'shop-claimed':
       return 'new-gang';

@@ -29,6 +29,10 @@ export const CAREER_RULES = {
   foundersNeeded: 3,
   /** Coins a gang keeps back (for bribes and lean days) before sharing out the rest. */
   reserve: 100,
+  /** The chance, in percent, that someone in work weighs their wage against the gang life on a given day. */
+  temptedChancePercent: 10,
+  /** A gang's `recentShare` follows each day's share-out by this many percent of the difference. */
+  recentSharePercent: 10,
 } as const;
 
 // --- the decision ---
@@ -55,6 +59,41 @@ export function scoreCareerChoice(person: PersonState): Record<CareerChoice, num
     'look-for-work': (1 + 3 * (1 - ruthlessness)) * workChance,
     'turn-to-crime': 0.5 + 3 * ruthlessness + (person.homeless ? 1.5 : 0),
     'move-town': 0.3 + 1.5 * person.traits.nerve,
+  };
+}
+
+// --- the gang life against a low wage (the user's design, 2026-12-02) ---
+
+/**
+ * What someone could expect a day from starting a gang: what gang members
+ * have been getting on average lately (nothing, if there are no gangs to
+ * judge by).
+ */
+export function newGangShare(gangs: readonly GangState[]): number {
+  const members = gangs.reduce((sum, g) => sum + g.memberIds.length, 0);
+  const earned = gangs.reduce((sum, g) => sum + (g.recentShare ?? dailyTakings(g) / Math.max(1, g.memberIds.length)) * g.memberIds.length, 0);
+  return members === 0 ? 0 : earned / members;
+}
+
+export type TemptedChoice = 'keep-the-job' | 'turn-to-crime';
+
+/**
+ * Someone in work weighing their wage against the gang life. The pack
+ * feeds and houses its members, but the life is dangerous (a member who
+ * doesn't provide is killed, and the police and a bad name close the way
+ * back), so the free bed and meals only make up for the danger: the
+ * gang's share has to beat the whole wage before anyone gives up a job
+ * for it. Where it does, the ruthless and the bold are tempted, the more
+ * so the bigger the gap (up to a minimum wage's worth); the honest and
+ * timid mostly keep their job anyway.
+ */
+export function scoreTemptation(person: PersonState, wage: number, gangShare: number): Record<TemptedChoice, number> {
+  const { ruthlessness, nerve } = person.traits;
+  const gap = gangShare - wage;
+  const pull = gap <= 0 ? 0 : Math.min(1, gap / WORK_RULES.minimumWage);
+  return {
+    'keep-the-job': 1 + 3 * (1 - ruthlessness),
+    'turn-to-crime': (0.5 + 2.5 * ruthlessness + nerve) * pull,
   };
 }
 
@@ -182,5 +221,18 @@ export function shareTakings(gang: GangState): { gang: GangState; each: number }
   const members = gang.memberIds.length;
   if (members === 0) return { gang, each: 0 };
   const each = Math.floor(Math.max(0, gang.bank - CAREER_RULES.reserve) / members);
-  return { gang: { ...gang, bank: gang.bank - each * members }, each };
+  return { gang: { ...gang, bank: gang.bank - each * members, recentShare: followShare(gang, each) }, each };
+}
+
+/** A gang's running average share after a day's share-out of `each`; it starts from what its demands would pay each member. */
+function followShare(gang: GangState, each: number): number {
+  const before = gang.recentShare ?? dailyTakings(gang) / Math.max(1, gang.memberIds.length);
+  return before + ((each - before) * CAREER_RULES.recentSharePercent) / 100;
+}
+
+/** What one more member could expect from a gang a day: its recent share, split one more way. */
+export function shareForRecruit(gang: GangState): number {
+  const members = gang.memberIds.length;
+  const recent = gang.recentShare ?? dailyTakings(gang) / Math.max(1, members);
+  return (recent * members) / (members + 1);
 }

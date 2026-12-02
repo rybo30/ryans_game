@@ -4,7 +4,7 @@ import { allowanceIn, luxurySpentIn, hasProperty } from './housingForTests';
 import { createMartasMarket, type FoodMarketState } from './foodMarketSimulation';
 import { createTinStreetCrew, GANG_RULES } from './gangSimulation';
 import { createPerson, HOMES, type PersonState } from './people';
-import { endDay, type GangFormedEvent, type WorldEvent, type WorldState } from './world';
+import { createWorldState, endDay, type GangFormedEvent, type WorldEvent, type WorldState } from './world';
 import {
   CAREER_RULES,
   claimShop,
@@ -16,7 +16,10 @@ import {
   newGangName,
   racketsFor,
   richestUnclaimedShop,
+  newGangShare,
   scoreCareerChoice,
+  scoreTemptation,
+  shareForRecruit,
   shareTakings,
   willTakeOn,
 } from './careerSimulation';
@@ -45,6 +48,40 @@ describe('the career decision', () => {
     expect(homeless['turn-to-crime']).toBeGreaterThan(housed['turn-to-crime']);
     expect(leansToCrime(broke(0.4))).toBe(false);
     expect(leansToCrime(broke(0.4, true))).toBe(true);
+  });
+});
+
+describe('the gang life against a low wage', () => {
+  const worker = (ruthlessness: number, nerve = 0.5): PersonState => ({
+    ...createPerson('Vic Ashby', 'worker', 50, HOMES.southHouse, { ambition: 0.5, ruthlessness, nerve }),
+  });
+
+  it('nobody gives up a job for a gang that pays no more than the wage: the free bed and meals only make up for the danger', () => {
+    expect(scoreTemptation(worker(1, 1), 10, 10)['turn-to-crime']).toBe(0);
+    expect(scoreTemptation(worker(1, 1), 10, 5)['turn-to-crime']).toBe(0);
+  });
+
+  it('where the gang pays more, the ruthless and the bold are tempted, the more so the bigger the gap', () => {
+    const wage = WORK_RULES.minimumWage;
+    const crime = (p: PersonState, share: number) => scoreTemptation(p, wage, share)['turn-to-crime'];
+    expect(crime(worker(0.9), wage + 4)).toBeGreaterThan(crime(worker(0.1), wage + 4));
+    expect(crime(worker(0.5, 0.9), wage + 4)).toBeGreaterThan(crime(worker(0.5, 0.1), wage + 4));
+    expect(crime(worker(0.5), wage + 6)).toBeGreaterThan(crime(worker(0.5), wage + 2));
+    // The pull stops growing once the gap is a minimum wage's worth.
+    expect(crime(worker(0.5), wage * 2)).toBe(crime(worker(0.5), wage * 5));
+    expect(scoreTemptation(worker(0.9), wage, wage * 2)['keep-the-job']).toBeLessThan(scoreTemptation(worker(0.1), wage, wage * 2)['keep-the-job']);
+  });
+
+  it('a gang remembers what its members have really been getting, and a recruit expects that split one more way', () => {
+    const crew = { ...createTinStreetCrew('marta-shop'), recentShare: 10 };
+    const members = crew.memberIds.length;
+    const shared = shareTakings({ ...crew, bank: CAREER_RULES.reserve + 20 * members });
+    expect(shared.each).toBe(20);
+    expect(shared.gang.recentShare).toBeCloseTo(10 + ((20 - 10) * CAREER_RULES.recentSharePercent) / 100);
+    expect(shareTakings({ ...crew, bank: 0 }).gang.recentShare).toBeLessThan(10);
+    expect(shareForRecruit(crew)).toBeCloseTo((10 * members) / (members + 1));
+    expect(newGangShare([])).toBe(0);
+    expect(newGangShare([crew, { ...crew, id: 'b', recentShare: 4 }])).toBeCloseTo(7);
   });
 });
 
@@ -117,6 +154,39 @@ describe('new gangs', () => {
   });
 });
 
+describe('the gang life in a whole county', () => {
+  // The tutorial's two towns rarely pay a gang more than a wage, so this one runs a whole county.
+  let world = createWorldState(1);
+  const states = [world];
+  const events: WorldEvent[] = [];
+  for (let day = 0; day < 240; day++) {
+    const ended = endDay(world);
+    world = ended.world;
+    states.push(world);
+    events.push(...ended.events);
+  }
+
+  it('workers tempted by the gang life walk out of their jobs when a gang takes them on', () => {
+    let quits = 0;
+    {
+      for (const quit of events.filter((e) => e.type === 'job' && e.change === 'quit')) {
+        if (quit.type !== 'job') continue;
+        quits++;
+        const before = states[quit.day - 1];
+        const after = states[quit.day];
+        // In that job since yesterday, or taken on earlier the same day.
+        const hiredToday = events.some((e) => e.type === 'job' && e.day === quit.day && e.change === 'hired' && e.workerId === quit.workerId && e.marketId === quit.marketId);
+        if (!hiredToday) expect(before.markets[quit.marketId].workers.map((w) => w.personId)).toContain(quit.workerId);
+        expect(events.some((e) => e.day === quit.day && ((e.type === 'joined-gang' && e.ownerId === quit.workerId) || (e.type === 'gang-formed' && e.memberIds.includes(quit.workerId))))).toBe(true);
+        if (after.people[quit.workerId]) {
+          for (const market of Object.values(after.markets)) expect(market.workers.map((w) => w.personId)).not.toContain(quit.workerId);
+        }
+      }
+    }
+    expect(quits).toBeGreaterThan(0);
+  }, 60_000);
+});
+
 describe('careers across whole worlds', () => {
   function run(seed: number, days: number): { states: WorldState[]; events: WorldEvent[] } {
     let world = tutorialWorld(seed);
@@ -186,11 +256,13 @@ describe('careers across whole worlds', () => {
         const fined = new Set(
           events.filter((e) => e.type === 'investigation' && e.day === day).map((e) => (e.type === 'investigation' ? e.arrestedId : null)),
         );
-        // (Leaving out anyone fined, killed or gone today, and anyone with a home of their own, paying for it or renting it out.)
+        const opened = new Set(events.filter((e) => e.type === 'shop-opened' && e.day === day).map((e) => e.ownerId));
+        // (Leaving out anyone fined, killed or gone today, anyone who opened a business today, and anyone with a home of their own, paying for it or renting it out.)
         const atHome = crew.memberIds.filter(
           (id) =>
             before.people[id].homeId === crew.homeId &&
             !fined.has(id) &&
+            !opened.has(id) &&
             states[day].people[id] !== undefined &&
             !hasProperty(before, id) &&
             allowanceIn(events.filter((e) => e.day === day), id) === 0 &&

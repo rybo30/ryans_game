@@ -540,7 +540,8 @@ describe('the politician', () => {
 
   it('when Marta sells, the money changes hands and she loses her home', () => {
     let moneyChecked = 0;
-    for (const seed of SELLING_SEEDS) {
+    // (More worlds than the others, since Voss's money can only be followed in those where all he owns is shops.)
+    for (const seed of sellingSeeds(8)) {
       const days = history(seed, 200);
       const saleDay = days.findIndex(({ events }) => events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'));
       expect(saleDay).toBeGreaterThanOrEqual(0);
@@ -643,6 +644,8 @@ describe('jobs and living costs', () => {
       expect(hired.wage).toBeGreaterThanOrEqual(WORK_RULES.minimumWage);
       expect(days[i].before.people[hired.workerId].role).toBe('unemployed');
       const after = days[i + 1].before;
+      // (Unless, with the savings, they opened a business of their own the same day.)
+      if (days[i].events.some((e) => e.type === 'shop-opened' && e.ownerId === hired.workerId)) continue;
       expect(after.people[hired.workerId].role).toBe('worker');
       expect(after.markets['marta-shop'].workers.map((w) => w.personId)).toContain(hired.workerId);
     }

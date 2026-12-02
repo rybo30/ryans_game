@@ -49,6 +49,12 @@ export interface GangState {
   lastProvided: Record<string, number>;
   /** The gang's protection racket on each market it targets, by market id. */
   rackets: Record<string, RacketState>;
+  /**
+   * About what each member has been getting a day lately (a running
+   * average of the daily share-outs): what outsiders weigh against their
+   * wage. Missing until the gang first shares out.
+   */
+  recentShare?: number;
 }
 
 export interface RacketState {
