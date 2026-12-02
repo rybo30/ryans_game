@@ -8,6 +8,8 @@
 import { checkMoney, checkWorld, totalMoney } from './healthChecks';
 import { allowanceLine, getsAllowance } from './councilSimulation';
 import { endDay, type WorldState } from './world';
+import { rentLevels } from './propertySimulation';
+import { buildingById } from '../world/worldMap';
 
 /** What a world looks like on one day. */
 export interface WorldSnapshot {
@@ -43,6 +45,13 @@ export interface WorldSnapshot {
   loansOwed: number;
   /** Buildings banks have taken back and not yet sold. */
   repossessed: number;
+  /** Buildings sold by one person to another since the last snapshot. */
+  resales: number;
+  /** Homes owned by someone who doesn't live there (let out), and the most homes any one person owns. */
+  homesLet: number;
+  biggestLandlord: number;
+  /** The average town's rent level, in percent of the usual. */
+  rentPercent: number;
   gangs: number;
   /** All the money in the world. */
   money: number;
@@ -111,6 +120,21 @@ export function snapshot(world: WorldState): WorldSnapshot {
     vaults: Object.values(world.banks).reduce((sum, b) => sum + b.vault, 0),
     loansOwed: Object.values(world.property).reduce((sum, p) => sum + (p.lenderId ? p.owed : 0), 0),
     repossessed: Object.values(world.property).filter((p) => world.banks[p.ownerId]).length,
+    resales: 0,
+    ...(() => {
+      const homesOf = new Map<string, number>();
+      let homesLet = 0;
+      for (const [b, p] of Object.entries(world.property)) {
+        if (!world.people[p.ownerId] || buildingById(b).kind !== 'home') continue;
+        homesOf.set(p.ownerId, (homesOf.get(p.ownerId) ?? 0) + 1);
+        if (world.people[p.ownerId].homeId !== b) homesLet++;
+      }
+      return { homesLet, biggestLandlord: Math.max(0, ...homesOf.values()) };
+    })(),
+    rentPercent: (() => {
+      const levels = [...rentLevels(world.towns, world.people, world.markets, world.gangs).values()];
+      return levels.length === 0 ? 100 : levels.reduce((sum, l) => sum + l, 0) / levels.length;
+    })(),
     depotHands: Object.values(world.markets)
       .filter((m) => m.kind === 'depot')
       .reduce((n, m) => n + m.workers.length, 0),
@@ -135,6 +159,7 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
   if (checks) for (const problem of checkWorld(world)) note(world.day, problem);
 
   let simulating = 0;
+  let resales = 0;
   for (let i = 1; i <= days; i++) {
     const started = performance.now();
     const ended = endDay(world);
@@ -144,8 +169,12 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
       if (money) note(world.day, money);
       for (const problem of checkWorld(ended.world)) note(world.day, problem);
     }
+    for (const e of ended.events) if ((e.type === 'home-bought' || e.type === 'property-bought') && e.sellerId && world.people[e.sellerId]) resales++;
     world = ended.world;
-    if (i % snapshotEvery === 0 || i === days) snapshots.push(snapshot(world));
+    if (i % snapshotEvery === 0 || i === days) {
+      snapshots.push({ ...snapshot(world), resales });
+      resales = 0;
+    }
   }
   return { snapshots, problems, msPerDay: days > 0 ? simulating / days : 0, world };
 }

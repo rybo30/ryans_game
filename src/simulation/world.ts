@@ -69,16 +69,22 @@ import { countyOf } from '../world/worldMap';
 import { inventPerson } from './population';
 import { allowanceEach, allowanceLine, COUNCIL_RULES, councilJobs, createCouncil, getsAllowance, runCouncil, type CouncilState } from './councilSimulation';
 import {
+  acceptsOffer,
   buyChance,
   canBuyCommercial,
   canBuyHome,
+  canInvest,
   commercialBuyChance,
   commercialValue,
+  councilPrice,
+  dailyPayment,
   HOME_RULES,
   homeToBuy,
   homeValue,
   housingFor,
+  offerFor,
   payMortgage,
+  rentLevels,
   type PropertyState,
 } from './propertySimulation';
 import { BANK_RULES, canLend, createVault, heldByBank, newLoan, splitPayment, type BankVault } from './bankSimulation';
@@ -449,6 +455,11 @@ export interface HomeBoughtEvent {
   /** The bank that lent the money (missing in news from before the banks), and what's owed it with interest. */
   lenderId?: string;
   owed?: number;
+  /** Who sold it: a person, a bank, or null for the council (missing in news from before the property market); and what it was worth. */
+  sellerId?: string | null;
+  value?: number;
+  /** Bought to let, not to live in. */
+  toLet?: boolean;
 }
 
 /** Someone bought a business building from the council, on a mortgage; the business in it now pays them its rent. */
@@ -467,6 +478,9 @@ export interface PropertyBoughtEvent {
   /** The bank that lent the money (missing in news from before the banks), and what's owed it with interest. */
   lenderId?: string;
   owed?: number;
+  /** Who sold it: a person, a bank, or null for the council (missing in news from before the property market); and what it was worth. */
+  sellerId?: string | null;
+  value?: number;
 }
 
 /** An owner fell too far behind on their payments, and the lender (a bank, or the council) took the home (or business building) back. */
@@ -675,6 +689,8 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   // Buildings people own; everything else is the council's. A business pays
   // its rent to whoever owns its building: a person, or the council.
   const property: Record<string, PropertyState> = { ...world.property };
+  /** Each town's rent level today (percent of the usual), from how things stood this morning. */
+  const rents = rentLevels(world.towns, world.people, world.markets, world.gangs);
   /** Coins from a building's council sale: into the treasury, but not counted as income (so the council doesn't hire on a one-off). */
   const councilSale = (townId: string, coins: number) => {
     councils[townId] = { ...council(townId), treasury: council(townId).treasury + coins };
@@ -1139,7 +1155,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       const food = Math.min(foodCost(person), Math.max(0, person.bank));
       let bank = person.bank - food;
       spending[person.townId] = (spending[person.townId] ?? 0) + food;
-      const housing = housingFor(id, person, property);
+      const housing = housingFor(id, person, property, person.homeId ? rents.get(townOfBuilding(person.homeId)) : 100);
       if (housing.kind === 'rent') {
         const paid = Math.min(housing.amount, Math.max(0, bank));
         bank -= paid;
@@ -1186,78 +1202,106 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     else delete property[buildingId];
   }
 
-  /** Whether a building is for sale: the council still owns it, or a bank took it back. */
-  const isForSale = (buildingId: string) => !property[buildingId] || banks[property[buildingId].ownerId] !== undefined;
+  // The property market (the user's design, 2026-12-02). Every building
+  // with a home or a business in it can be bought: from the council cheap,
+  // from a bank at its value, or from anyone else by offering more than
+  // it's worth. The buyer borrows the whole price from their bank.
+  const businessIn = new Map(Object.values(markets).map((m) => [m.buildingId, m]));
+  const gangHouses = new Set(Object.values(gangs).flatMap((g) => (g.homeId ? [g.homeId] : [])));
+  /** What a building is worth today: a year of its rent (a home's at its town's rent level). */
+  const valueOf = (buildingId: string): number => {
+    const business = businessIn.get(buildingId);
+    if (business) return commercialValue(business.rent);
+    const townId = townOfBuilding(buildingId);
+    return homeValue(townId, rents.get(townId));
+  };
+  /** Buildings already sold today, which nobody sells again until tomorrow. */
+  const soldToday = new Set<string>();
   /**
-   * Someone buys a building with a loan from their town's bank, if it will
-   * lend: the bank pays the seller (the council, or the bank that holds
-   * it), and the buyer owes the bank the price with interest.
+   * Someone tries to buy a building: to live in, to trade from, or to let.
+   * They pay the council's price or the bank's, or offer the owner around
+   * what it's worth (taken only if it's more); their bank lends the whole
+   * price, if it can. An owner who sells pays off what they owe on it
+   * (interest and all) and keeps the rest. Returns whether they bought it.
    */
-  const buyWithLoan = (buyerId: string, buildingId: string, price: number, payment: number): string | null => {
-    const lender = bankFor(people[buyerId].townId);
-    if (!lender || !canLend(banks[lender], price)) return null;
+  const tryToBuy = (buyerId: string, buildingId: string, purpose: 'home' | 'business' | 'let'): boolean => {
+    const owned = property[buildingId];
+    if (owned?.ownerId === buyerId || soldToday.has(buildingId) || gangHouses.has(buildingId)) return false;
+    const value = valueOf(buildingId);
+    const sellerId = owned?.ownerId ?? null;
+    const fromBank = sellerId !== null && banks[sellerId] !== undefined;
+    const fromPerson = sellerId !== null && !fromBank;
+    const price = sellerId === null ? councilPrice(value) : fromBank ? value : offerFor(value, roll());
+    const payment = dailyPayment(value);
+    const buyer = people[buyerId];
+    const canAfford =
+      purpose === 'home'
+        ? canBuyHome(buyer, false, payment)
+        : purpose === 'business'
+          ? canBuyCommercial(buyer, payment)
+          : canInvest(buyer, buyer.bank + inTheBank(buyerId), price, payment);
+    if (!canAfford) return false;
+    if (fromPerson && !acceptsOffer(price, value, owned.owed)) return false;
+    const lender = bankFor(buyer.townId);
+    if (!lender || !canLend(banks[lender], price)) return false;
+
     banks[lender] = { ...banks[lender], vault: banks[lender].vault - price };
-    const seller = property[buildingId]?.ownerId;
-    if (seller && banks[seller]) banks[seller] = { ...banks[seller], vault: banks[seller].vault + price };
-    else councilSale(townOfBuilding(buildingId), price);
+    if (sellerId === null) councilSale(townOfBuilding(buildingId), price);
+    else if (fromBank) banks[sellerId] = { ...banks[sellerId], vault: banks[sellerId].vault + price };
+    else {
+      // The seller pays off their loan in full, and keeps the rest.
+      const loanBank = owned.lenderId && banks[owned.lenderId] ? owned.lenderId : null;
+      if (owned.owed > 0 && loanBank) {
+        const split = splitPayment(owned, owned.owed);
+        banks[loanBank] = { ...banks[loanBank], vault: banks[loanBank].vault + split.principal };
+        bankIncome(loanBank, split.interest);
+      } else if (owned.owed > 0) payCouncil(townOfBuilding(buildingId), owned.owed);
+      people[sellerId] = { ...people[sellerId], bank: people[sellerId].bank + price - owned.owed };
+    }
     property[buildingId] = newLoan(buyerId, price, payment, lender);
-    return lender;
+    soldToday.add(buildingId);
+    const business = businessIn.get(buildingId);
+    const sale = { day: world.day, ownerId: buyerId, townId: townOfBuilding(buildingId), buildingId, price, value, sellerId, lenderId: lender, owed: property[buildingId].owed };
+    if (business) events.push({ type: 'property-bought', ...sale, marketId: business.id, ownBusiness: business.ownerId === buyerId });
+    else events.push({ type: 'home-bought', ...sale, marketId: null, toLet: purpose === 'let' });
+    return true;
   };
 
-  // Some who could buy a home do: the one they live in, or an empty one in their town.
-  const owners = new Set(Object.entries(property).flatMap(([b, p]) => (buildingById(b).kind === 'home' ? [p.ownerId] : [])));
+  // Each day some people look to buy: a home to live in (the one they rent,
+  // or an empty one in town), the building their business trades from, or
+  // any home or business building in their town to let.
   const occupied = new Set(Object.values(people).flatMap((p) => (p.homeId ? [p.homeId] : [])));
+  const lettable = new Map<string, string[]>();
+  for (const townId of world.towns) {
+    lettable.set(
+      townId,
+      buildingsIn(townId)
+        .filter((b) => (b.kind === 'home' && !gangHouses.has(b.id)) || businessIn.has(b.id))
+        .map((b) => b.id),
+    );
+  }
+  const businessesOf = new Map<string, string[]>();
+  for (const m of Object.values(markets).sort((a, b) => a.id.localeCompare(b.id))) businessesOf.set(m.ownerId, [...(businessesOf.get(m.ownerId) ?? []), m.buildingId]);
   for (const id of Object.keys(people).sort()) {
     const person = people[id];
-    if (!canBuyHome(person, owners.has(id)) || roll() >= buyChance(person)) continue;
-    const home = homeToBuy(person, isForSale, occupied, buildingsIn(person.townId));
-    if (!home) continue;
-    const price = homeValue(person.townId, markets, gangs);
-    const lender = buyWithLoan(id, home, price, HOME_RULES.mortgagePayment);
-    if (!lender) continue;
-    owners.add(id);
-    occupied.add(home);
-    if (person.homeId !== home) people[id] = { ...person, homeId: home, homeless: false };
-    events.push({ type: 'home-bought', day: world.day, marketId: null, ownerId: id, townId: person.townId, buildingId: home, price, lenderId: lender, owed: property[home].owed });
-  }
-
-  // Business buildings for sale, by town: a business owner may buy the one
-  // they trade from; anyone may buy one in their town to let.
-  const forSale = new Map<string, FoodMarketState[]>();
-  for (const id of Object.keys(markets).sort()) {
-    const m = markets[id];
-    if (!isForSale(m.buildingId)) continue;
-    const town = townOfBuilding(m.buildingId);
-    forSale.set(town, [...(forSale.get(town) ?? []), m]);
-  }
-  for (const id of Object.keys(people).sort()) {
-    const person = people[id];
-    const inTown = forSale.get(person.townId) ?? [];
-    if (inTown.length === 0) continue;
-    const own = inTown.find((m) => m.ownerId === id);
-    let pick: FoodMarketState | undefined;
-    if (own && canBuyCommercial(person, own.rent) && roll() < commercialBuyChance(person, true)) pick = own;
-    else if (roll() < commercialBuyChance(person, false)) {
-      const other = inTown[Math.min(inTown.length - 1, Math.floor(roll() * inTown.length))];
-      if (canBuyCommercial(person, other.rent)) pick = other;
+    if (person.role === 'gang-member' || person.jailedUntil !== null) continue;
+    // A home of their own.
+    const livesInOwnHome = person.homeId !== null && property[person.homeId]?.ownerId === id;
+    if (!livesInOwnHome && roll() < buyChance(person)) {
+      const home = homeToBuy(person, (b) => property[b]?.ownerId !== id && !gangHouses.has(b), occupied, buildingsIn(person.townId));
+      if (home && tryToBuy(id, home, 'home')) {
+        occupied.add(home);
+        if (person.homeId !== home) people[id] = { ...people[id], homeId: home, homeless: false };
+      }
     }
-    if (!pick) continue;
-    const price = commercialValue(pick.rent);
-    const lender = buyWithLoan(id, pick.buildingId, price, pick.rent);
-    if (!lender) continue;
-    forSale.set(person.townId, inTown.filter((m) => m !== pick));
-    events.push({
-      type: 'property-bought',
-      day: world.day,
-      marketId: pick.id,
-      ownerId: id,
-      townId: person.townId,
-      buildingId: pick.buildingId,
-      price,
-      ownBusiness: pick === own,
-      lenderId: lender,
-      owed: property[pick.buildingId].owed,
-    });
+    // The building their business trades from.
+    const tradesFrom = (businessesOf.get(id) ?? []).find((b) => property[b]?.ownerId !== id);
+    if (tradesFrom && roll() < commercialBuyChance(person, true)) tryToBuy(id, tradesFrom, 'business');
+    // Something to let.
+    if (roll() < commercialBuyChance(person, false)) {
+      const choices = lettable.get(person.townId) ?? [];
+      if (choices.length > 0) tryToBuy(id, choices[Math.min(choices.length - 1, Math.floor(roll() * choices.length))], 'let');
+    }
   }
 
   // The councils pay their workers and take on more while they can afford
@@ -2259,6 +2303,9 @@ export function isNewsworthy(event: WorldEvent): boolean {
 }
 
 const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
+/** "from the council ", "from the Crestview bank ", "from Ada Bell ", or nothing for news from before the property market. */
+const sellerWord = (sellerId: string | null | undefined, nameOf: (id: string) => string) =>
+  sellerId === undefined ? '' : sellerId === null ? 'from the council ' : /-bank-\d+$/.test(sellerId) ? `from ${bankName(sellerId)} ` : `from ${nameOf(sellerId)} `;
 /** "the Crestview bank", from a bank's business id ("<town>-bank-<n>"). */
 const bankName = (bankId: string) => `the ${TOWNS[bankId.replace(/-bank-\d+$/, '')]?.name ?? 'local'} bank`;
 const items = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
@@ -2295,10 +2342,11 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return `${capitalise(event.gangName)} fell apart: with nothing left to squeeze, its members went their own ways.`;
     case 'moved-away':
       return `With no work and no money left, ${nameOf(event.ownerId)} left ${TOWNS[event.townId]?.name ?? 'town'} for good.`;
-    case 'home-bought':
-      return event.lenderId
-        ? `${nameOf(event.ownerId)} bought a home in ${TOWNS[event.townId]?.name ?? 'town'} for ${coins(event.price)}, borrowing it all from ${bankName(event.lenderId)}: ${coins(event.owed ?? event.price)} to pay back at ${coins(HOME_RULES.mortgagePayment)} a day.`
-        : `${nameOf(event.ownerId)} bought a home in ${TOWNS[event.townId]?.name ?? 'town'} from the council for ${coins(event.price)}, to be paid off at ${coins(HOME_RULES.mortgagePayment)} a day.`;
+    case 'home-bought': {
+      const what = event.toLet ? `a home in ${TOWNS[event.townId]?.name ?? 'town'} to let` : `a home in ${TOWNS[event.townId]?.name ?? 'town'}`;
+      const loan = event.lenderId ? `, borrowing it all from ${bankName(event.lenderId)} (${coins(event.owed ?? event.price)} to pay back)` : ', to be paid off a little each day';
+      return `${nameOf(event.ownerId)} bought ${what} ${sellerWord(event.sellerId, nameOf)}for ${coins(event.price)}${loan}.`;
+    }
     case 'home-lost': {
       const what = buildingById(event.buildingId).kind === 'home' ? 'their home' : 'their building';
       const taker = event.lenderId ? bankName(event.lenderId) : 'the council';
@@ -2307,8 +2355,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     case 'property-bought': {
       const loan = event.lenderId ? `, borrowed from ${bankName(event.lenderId)} (${coins(event.owed ?? event.price)} to pay back)` : '';
       return event.ownBusiness
-        ? `${nameOf(event.ownerId)} bought the building their ${businessWord(event.marketId)} trades from, for ${coins(event.price)}${loan}.`
-        : `${nameOf(event.ownerId)} bought a ${businessWord(event.marketId)}'s building for ${coins(event.price)}${loan}, and its rent now goes to them.`;
+        ? `${nameOf(event.ownerId)} bought the building their ${businessWord(event.marketId)} trades from ${sellerWord(event.sellerId, nameOf)}for ${coins(event.price)}${loan}.`
+        : `${nameOf(event.ownerId)} bought a ${businessWord(event.marketId)}'s building ${sellerWord(event.sellerId, nameOf)}for ${coins(event.price)}${loan}, and its rent now goes to them.`;
     }
     case 'bank-taken-over':
       return `${nameOf(event.formerOwnerId)} went broke, and ${nameOf(event.ownerId)} took over ${bankName(event.marketId)}, putting in ${coins(event.cost)}.`;

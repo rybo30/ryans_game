@@ -3,7 +3,25 @@ import { buildingsIn } from '../world/worldMap';
 import { createFoodMarket, repairBill, repairCost } from './foodMarketSimulation';
 import { newRacket, type GangState } from './gangSimulation';
 import { createPerson, type PersonState } from './people';
-import { buyChance, canBuyHome, HOME_RULES, homeToBuy, homeValue, housingFor, payMortgage, type PropertyState } from './propertySimulation';
+import {
+  acceptsOffer,
+  buyChance,
+  canBuyHome,
+  canInvest,
+  councilPrice,
+  dailyPayment,
+  HOME_RULES,
+  homeToBuy,
+  homeValue,
+  housingFor,
+  MARKET_RULES,
+  offerFor,
+  payMortgage,
+  peoplePerHome,
+  rentLevels,
+  roofRent,
+  type PropertyState,
+} from './propertySimulation';
 import { allowanceEach, allowanceLine, councilJobs, councilSpare, createCouncil, getsAllowance, runCouncil, COUNCIL_RULES } from './councilSimulation';
 import { endDay, type WorldState } from './world';
 import { tutorialWorld } from './tutorialWorld';
@@ -13,30 +31,78 @@ import { WORK_RULES } from './workSimulation';
 const HOMES = buildingsIn('crestview').filter((b) => b.kind === 'home');
 const SHOP = buildingsIn('crestview').find((b) => b.kind === 'storefront')!.id;
 const person = (bank: number, homeId: string | null = HOMES[0].id, extra: Partial<PersonState> = {}) => ({ ...createPerson('Ada Bell', 'worker', bank, homeId), ...extra });
-const owns = (ownerId: string, owed = 300): PropertyState => ({ ownerId, owed, payment: HOME_RULES.mortgagePayment, missed: 0 });
+const owns = (ownerId: string, owed = 300): PropertyState => ({ ownerId, owed, payment: 4, missed: 0 });
 
-describe('what a home is worth', () => {
+describe('rents and what a building is worth', () => {
   const shop = (profit: number) => ({ ...createFoodMarket('crest-shop', 'owner', 10, SHOP), profitHistory: Array(7).fill(profit) });
   const gang = (rackets: string[]): GangState => ({ id: 'g', name: 'the G', bank: 0, memberIds: [], homeId: null, lastProvided: {}, rackets: Object.fromEntries(rackets.map((r) => [r, newRacket(0)])) });
+  const hiring = (WORK_RULES.minimumWage * WORK_RULES.hireAtProfitPercent) / 100;
+  /** `count` people living in Crestview's homes. */
+  const living = (count: number) =>
+    Object.fromEntries(Array.from({ length: count }, (_, i) => [`p${i}`, { ...person(0, HOMES[i % HOMES.length].id), townId: 'crestview' }]));
+  const builtFor = Math.round(HOMES.length * peoplePerHome('crestview'));
+  const level = (people: number, markets: Record<string, ReturnType<typeof shop>> = {}, gangs: Record<string, GangState> = {}) =>
+    rentLevels(['crestview'], living(people), markets, gangs).get('crestview')!;
 
-  it('is the base value in an ordinary town, more where shops do well, and less where gangs squeeze them', () => {
-    const hiring = (WORK_RULES.minimumWage * WORK_RULES.hireAtProfitPercent) / 100;
-    expect(homeValue('crestview', { s: shop(hiring) }, {})).toBe(HOME_RULES.baseValue);
-    expect(homeValue('crestview', { s: shop(hiring + 20) }, {})).toBe(HOME_RULES.baseValue * 1.2);
-    expect(homeValue('crestview', { s: shop(hiring) }, { g: gang(['crest-shop']) })).toBe(HOME_RULES.baseValue * 0.5);
-    // Never below half or above one and a half times the base.
-    expect(homeValue('crestview', { s: shop(-500) }, { g: gang(['crest-shop']) })).toBe(HOME_RULES.baseValue * 0.5);
-    expect(homeValue('crestview', { s: shop(1000) }, {})).toBe(HOME_RULES.baseValue * 1.5);
-    expect(homeValue('crestview', {}, {})).toBe(HOME_RULES.baseValue);
+  it('follow how many live in a town against what its homes were built for: up as people come, down as they go', () => {
+    expect(level(builtFor)).toBeCloseTo(100, -1);
+    expect(level(Math.round(builtFor * 1.5))).toBeGreaterThan(level(builtFor));
+    expect(level(Math.round(builtFor * 0.7))).toBeLessThan(level(builtFor));
+  });
+
+  it("go up where shops do well and down where gangs squeeze them, between half and double", () => {
+    expect(level(builtFor, { s: shop(hiring + 20) })).toBeCloseTo(level(builtFor) + 20, 5);
+    expect(level(builtFor, { s: shop(hiring) }, { g: gang(['crest-shop']) })).toBeCloseTo(level(builtFor) - 50, 5);
+    expect(level(0, { s: shop(-500) }, { g: gang(['crest-shop']) })).toBe(HOME_RULES.minRentPercent);
+    expect(level(builtFor * 5, { s: shop(1000) })).toBe(HOME_RULES.maxRentPercent);
+  });
+
+  it("each person's roof costs the usual rent at its level, in whole coins", () => {
+    expect(roofRent(100)).toBe(HOME_RULES.roofRent);
+    expect(roofRent(200)).toBe(HOME_RULES.roofRent * 2);
+    expect(roofRent(50)).toBe(HOME_RULES.roofRent / 2);
+  });
+
+  it('a home is worth a year of the rent it brings in, at the going return, and its loan is paid a day of that rent at a time', () => {
+    const yearOfRent = HOME_RULES.roofRent * peoplePerHome('crestview') * 365;
+    expect(homeValue('crestview', 100)).toBe(Math.round((yearOfRent * 100) / MARKET_RULES.returnPercent));
+    expect(homeValue('crestview', 150)).toBe(Math.round(homeValue('crestview', 100) * 1.5));
+    expect(dailyPayment(homeValue('crestview'))).toBe(Math.ceil(HOME_RULES.roofRent * peoplePerHome('crestview')));
+  });
+});
+
+describe('the property market', () => {
+  it('the council sells cheap, at half what a building is worth', () => {
+    expect(councilPrice(1000)).toBe((1000 * MARKET_RULES.councilPricePercent) / 100);
+  });
+
+  it('buyers offer around what a building is worth; owners take only more than that, and enough to clear their loan', () => {
+    const spread = MARKET_RULES.offerSpreadPercent / 100;
+    expect(offerFor(1000, 0)).toBe(Math.round(1000 * (1 - spread)));
+    expect(offerFor(1000, 0.5)).toBe(1000);
+    expect(offerFor(1000, 1)).toBe(Math.round(1000 * (1 + spread)));
+    expect(acceptsOffer(1001, 1000, 0)).toBe(true);
+    expect(acceptsOffer(1000, 1000, 0)).toBe(false);
+    expect(acceptsOffer(900, 1000, 0)).toBe(false);
+    expect(acceptsOffer(1100, 1000, 1200)).toBe(false);
+  });
+
+  it('anyone with savings put by can buy to let, as many as they like, but not gang members or prisoners', () => {
+    const needs = (1000 * MARKET_RULES.investorSavingsPercent) / 100;
+    expect(canInvest(person(100), needs, 1000, 5)).toBe(true);
+    expect(canInvest(person(100), needs - 1, 1000, 5)).toBe(false);
+    expect(canInvest(person(100, null, { role: 'gang-member' }), 5000, 1000, 5)).toBe(false);
+    expect(canInvest(person(100, null, { jailedUntil: 4 }), 5000, 1000, 5)).toBe(false);
   });
 });
 
 describe('paying for a roof', () => {
-  it('a renter pays the roof part of their living costs to the owner: a person, or the council', () => {
+  it("a renter pays their town's rent to the owner: a person, or the council", () => {
     const renter = person(50);
     const roof = WORK_RULES.livingCost - WORK_RULES.foodCost;
     expect(housingFor('ada', renter, {})).toEqual({ kind: 'rent', amount: roof, landlordId: null, townId: 'crestview' });
     expect(housingFor('ada', renter, { [HOMES[0].id]: owns('bo') })).toEqual({ kind: 'rent', amount: roof, landlordId: 'bo', townId: 'crestview' });
+    expect(housingFor('ada', renter, {}, 150).kind === 'rent' && (housingFor('ada', renter, {}, 150) as { amount: number }).amount).toBe(roofRent(150));
   });
 
   it("living in your own home, or sleeping rough, costs no rent", () => {
@@ -55,13 +121,13 @@ describe('paying for a roof', () => {
 });
 
 describe('buying a home', () => {
-  it('anyone with the first three payments saved can buy, except gang members, prisoners and owners', () => {
-    const enough = HOME_RULES.mortgagePayment * HOME_RULES.paymentsToBuy;
-    expect(canBuyHome(person(enough), false)).toBe(true);
-    expect(canBuyHome(person(enough - 1), false)).toBe(false);
-    expect(canBuyHome(person(enough), true)).toBe(false);
-    expect(canBuyHome(person(1000, null, { role: 'gang-member' }), false)).toBe(false);
-    expect(canBuyHome(person(1000, null, { jailedUntil: 5 }), false)).toBe(false);
+  it('anyone with the first three payments saved can buy, except gang members, prisoners and those living in their own', () => {
+    const enough = 4 * HOME_RULES.paymentsToBuy;
+    expect(canBuyHome(person(enough), false, 4)).toBe(true);
+    expect(canBuyHome(person(enough - 1), false, 4)).toBe(false);
+    expect(canBuyHome(person(enough), true, 4)).toBe(false);
+    expect(canBuyHome(person(1000, null, { role: 'gang-member' }), false, 4)).toBe(false);
+    expect(canBuyHome(person(1000, null, { jailedUntil: 5 }), false, 4)).toBe(false);
     expect(buyChance(person(0, null, { traits: { ambition: 1, ruthlessness: 0, nerve: 0 } }))).toBeGreaterThan(buyChance(person(0, null, { traits: { ambition: 0, ruthlessness: 0, nerve: 0 } })));
   });
 
@@ -164,7 +230,7 @@ describe('property in a running world', () => {
     let world: WorldState = tutorialWorld(5);
     let bought = 0;
     let hired = 0;
-    for (let day = 0; day < 150; day++) {
+    for (let day = 0; day < 300; day++) {
       const ended = endDay(world);
       world = ended.world;
       bought += ended.events.filter((e) => e.type === 'home-bought').length;
@@ -173,6 +239,28 @@ describe('property in a running world', () => {
     expect(bought).toBeGreaterThan(0);
     expect(hired).toBeGreaterThan(0);
     expect(Object.values(world.property).some((p) => p.owed === 0)).toBe(true); // Someone has paid theirs off.
+    expect(checkWorld(world)).toEqual([]);
+  });
+
+  it('keeps changing hands: people sell to each other, only for more than a building is worth, and landlords let homes', () => {
+    let world: WorldState = tutorialWorld(3);
+    const resales: { price: number; value: number }[] = [];
+    let toLet = 0;
+    for (let day = 0; day < 400; day++) {
+      const ended = endDay(world);
+      for (const e of ended.events) {
+        if ((e.type === 'home-bought' || e.type === 'property-bought') && e.sellerId && world.people[e.sellerId]) resales.push({ price: e.price, value: e.value! });
+        if (e.type === 'home-bought' && e.toLet) toLet++;
+      }
+      world = ended.world;
+    }
+    expect(resales.length).toBeGreaterThan(0);
+    for (const sale of resales) expect(sale.price).toBeGreaterThan(sale.value);
+    expect(toLet).toBeGreaterThan(0);
+    // Homes are let by owners who live elsewhere.
+    const homes = new Set([...buildingsIn('crestview'), ...buildingsIn('tin-street')].filter((b) => b.kind === 'home').map((b) => b.id));
+    const letOut = Object.entries(world.property).filter(([b, p]) => homes.has(b) && world.people[p.ownerId] && world.people[p.ownerId].homeId !== b);
+    expect(letOut.length).toBeGreaterThan(0);
     expect(checkWorld(world)).toEqual([]);
   });
 });

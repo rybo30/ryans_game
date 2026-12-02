@@ -1,52 +1,69 @@
 /**
- * Property: who owns the homes, and what living in one costs. The user's
- * design (2026-12-02), kept as simple as possible to start with:
+ * Property: who owns the buildings, what living in one costs, and the
+ * market in them. The user's design (2026-12-02):
  *
  * - Every building starts out owned by its town's council. Only buildings
- *   someone has bought are listed in `WorldState.property`.
- * - Anyone with enough saved for the first few mortgage payments can buy a
- *   home from the council: the one they live in, or an empty one in their
- *   town. The bank lends them the price (see bankSimulation.ts) and they
- *   pay it `mortgagePayment` a day until they've paid it off with
- *   interest, then live there free.
- * - A home's price rises when the town's shops are doing well and falls
- *   when gangs are squeezing them.
+ *   someone (a person, or a bank that took one back) has bought are listed
+ *   in `WorldState.property`.
+ * - Everyone living in a home they don't own pays rent to its owner: the
+ *   person who bought it, a bank, or the council. Rents follow the town
+ *   (`rentLevels`): more people than its homes were built for, or shops
+ *   doing well, push them up; people leaving, struggling shops and gangs
+ *   push them down.
+ * - A building is worth a year of the rent it brings in (`homeValue`,
+ *   `commercialValue`). Business rents are fixed for now.
+ * - Buying: the council sells what it still owns cheap (half its value),
+ *   and a bank sells what it took back at its value. Anyone else's building
+ *   can be bought only by offering more than it's worth: buyers offer
+ *   around its value, and owners turn down anything that isn't above it.
+ *   The buyer borrows the whole price from the bank (see
+ *   bankSimulation.ts), paid off a day's rent at a time. People buy a home
+ *   to live in, the building their business trades from, or any building
+ *   in town to let (as many as they like, with savings put by).
  * - An owner who misses `missedPaymentsToLose` payments in a row loses the
- *   home to the bank, which keeps what was paid. They stay on as a renter.
- * - Everyone else living in a home pays the roof part of their living
- *   costs as rent to its owner: the person who bought it, a bank, or the
- *   council.
- *   So that money stays in the world.
- * - Business buildings (storefronts, farms, warehouses, depots) can be
- *   bought too, by anyone with the first few payments saved: the business
- *   inside keeps paying its rent, to the new owner. Their price is a year's
- *   rent, borrowed from the bank and paid off at the rent.
+ *   building to the bank, which keeps what was paid. Anyone living there
+ *   stays on as a renter.
  */
 
-import { buildingById } from '../world/worldMap';
+import { buildingById, buildingsIn, TOWNS } from '../world/worldMap';
 import type { FoodMarketState } from './foodMarketSimulation';
 import type { GangState } from './gangSimulation';
 import { townOfBuilding, type PersonState } from './people';
-import { averageProfit, foodCost, hiringLine, livingCost } from './workSimulation';
+import { averageProfit, hiringLine, WORK_RULES } from './workSimulation';
 
 export const HOME_RULES = {
-  /** What a home owner pays the bank each day until the loan is paid off. */
-  mortgagePayment: 4,
-  /** A home's price in a town doing ordinarily: 50 days of payments (the user: prices really low; it was 400). */
-  baseValue: 200,
+  /** What each person living in a home pays for their roof, a day, in a town at its usual rent (100%): the roof part of living costs. */
+  roofRent: WORK_RULES.livingCost - WORK_RULES.foodCost,
   /** To buy, someone needs this many payments saved. */
   paymentsToBuy: 3,
   /** The chance each day that someone who could buy a home does (more for the ambitious, less for the content). */
   buyChancePercent: 2,
   /** An owner who misses this many payments in a row loses the home. */
   missedPaymentsToLose: 7,
-  /** Each coin a town's shops make a day, on average, above the hiring line adds this percent to its homes' price (and each coin below takes it away). */
+  /** Each coin a town's shops make a day, on average, above the hiring line adds this percent to its rents (and each coin below takes it away), at most 50 either way. */
   percentPerCoinOfProfit: 1,
-  /** A town whose every shop is squeezed by a gang has homes worth this many percent less. */
+  /** A town whose every shop is squeezed by a gang has rents this many percent lower. */
   gangDiscountPercent: 50,
-  /** Prices never go below or above these percentages of the base value. */
-  minValuePercent: 50,
-  maxValuePercent: 150,
+  /** Rents never go below or above these percentages of the usual. */
+  minRentPercent: 50,
+  maxRentPercent: 200,
+} as const;
+
+/**
+ * The property market (the user's design, 2026-12-02): a building is
+ * worth its yearly rent divided by a return rate (both could follow the
+ * market one day; the rate is fixed for now). Anyone may offer for any
+ * building; an owner sells only for more than it's worth.
+ */
+export const MARKET_RULES = {
+  /** The return a building's rent is valued at: 100% makes it worth a year's rent. */
+  returnPercent: 100,
+  /** The council sells what it still owns at this share of its value (the user: prices really low). */
+  councilPricePercent: 50,
+  /** A buyer's offer for someone's building is its value, up to this many percent more or less. */
+  offerSpreadPercent: 15,
+  /** Someone buying a building to let (not to live or trade in) needs savings of at least this share of the price. */
+  investorSavingsPercent: 20,
 } as const;
 
 /**
@@ -67,25 +84,80 @@ export interface PropertyState {
   interest?: number;
 }
 
+/** How many people a home in this town is built for, on average (from its profile). */
+export function peoplePerHome(townId: string): number {
+  const [low, high] = TOWNS[townId]?.profile.residentsPerHome ?? [2, 2];
+  return (low + high) / 2;
+}
+
 /**
- * What a home in a town is worth today: the base value, up or down with how
- * its shops are doing, and down with how many of them a gang is squeezing.
+ * Each town's rents today, as a percentage of the usual (the user's rule,
+ * 2026-12-02): up as more people live in its homes than they were built
+ * for (people coming for work) and down as they leave; up where its shops
+ * do well and down where they struggle; and down where gangs squeeze them.
+ * Between `minRentPercent` and `maxRentPercent`.
  */
-export function homeValue(
-  townId: string,
+export function rentLevels(
+  towns: readonly string[],
+  people: Readonly<Record<string, PersonState>>,
   markets: Readonly<Record<string, FoodMarketState>>,
   gangs: Readonly<Record<string, GangState>>,
-): number {
-  const shops = Object.values(markets).filter((m) => m.kind === 'shop' && townOfBuilding(m.buildingId) === townId);
-  const squeezed = new Set(Object.values(gangs).flatMap((g) => Object.keys(g.rackets)));
-  let percent = 100;
-  if (shops.length > 0) {
-    const profit = shops.reduce((sum, s) => sum + averageProfit(s), 0) / shops.length;
-    percent += Math.max(-50, Math.min(50, (profit - hiringLine()) * HOME_RULES.percentPerCoinOfProfit));
-    percent -= (HOME_RULES.gangDiscountPercent * shops.filter((s) => squeezed.has(s.id)).length) / shops.length;
+): Map<string, number> {
+  const living = new Map<string, number>();
+  for (const p of Object.values(people)) {
+    if (p.homeId && buildingById(p.homeId).kind === 'home') living.set(p.townId, (living.get(p.townId) ?? 0) + 1);
   }
-  percent = Math.max(HOME_RULES.minValuePercent, Math.min(HOME_RULES.maxValuePercent, percent));
-  return Math.round((HOME_RULES.baseValue * percent) / 100);
+  const shops = new Map<string, FoodMarketState[]>();
+  for (const m of Object.values(markets)) {
+    if (m.kind !== 'shop') continue;
+    const town = townOfBuilding(m.buildingId);
+    shops.set(town, [...(shops.get(town) ?? []), m]);
+  }
+  const squeezed = new Set(Object.values(gangs).flatMap((g) => Object.keys(g.rackets)));
+  const levels = new Map<string, number>();
+  for (const townId of towns) {
+    const homes = buildingsIn(townId).filter((b) => b.kind === 'home').length;
+    let percent = homes === 0 ? 100 : (100 * (living.get(townId) ?? 0)) / (homes * peoplePerHome(townId));
+    const inTown = shops.get(townId) ?? [];
+    if (inTown.length > 0) {
+      const profit = inTown.reduce((sum, s) => sum + averageProfit(s), 0) / inTown.length;
+      percent += Math.max(-50, Math.min(50, (profit - hiringLine()) * HOME_RULES.percentPerCoinOfProfit));
+      percent -= (HOME_RULES.gangDiscountPercent * inTown.filter((s) => squeezed.has(s.id)).length) / inTown.length;
+    }
+    levels.set(townId, Math.max(HOME_RULES.minRentPercent, Math.min(HOME_RULES.maxRentPercent, percent)));
+  }
+  return levels;
+}
+
+/** What each person living in a home pays for their roof a day, at this rent level: whole coins, at least one. */
+export function roofRent(rentPercent = 100): number {
+  return Math.max(1, Math.round((HOME_RULES.roofRent * rentPercent) / 100));
+}
+
+/** What a home in a town is worth at this rent level: a year of the rent it brings in, full, at the going return. */
+export function homeValue(townId: string, rentPercent = 100): number {
+  const dailyRent = (HOME_RULES.roofRent * rentPercent * peoplePerHome(townId)) / 100;
+  return Math.round((dailyRent * 365 * 100) / MARKET_RULES.returnPercent);
+}
+
+/** The daily payment on a loan for a building of this value: what it would bring in a day in rent (at least a coin). */
+export function dailyPayment(value: number): number {
+  return Math.max(1, Math.ceil((value * MARKET_RULES.returnPercent) / 100 / 365));
+}
+
+/** What the council asks for a building it still owns. */
+export function councilPrice(value: number): number {
+  return Math.max(1, Math.round((value * MARKET_RULES.councilPricePercent) / 100));
+}
+
+/** What a buyer offers for someone's building worth `value`: its value, up to the spread more or less. */
+export function offerFor(value: number, roll: number): number {
+  return Math.round(value * (1 + ((roll * 2 - 1) * MARKET_RULES.offerSpreadPercent) / 100));
+}
+
+/** Whether an owner takes an offer: only for more than the building is worth, and enough to pay off what they still owe on it. */
+export function acceptsOffer(offer: number, value: number, owed: number): boolean {
+  return offer > value && offer >= owed;
 }
 
 /** What someone pays for their roof today, and to whom. */
@@ -95,15 +167,16 @@ export type Housing =
   | { kind: 'rent'; amount: number; landlordId: string | null; townId: string };
 
 /**
- * What someone's roof costs today. Sleeping rough or in a home of their
- * own is free (what they owe on it is paid separately, see
- * `payMortgage`); anywhere else costs rent to its owner.
+ * What someone's roof costs today, at their town's rent level (percent of
+ * the usual). Sleeping rough or in a home of their own is free (what they
+ * owe on it is paid separately, see `payMortgage`); anywhere else costs
+ * rent to its owner.
  */
-export function housingFor(personId: string, person: PersonState, property: Readonly<Record<string, PropertyState>>): Housing {
+export function housingFor(personId: string, person: PersonState, property: Readonly<Record<string, PropertyState>>, rentPercent = 100): Housing {
   if (person.homeId === null) return { kind: 'free' };
   const owned = property[person.homeId];
   if (owned?.ownerId === personId) return { kind: 'free' };
-  return { kind: 'rent', amount: livingCost(person) - foodCost(person), landlordId: owned?.ownerId ?? null, townId: townOfBuilding(person.homeId) };
+  return { kind: 'rent', amount: roofRent(rentPercent), landlordId: owned?.ownerId ?? null, townId: townOfBuilding(person.homeId) };
 }
 
 /**
@@ -137,13 +210,13 @@ export function homeToBuy(
 }
 
 /**
- * Whether someone is in a position to buy a home: free, not in a gang (the
- * pack houses its own), not already an owner, with the first few payments
- * saved.
+ * Whether someone is in a position to buy a home to live in: free, not in
+ * a gang (the pack houses its own), not already living in a home of their
+ * own, with the first few payments saved.
  */
-export function canBuyHome(person: PersonState, ownsProperty: boolean): boolean {
-  if (ownsProperty || person.role === 'gang-member' || person.jailedUntil !== null) return false;
-  return person.bank >= HOME_RULES.mortgagePayment * HOME_RULES.paymentsToBuy;
+export function canBuyHome(person: PersonState, livesInOwnHome: boolean, payment: number): boolean {
+  if (livesInOwnHome || person.role === 'gang-member' || person.jailedUntil !== null) return false;
+  return person.bank >= payment * HOME_RULES.paymentsToBuy;
 }
 
 /** The chance today that someone who could buy a home does: ambition makes it likelier. */
@@ -152,19 +225,23 @@ export function buyChance(person: PersonState): number {
 }
 
 export const COMMERCIAL_RULES = {
-  /** A business building's price is a year's rent at this return: 100% makes it one year's rent (the user: prices really low; it was 50%, two years). */
-  returnPercent: 100,
   /** To buy, someone needs this many payments (each a day's rent) saved. */
   paymentsToBuy: 3,
   /** The chance each day that a business owner who could buy the building they trade from does. */
   ownBuildingChancePercent: 1,
-  /** The chance each day that someone who could buy a business building in their town, to let, does. */
+  /** The chance each day that someone looks at buying a building in their town (a home or a business building) to let. */
   investChancePercent: 0.2,
 } as const;
 
 /** What a business building is worth: a year of its rent, at the going return. */
 export function commercialValue(rent: number): number {
-  return Math.round((rent * 365 * 100) / COMMERCIAL_RULES.returnPercent);
+  return Math.round((rent * 365 * 100) / MARKET_RULES.returnPercent);
+}
+
+/** Whether someone could buy a building to let at this price: free, not in a gang, with the first payments and enough savings put by (`savings` counts the bank). */
+export function canInvest(person: PersonState, savings: number, price: number, payment: number): boolean {
+  if (person.role === 'gang-member' || person.jailedUntil !== null) return false;
+  return person.bank >= payment * COMMERCIAL_RULES.paymentsToBuy && savings * 100 >= price * MARKET_RULES.investorSavingsPercent;
 }
 
 /** Whether someone could buy a business building paying this rent: free, not in a gang, with the first payments saved. */

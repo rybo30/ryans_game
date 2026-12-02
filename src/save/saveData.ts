@@ -733,9 +733,12 @@ function asWorldState(value: unknown): WorldState {
 }
 
 /** The loan on a purchase, in news from after the banks: the lender and what's owed. */
-function loanOf(e: Record<string, unknown>, what: string): { lenderId?: string; owed?: number } {
-  if (e.lenderId === undefined) return {};
-  return { lenderId: asString(e.lenderId, `${what}.lenderId`), owed: asWholeNumber(e.owed, `${what}.owed`, 0) };
+function loanOf(e: Record<string, unknown>, what: string): { lenderId?: string; owed?: number; sellerId?: string | null; value?: number; toLet?: boolean } {
+  return {
+    ...(e.lenderId === undefined ? {} : { lenderId: asString(e.lenderId, `${what}.lenderId`), owed: asWholeNumber(e.owed, `${what}.owed`, 0) }),
+    ...(e.sellerId === undefined ? {} : { sellerId: e.sellerId === null ? null : asString(e.sellerId, `${what}.sellerId`), value: asWholeNumber(e.value, `${what}.value`, 0) }),
+    ...(e.toLet === undefined ? {} : { toLet: asBoolean(e.toLet, `${what}.toLet`) }),
+  };
 }
 
 const MARKET_ACTIONS: readonly string[] = ['restock', 'lower-price', 'raise-price', 'repair', 'carry-on'];

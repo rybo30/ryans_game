@@ -19,7 +19,7 @@ import {
 } from './world';
 import { POLITICS_RULES } from './politicsSimulation';
 import { CAREER_RULES } from './careerSimulation';
-import { foodCost, livingCost, WORK_RULES } from './workSimulation';
+import { foodCost, WORK_RULES } from './workSimulation';
 import { tutorialWorld } from './tutorialWorld';
 
 /** The first `count` seeds where Marta sells her shop within 200 days. */
@@ -120,13 +120,14 @@ describe('endDay', () => {
       for (let day = 0; day < 20; day++) {
         const before = savingsOf(world, 'marta');
         const ownsProperty = hasProperty(world, 'marta');
+        const roof = housingToday(world, 'marta');
         const ended = endDay(world);
         world = ended.world;
         // Only days when she still has the shop and nobody else (gang, police, buyer, tenants) touched her money.
         if (ownsProperty || ended.events.some((e) => e.ownerId === 'marta' && e.type !== 'market-day')) continue;
         if (martaDay(ended.events).ownerId !== 'marta') continue;
         const banked = martaDay(ended.events).banked;
-        const living = Math.min(livingCost(world.people.marta), before + banked);
+        const living = Math.min(foodCost(world.people.marta) + roof, before + banked);
         expect(savingsOf(world, 'marta')).toBe(before + banked - living + allowanceIn(ended.events, 'marta'));
         if (banked > 0) savedSomething = true;
       }
@@ -648,7 +649,7 @@ describe('jobs and living costs', () => {
           // Days when something else touched their money (say, opening a shop, property, or the council feeding them while homeless) are left out.
           if (events.some((e) => e.ownerId === worker.personId) || hasProperty(before, worker.personId) || before.people[worker.personId].homeless) continue;
           const was = savingsOf(before, worker.personId) + worker.wage;
-          const living = Math.min(livingCost(before.people[worker.personId]), was);
+          const living = Math.min(foodCost(before.people[worker.personId]) + housingToday(before, worker.personId), was);
           expect(savingsOf(days[i + 1].before, worker.personId)).toBe(was - living + allowanceIn(events, worker.personId));
           checked++;
         }

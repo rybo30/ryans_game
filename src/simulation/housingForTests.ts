@@ -5,7 +5,8 @@
  */
 
 import { isJailed } from './justiceSimulation';
-import { housingFor } from './propertySimulation';
+import { housingFor, rentLevels } from './propertySimulation';
+import { townOfBuilding } from './people';
 import type { WorldEvent, WorldState } from './world';
 
 /** Whether someone sleeps free tonight: in their gang's house, or in the cells. */
@@ -23,9 +24,14 @@ function sleepsFree(world: WorldState, id: string): boolean {
  * coming in is more.
  */
 export function housingToday(world: WorldState, id: string): number {
+  const rents = rentLevels(world.towns, world.people, world.markets, world.gangs);
+  const rentFor = (personId: string) => {
+    const homeId = world.people[personId].homeId;
+    return housingFor(personId, world.people[personId], world.property, homeId ? rents.get(townOfBuilding(homeId)) : 100);
+  };
   let cost = 0;
   if (!sleepsFree(world, id)) {
-    const housing = housingFor(id, world.people[id], world.property);
+    const housing = rentFor(id);
     if (housing.kind === 'rent') cost += housing.amount;
   }
   for (const owned of Object.values(world.property)) if (owned.ownerId === id) cost += Math.min(owned.payment, owned.owed);
@@ -33,7 +39,7 @@ export function housingToday(world: WorldState, id: string): number {
   for (const market of Object.values(world.markets)) if (world.property[market.buildingId]?.ownerId === id) cost -= market.rent;
   for (const [tenantId, tenant] of Object.entries(world.people)) {
     if (tenantId === id || tenant.homeId === null || world.property[tenant.homeId]?.ownerId !== id || sleepsFree(world, tenantId)) continue;
-    const housing = housingFor(tenantId, tenant, world.property);
+    const housing = rentFor(tenantId);
     if (housing.kind === 'rent') cost -= housing.amount;
   }
   return cost;
