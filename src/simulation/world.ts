@@ -1630,30 +1630,33 @@ function runBusinesses(
     pickWeighted(
       Object.keys(people)
         .sort()
-        .filter((id) => id !== not && !owners.has(id) && canOpenShop(withSavings(id), cost))
+        .filter((id) => id !== not && canOpenShop(withSavings(id), cost))
         .map((id) => ({ item: id, weight: keennessToOpen(withSavings(id), cost, townId) })),
       roll,
     );
-  /** Everyone who owns a business: one each, for now. */
-  const owners = new Set(Object.values(markets).map((m) => m.ownerId));
   /**
    * A new owner pays and leaves any job they had. A gang member stays in
    * the gang and in its house (the user's design, 2026-12-02): the
-   * business is a front, which no gang squeezes. Anyone else becomes a
-   * shop owner and moves in upstairs.
+   * business is a front, which no gang squeezes. Someone who already owns
+   * a business stays where they live. Anyone else becomes a shop owner and
+   * moves in upstairs.
    */
   const takeOn = (ownerId: string, buildingId: string, cost: number) => {
     for (const other of Object.keys(markets)) {
       const workers = markets[other].workers.filter((w) => w.personId !== ownerId);
       if (workers.length !== markets[other].workers.length) markets[other] = { ...markets[other], workers };
     }
-    owners.add(ownerId);
     const before = people[ownerId];
     const inGang = before.role === 'gang-member';
+    const ownsAnother = Object.values(markets).some((m) => m.ownerId === ownerId && m.buildingId !== buildingId);
     people[ownerId] = {
       ...before,
       bank: before.bank - cost,
-      ...(inGang ? {} : { role: 'shop-owner' as const, homeId: buildingId, homeless: false, townId: townOfBuilding(buildingId) }),
+      ...(inGang
+        ? {}
+        : ownsAnother
+          ? { role: 'shop-owner' as const }
+          : { role: 'shop-owner' as const, homeId: buildingId, homeless: false, townId: townOfBuilding(buildingId) }),
     };
     if (inGang) {
       const fronts = new Set(Object.values(markets).filter((m) => m.buildingId === buildingId).map((m) => m.id));
@@ -1681,7 +1684,6 @@ function runBusinesses(
         ...(owner.role === 'shop-owner' && !stillOwns ? { role: 'unemployed' as const } : {}),
         ...(owner.homeId === market.buildingId ? { homeId: null, homeless: true } : {}),
       };
-      if (!stillOwns) owners.delete(market.ownerId);
       markets[id] = { ...markets[id], ownerId: newOwnerId, cash: market.cash + cost };
       takeOn(newOwnerId, market.buildingId, cost);
       events.push({ type: 'bank-taken-over', day, marketId: id, ownerId: newOwnerId, formerOwnerId: market.ownerId, cost });

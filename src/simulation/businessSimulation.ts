@@ -53,9 +53,13 @@ export function openingCost(basePrice: number): number {
   return createFoodMarket('', '', basePrice, '').rent * BUSINESS_RULES.openingCostDaysOfRent;
 }
 
-/** Whether someone could open a shop: free, with the money, and not tied to a shop, the police or the council. */
+/**
+ * Whether someone could open a business: free, with the money, and not
+ * tied to the police or the council. Owners may open another, and
+ * another (the user's design, 2026-12-02).
+ */
 export function canOpenShop(person: PersonState, cost: number): boolean {
-  const tied = person.role === 'shop-owner' || person.role === 'officer' || person.role === 'politician';
+  const tied = person.role === 'officer' || person.role === 'politician';
   return !tied && person.jailedUntil === null && person.bank >= cost;
 }
 

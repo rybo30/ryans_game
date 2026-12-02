@@ -33,13 +33,14 @@ describe('opening a shop', () => {
     expect(shop).toMatchObject({ ownerId: 'nell', buildingId: 'crestview/building-52-15', workers: [] });
   });
 
-  it('anyone free with the money can, but not officers, politicians, or people who already own one', () => {
+  it('anyone free with the money can, owners of one already too, but not officers or politicians', () => {
     const cost = openingCost(10);
     expect(canOpenShop(saver(cost), cost)).toBe(true);
     expect(canOpenShop(saver(cost - 1), cost)).toBe(false);
     expect(canOpenShop({ ...saver(cost), role: 'gang-member' }, cost)).toBe(true);
     expect(canOpenShop({ ...saver(cost), role: 'worker' }, cost)).toBe(true);
-    for (const role of ['shop-owner', 'officer', 'politician'] as const) expect(canOpenShop({ ...saver(cost), role }, cost)).toBe(false);
+    expect(canOpenShop({ ...saver(cost), role: 'shop-owner' }, cost)).toBe(true);
+    for (const role of ['officer', 'politician'] as const) expect(canOpenShop({ ...saver(cost), role }, cost)).toBe(false);
     expect(canOpenShop({ ...saver(cost), jailedUntil: 40 }, cost)).toBe(false);
   });
 
@@ -119,6 +120,11 @@ describe('money and shops across whole worlds', () => {
           expect(after.people[e.ownerId]).toMatchObject({ role: 'gang-member', homeId: states[e.day - 1].people[e.ownerId].homeId });
           for (const g of Object.values(after.gangs)) expect(g.rackets[e.marketId]).toBeUndefined();
         }
+        continue;
+      }
+      // Someone who already owned a business stays where they live.
+      if (Object.values(states[e.day - 1].markets).some((m) => m.ownerId === e.ownerId)) {
+        expect(after.people[e.ownerId]).toMatchObject({ role: 'shop-owner', homeId: states[e.day - 1].people[e.ownerId].homeId });
         continue;
       }
       // They move in upstairs, unless they bought a home of their own the same day.
