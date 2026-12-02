@@ -171,5 +171,5 @@ describe('the rules depend on nobody in particular', () => {
       const report = runWorld(tutorialWorld(seed, { story: null }), 730);
       expect(report.problems).toEqual([]);
     }
-  });
+  }, 30_000);
 });

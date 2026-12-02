@@ -1231,9 +1231,9 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       ({ people, gangs, officers } = result);
       events.push(result.event);
       if (result.event.accepted) {
-        // The seller is out of work, unless they own another business.
+        // The seller is out of work, unless they own another business or run with a gang.
         const seller = result.event.ownerId;
-        if (!Object.values(markets).some((m) => m.ownerId === seller)) {
+        if (!Object.values(markets).some((m) => m.ownerId === seller) && personOf(people, seller).role !== 'gang-member') {
           people[seller] = { ...personOf(people, seller), role: 'unemployed' };
         }
         // The new owner reviews the staff.
@@ -1271,7 +1271,9 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
 
   // The pack: a member who has stopped providing is killed; a gang where nobody provides falls apart.
   let departedSoFar = world.departed;
-  const pack = runPack(people, gangs, world.day, money);
+  // Members who own a business or a building are worth more to the pack alive: it never counts them as idle.
+  const holders = new Set([...Object.values(markets).map((m) => m.ownerId), ...Object.values(property).map((p) => p.ownerId)]);
+  const pack = runPack(people, gangs, world.day, money, holders);
   ({ people, gangs } = pack);
   events.push(...pack.events);
   for (const { id, person } of pack.killed) {
@@ -1280,6 +1282,11 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
 
   const careers = runCareers(people, gangs, markets, world.day, roll);
   ({ people, gangs } = careers);
+  // Anyone out of a gang (it fell apart, or they were jailed) who owns a business runs it.
+  const ownsBusiness = new Set(Object.values(markets).map((m) => m.ownerId));
+  for (const id of Object.keys(people).sort()) {
+    if (people[id].role === 'unemployed' && ownsBusiness.has(id)) people[id] = { ...people[id], role: 'shop-owner' };
+  }
   // Workers who went to a gang walk out of their jobs.
   for (const id of careers.quit) {
     const market = Object.values(markets).find((m) => m.workers.some((w) => w.personId === id));
@@ -1479,8 +1486,8 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   for (const m of Object.values(markets).sort((a, b) => a.id.localeCompare(b.id))) businessesOf.set(m.ownerId, [...(businessesOf.get(m.ownerId) ?? []), m.buildingId]);
   for (const id of Object.keys(people).sort()) {
     const person = people[id];
-    if (person.role === 'gang-member' || person.jailedUntil !== null) continue;
-    // A home of their own.
+    if (person.jailedUntil !== null) continue;
+    // A home of their own (not for gang members: the pack houses its own).
     const livesInOwnHome = person.homeId !== null && property[person.homeId]?.ownerId === id;
     if (!livesInOwnHome && roll() < buyChance(person)) {
       const home = homeToBuy(person, (b) => property[b]?.ownerId !== id && !gangHouses.has(b), occupied, buildingsIn(person.townId));
@@ -1623,19 +1630,36 @@ function runBusinesses(
     pickWeighted(
       Object.keys(people)
         .sort()
-        .filter((id) => id !== not && canOpenShop(withSavings(id), cost))
+        .filter((id) => id !== not && !owners.has(id) && canOpenShop(withSavings(id), cost))
         .map((id) => ({ item: id, weight: keennessToOpen(withSavings(id), cost, townId) })),
       roll,
     );
-  /** A new owner leaves any job or gang they had. */
-  const leaveJobAndGang = (ownerId: string) => {
+  /** Everyone who owns a business: one each, for now. */
+  const owners = new Set(Object.values(markets).map((m) => m.ownerId));
+  /**
+   * A new owner pays and leaves any job they had. A gang member stays in
+   * the gang and in its house (the user's design, 2026-12-02): the
+   * business is a front, which no gang squeezes. Anyone else becomes a
+   * shop owner and moves in upstairs.
+   */
+  const takeOn = (ownerId: string, buildingId: string, cost: number) => {
     for (const other of Object.keys(markets)) {
       const workers = markets[other].workers.filter((w) => w.personId !== ownerId);
       if (workers.length !== markets[other].workers.length) markets[other] = { ...markets[other], workers };
     }
-    for (const gangId of Object.keys(gangs)) {
-      if (gangs[gangId].memberIds.includes(ownerId)) {
-        gangs[gangId] = { ...gangs[gangId], memberIds: gangs[gangId].memberIds.filter((m) => m !== ownerId) };
+    owners.add(ownerId);
+    const before = people[ownerId];
+    const inGang = before.role === 'gang-member';
+    people[ownerId] = {
+      ...before,
+      bank: before.bank - cost,
+      ...(inGang ? {} : { role: 'shop-owner' as const, homeId: buildingId, homeless: false, townId: townOfBuilding(buildingId) }),
+    };
+    if (inGang) {
+      const fronts = new Set(Object.values(markets).filter((m) => m.buildingId === buildingId).map((m) => m.id));
+      for (const gangId of Object.keys(gangs)) {
+        const rackets = Object.fromEntries(Object.entries(gangs[gangId].rackets).filter(([id]) => !fronts.has(id)));
+        gangs[gangId] = { ...gangs[gangId], rackets };
       }
     }
   };
@@ -1651,16 +1675,15 @@ function runBusinesses(
       const cost = openingCost(market.basePrice);
       const newOwnerId = someoneToTakeOn(cost, townOfBuilding(market.buildingId), market.ownerId);
       if (!newOwnerId || !raise(newOwnerId, cost)) continue;
-      leaveJobAndGang(newOwnerId);
       const stillOwns = Object.values(markets).some((m) => m.id !== id && m.ownerId === market.ownerId);
       people[market.ownerId] = {
         ...owner,
         ...(owner.role === 'shop-owner' && !stillOwns ? { role: 'unemployed' as const } : {}),
         ...(owner.homeId === market.buildingId ? { homeId: null, homeless: true } : {}),
       };
-      const before = people[newOwnerId];
-      people[newOwnerId] = { ...before, role: 'shop-owner', bank: before.bank - cost, homeId: market.buildingId, homeless: false, townId: townOfBuilding(market.buildingId) };
+      if (!stillOwns) owners.delete(market.ownerId);
       markets[id] = { ...markets[id], ownerId: newOwnerId, cash: market.cash + cost };
+      takeOn(newOwnerId, market.buildingId, cost);
       events.push({ type: 'bank-taken-over', day, marketId: id, ownerId: newOwnerId, formerOwnerId: market.ownerId, cost });
       continue;
     }
@@ -1736,15 +1759,7 @@ function runBusinesses(
                     }
                   : openShop(marketId, ownerId, basePrice, storefront.id);
     addFlow(money.out, 'supplier', cost - markets[marketId].cash);
-    leaveJobAndGang(ownerId);
-    people[ownerId] = {
-      ...before,
-      role: 'shop-owner',
-      bank: before.bank - cost,
-      homeId: storefront.id,
-      homeless: false,
-      townId: storefront.townId,
-    };
+    takeOn(ownerId, storefront.id, cost);
     events.push({ type: 'shop-opened', day, marketId, ownerId, cost, formerRole: before.role });
   }
   return { people, markets, gangs, officers, events };
@@ -2026,6 +2041,7 @@ function runPack(
   startGangs: Record<string, GangState>,
   day: number,
   money: MoneyFlows,
+  holders: ReadonlySet<string>,
 ): {
   people: Record<string, PersonState>;
   gangs: Record<string, GangState>;
@@ -2044,7 +2060,11 @@ function runPack(
       addFlow(money.out, 'gang money nobody claimed', gang.bank);
       continue;
     }
-    const lastProvided = Object.fromEntries(Object.entries(gang.lastProvided).filter(([id]) => gang.memberIds.includes(id)));
+    const lastProvided = Object.fromEntries(
+      Object.entries(gang.lastProvided)
+        .filter(([id]) => gang.memberIds.includes(id))
+        .map(([id, provided]) => [id, holders.has(id) ? day : provided]),
+    );
     gang = { ...gang, lastProvided };
     const idle = slackers(gang, day);
     if (gang.memberIds.length > 0 && idle.length === gang.memberIds.length) {
@@ -2639,7 +2659,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     case 'shop-opened': {
       const who = nameOf(event.ownerId);
       const before: Partial<Record<Role, string>> = {
-        'gang-member': `${who} went straight, and put`,
+        'gang-member': `${who}, still running with the gang, put`,
         worker: `${who} gave up a job on the till and put`,
         unemployed: `${who} put`,
       };

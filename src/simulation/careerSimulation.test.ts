@@ -10,6 +10,7 @@ import {
   claimShop,
   formGang,
   gangIdFor,
+  isFront,
   isStruggling,
   joinGang,
   leansToCrime,
@@ -148,6 +149,17 @@ describe('new gangs', () => {
     expect(richestUnclaimedShop(markets, { crew: claimShop(claimShop(crew, 'rich', 1), 'poor', 1) })).toBeNull();
   });
 
+  it("leaves gang members' businesses alone: they're fronts, their own gang's or a rival's", () => {
+    const shop = (id: string, profit: number, ownerId = 'marta'): FoodMarketState => ({ ...createMartasMarket(), id, ownerId, profitHistory: [profit] });
+    const crew = { ...createTinStreetCrew('poor'), rackets: {} };
+    const member = crew.memberIds[0];
+    const markets = { poor: shop('poor', 5), front: shop('front', 90, member) };
+    expect(isFront(markets.front, { crew })).toBe(true);
+    expect(isFront(markets.poor, { crew })).toBe(false);
+    const rival = { ...crew, id: 'rival', memberIds: ['someone-else'] };
+    expect(richestUnclaimedShop(markets, { crew, rival })).toBe('poor');
+  });
+
   it('claiming a shop starts a fresh racket, with the first visit a few days later', () => {
     const gang = claimShop(createTinStreetCrew('marta-shop'), 'crestview-shop-1', 20);
     expect(gang.rackets['crestview-shop-1']).toMatchObject({ demand: GANG_RULES.startingDemand, nextCollectionDay: 20 + GANG_RULES.collectEveryDays });
@@ -165,6 +177,20 @@ describe('the gang life in a whole county', () => {
     states.push(world);
     events.push(...ended.events);
   }
+
+  it('gang members buy property, no gang squeezes a gang member\'s business, and the pack never kills a member who owns something', () => {
+    const memberOn = (w: WorldState, id: string) => Object.values(w.gangs).some((g) => g.memberIds.includes(id));
+    for (const w of states) {
+      for (const market of Object.values(w.markets)) {
+        if (!memberOn(w, market.ownerId)) continue;
+        expect(w.people[market.ownerId].role).toBe('gang-member');
+        for (const g of Object.values(w.gangs)) expect(g.rackets[market.id]).toBeUndefined();
+      }
+    }
+    const holders = (w: WorldState) => new Set([...Object.values(w.markets).map((m) => m.ownerId), ...Object.values(w.property).map((p) => p.ownerId)]);
+    for (const killed of events.filter((e) => e.type === 'killed')) expect(holders(states[killed.day - 1]).has(killed.ownerId)).toBe(false);
+    expect(events.some((e) => e.type === 'property-bought' && memberOn(states[e.day], e.ownerId))).toBe(true);
+  });
 
   it('workers tempted by the gang life walk out of their jobs when a gang takes them on', () => {
     let quits = 0;
@@ -185,6 +211,39 @@ describe('the gang life in a whole county', () => {
     }
     expect(quits).toBeGreaterThan(0);
   }, 60_000);
+});
+
+describe('a gang member opening a business', () => {
+  it('stays in the gang and its house, and the business is a front that the gang stops squeezing', () => {
+    // Marta's shop gone (one more empty storefront), and a rich, ambitious crew member with hardly anyone else able to pay.
+    let world = tutorialWorld(1);
+    const crew = world.gangs['tin-street-crew'];
+    const memberId = crew.memberIds[crew.memberIds.length - 1];
+    const { ['marta-shop']: _closed, ...markets } = world.markets;
+    world = {
+      ...world,
+      markets,
+      people: {
+        ...Object.fromEntries(Object.entries(world.people).map(([id, p]) => [id, { ...p, bank: Math.min(p.bank, 20) }])),
+        [memberId]: { ...world.people[memberId], bank: 100_000, traits: { ...world.people[memberId].traits, ambition: 1 } },
+        marta: { ...world.people.marta, role: 'unemployed' },
+      },
+      banks: Object.fromEntries(Object.entries(world.banks).map(([id, b]) => [id, { ...b, accounts: {} }])),
+    };
+    let opened: { day: number; marketId: string } | undefined;
+    for (let day = 0; day < 200 && !opened; day++) {
+      const ended = endDay(world);
+      world = ended.world;
+      const e = ended.events.find((x) => x.type === 'shop-opened' && x.ownerId === memberId);
+      if (e && e.marketId) opened = { day: e.day, marketId: e.marketId };
+      if (!world.people[memberId] || world.people[memberId].role !== 'gang-member') break;
+    }
+    expect(opened).toBeDefined();
+    expect(world.markets[opened!.marketId].ownerId).toBe(memberId);
+    expect(world.people[memberId]).toMatchObject({ role: 'gang-member', homeId: crew.homeId });
+    expect(world.gangs['tin-street-crew'].memberIds).toContain(memberId);
+    for (const g of Object.values(world.gangs)) expect(g.rackets[opened!.marketId]).toBeUndefined();
+  });
 });
 
 describe('careers across whole worlds', () => {
@@ -265,6 +324,8 @@ describe('careers across whole worlds', () => {
             !opened.has(id) &&
             states[day].people[id] !== undefined &&
             !hasProperty(before, id) &&
+            !hasProperty(states[day], id) &&
+            !Object.values(before.markets).some((m) => m.ownerId === id) &&
             allowanceIn(events.filter((e) => e.day === day), id) === 0 &&
             luxurySpentIn(events.filter((e) => e.day === day), id) === 0,
         );

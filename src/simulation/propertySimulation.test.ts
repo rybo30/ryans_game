@@ -87,11 +87,11 @@ describe('the property market', () => {
     expect(acceptsOffer(1140, 1000, 1200)).toBe(false);
   });
 
-  it('anyone with savings put by can buy to let, as many as they like, but not gang members or prisoners', () => {
+  it('anyone with savings put by can buy to let, as many as they like, gang members too, but not prisoners', () => {
     const needs = (1000 * MARKET_RULES.investorSavingsPercent) / 100;
     expect(canInvest(person(100), needs, 1000, 5)).toBe(true);
     expect(canInvest(person(100), needs - 1, 1000, 5)).toBe(false);
-    expect(canInvest(person(100, null, { role: 'gang-member' }), 5000, 1000, 5)).toBe(false);
+    expect(canInvest(person(100, null, { role: 'gang-member' }), 5000, 1000, 5)).toBe(true);
     expect(canInvest(person(100, null, { jailedUntil: 4 }), 5000, 1000, 5)).toBe(false);
   });
 });

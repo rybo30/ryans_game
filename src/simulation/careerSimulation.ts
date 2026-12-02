@@ -200,9 +200,18 @@ export function richestUnclaimedShop(
   const average = (m: FoodMarketState) =>
     m.profitHistory.length === 0 ? 0 : m.profitHistory.reduce((sum, p) => sum + p, 0) / m.profitHistory.length;
   const free = Object.values(markets)
-    .filter((m) => !claimed.has(m.id))
+    .filter((m) => !claimed.has(m.id) && !isFront(m, gangs))
     .sort((a, b) => average(b) - average(a) || a.id.localeCompare(b.id));
   return free[0]?.id ?? null;
+}
+
+/**
+ * Whether a business is a gang's front: its owner is in a gang. Their own
+ * gang never squeezes it, and no other gang wants a war over it (the
+ * user's design, 2026-12-02).
+ */
+export function isFront(market: FoodMarketState, gangs: Readonly<Record<string, GangState>>): boolean {
+  return Object.values(gangs).some((g) => g.memberIds.includes(market.ownerId));
 }
 
 /** A gang sets its sights on a shop; the first visit comes a few days later. */

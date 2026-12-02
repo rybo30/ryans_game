@@ -196,7 +196,8 @@ describe('warehouses in a running world', () => {
     const id = Object.keys(world.markets).find((m) => world.markets[m].kind === 'distributor')!;
     expect(world.markets[id].buildingId).toBe(CREST_WAREHOUSE);
     let profitable = 0;
-    for (let day = 0; day < 30; day++) {
+    // (Within two months: it may change hands first, and the new owner takes a while to get going.)
+    for (let day = 0; day < 60; day++) {
       world = endDay(world).world;
       if (world.markets[id] && (world.markets[id].profitHistory.at(-1) ?? 0) > 0) profitable++;
     }

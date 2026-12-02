@@ -98,7 +98,7 @@ describe('money and shops across whole worlds', () => {
     }
   });
 
-  it('empty storefronts get opened by people with the savings, who become shop owners and move in upstairs', () => {
+  it('empty storefronts get opened by people with the savings, who become shop owners and move in upstairs (gang members stay in the gang)', () => {
     const opened = worlds.flatMap(({ states, events }) =>
       events.filter((e): e is ShopOpenedEvent => e.type === 'shop-opened').map((e) => ({ e, states })),
     );
@@ -112,6 +112,15 @@ describe('money and shops across whole worlds', () => {
         .reduce((sum, w) => sum + w.wage, 0);
       expect(savingsOf(states[e.day - 1], e.ownerId) + wages).toBeGreaterThanOrEqual(e.cost);
       expect(after.markets[e.marketId]).toMatchObject({ ownerId: e.ownerId });
+      if (e.formerRole === 'gang-member') {
+        // A gang member stays in the gang and its house: the business is a front, which no gang squeezes.
+        const gang = Object.values(after.gangs).find((g) => g.memberIds.includes(e.ownerId));
+        if (gang) {
+          expect(after.people[e.ownerId]).toMatchObject({ role: 'gang-member', homeId: states[e.day - 1].people[e.ownerId].homeId });
+          for (const g of Object.values(after.gangs)) expect(g.rackets[e.marketId]).toBeUndefined();
+        }
+        continue;
+      }
       // They move in upstairs, unless they bought a home of their own the same day.
       const boughtAHome = states[e.day].events.some((b) => b.type === 'home-bought' && b.day === e.day && b.ownerId === e.ownerId);
       expect(after.people[e.ownerId]).toMatchObject({ role: 'shop-owner', ...(boughtAHome ? {} : { homeId: after.markets[e.marketId].buildingId }) });

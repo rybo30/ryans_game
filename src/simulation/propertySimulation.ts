@@ -240,15 +240,15 @@ export function commercialValue(rent: number): number {
   return Math.round(rent * MARKET_RULES.valueDaysOfRent);
 }
 
-/** Whether someone could buy a building to let at this price: free, not in a gang, with the first payments and enough savings put by (`savings` counts the bank). */
+/** Whether someone could buy a building to let at this price: free (gang members too: crime money buys property like any other), with the first payments and enough savings put by (`savings` counts the bank). */
 export function canInvest(person: PersonState, savings: number, price: number, payment: number): boolean {
-  if (person.role === 'gang-member' || person.jailedUntil !== null) return false;
+  if (person.jailedUntil !== null) return false;
   return person.bank >= payment * COMMERCIAL_RULES.paymentsToBuy && savings * 100 >= price * MARKET_RULES.investorSavingsPercent;
 }
 
-/** Whether someone could buy a business building paying this rent: free, not in a gang, with the first payments saved. */
+/** Whether someone could buy a business building paying this rent: free (gang members too), with the first payments saved. */
 export function canBuyCommercial(person: PersonState, rent: number): boolean {
-  if (person.role === 'gang-member' || person.jailedUntil !== null) return false;
+  if (person.jailedUntil !== null) return false;
   return person.bank >= rent * COMMERCIAL_RULES.paymentsToBuy;
 }
 
