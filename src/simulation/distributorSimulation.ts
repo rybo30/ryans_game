@@ -5,8 +5,10 @@
  * to the shops that have no farm of their own to buy from, such as the
  * city's.
  *
- * The owner drives, and hires truck drivers when there's more to haul than
- * they can manage. Every driver covers `roadPerDriverPerDay` tiles of road a
+ * Its trucks need drivers: the owner runs the business and hires them, a
+ * first one as soon as there's food to deliver, more when there's more to
+ * haul than they can manage. The farms bring the food in, each in its own
+ * truck with its own drivers. Every driver covers `roadPerDriverPerDay` tiles of road a
  * day, and every run is a round trip, so far-off farms and shops use up more
  * of a driver's day than near ones. A truck carries `truckLoad` items, and a
  * run to a town can carry several shops' orders at once.
@@ -27,12 +29,12 @@
 import { buildingById, countyOf, gateOf } from '../world/worldMap';
 import { createFoodMarket, dailyRent, type FoodMarketState } from './foodMarketSimulation';
 import type { SupplyChain } from './supplyChain';
-import type { MovingStaff, Workload } from './workSimulation';
+import type { MovingStaff, Worker, Workload } from './workSimulation';
 
 export const DISTRIBUTOR_RULES = {
   /** What a warehouse pays a farm per item: 20% of its base price (shops pay 25% of theirs). */
   farmGatePercent: 20,
-  /** Tiles of road one driver (the owner included) covers in a day. */
+  /** Tiles of road one driver covers in a day. */
   roadPerDriverPerDay: 800,
   /** Items one truck carries on one run. */
   truckLoad: 100,
@@ -40,7 +42,7 @@ export const DISTRIBUTOR_RULES = {
   localRunTiles: 20,
   /** A warehouse holds this many truckloads. */
   storeLoads: 4,
-  /** The most drivers a warehouse takes on, besides the owner. */
+  /** The most drivers a warehouse takes on. */
   maxDrivers: 6,
   /** Days to wait after taking on a driver before taking on or letting go another. */
   daysBetweenChanges: 7,
@@ -73,9 +75,14 @@ export function warehouseReserve(warehouse: FoodMarketState): number {
   return Math.ceil(warehouseStore() * farmGatePrice(warehouse)) + 2 * dailyRent(warehouse);
 }
 
-/** How much road a warehouse's trucks can cover in a day: the owner's and every driver's. A wrecked warehouse sends none out. */
-export function roadPerDay(warehouse: FoodMarketState): number {
-  return warehouse.wrecked ? 0 : (warehouse.workers.length + 1) * DISTRIBUTOR_RULES.roadPerDriverPerDay;
+/** A business's truck drivers: a farm's drivers, or everyone working for a warehouse. */
+export function driversOf(business: FoodMarketState): Worker[] {
+  return business.kind === 'farm' ? business.workers.filter((w) => w.duty === 'driver') : business.workers;
+}
+
+/** How much road a warehouse's or farm's trucks can cover in a day: every driver's. A wrecked one sends none out. */
+export function roadPerDay(business: FoodMarketState): number {
+  return business.wrecked ? 0 : driversOf(business).length * DISTRIBUTOR_RULES.roadPerDriverPerDay;
 }
 
 const runLengths = new Map<string, number>();
@@ -101,15 +108,15 @@ export const townOf = (business: FoodMarketState) => buildingById(business.build
 /** A warehouse's trucks over one day: road left to cover, and room left on the runs already setting out. */
 export interface TruckDay {
   roadLeft: number;
-  /** Room left on today's runs, by where they go: "to:<town>" for deliveries, "from:<town>" for pickups. */
+  /** Room left on today's runs, by where they go ("to:<town>"). */
   roomOnRuns: Record<string, number>;
   /** Whether it had food or work it couldn't get to today for want of drivers. */
   shortOfDrivers: boolean;
 }
 
-/** A warehouse's trucks at the start of the day. */
-export function startTruckDay(warehouse: FoodMarketState): TruckDay {
-  return { roadLeft: roadPerDay(warehouse), roomOnRuns: {}, shortOfDrivers: false };
+/** A warehouse's or farm's trucks at the start of the day. */
+export function startTruckDay(business: FoodMarketState): TruckDay {
+  return { roadLeft: roadPerDay(business), roomOnRuns: {}, shortOfDrivers: false };
 }
 
 /**
@@ -156,7 +163,8 @@ export function payer(pricePerItem: number) {
 
 /**
  * A warehouse fills its store from the farms of its county (nearest first,
- * then the fullest), as far as it has the road and the money for, paying
+ * then the fullest), as far as it has the money for and the farms' trucks
+ * have the road to bring it, paying
  * the farm-gate price. When the till runs short, the owner dips into their
  * savings (`ownerBank`; settling up afterwards takes it from them). Returns
  * the supply chain after, what each farm was paid, and what the warehouse
@@ -175,7 +183,7 @@ export function collectFromFarms(
   const affordable = Math.max(0, Math.floor((warehouse.cash + Math.max(0, ownerBank) - dailyRent(warehouse)) / price));
   let left = warehouse.wrecked ? 0 : Math.min(room, affordable);
   const farms = { ...chain.farms };
-  let trucks = chain.trucks[warehouseId] ?? startTruckDay(warehouse);
+  const trucks = { ...chain.trucks };
   const paid: Record<string, number> = {};
   const pay = payer(price);
   let bought = 0;
@@ -187,8 +195,9 @@ export function collectFromFarms(
     .sort((a, b) => a.length - b.length || b.f.stock - a.f.stock || a.f.id.localeCompare(b.f.id));
   for (const { f, length } of nearest) {
     if (left === 0) break;
-    const hauled = haul(trucks, `from:${townOf(f)}`, length, Math.min(f.stock, left));
-    trucks = hauled.trucks;
+    // The farm's own truck brings it in.
+    const hauled = haul(trucks[f.id] ?? startTruckDay(f), `to:${town}`, length, Math.min(f.stock, left));
+    trucks[f.id] = hauled.trucks;
     if (hauled.carried === 0) continue;
     left -= hauled.carried;
     bought += hauled.carried;
@@ -199,7 +208,7 @@ export function collectFromFarms(
   }
   const after = { ...warehouse, stock: warehouse.stock + bought, cash: warehouse.cash - spent };
   return {
-    chain: { ...chain, farms, warehouses: { ...chain.warehouses, [warehouseId]: after }, trucks: { ...chain.trucks, [warehouseId]: trucks } },
+    chain: { ...chain, farms, warehouses: { ...chain.warehouses, [warehouseId]: after }, trucks },
     paid,
     spent,
   };

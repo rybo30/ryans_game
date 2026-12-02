@@ -6,7 +6,8 @@
  * pay them, and while it's selling all it grows.
  *
  * Every day a farm harvests food into its store, as much as its hands can
- * grow (up to what the store holds). It sells to the shops of its county,
+ * grow (up to what the store holds). Its truck drivers take what the
+ * warehouses buy to them (see distributorSimulation.ts). It sells to the shops of its county,
  * at the price they would pay a supplier: the shops' restocking money goes
  * to the farms, and on to the farm hands and owners, instead of out of the
  * world. A shop buys from the farms of its own town directly, and from the
@@ -20,6 +21,7 @@ import { buildingById, buildingsIn, farmlandIn } from '../world/worldMap';
 import { isDepotId } from './depotSimulation';
 import { isWarehouseId } from './distributorSimulation';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
+import type { MovingStaff, Worker } from './workSimulation';
 
 export const FARM_RULES = {
   /** One person can work this many tiles of farmland. */
@@ -32,7 +34,24 @@ export const FARM_RULES = {
   daysBetweenChanges: 7,
   /** A farm with more than this many days of its harvest left unsold lets a hand go. */
   overstockedDays: 2,
+  /** The most truck drivers a farm takes on. */
+  maxDrivers: 2,
 } as const;
+
+/** How a farm takes on and lets go its truck drivers (see workSimulation.ts). */
+export const FARM_DRIVER_STAFF: MovingStaff = {
+  maxStaff: FARM_RULES.maxDrivers,
+  daysBetweenChanges: FARM_RULES.daysBetweenChanges,
+  idleToLetGo: 2,
+};
+
+/** Whether a worker works the fields (rather than driving the farm's truck). */
+export const worksTheFields = (worker: Worker) => worker.duty !== 'driver';
+
+/** A farm's hands: the workers in the fields. */
+export function handsOf(farm: FoodMarketState): Worker[] {
+  return farm.workers.filter(worksTheFields);
+}
 
 /** Whether a business id is a farm's: farms are always named "<town>-farm-<n>". */
 export function isFarmId(marketId: string): boolean {
@@ -64,7 +83,7 @@ export function farmHandRoom(farm: FoodMarketState): number {
 /** What a farm grows in a day: the owner and hands working the fields, as far as the fields go. */
 export function dailyHarvest(farm: FoodMarketState): number {
   if (farm.wrecked) return 0;
-  return FARM_RULES.foodPerHandPerDay * Math.min(farm.workers.length + 1, fieldHands(farm));
+  return FARM_RULES.foodPerHandPerDay * Math.min(handsOf(farm).length + 1, fieldHands(farm));
 }
 
 /** The most food a farm's store holds. */
@@ -92,7 +111,7 @@ export function overstocked(farm: FoodMarketState): boolean {
 
 /** Whether a farm has too many hands: it's overstocked, and its last hire has had time to settle in. */
 export function handTooMany(farm: FoodMarketState, day: number): boolean {
-  if (farm.workers.length === 0 || !overstocked(farm)) return false;
+  if (handsOf(farm).length === 0 || !overstocked(farm)) return false;
   const lastHire = Math.max(...farm.workers.map((w) => w.hiredDay));
   return day - lastHire >= FARM_RULES.daysBetweenChanges;
 }

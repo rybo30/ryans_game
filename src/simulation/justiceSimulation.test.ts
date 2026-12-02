@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { newRacket } from './gangSimulation';
 import {
   addNotoriety,
   arrestChance,
@@ -71,7 +72,11 @@ describe('reputation', () => {
 
 describe('justice across whole worlds', () => {
   function run(seed: number, days: number): { states: WorldState[]; events: WorldEvent[] } {
-    let world = tutorialWorld(seed);
+    // The Tin Street Crew also squeeze a Crestview shop, so both officers have crimes to look into.
+    const start = tutorialWorld(seed);
+    const crew = start.gangs['tin-street-crew'];
+    const crestShop = Object.keys(start.markets).find((id) => id.startsWith('crestview-shop-'))!;
+    let world: WorldState = { ...start, gangs: { ...start.gangs, [crew.id]: { ...crew, rackets: { ...crew.rackets, [crestShop]: newRacket(0) } } } };
     const states = [world];
     const events: WorldEvent[] = [];
     for (let i = 0; i < days; i++) {

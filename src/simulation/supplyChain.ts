@@ -10,7 +10,7 @@ import { nearestDepot, startCartDay, type CartDay } from './depotSimulation';
 import { haul, payer, runLength, startTruckDay, townOf, type TruckDay } from './distributorSimulation';
 import { supplierCost, type FoodMarketState } from './foodMarketSimulation';
 
-/** Everything buying food changes: the farms, warehouses and depots after it, the trucks and the depots' hands. */
+/** Everything buying food changes: the farms, warehouses and depots after it, the trucks (warehouses' and farms', by business id) and the depots' hands. */
 export interface SupplyChain {
   farms: Record<string, FoodMarketState>;
   warehouses: Record<string, FoodMarketState>;

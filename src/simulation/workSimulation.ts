@@ -49,6 +49,8 @@ export interface Worker {
   wage: number;
   /** The day they were taken on. */
   hiredDay: number;
+  /** A farm's truck driver. Anyone else does the business's usual work (a farm hand works the fields). */
+  duty?: 'driver';
 }
 
 // --- living costs ---
@@ -134,9 +136,9 @@ export function wantsToHire(market: FoodMarketState, day: number, room = 1, days
   return day - lastHire >= daysBetweenHires;
 }
 
-export function hire(market: FoodMarketState, personId: string, wage: number, day: number): FoodMarketState {
+export function hire(market: FoodMarketState, personId: string, wage: number, day: number, duty?: 'driver'): FoodMarketState {
   if (wage < WORK_RULES.minimumWage) throw new Error(`A wage of ${wage} is below the minimum wage`);
-  return { ...market, workers: [...market.workers, { personId, wage, hiredDay: day }] };
+  return { ...market, workers: [...market.workers, { personId, wage, hiredDay: day, ...(duty ? { duty } : {}) }] };
 }
 
 // --- letting people go ---
@@ -154,10 +156,11 @@ export function mustLetSomeoneGo(market: FoodMarketState, ownerBank: number): bo
   return money < wageBill(market) * WORK_RULES.fireWhenWagesLastDays;
 }
 
-/** Lets the most recently hired worker go. */
-export function letGo(market: FoodMarketState): { market: FoodMarketState; worker: Worker } {
-  const worker = market.workers[market.workers.length - 1];
-  return { market: { ...market, workers: market.workers.slice(0, -1) }, worker };
+/** Lets the most recently hired worker go (of those `which` picks out, if given). */
+export function letGo(market: FoodMarketState, which: (worker: Worker) => boolean = () => true): { market: FoodMarketState; worker: Worker } {
+  const worker = [...market.workers].reverse().find(which);
+  if (!worker) throw new Error(`${market.id} has nobody of that kind to let go`);
+  return { market: { ...market, workers: market.workers.filter((w) => w !== worker) }, worker };
 }
 
 /** What a new owner does about one worker. */
@@ -215,14 +218,23 @@ export interface MovingStaff {
   idleToLetGo: number;
 }
 
-/** Whether it takes someone on: it had more to move than it could, and it's doing well enough to pay them. */
-export function wantsHelp(market: FoodMarketState, load: Workload, day: number, staff: MovingStaff): boolean {
-  return load.short && wantsToHire(market, day, staff.maxStaff, staff.daysBetweenChanges);
+/**
+ * Whether it takes someone on: it had more to move than it could, and it's
+ * doing well enough to pay them. With nobody to move anything it can't earn
+ * a coin, so it takes on its first as soon as there's work waiting.
+ * `movers` is how many it has moving goods (all its workers, unless given).
+ */
+export function wantsHelp(market: FoodMarketState, load: Workload, day: number, staff: MovingStaff, movers = market.workers.length): boolean {
+  if (!load.short || market.wrecked || movers >= staff.maxStaff) return false;
+  const lastHire = Math.max(-Infinity, ...market.workers.map((w) => w.hiredDay));
+  if (day - lastHire < staff.daysBetweenChanges) return false;
+  if (movers === 0) return true;
+  return market.profitHistory.length >= WORK_RULES.profitDaysRemembered && averageProfit(market) >= hiringLine();
 }
 
 /** Whether it has someone too many: plenty of work went unused, and its last hire has had time to settle in. */
-export function helpTooMany(market: FoodMarketState, load: Workload, day: number, staff: MovingStaff): boolean {
-  if (market.workers.length === 0 || load.short || load.idle < staff.idleToLetGo) return false;
+export function helpTooMany(market: FoodMarketState, load: Workload, day: number, staff: MovingStaff, movers = market.workers.length): boolean {
+  if (movers === 0 || load.short || load.idle < staff.idleToLetGo) return false;
   const lastHire = Math.max(...market.workers.map((w) => w.hiredDay));
   return day - lastHire >= staff.daysBetweenChanges;
 }

@@ -54,7 +54,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 20;
+export const SAVE_VERSION = 21;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -365,6 +365,9 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     const world = asObject(old.world, 'world') as unknown as WorldState;
     return { ...old, version: 20, world: withEveryTown(withoutTowns(world, townsWithMovedBuildings(world))) };
   },
+  // v21 gave farms truck drivers (a worker's `duty`). Everyone working at a
+  // farm so far works the fields, so nothing needs changing.
+  20: (old) => ({ ...old, version: 21 }),
 };
 
 /**
@@ -818,6 +821,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       workerId: asString(e.workerId, `${what}.workerId`),
       change: asOneOf(e.change, JOB_CHANGES, `${what}.change`) as JobChange,
       wage: asWholeNumber(e.wage, `${what}.wage`, 0),
+      ...(e.duty === undefined ? {} : { duty: asOneOf(e.duty, ['driver'], `${what}.duty`) as 'driver' }),
     };
   }
   throw new Error(`${what}.type is not a known event type`);
@@ -863,6 +867,7 @@ function asWorker(value: unknown, what: string): Worker {
     personId: asString(w.personId, `${what}.personId`),
     wage: asWholeNumber(w.wage, `${what}.wage`, WORK_RULES.minimumWage),
     hiredDay: asWholeNumber(w.hiredDay, `${what}.hiredDay`, 1),
+    ...(w.duty === undefined ? {} : { duty: asOneOf(w.duty, ['driver'], `${what}.duty`) as 'driver' }),
   };
 }
 

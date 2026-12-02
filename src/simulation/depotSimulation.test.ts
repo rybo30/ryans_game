@@ -25,7 +25,8 @@ const SHOPS = buildingsIn(CITY).filter((b) => b.kind === 'storefront');
 const CREST_WAREHOUSE = buildingsIn('crestview').find((b) => b.kind === 'warehouse')!.id;
 
 const depot = (n: number, stock: number, cash = 500) => ({ ...createDepot(`d${n}`, `keeper${n}`, 10, DEPOTS[n].id), stock, cash });
-const warehouse = (stock: number) => ({ ...createDistributor('crest-wh', 'trucker', 9, CREST_WAREHOUSE), stock, cash: 500 });
+/** A warehouse with two hired drivers. */
+const warehouse = (stock: number) => hire(hire({ ...createDistributor('crest-wh', 'trucker', 9, CREST_WAREHOUSE), stock, cash: 500 }, 'driver-1', 8, 0), 'driver-2', 8, 0);
 const distance = (a: string, b: string) => {
   const p = buildingById(a).door;
   const q = buildingById(b).door;

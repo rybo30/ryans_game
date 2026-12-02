@@ -638,7 +638,7 @@ describe('jobs and living costs', () => {
           // Days when something else touched their money (say, opening a shop) are left out.
           if (events.some((e) => e.ownerId === worker.personId)) continue;
           const was = before.people[worker.personId].bank + worker.wage;
-          const living = Math.min(WORK_RULES.livingCost, was);
+          const living = Math.min(livingCost(before.people[worker.personId]), was);
           expect(days[i + 1].before.people[worker.personId].bank).toBe(was - living);
           checked++;
         }

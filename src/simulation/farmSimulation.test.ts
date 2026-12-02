@@ -35,6 +35,8 @@ describe('farms', () => {
     expect(harvest(tin).stock).toBe(2 * FARM_RULES.foodPerHandPerDay);
     expect(harvest({ ...tin, stock: farmStore(tin) }).stock).toBe(farmStore(tin));
     expect(dailyHarvest({ ...tin, wrecked: true })).toBe(0);
+    // The farm's truck driver doesn't work the fields.
+    expect(dailyHarvest(hire(tin, 'driver', 8, 1, 'driver'))).toBe(dailyHarvest(tin));
   });
 
   it('takes on hands when it sells all it grows, and lets one go when food piles up', () => {
@@ -56,5 +58,6 @@ describe('news about farms', () => {
     const hired = { type: 'job', day: 3, marketId: 'tin-street-farm-1', ownerId: 'ada', workerId: 'bo', change: 'hired', wage: 9 } as const;
     expect(describeWorldEvent(hired, names)).toBe('Ada took on Bo as a farm hand for 9 coins a day.');
     expect(describeWorldEvent({ ...hired, marketId: 'crestview-shop-2' }, names)).toBe('Ada took on Bo at the shop for 9 coins a day.');
+    expect(describeWorldEvent({ ...hired, duty: 'driver' }, names)).toBe("Ada took on Bo to drive the farm's truck for 9 coins a day.");
   });
 });

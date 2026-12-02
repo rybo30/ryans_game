@@ -21,7 +21,7 @@ export interface WorldSnapshot {
   /** Farms, and the hands working on them (also counted among the workers). */
   farms: number;
   farmHands: number;
-  /** Warehouses, and the truck drivers working for them (also counted among the workers). */
+  /** Warehouses, and the truck drivers working for them and for the farms (also counted among the workers). */
   warehouses: number;
   drivers: number;
   /** City depots, and the hands working for them (also counted among the workers). */
@@ -66,11 +66,11 @@ export function snapshot(world: WorldState): WorldSnapshot {
     farms: Object.values(world.markets).filter((m) => m.kind === 'farm').length,
     farmHands: Object.values(world.markets)
       .filter((m) => m.kind === 'farm')
-      .reduce((n, m) => n + m.workers.length, 0),
+      .reduce((n, m) => n + m.workers.filter((w) => w.duty !== 'driver').length, 0),
     warehouses: Object.values(world.markets).filter((m) => m.kind === 'distributor').length,
     drivers: Object.values(world.markets)
-      .filter((m) => m.kind === 'distributor')
-      .reduce((n, m) => n + m.workers.length, 0),
+      .filter((m) => m.kind === 'distributor' || m.kind === 'farm')
+      .reduce((n, m) => n + m.workers.filter((w) => m.kind === 'distributor' || w.duty === 'driver').length, 0),
     depots: Object.values(world.markets).filter((m) => m.kind === 'depot').length,
     depotHands: Object.values(world.markets)
       .filter((m) => m.kind === 'depot')

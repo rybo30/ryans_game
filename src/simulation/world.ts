@@ -85,12 +85,14 @@ import {
   helpTooMany,
   wantsHelp,
   WORK_RULES,
+  type Worker,
   type Workload,
 } from './workSimulation';
-import { businessWord, createFarm, FARM_RULES, farmHandRoom, handTooMany, harvest, sellingOut } from './farmSimulation';
+import { businessWord, createFarm, FARM_DRIVER_STAFF, FARM_RULES, farmHandRoom, handTooMany, harvest, sellingOut, worksTheFields } from './farmSimulation';
 import {
   collectFromFarms,
   createDistributor,
+  driversOf,
   farmGatePrice,
   startTruckDay,
   truckWorkload,
@@ -273,6 +275,8 @@ export interface JobEvent {
   change: JobChange;
   /** The daily wage: what they were hired at, were earning when let go, or were cut to. */
   wage: number;
+  /** For a farm's truck driver. */
+  duty?: 'driver';
 }
 
 /** Someone with no money and no work joined a gang. */
@@ -524,7 +528,10 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   let chain: SupplyChain = emptySupplyChain();
   for (const id of Object.keys(world.markets).sort()) {
     const business = world.markets[id];
-    if (business.kind === 'farm') chain.farms[id] = harvest(business);
+    if (business.kind === 'farm') {
+      chain.farms[id] = harvest(business);
+      chain.trucks[id] = startTruckDay(business);
+    }
     if (business.kind === 'distributor') {
       chain.warehouses[id] = business;
       chain.trucks[id] = startTruckDay(business);
@@ -687,7 +694,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     const settled = settleWithOwner(farm, owner.bank);
     people[farm.ownerId] = { ...owner, bank: settled.ownerBank };
     const profit = sales - farm.rent - wages;
-    const staffed = runStaffing(rememberProfit(settled.market, profit), people, world.day, roll);
+    const staffed = runStaffing(rememberProfit(settled.market, profit), people, world.day, roll, truckWorkload(chain.trucks[id]));
     markets[id] = staffed.market;
     people = staffed.people;
     if (staffed.unfilled) townsNeedingWorkers.add(townOfBuilding(staffed.market.buildingId));
@@ -1377,7 +1384,7 @@ function runStaffing(
   /** How a warehouse's or depot's day went, which tells it whether it needs another pair of hands or has one too many. */
   workload?: Workload,
 ): { market: FoodMarketState; people: Record<string, PersonState>; events: JobEvent[]; unfilled?: boolean } {
-  const job = (workerId: string, change: JobChange, wage: number): JobEvent => ({
+  const job = (workerId: string, change: JobChange, wage: number, duty?: 'driver'): JobEvent => ({
     type: 'job',
     day,
     marketId: market.id,
@@ -1385,32 +1392,47 @@ function runStaffing(
     workerId,
     change,
     wage,
+    ...(duty ? { duty } : {}),
   });
-
-  // A farm with more in store than it sells grows too much: it lets a hand go.
-  // A warehouse whose trucks stood idle, or a depot whose hands did, has someone too many.
+  const farm = market.kind === 'farm';
+  const farmDrivers = farm ? driversOf(market).length : 0;
   const moving = market.kind === 'distributor' ? WAREHOUSE_STAFF : market.kind === 'depot' ? DEPOT_STAFF : null;
-  const tooMany =
-    (market.kind === 'farm' && handTooMany(market, day)) || (moving !== null && workload !== undefined && helpTooMany(market, workload, day, moving));
-  if (mustLetSomeoneGo(market, personOf(people, market.ownerId).bank) || tooMany) {
-    const { market: smaller, worker } = letGo(market);
+
+  // Money running out: the newest worker goes. A farm with more in store
+  // than it sells grows too much: it lets a hand go. A farm whose truck, a
+  // warehouse whose trucks, or a depot whose hands stood idle has someone
+  // too many.
+  const letGoWhich: ((w: Worker) => boolean) | null = mustLetSomeoneGo(market, personOf(people, market.ownerId).bank)
+    ? () => true
+    : farm && handTooMany(market, day)
+      ? worksTheFields
+      : farm && workload !== undefined && helpTooMany(market, workload, day, FARM_DRIVER_STAFF, farmDrivers)
+        ? (w: Worker) => !worksTheFields(w)
+        : moving !== null && workload !== undefined && helpTooMany(market, workload, day, moving)
+          ? () => true
+          : null;
+  if (letGoWhich) {
+    const { market: smaller, worker } = letGo(market, letGoWhich);
     const person = personOf(people, worker.personId);
     return {
       market: smaller,
       people: { ...people, [worker.personId]: { ...person, role: 'unemployed' } },
-      events: [job(worker.personId, 'fired', worker.wage)],
+      events: [job(worker.personId, 'fired', worker.wage, worker.duty)],
     };
   }
 
-  // A farm only takes on hands when it's selling what it grows: its store ran low today.
-  // A warehouse or depot only takes someone on when it couldn't get to everything today.
-  if (market.kind === 'farm' && !sellingOut(market)) return { market, people, events: [] };
-  const wants =
-    moving !== null
-      ? workload !== undefined && wantsHelp(market, workload, day, moving)
-      : market.kind === 'farm'
-        ? wantsToHire(market, day, farmHandRoom(market), FARM_RULES.daysBetweenChanges)
-        : wantsToHire(market, day, staffRoom(buildingById(market.buildingId)), WORK_RULES.daysBetweenHires);
+  // A farm takes on a driver when the warehouses wanted food its truck
+  // couldn't bring, and a hand when it's selling what it grows (its store
+  // ran low today). A warehouse or depot only takes someone on when it
+  // couldn't get to everything today.
+  let duty: 'driver' | undefined;
+  let wants: boolean;
+  if (moving !== null) wants = workload !== undefined && wantsHelp(market, workload, day, moving);
+  else if (farm && workload !== undefined && wantsHelp(market, workload, day, FARM_DRIVER_STAFF, farmDrivers)) {
+    wants = true;
+    duty = 'driver';
+  } else if (farm) wants = sellingOut(market) && wantsToHire(market, day, farmHandRoom(market) + farmDrivers, FARM_RULES.daysBetweenChanges);
+  else wants = wantsToHire(market, day, staffRoom(buildingById(market.buildingId)), WORK_RULES.daysBetweenHires);
   if (!wants) return { market, people, events: [] };
   // Nobody hires someone in the cells, or with a name for crime.
   const seekers = Object.keys(people)
@@ -1420,9 +1442,9 @@ function runStaffing(
   const chosen = seekers[Math.min(seekers.length - 1, Math.floor(roll() * seekers.length))];
   const wage = offeredWage(averageProfit(market));
   return {
-    market: hire(market, chosen, wage, day),
+    market: hire(market, chosen, wage, day, duty),
     people: { ...people, [chosen]: { ...personOf(people, chosen), role: 'worker' } },
-    events: [job(chosen, 'hired', wage)],
+    events: [job(chosen, 'hired', wage, duty)],
   };
 }
 
@@ -1759,14 +1781,20 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
   switch (event.change) {
     case 'hired':
       return {
-        farm: `${boss} took on ${worker} as a farm hand for ${coins(event.wage)} a day.`,
+        farm:
+          event.duty === 'driver'
+            ? `${boss} took on ${worker} to drive the farm's truck for ${coins(event.wage)} a day.`
+            : `${boss} took on ${worker} as a farm hand for ${coins(event.wage)} a day.`,
         warehouse: `${boss} took on ${worker} as a truck driver for ${coins(event.wage)} a day.`,
         depot: `${boss} took on ${worker} at the depot for ${coins(event.wage)} a day.`,
         shop: `${boss} took on ${worker} at the shop for ${coins(event.wage)} a day.`,
       }[place];
     case 'fired':
       return {
-        farm: `With more food than the shops would buy, or money running short, ${boss} let ${worker} go from the farm.`,
+        farm:
+          event.duty === 'driver'
+            ? `With little for the truck to carry, or money running short, ${boss} let ${worker} go from driving the farm's truck.`
+            : `With more food than the shops would buy, or money running short, ${boss} let ${worker} go from the farm.`,
         warehouse: `With too little to haul, or money running short, ${boss} let ${worker} go from the warehouse.`,
         depot: `With too little coming through, or money running short, ${boss} let ${worker} go from the depot.`,
         shop: `The shop kept losing money, and ${boss} had to let ${worker} go.`,
