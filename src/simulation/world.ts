@@ -1278,7 +1278,12 @@ export function withoutTowns(world: WorldState, gone: readonly string[]): WorldS
   const goneTowns = new Set(gone);
   if (!world.towns.some((t) => goneTowns.has(t))) return world;
   const townOfId = (buildingId: string) => buildingId.split('/')[0];
-  const people = Object.fromEntries(Object.entries(world.people).filter(([, p]) => !goneTowns.has(p.townId)));
+  // Everyone who belonged there goes; anyone else who lived there (say, in a gang's house) loses that home.
+  const people = Object.fromEntries(
+    Object.entries(world.people)
+      .filter(([, p]) => !goneTowns.has(p.townId))
+      .map(([id, p]) => [id, p.homeId && goneTowns.has(townOfId(p.homeId)) ? { ...p, homeId: null, homeless: true } : p]),
+  );
   const markets = Object.fromEntries(
     Object.entries(world.markets)
       .filter(([, m]) => !goneTowns.has(townOfId(m.buildingId)) && people[m.ownerId])

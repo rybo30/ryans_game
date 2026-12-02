@@ -686,22 +686,28 @@ describe('jobs and living costs', () => {
   });
 
   it("when Voss buys the shop, he cuts the worker's pay to the minimum wage, or lets them go", () => {
-    // Every sale with a worker paid above the minimum: they either keep their job at the minimum wage, or lose it.
+    // Every sale with a worker: one paid above the minimum keeps their job at the minimum wage, or loses it;
+    // one on the minimum keeps it as it is, or loses it.
     let cuts = 0;
     let firings = 0;
-    for (const seed of sellingSeeds(12)) {
+    for (const seed of sellingSeeds(24)) {
       const days = history(seed, 200);
       const i = days.findIndex(({ events }) =>
         events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'),
       );
       const worker = days[i].before.markets['marta-shop'].workers[0];
-      if (!worker || worker.wage <= WORK_RULES.minimumWage) continue;
-      const change = jobs(days[i].events).find((e) => e.ownerId === 'councillor-voss' && e.marketId === 'marta-shop');
+      if (!worker) continue;
+      const change = jobs(days[i].events).find(
+        (e) => e.ownerId === 'councillor-voss' && e.marketId === 'marta-shop' && e.workerId === worker.personId && e.change !== 'hired',
+      );
       if (!change) {
-        // Marta had already let them go that day, before the sale.
-        expect(jobs(days[i].events).some((e) => e.ownerId === 'marta' && e.workerId === worker.personId && e.change === 'fired')).toBe(true);
+        // Kept on at the minimum wage, or Marta had already let them go that day, before the sale.
+        const keptAsTheyWere = worker.wage <= WORK_RULES.minimumWage;
+        const martaLetThemGo = jobs(days[i].events).some((e) => e.ownerId === 'marta' && e.workerId === worker.personId && e.change === 'fired');
+        expect(keptAsTheyWere || martaLetThemGo).toBe(true);
         continue;
       }
+      if (worker.wage <= WORK_RULES.minimumWage) expect(change.change).toBe('fired-by-new-owner');
       const after = days[i + 1].before.markets['marta-shop'];
       if (change.change === 'pay-cut') {
         cuts++;
@@ -714,7 +720,7 @@ describe('jobs and living costs', () => {
       }
     }
     expect(cuts + firings).toBeGreaterThan(0);
-  });
+  }, 60_000);
 
   it('nobody is ever employed in two places, and every worker has the worker role', () => {
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {

@@ -26,8 +26,18 @@ export const FOOD_MARKET_RULES = {
   /** The owner never prices below this or above `maxPricePercent`. */
   minPricePercent: 50,
   maxPricePercent: 200,
-  /** Passing trade: customers from outside town on an average day at the base price. Townsfolk come on top of these. */
-  baseCustomers: 6,
+  /**
+   * Passing trade: customers from outside the world, bringing money from
+   * nowhere. The user's rule (2026-12-02): it's on or off, and if it's on,
+   * only the least that keeps the world afloat. Off, the world collapses
+   * today (shop takings pile up in the savings of the few, nobody spends
+   * them, and every shop and farm closes within three years); so it's on,
+   * at the least that keeps a county healthy, until money flows back down
+   * by other means (the rich spending and building, Phase C).
+   */
+  passingTradeOn: true as boolean,
+  /** With passing trade on: customers from outside on an average day at the base price. 3 is the least a county stays healthy on (2 survives, grimly; 1 and 0 collapse). It was 6. */
+  baseCustomers: 3,
   /** Each day's footfall is the expected number times a random factor in this range. */
   moodMin: 0.6,
   moodMax: 1.4,
@@ -168,9 +178,9 @@ export function appeal(market: FoodMarketState, price = market.price): number {
   return staffing * (market.basePrice / price) ** 2;
 }
 
-/** Passing trade on an average day at the market's current price. */
+/** Passing trade on an average day at the market's current price: none while it's switched off. */
 export function passingTrade(market: FoodMarketState, price = market.price): number {
-  return FOOD_MARKET_RULES.baseCustomers * appeal(market, price);
+  return FOOD_MARKET_RULES.passingTradeOn ? FOOD_MARKET_RULES.baseCustomers * appeal(market, price) : 0;
 }
 
 /**

@@ -277,3 +277,19 @@ The user's decision: "no leaving and no arrivals, only people moving between tow
 - **Coming of age:** every 20 days, someone in each county comes of age (a stand-in for births until Phase B step 5): a new adult with no money, in a town with work if there's one with a room, otherwise a town with a room. One per county keeps it the same at any size.
 - People leave the world only by being killed (gangs kill members who don't provide).
 - **Result** (one county, 3 worlds, 2 years): the population falls from 863 to about 780 in the first year (gang killings outpace one new adult every 20 days) and then holds; no health problems; a day takes about 11.5 ms.
+
+## Passing trade: on or off (2026-12-02)
+
+The user's rule: passing trade (customers from outside the world, bringing money from nowhere) is either on or off, never a dial; and if it's on, only the least that keeps the world afloat. It's a switch, `FOOD_MARKET_RULES.passingTradeOn`, with `baseCustomers` passing customers a shop gets on an average day.
+
+**Switched off, the world collapses today.** With everything else closed (rent, roofs, repairs and people all staying in the world), the money stays put at about 435,000 coins, but it pools: shop takings go to their owners, and the rich only ever spend 4 coins a day on food. Within a year the richest tenth hold 93% of all savings, nearly every shop and farm has closed, the broke pile into gangs, and gangs kill the members who can't bring money in (from 863 people to 170 in a year; no shops or farms left by year 3).
+
+| Passing customers per shop per day | After 3 years (one county) |
+|---|---|
+| 0 (off) | collapse: 133 people, no shops or farms |
+| 1 | slow collapse: 280 people, shops closing |
+| 2 | survives, grimly: 583 people, ~120 jobless, ~125 homeless |
+| 3 | healthy: ~750 people, 33 jobless, 48 homeless |
+| 6 (before) | healthy |
+
+So it's **on, at 3** (half what it was): the least a county stays healthy on. What's missing for it to go off is money flowing back down from those who've saved it: the rich spending more than food, investing, and paying builders (Phase C). Then it can be switched off again.
