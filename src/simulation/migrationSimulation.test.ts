@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { scoreCareerChoice } from './careerSimulation';
 import { homeWithRoom, MIGRATION_RULES, rememberDeparture } from './migrationSimulation';
 import { createPerson, type PersonState } from './people';
-import { createWorldState, endDay, type ArrivedEvent, type MovedAwayEvent, type WorldEvent, type WorldState } from './world';
+import { endDay, type ArrivedEvent, type MovedAwayEvent, type WorldEvent, type WorldState } from './world';
+import { tutorialWorld } from './tutorialWorld';
 
 describe('leaving town', () => {
   it('is one of the choices for someone struggling, and the bold are likelier to take it', () => {
@@ -24,7 +25,7 @@ describe('leaving town', () => {
 
 describe('finding a room', () => {
   it('puts a newcomer in the emptiest home in town, never in a shop flat, and nowhere once every home is full', () => {
-    const world = createWorldState(1);
+    const world = tutorialWorld(1);
     const home = homeWithRoom('crestview', world.people)!;
     expect(home.startsWith('crestview/')).toBe(true);
     expect(Object.values(world.markets).map((m) => m.buildingId)).not.toContain(home);
@@ -48,7 +49,7 @@ describe('finding a room', () => {
 
 describe('people coming and going across whole worlds', () => {
   function run(seed: number, days: number): { states: WorldState[]; events: WorldEvent[] } {
-    let world = createWorldState(seed);
+    let world = tutorialWorld(seed);
     const states = [world];
     const events: WorldEvent[] = [];
     for (let i = 0; i < days; i++) {

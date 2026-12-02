@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createMartasMarket, type FoodMarketState } from './foodMarketSimulation';
 import { createTinStreetCrew, GANG_RULES } from './gangSimulation';
 import { createPerson, HOMES, type PersonState } from './people';
-import { createWorldState, endDay, type GangFormedEvent, type WorldEvent, type WorldState } from './world';
+import { endDay, type GangFormedEvent, type WorldEvent, type WorldState } from './world';
 import {
   CAREER_RULES,
   claimShop,
@@ -19,6 +19,7 @@ import {
   willTakeOn,
 } from './careerSimulation';
 import { WORK_RULES } from './workSimulation';
+import { tutorialWorld } from './tutorialWorld';
 
 const broke = (ruthlessness: number, homeless = false): PersonState => ({
   ...createPerson('Abel Coyle', 'unemployed', 5, homeless ? null : HOMES.southHouse, { ambition: 0.5, ruthlessness, nerve: 0.5 }),
@@ -116,7 +117,7 @@ describe('new gangs', () => {
 
 describe('careers across whole worlds', () => {
   function run(seed: number, days: number): { states: WorldState[]; events: WorldEvent[] } {
-    let world = createWorldState(seed);
+    let world = tutorialWorld(seed);
     const states = [world];
     const events: WorldEvent[] = [];
     for (let i = 0; i < days; i++) {

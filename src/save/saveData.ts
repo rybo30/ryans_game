@@ -5,6 +5,7 @@ import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
 import { DIRECTIONS, type Direction } from '../world/direction';
 import { createFoodMarket, createMartasMarket, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
 import { populateTowns } from '../simulation/population';
+import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
 import { buildingById, TOWNS } from '../world/worldMap';
 import {
   createTinStreetCrew,
@@ -50,7 +51,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 14;
+export const SAVE_VERSION = 15;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -85,13 +86,13 @@ export const MIGRATED_WORLD_SEED = 1;
  */
 const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Record<string, unknown>>> = {
   // v2 added the world simulation; older games start it fresh on day 1.
-  1: (old) => ({ ...old, version: 2, world: createWorldState(MIGRATED_WORLD_SEED) }),
+  1: (old) => ({ ...old, version: 2, world: createWorldState(MIGRATED_WORLD_SEED, { towns: TUTORIAL_TOWNS }) }),
   // v3 replaced the shop with the food market simulation (new prices, rent,
   // and bank accounts). The day and random seed carry over; the market starts
   // fresh under the new rules, and the old shop's news is dropped.
   2: (old) => {
     const world = asObject(old.world, 'world');
-    const fresh = createWorldState(asWholeNumber(world.rngSeed, 'world.rngSeed', 0));
+    const fresh = createWorldState(asWholeNumber(world.rngSeed, 'world.rngSeed', 0), { towns: TUTORIAL_TOWNS });
     return {
       ...old,
       version: 3,
@@ -314,6 +315,12 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     });
     return { ...old, version: 14, world: { ...world, gangs, departed, events } };
   },
+  // v15 records which towns the world is made of. Every older world was
+  // Tin Street and Crestview.
+  14: (old) => {
+    const world = asObject(old.world, 'world');
+    return { ...old, version: 15, world: { towns: ['crestview', 'tin-street'], ...world } };
+  },
 };
 
 /** Random traits that always come out the same for the same id. */
@@ -522,6 +529,13 @@ function asWorldState(value: unknown): WorldState {
   for (const id of Object.keys(officers)) mustBePerson(id, `world.officers.${id}`);
   for (const id of Object.keys(politicians)) mustBePerson(id, `world.politicians.${id}`);
 
+  const towns = asStringList(world.towns, 'world.towns').map((t, i) => asTown(t, `world.towns[${i}]`));
+  if (towns.length === 0) throw new Error('world.towns is empty');
+  if (new Set(towns).size !== towns.length) throw new Error('world.towns names a town twice');
+  for (const [id, person] of Object.entries(people)) {
+    if (!towns.includes(person.townId)) throw new Error(`world.people.${id} belongs to ${person.townId}, which isn't one of world.towns`);
+  }
+
   const spending: Record<string, number> = {};
   for (const [town, amount] of Object.entries(asObject(world.spending, 'world.spending'))) {
     spending[asTown(town, 'a town in world.spending')] = asWholeNumber(amount, `world.spending.${town}`, 0);
@@ -542,6 +556,7 @@ function asWorldState(value: unknown): WorldState {
 
   return {
     day: asWholeNumber(world.day, 'world.day', 1),
+    towns: [...towns].sort(),
     msIntoDay,
     rngSeed,
     people,

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   advanceTime,
-  createWorldState,
   DAY_LENGTH_MS,
   describeWorldEvent,
   endDay,
@@ -19,12 +18,13 @@ import {
 import { POLITICS_RULES } from './politicsSimulation';
 import { CAREER_RULES } from './careerSimulation';
 import { WORK_RULES } from './workSimulation';
+import { tutorialWorld } from './tutorialWorld';
 
 /** The first `count` seeds where Marta sells her shop within 200 days. */
 function sellingSeeds(count: number): number[] {
   const found: number[] = [];
   for (let seed = 1; found.length < count && seed <= 200; seed++) {
-    let world = createWorldState(seed);
+    let world = tutorialWorld(seed);
     for (let day = 0; day < 200; day++) {
       const ended = endDay(world);
       if (ended.events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop')) {
@@ -49,7 +49,7 @@ function runDays(world: WorldState, days: number): WorldState {
 
 describe('createWorldState', () => {
   it("starts on day 1 with Marta's market, an empty bank account, and no history", () => {
-    const world = createWorldState(1);
+    const world = tutorialWorld(1);
     expect(world.day).toBe(1);
     expect(world.markets['marta-shop']).toMatchObject({ ownerId: 'marta' });
     expect(world.people.marta).toEqual({
@@ -67,13 +67,13 @@ describe('createWorldState', () => {
   });
 
   it('starts with Councillor Voss, who has savings but has made no offers', () => {
-    const world = createWorldState(1);
+    const world = tutorialWorld(1);
     expect(world.politicians['councillor-voss']).toEqual({ id: 'councillor-voss', offers: {} });
     expect(world.people['councillor-voss']).toMatchObject({ role: 'politician', bank: POLITICS_RULES.startingBank });
   });
 
   it('starts with Officer Pike and the Tin Street Crew, whose members are people too', () => {
-    const world = createWorldState(1);
+    const world = tutorialWorld(1);
     expect(world.people['officer-pike']).toMatchObject({ role: 'officer', bank: 0 });
     const crew = world.gangs['tin-street-crew'];
     expect(crew.memberIds.length).toBeGreaterThan(0);
@@ -81,7 +81,7 @@ describe('createWorldState', () => {
   });
 
   it('everyone the simulation refers to is one of its people', () => {
-    const world = createWorldState(1);
+    const world = tutorialWorld(1);
     const ids = [
       ...Object.values(world.markets).map((m) => m.ownerId),
       ...Object.values(world.gangs).flatMap((g) => g.memberIds),
@@ -94,7 +94,7 @@ describe('createWorldState', () => {
 
 describe('endDay', () => {
   it('moves to the next day and records what every shop did', () => {
-    const start = createWorldState(1);
+    const start = tutorialWorld(1);
     const { world, events } = endDay(start);
     expect(world.day).toBe(2);
     expect(events.map((e) => e.marketId).sort()).toEqual(Object.keys(start.markets).sort());
@@ -103,7 +103,7 @@ describe('endDay', () => {
   });
 
   it("records the market's cash and the owner's bank balance after the day", () => {
-    const { world, events } = endDay(createWorldState(1));
+    const { world, events } = endDay(tutorialWorld(1));
     const event = martaDay(events);
     expect(event.cash).toBe(world.markets['marta-shop'].cash);
     expect(event.ownerBank).toBe(world.people.marta.bank);
@@ -112,7 +112,7 @@ describe('endDay', () => {
   it("moves profit into Marta's bank account, and she pays her living costs from it", () => {
     let savedSomething = false;
     for (const seed of [1, 2, 3, 4, 5]) {
-      let world = createWorldState(seed);
+      let world = tutorialWorld(seed);
       for (let day = 0; day < 20; day++) {
         const before = world.people.marta.bank;
         const ended = endDay(world);
@@ -129,14 +129,14 @@ describe('endDay', () => {
   });
 
   it('starts with the Tin Street Crew targeting Marta, first visiting on day 3', () => {
-    const world = createWorldState(1);
+    const world = tutorialWorld(1);
     expect(world.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ demand: 50, nextCollectionDay: 3 });
     const events = runDays(world, 3).events;
     expect(events.filter((e) => e.type === 'protection').map((e) => e.day)).toEqual([3]);
   });
 
   it("keeps money accounted for: everything the gang has came from Marta, less its bribes", () => {
-    let world = createWorldState(5);
+    let world = tutorialWorld(5);
     const events: WorldEvent[] = [];
     for (let i = 0; i < 30; i++) {
       const ended = endDay(world);
@@ -155,7 +155,7 @@ describe('endDay', () => {
   });
 
   it('does not change the state it was given', () => {
-    const before = createWorldState(1);
+    const before = tutorialWorld(1);
     const copy = structuredClone(before);
     endDay(before);
     expect(before).toEqual(copy);
@@ -164,41 +164,41 @@ describe('endDay', () => {
 
 describe('reproducibility', () => {
   it('the same seed always produces the same history', () => {
-    const a = runDays(createWorldState(42), 60);
-    const b = runDays(createWorldState(42), 60);
+    const a = runDays(tutorialWorld(42), 60);
+    const b = runDays(tutorialWorld(42), 60);
     expect(a).toEqual(b);
   });
 
   it('different seeds lead to different histories', () => {
-    const a = runDays(createWorldState(1), 30);
-    const b = runDays(createWorldState(2), 30);
+    const a = runDays(tutorialWorld(1), 30);
+    const b = runDays(tutorialWorld(2), 30);
     expect(a.events).not.toEqual(b.events);
   });
 
   it('saving and reloading mid-way does not change what happens next', () => {
-    const straight = runDays(createWorldState(7), 20);
-    const halfway = JSON.parse(JSON.stringify(runDays(createWorldState(7), 10))) as WorldState;
+    const straight = runDays(tutorialWorld(7), 20);
+    const halfway = JSON.parse(JSON.stringify(runDays(tutorialWorld(7), 10))) as WorldState;
     expect(runDays(halfway, 10)).toEqual(straight);
   });
 
   it('time passed in small steps gives the same result as one big step', () => {
-    let small = createWorldState(3);
+    let small = tutorialWorld(3);
     for (let i = 0; i < 300; i++) small = advanceTime(small, DAY_LENGTH_MS / 100).world;
-    const big = advanceTime(createWorldState(3), DAY_LENGTH_MS * 3).world;
+    const big = advanceTime(tutorialWorld(3), DAY_LENGTH_MS * 3).world;
     expect(small).toEqual(big);
   });
 });
 
 describe('advanceTime', () => {
   it('does nothing visible until a full day has passed', () => {
-    const { world, events } = advanceTime(createWorldState(1), DAY_LENGTH_MS - 1);
+    const { world, events } = advanceTime(tutorialWorld(1), DAY_LENGTH_MS - 1);
     expect(world.day).toBe(1);
     expect(world.msIntoDay).toBe(DAY_LENGTH_MS - 1);
     expect(events).toEqual([]);
   });
 
   it('ends the day once a full day has passed, keeping the leftover time', () => {
-    const { world, events } = advanceTime(createWorldState(1), DAY_LENGTH_MS + 500);
+    const { world, events } = advanceTime(tutorialWorld(1), DAY_LENGTH_MS + 500);
     expect(world.day).toBe(2);
     expect(world.msIntoDay).toBe(500);
     expect(events.every((e) => e.day === 1)).toBe(true);
@@ -206,25 +206,25 @@ describe('advanceTime', () => {
   });
 
   it('can run several days at once', () => {
-    const { world, events } = advanceTime(createWorldState(1), DAY_LENGTH_MS * 3);
+    const { world, events } = advanceTime(tutorialWorld(1), DAY_LENGTH_MS * 3);
     expect(world.day).toBe(4);
     expect(events.filter((e) => e.type === 'market-day' && e.marketId === 'marta-shop').map((e) => e.day)).toEqual([1, 2, 3]);
   });
 
   it('ignores negative time', () => {
-    expect(advanceTime(createWorldState(1), -1000).world.msIntoDay).toBe(0);
+    expect(advanceTime(tutorialWorld(1), -1000).world.msIntoDay).toBe(0);
   });
 });
 
 describe('event history', () => {
   it(`keeps only the last ${MAX_EVENTS} events`, () => {
-    const world = runDays(createWorldState(1), MAX_EVENTS + 10);
+    const world = runDays(tutorialWorld(1), MAX_EVENTS + 10);
     expect(world.events).toHaveLength(MAX_EVENTS);
     expect(world.events[world.events.length - 1].day).toBe(MAX_EVENTS + 10);
   });
 
   it('finds the latest event for an NPC', () => {
-    const world = runDays(createWorldState(1), 3);
+    const world = runDays(tutorialWorld(1), 3);
     expect(latestEventFor(world, 'marta')?.day).toBe(3);
     expect(latestEventFor(world, 'nobody')).toBeNull();
   });
@@ -326,7 +326,7 @@ describe('describeWorldEvent', () => {
 describe('the gang, the officer and the owner', () => {
   /** Every event from `days` days of a world, without the history limit getting in the way. */
   function allEvents(seed: number, days: number): WorldEvent[] {
-    let world = createWorldState(seed);
+    let world = tutorialWorld(seed);
     const events: WorldEvent[] = [];
     for (let i = 0; i < days; i++) {
       const ended = endDay(world);
@@ -348,7 +348,7 @@ describe('the gang, the officer and the owner', () => {
   it("no money appears from nowhere: the gang only has what owners paid it, less bribes and its members' shares", () => {
     let shared = 0;
     for (const seed of [1, 2, 3, 4, 5]) {
-      let world = createWorldState(seed);
+      let world = tutorialWorld(seed);
       for (let i = 0; i < 120; i++) {
         const before = world.gangs['tin-street-crew'] as (typeof world.gangs)[string] | undefined;
         const pikeBefore = world.people['officer-pike'].bank;
@@ -479,7 +479,7 @@ describe('describing police events', () => {
 describe('the politician', () => {
   /** Runs a world day by day, keeping every event and the world as it was before each day. */
   function history(seed: number, days: number): { before: WorldState; events: WorldEvent[] }[] {
-    let world = createWorldState(seed);
+    let world = tutorialWorld(seed);
     const out: { before: WorldState; events: WorldEvent[] }[] = [];
     for (let i = 0; i < days; i++) {
       const ended = endDay(world);
@@ -588,7 +588,7 @@ describe('the politician', () => {
 describe('jobs and living costs', () => {
   /** Every day of a world's first `days` days: the state before it, and what happened. */
   function history(seed: number, days: number): { before: WorldState; events: WorldEvent[] }[] {
-    let world = createWorldState(seed);
+    let world = tutorialWorld(seed);
     const out: { before: WorldState; events: WorldEvent[] }[] = [];
     for (let i = 0; i < days; i++) {
       const ended = endDay(world);
@@ -600,7 +600,7 @@ describe('jobs and living costs', () => {
   const jobs = (events: WorldEvent[]) => events.filter((e): e is JobEvent => e.type === 'job');
 
   it('starts with people looking for work, and nobody employed', () => {
-    const world = createWorldState(1);
+    const world = tutorialWorld(1);
     const seekers = Object.values(world.people).filter((p) => p.role === 'unemployed');
     expect(seekers.length).toBeGreaterThan(0);
     expect(world.markets['marta-shop'].workers).toEqual([]);
@@ -646,7 +646,7 @@ describe('jobs and living costs', () => {
   });
 
   it('there are fewer jobs than people looking for work', () => {
-    const world = runDays(createWorldState(1), 60);
+    const world = runDays(tutorialWorld(1), 60);
     const jobsFilled = Object.values(world.markets).reduce((sum, m) => sum + m.workers.length, 0);
     const lookingOrWorking = Object.values(world.people).filter((p) => p.role === 'unemployed' || p.role === 'worker').length;
     expect(jobsFilled).toBeLessThan(lookingOrWorking);

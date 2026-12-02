@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { WORLD_MAP } from '../world/worldMap';
 import { parseAsciiMap } from '../world/tiles';
-import { createWorldState, endDay, type WorldEvent, type WorldState } from '../simulation/world';
+import { endDay, type WorldEvent, type WorldState } from '../simulation/world';
 import { POLITICS_RULES } from '../simulation/politicsSimulation';
 import { createStartingPeople, JOB_SEEKERS, TIN_STREET_CREW_MEMBERS } from '../simulation/people';
 import { WORK_RULES } from '../simulation/workSimulation';
 import { JUSTICE_RULES } from '../simulation/justiceSimulation';
 import { MIGRATED_WORLD_SEED, parseSave, SAVE_VERSION, savedGrid, type SaveData } from './saveData';
 import { BROKEN_SAVE_KEY, deleteSave, loadGame, SAVE_KEY, saveGame, type KeyValueStore } from './storage';
+import { tutorialWorld } from '../simulation/tutorialWorld';
 
 /** Where the first event of this type sits in a save's history. */
 function eventIndex(save: Record<string, any>, type: string): number {
@@ -26,7 +27,7 @@ function sampleWorld(): WorldState {
   if (sample) return structuredClone(sample);
   const wanted = ['market-day', 'protection', 'police-offer', 'police-visit', 'buyout-offer', 'job'];
   for (let seed = 1; seed <= 500; seed++) {
-    let world = createWorldState(seed);
+    let world = tutorialWorld(seed);
     for (let day = 1; day <= 24; day++) {
       world = endDay(world).world;
       const types = new Set(world.events.map((e) => e.type));
@@ -501,14 +502,14 @@ describe('parseSave', () => {
     const result = parseSave({ ...rest, version: 2, world: oldWorld });
     expect(result).toEqual({
       ok: true,
-      save: { ...rest, version: SAVE_VERSION, world: { ...createWorldState(555), day: 9, msIntoDay: 1234 } },
+      save: { ...rest, version: SAVE_VERSION, world: { ...tutorialWorld(555), day: 9, msIntoDay: 1234 } },
     });
   });
 
   it('upgrades a v1 save (from before the world simulation) to a fresh world', () => {
     const { world: _, ...rest } = validSave();
     const result = parseSave({ ...rest, version: 1 });
-    expect(result).toEqual({ ok: true, save: { ...rest, version: SAVE_VERSION, world: createWorldState(MIGRATED_WORLD_SEED) } });
+    expect(result).toEqual({ ok: true, save: { ...rest, version: SAVE_VERSION, world: tutorialWorld(MIGRATED_WORLD_SEED) } });
   });
 
   it('ignores unknown extra fields', () => {

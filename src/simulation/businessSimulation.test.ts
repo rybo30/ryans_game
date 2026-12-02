@@ -3,7 +3,6 @@ import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, openingCost, op
 import { createMartasMarket, restockCost } from './foodMarketSimulation';
 import { createPerson } from './people';
 import {
-  createWorldState,
   endDay,
   shareSpending,
   type ShopClosedEvent,
@@ -11,6 +10,7 @@ import {
   type WorldEvent,
   type WorldState,
 } from './world';
+import { tutorialWorld } from './tutorialWorld';
 
 const saver = (bank: number, ambition = 0.5, townId = 'crestview') =>
   createPerson('Nell Vane', 'unemployed', bank, `${townId}/building-5-6`, { ambition, ruthlessness: 0.3, nerve: 0.5 });
@@ -52,7 +52,7 @@ describe('opening a shop', () => {
 
 describe('townsfolk as customers', () => {
   it("shares each town's food money among its open shops, by how appealing they are", () => {
-    const world = createWorldState(1);
+    const world = tutorialWorld(1);
     const budgets = shareSpending(world.markets, { 'tin-street': 100, crestview: 600 });
     expect(budgets['marta-shop']).toBe(100); // Marta's is Tin Street's only shop.
     const crestview = Object.values(world.markets).filter((m) => m.buildingId.startsWith('crestview/'));
@@ -66,7 +66,7 @@ describe('townsfolk as customers', () => {
   });
 
   it('a wrecked shop gets no customers from town', () => {
-    const world = createWorldState(1);
+    const world = tutorialWorld(1);
     const wrecked = { ...world.markets['marta-shop'], wrecked: true };
     expect(shareSpending({ 'marta-shop': wrecked }, { 'tin-street': 100 })['marta-shop']).toBeUndefined();
   });
@@ -74,7 +74,7 @@ describe('townsfolk as customers', () => {
 
 describe('money and shops across whole worlds', () => {
   function run(seed: number, days: number): { states: WorldState[]; events: WorldEvent[] } {
-    let world = createWorldState(seed);
+    let world = tutorialWorld(seed);
     const states = [world];
     const events: WorldEvent[] = [];
     for (let i = 0; i < days; i++) {

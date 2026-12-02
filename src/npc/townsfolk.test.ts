@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { createWorldState, isNewsworthy, type MarketDayEvent } from '../simulation/world';
+import { isNewsworthy, type MarketDayEvent } from '../simulation/world';
 import { parseAsciiMap, SOLID_TILES, TILE } from '../world/tiles';
 import { buildingById, PLAYER_SPAWN, WORLD_MAP } from '../world/worldMap';
 import { WILD_SPAWNS } from '../world/wildCreatures';
 import { NPCS } from './npcs';
 import { appearanceFor, dayBuildingOf, haunt, occupationFor, townsfolkFor } from './townsfolk';
+import { tutorialWorld } from '../simulation/tutorialWorld';
 
 describe('townsfolk', () => {
-  const world = createWorldState(3);
+  const world = tutorialWorld(3);
   const grid = parseAsciiMap(WORLD_MAP);
   const authored = new Set(NPCS.map((n) => n.id));
   const taken = [PLAYER_SPAWN, ...NPCS.map((n) => n.home), ...WILD_SPAWNS.map((s) => s.tile)];

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { createWorldState, endDay, type WorldState } from '../simulation/world';
+import { endDay, type WorldState } from '../simulation/world';
 import { planVisits, VISIT_TIMING, type VisitScript } from './gangVisits';
+import { tutorialWorld } from '../simulation/tutorialWorld';
 
 /** Every day of several worlds: the world at the start of the day, and that day's planned visits. */
 function days(seeds: number[], length: number): { world: WorldState; visits: VisitScript[]; events: ReturnType<typeof endDay>['events'] }[] {
   const out = [];
   for (const seed of seeds) {
-    let world = createWorldState(seed);
+    let world = tutorialWorld(seed);
     for (let i = 0; i < length; i++) {
       const ended = endDay(world);
       out.push({ world, visits: planVisits(world, ended.events), events: ended.events });
@@ -21,7 +22,7 @@ const visits = all.flatMap((d) => d.visits);
 
 describe('planning the day ahead', () => {
   it('works, because running a day twice gives exactly the same events', () => {
-    const world = createWorldState(5);
+    const world = tutorialWorld(5);
     expect(endDay(world).events).toEqual(endDay(world).events);
   });
 });

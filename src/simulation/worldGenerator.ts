@@ -71,8 +71,11 @@ function townRandom(seed: number, townId: string): SeededRandom {
   return new SeededRandom(h >>> 0);
 }
 
-/** Generates every town in the world from the seed, giving the story seed's slots their identities. */
-export function generateWorld(seed: number, story: StorySeed | null = null): GeneratedWorld {
+/**
+ * Generates the world's towns (every town on the map, unless some are
+ * named) from the seed, giving the story seed's slots their identities.
+ */
+export function generateWorld(seed: number, story: StorySeed | null = null, towns: readonly string[] = Object.keys(TOWNS)): GeneratedWorld {
   const world: GeneratedWorld = { people: {}, markets: {}, gangs: {}, officers: {}, politicians: {} };
   const usedNames = new Set<string>();
   const usedIds = new Set<string>();
@@ -81,7 +84,7 @@ export function generateWorld(seed: number, story: StorySeed | null = null): Gen
     usedNames.add(p.name);
     usedIds.add(p.id);
   }
-  for (const townId of Object.keys(TOWNS).sort()) generateTown(townId, world, seed, story, usedNames, usedIds);
+  for (const townId of [...towns].sort()) generateTown(townId, world, seed, story, usedNames, usedIds);
   return world;
 }
 

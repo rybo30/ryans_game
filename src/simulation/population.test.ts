@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { buildingById, WORLD_BUILDINGS } from '../world/worldMap';
 import { createStartingPeople, HOMES } from './people';
 import { populateTowns, TOWN_PROFILES, VOSS_SHOPS } from './population';
-import { createWorldState } from './world';
+import { tutorialWorld } from './tutorialWorld';
 
 describe('populating the towns', () => {
-  const world = createWorldState(7);
+  const world = tutorialWorld(7);
   const crestview = WORLD_BUILDINGS.filter((b) => b.townId === 'crestview');
   const profile = TOWN_PROFILES.crestview;
 

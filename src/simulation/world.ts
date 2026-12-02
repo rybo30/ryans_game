@@ -101,6 +101,12 @@ export const MAX_EVENTS = 200;
 export interface WorldState {
   /** The current world day, starting at 1. */
   day: number;
+  /**
+   * The towns this world is made of, by id (sorted): every town on the map
+   * in a normal game, or just some of them (the tutorial world is Tin Street
+   * and Crestview). Only these towns have people, shops and newcomers.
+   */
+  towns: string[];
   /** How far into the current day the clock is, in real milliseconds. */
   msIntoDay: number;
   /** Seed for the simulation's random choices; changes as they are made. */
@@ -414,10 +420,13 @@ export type WorldEvent =
  * the tutorial's people their hand-written identities; pass `story: null`
  * for a world where everyone is generated.
  */
-export function createWorldState(seed: number, options: { story?: StorySeed | null } = {}): WorldState {
-  const generated = generateWorld(seed >>> 0, options.story === undefined ? TIN_STREET_STORY : options.story);
+export function createWorldState(seed: number, options: { story?: StorySeed | null; towns?: readonly string[] } = {}): WorldState {
+  const towns = [...(options.towns ?? Object.keys(TOWNS))].sort();
+  for (const id of towns) if (!TOWNS[id]) throw new Error(`Unknown town: ${id}`);
+  const generated = generateWorld(seed >>> 0, options.story === undefined ? TIN_STREET_STORY : options.story, towns);
   return {
     day: 1,
+    towns,
     msIntoDay: 0,
     rngSeed: seed >>> 0,
     people: generated.people,
@@ -628,7 +637,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     }
   }
 
-  const business = runBusinesses({ people, markets, gangs, officers }, world.day, roll, money);
+  const business = runBusinesses({ people, markets, gangs, officers }, world.day, roll, money, world.towns);
   ({ people, gangs, officers } = business);
   for (const id of Object.keys(markets)) delete markets[id];
   Object.assign(markets, business.markets);
@@ -664,7 +673,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     delete people[id];
     events.push({ type: 'moved-away', day: world.day, marketId: null, ownerId: id, townId: person.townId });
   }
-  for (const townId of Object.keys(TOWNS).sort()) {
+  for (const townId of world.towns) {
     const reason = townsNeedingWorkers.has(townId) ? 'work' : 'fresh-start';
     const chance = reason === 'work' ? MIGRATION_RULES.arrivalChancePercent : MIGRATION_RULES.drifterChancePercent;
     if (roll() * 100 >= chance) continue;
@@ -732,6 +741,7 @@ function runBusinesses(
   day: number,
   roll: () => number,
   money: MoneyFlows,
+  towns: readonly string[],
 ): {
   people: Record<string, PersonState>;
   markets: Record<string, FoodMarketState>;
@@ -771,7 +781,8 @@ function runBusinesses(
   }
 
   const used = new Set(Object.values(markets).map((m) => m.buildingId));
-  for (const storefront of WORLD_BUILDINGS.filter((b) => b.kind === 'storefront' && !used.has(b.id))) {
+  const inWorld = new Set(towns);
+  for (const storefront of WORLD_BUILDINGS.filter((b) => b.kind === 'storefront' && inWorld.has(b.townId) && !used.has(b.id))) {
     if (roll() * 100 >= BUSINESS_RULES.openChancePercent) continue;
     const [low, high] = newShopPrices(storefront.townId);
     const basePrice = low + Math.min(high - low, Math.floor(roll() * (high - low + 1)));

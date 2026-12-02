@@ -2,15 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { gateOf, TOWNS, WORLD_BUILDINGS } from '../world/worldMap';
 import { createStartingPeople, HOMES } from './people';
 import { TIN_STREET_STORY } from './storySeeds';
-import { createWorldState, type WorldState } from './world';
+import { createWorldState, endDay, type WorldState } from './world';
 import { generateWorld, GENERATION_RULES } from './worldGenerator';
 import { runWorld } from './worldRunner';
+import { tutorialWorld } from './tutorialWorld';
 
 const inTown = (townId: string) => WORLD_BUILDINGS.filter((b) => b.townId === townId);
 
 /** Checks every town of a world against the generation rules and its profile. */
 function followsTheRules(world: WorldState): void {
-  for (const townId of Object.keys(TOWNS).sort()) {
+  for (const townId of world.towns) {
     const buildings = inTown(townId);
     const profile = TOWNS[townId].profile;
     const people = Object.entries(world.people).filter(([, p]) => p.townId === townId);
@@ -61,8 +62,8 @@ function followsTheRules(world: WorldState): void {
 describe('the world generator', () => {
   it('fills every town by the same rules, from its own profile', () => {
     for (let seed = 1; seed <= 5; seed++) {
-      followsTheRules(createWorldState(seed));
-      followsTheRules(createWorldState(seed, { story: null }));
+      followsTheRules(tutorialWorld(seed));
+      followsTheRules(tutorialWorld(seed, { story: null }));
     }
   });
 
@@ -72,14 +73,14 @@ describe('the world generator', () => {
   });
 
   it('without a story seed, nobody from the tutorial exists: everyone is generated', () => {
-    const world = createWorldState(3, { story: null });
+    const world = tutorialWorld(3, { story: null });
     for (const id of Object.keys(createStartingPeople())) expect(world.people[id]).toBeUndefined();
     expect(world.markets['marta-shop']).toBeUndefined();
     expect(world.gangs['tin-street-crew']).toBeUndefined();
   });
 
   it('with the Tin Street story seed, the tutorial is in its place', () => {
-    const world = createWorldState(3);
+    const world = tutorialWorld(3);
     const cast = createStartingPeople();
     expect(world.people.marta).toMatchObject({ name: 'Marta Quill', role: 'shop-owner', traits: cast.marta.traits, homeId: HOMES.martasShop });
     expect(world.markets['marta-shop']).toMatchObject({ ownerId: 'marta', basePrice: 8, workers: [] });
@@ -93,8 +94,8 @@ describe('the world generator', () => {
 
   it("the story seed only names people the generator makes anyway: the world's shape is the same with or without it", () => {
     for (let seed = 1; seed <= 5; seed++) {
-      const story = createWorldState(seed);
-      const plain = createWorldState(seed, { story: null });
+      const story = tutorialWorld(seed);
+      const plain = tutorialWorld(seed, { story: null });
       for (const key of ['markets', 'gangs', 'officers', 'politicians'] as const) {
         expect(Object.keys(story[key]).length).toBe(Object.keys(plain[key]).length);
       }
@@ -102,10 +103,34 @@ describe('the world generator', () => {
   });
 });
 
+describe('which towns a world is made of', () => {
+  it('a normal world is every town on the map', () => {
+    expect(createWorldState(1).towns).toEqual(Object.keys(TOWNS).sort());
+  });
+
+  it("the tutorial world is Tin Street and Crestview: nobody lives anywhere else, and newcomers and new shops only come to them", () => {
+    let world = tutorialWorld(2);
+    expect(world.towns).toEqual(['crestview', 'tin-street']);
+    for (let day = 0; day < 365; day++) {
+      world = endDay(world).world;
+      for (const person of Object.values(world.people)) expect(world.towns).toContain(person.townId);
+      for (const market of Object.values(world.markets)) expect(world.towns).toContain(market.buildingId.split('/')[0]);
+    }
+  });
+
+  it('a world can be any set of towns, and refuses towns that are not on the map', () => {
+    const world = createWorldState(3, { towns: ['tin-street'], story: null });
+    expect(world.towns).toEqual(['tin-street']);
+    expect(Object.values(world.people).every((p) => p.townId === 'tin-street')).toBe(true);
+    expect(runWorld(world, 200).problems).toEqual([]);
+    expect(() => createWorldState(3, { towns: ['atlantis'] })).toThrow(/Unknown town: atlantis/);
+  });
+});
+
 describe('the rules depend on nobody in particular', () => {
   it('worlds with no story seed run for 2 years, passing every check every day', () => {
     for (let seed = 1; seed <= 6; seed++) {
-      const report = runWorld(createWorldState(seed, { story: null }), 730);
+      const report = runWorld(tutorialWorld(seed, { story: null }), 730);
       expect(report.problems).toEqual([]);
     }
   });

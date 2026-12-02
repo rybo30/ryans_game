@@ -47,13 +47,18 @@ export function checkWorld(world: WorldState): string[] {
     }
   };
 
+  // The world's towns.
+  const inWorld = new Set(world.towns);
+  for (const town of world.towns) if (!TOWNS[town]) problem(`the world includes ${town}, which isn't a town on the map`);
+  if (world.towns.length === 0) problem('the world has no towns');
+
   // People.
   for (const [id, p] of Object.entries(world.people)) {
     if (!ROLES.includes(p.role)) problem(`${id} has an unknown role "${p.role}"`);
     if (!Number.isInteger(p.bank) || p.bank < 0) problem(`${id} has ${p.bank} coins`);
     if (p.homeless !== (p.homeId === null)) problem(`${id} is ${p.homeless ? 'homeless but has a home' : 'not homeless but has no home'}`);
     if (p.homeId && !isBuilding(p.homeId)) problem(`${id} lives in ${p.homeId}, which isn't on the map`);
-    if (!TOWNS[p.townId]) problem(`${id} belongs to ${p.townId}, which isn't a town`);
+    if (!inWorld.has(p.townId)) problem(`${id} belongs to ${p.townId}, which isn't one of the world's towns`);
     if (p.notoriety < 0 || p.notoriety > JUSTICE_RULES.maxNotoriety) problem(`${id} has notoriety ${p.notoriety}`);
     if (world.departed[id]) problem(`${id} has left town but is still here`);
   }
@@ -118,7 +123,7 @@ export function checkWorld(world: WorldState): string[] {
 
   // Towns' food money.
   for (const [town, amount] of Object.entries(world.spending)) {
-    if (!TOWNS[town]) problem(`there's food money for ${town}, which isn't a town`);
+    if (!inWorld.has(town)) problem(`there's food money for ${town}, which isn't one of the world's towns`);
     if (amount < 0) problem(`${town}'s food money is ${amount}`);
   }
   return problems;

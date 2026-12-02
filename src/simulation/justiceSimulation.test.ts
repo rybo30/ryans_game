@@ -10,7 +10,8 @@ import {
   sentence,
 } from './justiceSimulation';
 import { createPerson, createStartingPeople, type Traits } from './people';
-import { createWorldState, endDay, type InvestigationEvent, type WorldEvent, type WorldState } from './world';
+import { endDay, type InvestigationEvent, type WorldEvent, type WorldState } from './world';
+import { tutorialWorld } from './tutorialWorld';
 
 const someone = (bank: number) => createPerson('Milo Kettle', 'gang-member', bank, 'crestview/building-5-6');
 const officer = (ruthlessness: number): Traits => ({ ambition: 0.5, ruthlessness, nerve: 0.5 });
@@ -70,7 +71,7 @@ describe('reputation', () => {
 
 describe('justice across whole worlds', () => {
   function run(seed: number, days: number): { states: WorldState[]; events: WorldEvent[] } {
-    let world = createWorldState(seed);
+    let world = tutorialWorld(seed);
     const states = [world];
     const events: WorldEvent[] = [];
     for (let i = 0; i < days; i++) {

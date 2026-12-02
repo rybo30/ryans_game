@@ -1,18 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import { checkMoney, checkWorld, totalMoney } from './healthChecks';
-import { createWorldState, endDay, type WorldState } from './world';
+import { endDay, type WorldState } from './world';
 import { runWorld, snapshot } from './worldRunner';
+import { tutorialWorld } from './tutorialWorld';
 
 /** A copy of a fresh world with something broken in it. */
 function broken(breakIt: (world: WorldState) => void): WorldState {
-  const world = structuredClone(createWorldState(4));
+  const world = structuredClone(tutorialWorld(4));
   breakIt(world);
   return world;
 }
 
 describe('health checks', () => {
   it('find nothing wrong with a new world', () => {
-    for (let seed = 1; seed <= 5; seed++) expect(checkWorld(createWorldState(seed))).toEqual([]);
+    for (let seed = 1; seed <= 5; seed++) expect(checkWorld(tutorialWorld(seed))).toEqual([]);
   });
 
   const cases: [string, (w: WorldState) => void, RegExp][] = [
@@ -41,7 +42,7 @@ describe('health checks', () => {
   }
 
   it('notice money appearing from nowhere, or disappearing', () => {
-    const before = createWorldState(4);
+    const before = tutorialWorld(4);
     const { world, money } = endDay(before);
     expect(checkMoney(before, world, money)).toBeNull();
     const richer = { ...world, people: { ...world.people, marta: { ...world.people.marta, bank: world.people.marta.bank + 7 } } };
@@ -51,7 +52,7 @@ describe('health checks', () => {
   });
 
   it('count all the money: savings, tills, gangs and food money', () => {
-    const world = createWorldState(4);
+    const world = tutorialWorld(4);
     const bumped = { ...world, gangs: { ...world.gangs, 'tin-street-crew': { ...world.gangs['tin-street-crew'], bank: 10 } } };
     expect(totalMoney(bumped)).toBe(totalMoney(world) + 10);
   });
@@ -60,14 +61,14 @@ describe('health checks', () => {
 describe('the world never breaks', () => {
   it('runs 8 worlds for 2 years each, passing every check every day, with money that always adds up', () => {
     for (let seed = 1; seed <= 8; seed++) {
-      const report = runWorld(createWorldState(seed), 730);
+      const report = runWorld(tutorialWorld(seed), 730);
       expect(report.problems).toEqual([]);
       expect(report.snapshots).toHaveLength(3); // The start, and the end of each year.
     }
   });
 
   it('describes a world: who is doing what, and how its money is shared', () => {
-    const world = createWorldState(2);
+    const world = tutorialWorld(2);
     const s = snapshot(world);
     expect(s.people).toBe(Object.keys(world.people).length);
     expect(s.workers + s.unemployed + s.gangMembers).toBeLessThanOrEqual(s.people);

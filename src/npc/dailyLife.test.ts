@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createWorldState } from '../simulation/world';
 import { parseAsciiMap } from '../world/tiles';
 import { buildingById, inTown, WORLD_MAP } from '../world/worldMap';
 import { dayPartAt, findPath, nextStop, townAt, walkableTilesIn } from './dailyLife';
+import { tutorialWorld } from '../simulation/tutorialWorld';
 
 const grid = parseAsciiMap(WORLD_MAP);
-const world = createWorldState(3);
+const world = tutorialWorld(3);
 const near = (tile: { x: number; y: number }, buildingId: string, within = 8) => {
   const door = buildingById(buildingId).door;
   return Math.abs(tile.x - door.x) + Math.abs(tile.y - door.y) <= within;

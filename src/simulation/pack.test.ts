@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { chooseCollectors, createTinStreetCrew, creditCollectors, GANG_RULES, slackers } from './gangSimulation';
 import { createStartingPeople, type PersonState } from './people';
-import { createWorldState, endDay, type GangDisbandedEvent, type KilledEvent, type WorldEvent, type WorldState } from './world';
+import { endDay, type GangDisbandedEvent, type KilledEvent, type WorldEvent, type WorldState } from './world';
+import { tutorialWorld } from './tutorialWorld';
 
 describe('the gang as a pack', () => {
   const crew = createTinStreetCrew('marta-shop');
@@ -36,7 +37,7 @@ describe('the gang as a pack', () => {
 
 describe('the pack across whole worlds', () => {
   function run(seed: number, days: number): { states: WorldState[]; events: WorldEvent[] } {
-    let world = createWorldState(seed);
+    let world = tutorialWorld(seed);
     const states = [world];
     const events: WorldEvent[] = [];
     for (let i = 0; i < days; i++) {
