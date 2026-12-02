@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildingsIn } from '../world/worldMap';
-import { createFoodMarket } from './foodMarketSimulation';
+import { createFoodMarket, repairBill, repairCost } from './foodMarketSimulation';
 import { newRacket, type GangState } from './gangSimulation';
 import { createPerson, type PersonState } from './people';
 import { buyChance, canBuyHome, HOME_RULES, homeToBuy, homeValue, housingFor, payMortgage, type PropertyState } from './propertySimulation';
@@ -101,6 +101,26 @@ describe('councils', () => {
     expect(broke.letGo.map((w) => w.personId)).toEqual(['di', 'cy']);
     // Someone who has since opened a shop, or left, isn't on the staff any more.
     expect(runCouncil({ treasury: 500, staff, income: income(30) }, 30, (id) => id !== 'cy', [], 9, () => 0).council.staff.map((w) => w.personId)).toEqual(['di']);
+  });
+});
+
+describe('sales tax and repairs', () => {
+  it('an owner pays half a repair, to the council whose crews do it', () => {
+    const shop = createFoodMarket('s', 'o', 10, SHOP);
+    expect(repairBill(shop)).toBe(Math.ceil(repairCost(shop) / 2));
+  });
+
+  it("every item a town's shops sell pays the council a coin of sales tax", () => {
+    const world = tutorialWorld(2);
+    const ended = endDay(world);
+    for (const townId of world.towns) {
+      const sold = ended.events
+        .filter((e) => e.type === 'market-day' && e.marketId in world.markets && world.markets[e.marketId].buildingId.startsWith(`${townId}/`))
+        .reduce((n, e) => n + (e.type === 'market-day' ? e.sold : 0), 0);
+      expect(sold).toBeGreaterThan(0);
+      // Its income today is the tax, plus rent and payments.
+      expect(ended.world.councils[townId].income.at(-1)!).toBeGreaterThanOrEqual(sold * COUNCIL_RULES.salesTaxPerItem);
+    }
   });
 });
 

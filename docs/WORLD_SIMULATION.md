@@ -248,3 +248,11 @@ Landlords, as simple as possible to start with (the user's design, 2026-12-02), 
 - **Falling behind:** 7 missed payments in a row and the council takes the home back, keeping what was paid; the owner stays on as a renter. An owner who leaves or dies loses it to the council too.
 - **Public jobs** (the user's decision: the council's money goes back into circulation, not to the police or the councillors): a council takes on one of its town's jobless at a time, at the minimum wage, when its income over the last week would pay everyone including the new hire and it has a week of wages put by. When its income falls short and the reserve is spent, the newest goes.
 - **Result** (one county, 3 worlds, 2 years): about 280 people own their homes; more people stay (about 730, from 700) and fewer are in gangs (about 45, from 68). Council jobs rise to about 150 in the first months, then fall to about 25 as homes are paid off and the councils' income dwindles (paid-off homes pay the council nothing), and the smallest farm towns never take in enough for one wage, so their money sits. A day takes about 10 ms. Money still grows, from passing trade (Phase B step 3).
+
+## Sales tax and council repair crews (2026-12-02)
+
+The user's decisions: councils need an income that doesn't dry up as homes are paid off, but no tax on what people already own ("there's nothing worse than paying taxes on something you already own"); and repairs shouldn't send money out of the world.
+
+- **Sales tax:** a shop pays its town's council 1 coin for every item it sells, out of its takings (the customer's price doesn't change). Only shops: food moving along the supply chain isn't taxed, so the same food isn't taxed over and over.
+- **Repair crews:** when a wrecked building is repaired, the council's crews do the work. The owner pays half of the cost to the council (out of the till, topped up from savings); the council bears the rest with its crews' labour. Before, owners paid the whole cost, and it left the world.
+- **Result** (one county, 3 worlds, 2 years): councils keep about 230 people in public jobs (from about 25 as homes were paid off); about 890 people stay (from 730), 26 are in gangs (from 45) and 32 are jobless (from 57). A day takes about 11 ms.

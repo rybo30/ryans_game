@@ -37,6 +37,8 @@ export const FOOD_MARKET_RULES = {
   reserveDaysOfRent: 2,
   /** What it costs to repair a wrecked building, in days of rent. */
   repairDaysOfRent: 10,
+  /** Of a repair, the share the owner pays (to the council, whose crews do the work and bear the rest). */
+  ownerRepairSharePercent: 50,
   /** Each worker keeps the shop open longer, bringing in this many percent more customers. */
   extraCustomersPerWorkerPercent: 20,
 } as const;
@@ -139,6 +141,14 @@ export function repairCost(market: FoodMarketState): number {
   return dailyRent(market) * FOOD_MARKET_RULES.repairDaysOfRent;
 }
 
+/**
+ * What the owner pays for a repair: their share of it, paid to the town
+ * council, whose repair crews do the work and bear the rest.
+ */
+export function repairBill(market: FoodMarketState): number {
+  return Math.ceil((repairCost(market) * FOOD_MARKET_RULES.ownerRepairSharePercent) / 100);
+}
+
 /** Cash the owner keeps in the till: enough for a full restock plus a couple of days' rent. */
 export function workingReserve(market: FoodMarketState): number {
   return restockCost(market, FOOD_MARKET_RULES.maxStock) + dailyRent(market) * FOOD_MARKET_RULES.reserveDaysOfRent;
@@ -224,7 +234,7 @@ export type MarketActionKind = 'restock' | 'lower-price' | 'raise-price' | 'repa
 
 export interface MarketAction {
   kind: MarketActionKind;
-  /** Items bought for 'restock'; the new price for price changes; the cost for 'repair'; 0 otherwise. */
+  /** Items bought for 'restock'; the new price for price changes; the owner's bill for 'repair'; 0 otherwise. */
   amount: number;
 }
 
@@ -254,7 +264,7 @@ export function affordableRestock(market: FoodMarketState): number {
 export function scoreMarketActions(market: FoodMarketState, sales: DaySales, ownerBank = 0): Record<MarketActionKind, number> {
   if (market.wrecked) {
     // Nothing to sell and nowhere to sell it: repair if the money is there, otherwise wait.
-    const canRepair = market.cash + ownerBank >= repairCost(market);
+    const canRepair = market.cash + ownerBank >= repairBill(market);
     return { restock: 0, 'lower-price': 0, 'raise-price': 0, repair: canRepair ? 6 : 0, 'carry-on': 1 };
   }
 
@@ -308,7 +318,7 @@ export function decideMarketAction(
     case 'raise-price':
       return { kind, amount: market.price + 1 };
     case 'repair':
-      return { kind, amount: repairCost(market) };
+      return { kind, amount: repairBill(market) };
     case 'carry-on':
       return { kind, amount: 0 };
   }

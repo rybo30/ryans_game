@@ -2,7 +2,7 @@ import {
   appeal,
   applyMarketAction,
   decideMarketAction,
-  repairCost,
+  repairBill,
   restockCost,
   settleWithOwner,
   tradeOneDay,
@@ -65,7 +65,7 @@ import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice,
 import { arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
 import { homeWithRoom, MIGRATION_RULES, rememberDeparture, type DepartedPerson } from './migrationSimulation';
 import { inventPerson } from './population';
-import { createCouncil, runCouncil, type CouncilState } from './councilSimulation';
+import { COUNCIL_RULES, createCouncil, runCouncil, type CouncilState } from './councilSimulation';
 import { buyChance, canBuyHome, HOME_RULES, homeToBuy, homeValue, housingFor, payMortgage, type PropertyState } from './propertySimulation';
 import { TIN_STREET_STORY } from './storySeeds';
 import { generateWorld, type StorySeed } from './worldGenerator';
@@ -569,6 +569,16 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   /** Towns where a shop wanted to hire today and found nobody. */
   const townsNeedingWorkers = new Set<string>();
 
+  // The councils, which take in rent, payments, sales tax and repair bills through the day.
+  const councils: Record<string, CouncilState> = { ...world.councils };
+  const council = (townId: string) => (councils[townId] ??= createCouncil());
+  /** What each council takes in today. */
+  const councilIncome: Record<string, number> = {};
+  const payCouncil = (townId: string, coins: number) => {
+    councils[townId] = { ...council(townId), treasury: council(townId).treasury + coins };
+    councilIncome[townId] = (councilIncome[townId] ?? 0) + coins;
+  };
+
   // The farms bring in the day's harvest, and the warehouses' trucks and the depots' hands are ready to go.
   let chain: SupplyChain = emptySupplyChain();
   for (const id of Object.keys(world.markets).sort()) {
@@ -601,7 +611,10 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     addFlow(money.in, 'passing trade', traded.sales.takings - traded.sales.localSpending);
     addFlow(money.out, 'rent', traded.market.rent);
     const wages = wageBill(traded.market);
-    const paidUp = { ...traded.market, cash: traded.market.cash - wages };
+    // Sales tax on every item sold goes to the town council.
+    const salesTax = traded.sales.sold * COUNCIL_RULES.salesTaxPerItem;
+    payCouncil(townOfBuilding(traded.market.buildingId), salesTax);
+    const paidUp = { ...traded.market, cash: traded.market.cash - wages - salesTax };
     for (const worker of paidUp.workers) {
       const person = personOf(people, worker.personId);
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
@@ -617,11 +630,11 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       const inTheWorld = Object.values(bought.paid).reduce((sum, coins) => sum + coins, 0);
       addFlow(money.out, 'supplier', restockCost(paidUp, action.amount) - inTheWorld);
     }
-    if (action.kind === 'repair') addFlow(money.out, 'repairs', action.amount);
+    if (action.kind === 'repair') payCouncil(townOfBuilding(paidUp.buildingId), action.amount);
     const settled = settleWithOwner(acted, owner.bank);
     people[acted.ownerId] = { ...owner, bank: settled.ownerBank };
-    // The day's profit: sales, less what those goods cost, less rent and wages.
-    const dayIncome = traded.sales.takings - restockCost(traded.market, traded.sales.sold) - traded.market.rent - wages;
+    // The day's profit: sales, less what those goods cost, less rent, wages and sales tax.
+    const dayIncome = traded.sales.takings - restockCost(traded.market, traded.sales.sold) - traded.market.rent - wages - salesTax;
     const staffed = runStaffing(rememberProfit(settled.market, dayIncome), people, world.day, roll);
     markets[id] = staffed.market;
     people = staffed.people;
@@ -663,10 +676,10 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       const person = personOf(people, worker.personId);
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
-    // Repairs come out of the till, and the owner's savings make up the rest (when settling up).
-    if (depot.wrecked && depot.cash + Math.max(0, personOf(people, depot.ownerId).bank) >= repairCost(depot)) {
-      addFlow(money.out, 'repairs', repairCost(depot));
-      depot = { ...depot, wrecked: false, cash: depot.cash - repairCost(depot) };
+    // The council's crews repair it; the owner's share comes out of the till, and their savings make up the rest (when settling up).
+    if (depot.wrecked && depot.cash + Math.max(0, personOf(people, depot.ownerId).bank) >= repairBill(depot)) {
+      payCouncil(townOfBuilding(depot.buildingId), repairBill(depot));
+      depot = { ...depot, wrecked: false, cash: depot.cash - repairBill(depot) };
     }
     const owner = personOf(people, depot.ownerId);
     const settled = settleWithOwner(depot, owner.bank, depotReserve(depot));
@@ -698,10 +711,10 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       const person = personOf(people, worker.personId);
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
-    // Repairs come out of the till, and the owner's savings make up the rest (when settling up).
-    if (warehouse.wrecked && warehouse.cash + Math.max(0, personOf(people, warehouse.ownerId).bank) >= repairCost(warehouse)) {
-      addFlow(money.out, 'repairs', repairCost(warehouse));
-      warehouse = { ...warehouse, wrecked: false, cash: warehouse.cash - repairCost(warehouse) };
+    // The council's crews repair it; the owner's share comes out of the till, and their savings make up the rest (when settling up).
+    if (warehouse.wrecked && warehouse.cash + Math.max(0, personOf(people, warehouse.ownerId).bank) >= repairBill(warehouse)) {
+      payCouncil(townOfBuilding(warehouse.buildingId), repairBill(warehouse));
+      warehouse = { ...warehouse, wrecked: false, cash: warehouse.cash - repairBill(warehouse) };
     }
     const owner = personOf(people, warehouse.ownerId);
     const settled = settleWithOwner(warehouse, owner.bank, warehouseReserve(warehouse));
@@ -730,10 +743,10 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       const person = personOf(people, worker.personId);
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
-    // Repairs come out of the till, and the owner's savings make up the rest (when settling up).
-    if (farm.wrecked && farm.cash + Math.max(0, personOf(people, farm.ownerId).bank) >= repairCost(farm)) {
-      addFlow(money.out, 'repairs', repairCost(farm));
-      farm = { ...farm, wrecked: false, cash: farm.cash - repairCost(farm) };
+    // The council's crews repair it; the owner's share comes out of the till, and their savings make up the rest (when settling up).
+    if (farm.wrecked && farm.cash + Math.max(0, personOf(people, farm.ownerId).bank) >= repairBill(farm)) {
+      payCouncil(townOfBuilding(farm.buildingId), repairBill(farm));
+      farm = { ...farm, wrecked: false, cash: farm.cash - repairBill(farm) };
     }
     const owner = personOf(people, farm.ownerId);
     const settled = settleWithOwner(farm, owner.bank);
@@ -895,15 +908,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   // What people spend on food goes into their town's spending, for its
   // shops tomorrow. The roof is rent to whoever owns the home (a person or
   // the council), or a payment on a home of their own.
-  const councils: Record<string, CouncilState> = { ...world.councils };
   const property: Record<string, PropertyState> = { ...world.property };
-  const council = (townId: string) => (councils[townId] ??= createCouncil());
-  /** What each council takes in today. */
-  const councilIncome: Record<string, number> = {};
-  const payCouncil = (townId: string, coins: number) => {
-    councils[townId] = { ...council(townId), treasury: council(townId).treasury + coins };
-    councilIncome[townId] = (councilIncome[townId] ?? 0) + coins;
-  };
   for (const id of Object.keys(people).sort()) {
     if (!freeBeds.has(id) && !isJailed(people[id])) {
       const person = people[id];
@@ -1636,7 +1641,7 @@ function runBuyoutOffer(
   if (!readyToOffer(history, day)) return null;
   const owner = personOf(parties.people, market.ownerId);
   const buyer = personOf(parties.people, politician.id);
-  const price = offerPrice(history, market.rent, market.wrecked ? repairCost(market) : 0);
+  const price = offerPrice(history, market.rent, market.wrecked ? repairBill(market) : 0);
   if (price <= 0 || buyer.bank < price) return null;
 
   const racket = Object.values(parties.gangs).find((gang) => gang.rackets[market.id])?.rackets[market.id];
@@ -1644,7 +1649,7 @@ function runBuyoutOffer(
   const money = owner.bank + Math.max(0, market.cash);
   const scores = scoreSellOffer(price, {
     money,
-    stuckWrecked: market.wrecked && money < repairCost(market),
+    stuckWrecked: market.wrecked && money < repairBill(market),
     inDebt: market.cash < 0,
     timesPunished: racket?.timesPunished ?? 0,
     trustInPolice: beat?.trust ?? 1,

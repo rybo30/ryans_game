@@ -1,7 +1,9 @@
 /**
  * Town councils as landlords and employers. A council owns every building
  * in its town that nobody has bought (see propertySimulation.ts): the rent
- * and mortgage payments come into its treasury. The user's decision
+ * and mortgage payments come into its treasury, as does a sales tax on
+ * every item the town's shops sell, and the owner's share of repairs its
+ * crews make to wrecked buildings (the user's decisions, 2026-12-02). The user's decision
  * (2026-12-02): that money goes back into circulation through public jobs,
  * not to the police or the councillors, who are rich already.
  *
@@ -17,6 +19,8 @@ import { WORK_RULES, wageBill, type Worker } from './workSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 
 export const COUNCIL_RULES = {
+  /** Sales tax: what a shop pays its town's council for every item it sells (out of its takings; the customer's price doesn't change). */
+  salesTaxPerItem: 1,
   /** How many days of income a council keeps in mind. */
   incomeDays: 7,
   /** Days of wages a council keeps in reserve. */
