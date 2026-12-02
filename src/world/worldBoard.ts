@@ -2,17 +2,23 @@
  * The world board: towns laid out like a chessboard, joined by roads.
  *
  * The board is made of counties side by side, and every county is the same
- * small pattern of squares (COUNTY, below): which squares are farm towns,
- * suburbs and cities. So however big the board is, the mix of farms,
- * suburbs and cities stays the same, and a world of 10 towns works like a
+ * pattern of squares (COUNTY, below): a city in the middle, a ring of
+ * suburbs around it, and a ring of farm towns around those, like a real
+ * city and its countryside. So however big the board is, the mix of farms,
+ * suburbs and cities stays the same, and a world of 25 towns works like a
  * world of 1,000.
  *
  * Roads join neighbouring squares (north, south, east and west, never
  * diagonally):
  * - cities and suburbs are joined to every neighbouring city and suburb, so
  *   a city always has a road out on every side;
- * - a farm town has exactly one road, to a neighbouring suburb or city
- *   (picked at random), so nothing passes through its fields.
+ * - a farm town has one road of its own, to a neighbouring suburb or city
+ *   (picked at random), so nothing passes through its fields. A farm with
+ *   no suburb or city next to it (a corner of the ring) joins a
+ *   neighbouring farm that has a road, which then carries two;
+ * - highways join neighbouring counties: across the middle of the edge
+ *   they share, from the farm town on one side to the farm town on the
+ *   other, so you can drive from one city to the next.
  *
  * Hand-drawn towns (Tin Street, Crestview) can be placed on chosen squares;
  * their roads are the gates they were drawn with. Every other square gets a
@@ -33,9 +39,11 @@ import type { MapPiece, Town } from './worldMap';
  * The board repeats it. Edit it to change the mix of the whole world.
  */
 export const COUNTY: readonly string[] = [
-  'RSR',
-  'SUS',
-  'RSR',
+  'RRRRR',
+  'RSSSR',
+  'RSUSR',
+  'RSSSR',
+  'RRRRR',
 ];
 
 const LETTERS: Readonly<Record<string, TownType>> = { R: 'rural', S: 'suburban', U: 'urban' };
@@ -131,10 +139,23 @@ export function planBoard(seed: number, options: BoardOptions): BoardPlan {
     const town = fixed[key(s)];
     return !town || town.gates.some((g) => g.side === side);
   };
+  /** Whether two squares are in the same county. */
+  const sameCounty = (a: Square, b: Square) =>
+    Math.floor(a.col / COUNTY[0].length) === Math.floor(b.col / COUNTY[0].length) && Math.floor(a.row / COUNTY.length) === Math.floor(b.row / COUNTY.length);
+  /** Whether two neighbouring squares can be joined by a road (hand-drawn towns only where they have gates). */
+  const canJoin = (a: Square, b: Square) => canOpen(a, sideFacing(a, b)) && canOpen(b, sideFacing(b, a));
   const roads: BoardRoad[] = [];
+  const withRoads = new Set<string>();
+  const hasRoad = (s: Square) => withRoads.has(key(s));
+  const squareAt = (k: string): Square => {
+    const [col, row] = k.split(',').map(Number);
+    return { col, row };
+  };
   const addRoad = (x: Square, y: Square) => {
     const [a, b] = x.row < y.row || (x.row === y.row && x.col < y.col) ? [x, y] : [y, x];
     roads.push({ a, b });
+    withRoads.add(key(a));
+    withRoads.add(key(b));
   };
 
   for (let row = 0; row < rows; row++) {
@@ -142,18 +163,51 @@ export function planBoard(seed: number, options: BoardOptions): BoardPlan {
       const here = { col, row };
       const type = types[key(here)];
       if (type === 'rural') {
-        // A farm town's one road: the way its gate faces if it's hand-drawn, otherwise to a neighbouring suburb or city, at random.
-        const options = neighbours(here).filter(
-          (n) => types[key(n)] !== 'rural' && canOpen(here, sideFacing(here, n)) && canOpen(n, sideFacing(n, here)),
-        );
-        if (options.length === 0) throw new Error(`The farm town on square ${key(here)} has no suburb or city next to it to join.`);
-        addRoad(here, options[Math.floor(random.next() * options.length)]);
+        // A farm town's one road: to a neighbouring suburb or city, at random (a hand-drawn one only the way its gate faces).
+        const options = neighbours(here).filter((n) => types[key(n)] !== 'rural' && canJoin(here, n));
+        if (options.length > 0) addRoad(here, options[Math.floor(random.next() * options.length)]);
       } else {
         // Cities and suburbs: joined to every city or suburb to the east and south (the rest join them from their side).
         for (const n of neighbours(here)) {
           const forward = n.row > row || n.col > col;
-          if (forward && types[key(n)] !== 'rural' && canOpen(here, sideFacing(here, n)) && canOpen(n, sideFacing(n, here))) addRoad(here, n);
+          if (forward && types[key(n)] !== 'rural' && canJoin(here, n)) addRoad(here, n);
         }
+      }
+    }
+  }
+
+  // Farms with no suburb or city to join join a neighbouring farm in their county that has a road, until every farm has one.
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const here = { col, row };
+        if (types[key(here)] !== 'rural' || hasRoad(here)) continue;
+        const options = neighbours(here).filter((n) => hasRoad(n) && sameCounty(here, n) && canJoin(here, n));
+        if (options.length === 0) continue;
+        addRoad(here, options[Math.floor(random.next() * options.length)]);
+        changed = true;
+      }
+    }
+  }
+  const stranded = Object.keys(types).filter((k) => !hasRoad(squareAt(k)));
+  if (stranded.length > 0) throw new Error(`Some towns have no road they can take: squares ${stranded.join('; ')}.`);
+
+  // Highways between neighbouring counties, across the middle of the edge they share.
+  const countyWidth = COUNTY[0].length;
+  const countyHeight = COUNTY.length;
+  for (let cy = 0; cy < options.counties.down; cy++) {
+    for (let cx = 0; cx < options.counties.across; cx++) {
+      const middle = { col: cx * countyWidth + Math.floor(countyWidth / 2), row: cy * countyHeight + Math.floor(countyHeight / 2) };
+      if (cx + 1 < options.counties.across) {
+        const a = { col: (cx + 1) * countyWidth - 1, row: middle.row };
+        const b = { col: (cx + 1) * countyWidth, row: middle.row };
+        if (canJoin(a, b)) addRoad(a, b);
+      }
+      if (cy + 1 < options.counties.down) {
+        const a = { col: middle.col, row: (cy + 1) * countyHeight - 1 };
+        const b = { col: middle.col, row: (cy + 1) * countyHeight };
+        if (canJoin(a, b)) addRoad(a, b);
       }
     }
   }
@@ -166,7 +220,8 @@ export function planBoard(seed: number, options: BoardOptions): BoardPlan {
       if (!sides.includes(gate.side)) throw new Error(`${town.name}'s road out to the ${gate.side} doesn't lead to a town that can take it.`);
     }
   }
-  const unreached = Object.keys(types).filter((k) => !connected(plan).has(k));
+  const reached = connected(plan);
+  const unreached = Object.keys(types).filter((k) => !reached.has(k));
   if (unreached.length > 0) throw new Error(`Some towns can't be reached by road: squares ${unreached.join('; ')}.`);
   return plan;
 }
@@ -182,13 +237,16 @@ export function roadSides(plan: BoardPlan, s: Square): Side[] {
 
 /** Every square reachable by road from the first one. */
 export function connected(plan: BoardPlan): Set<string> {
+  const links = new Map<string, string[]>();
+  for (const r of plan.roads) {
+    links.set(key(r.a), [...(links.get(key(r.a)) ?? []), key(r.b)]);
+    links.set(key(r.b), [...(links.get(key(r.b)) ?? []), key(r.a)]);
+  }
   const seen = new Set(['0,0']);
   const stack = ['0,0'];
   while (stack.length > 0) {
-    const here = stack.pop()!;
-    for (const r of plan.roads) {
-      const other = key(r.a) === here ? key(r.b) : key(r.b) === here ? key(r.a) : null;
-      if (other && !seen.has(other)) {
+    for (const other of links.get(stack.pop()!) ?? []) {
+      if (!seen.has(other)) {
         seen.add(other);
         stack.push(other);
       }

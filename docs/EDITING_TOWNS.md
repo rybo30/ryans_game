@@ -5,7 +5,7 @@ The world is one continuous map made of towns joined by roads. Each town is type
 - **`src/world/towns/tinStreet.ts`**: Tin Street, a poor farming hamlet ringed by fields, where Marta keeps the shop (where you start). Rural.
 - **`src/world/towns/crestview.ts`**: Crestview, a well-off suburb and market town to the north. Suburban.
 
-The world is laid out like a chessboard (`src/world/worldBoard.ts`): counties side by side, each a city in the middle, a suburb on each side and a farm town in each corner, joined by roads. Tin Street and Crestview sit on two of the squares (set in `src/world/worldMap.ts`, `WORLD_BOARD`), and the town builder makes every other town. Anything no town or road covers is forest. To see the board's layout, run `npm run board`.
+The world is laid out like a chessboard (`src/world/worldBoard.ts`): counties side by side, each a 5×5 square of towns in rings, with a city in the middle, a ring of 8 suburbs around it and a ring of 16 farm towns around those. Cities and suburbs are joined to their neighbours by road; each farm town has one road of its own; highways run from county to county through the middle of each side. Tin Street and Crestview sit on two of the squares (set in `src/world/worldMap.ts`, `WORLD_BOARD`), and the town builder makes every other town. Anything no town or road covers is forest. To see the board's layout, run `npm run board`.
 
 The county pattern is text at the top of `worldBoard.ts` (`COUNTY`, with `R` farm town, `S` suburb, `U` city): change it to change the mix of the whole world. How many counties the world has is `WORLD_COUNTIES` in `worldMap.ts`.
 

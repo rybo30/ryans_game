@@ -10,7 +10,7 @@
  * so the world works the same with or without it.
  */
 
-import { WORLD_BUILDINGS, TOWNS, gateOf, type WorldBuilding } from '../world/worldMap';
+import { buildingById, buildingsIn, TOWNS, gateOf, type WorldBuilding } from '../world/worldMap';
 import { newGangName } from './careerSimulation';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import { newRacket, type GangState } from './gangSimulation';
@@ -116,7 +116,7 @@ function generateTown(
   const random = townRandom(seed, townId);
   const roll = () => random.next();
   const between = ([min, max]: readonly [number, number]) => min + Math.floor(roll() * (max - min + 1));
-  const buildings = WORLD_BUILDINGS.filter((b) => b.townId === townId);
+  const buildings = buildingsIn(townId);
   const byDoor = (a: WorldBuilding, b: WorldBuilding) => a.door.y - b.door.y || a.door.x - b.door.x;
   const homes = buildings.filter((b) => b.kind === 'home').sort(byDoor);
   const storefronts = buildings.filter((b) => b.kind === 'storefront').sort(byDoor);
@@ -234,4 +234,4 @@ function generateTown(
   });
 }
 
-const byId = (id: string) => WORLD_BUILDINGS.find((b) => b.id === id)!;
+const byId = buildingById;

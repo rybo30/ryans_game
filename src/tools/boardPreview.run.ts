@@ -20,7 +20,7 @@ const seed = Number(env.BOARD_SEED ?? 1);
 
 it('prints a board', () => {
   const started = performance.now();
-  const board = buildBoard(seed, { counties: { across, down }, fixed: { '0,1': CRESTVIEW, '0,2': TIN_STREET } });
+  const board = buildBoard(seed, { counties: { across, down }, fixed: { '1,3': CRESTVIEW, '1,4': TIN_STREET } });
   const world = composeWorld(board.pieces, board.roadTiles);
   const ms = Math.round(performance.now() - started);
   const towns = Object.entries(board.towns);

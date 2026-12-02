@@ -41,6 +41,7 @@ import { WORK_RULES, type Worker } from '../simulation/workSimulation';
 import {
   createWorldState,
   withEveryTown,
+  withoutTowns,
   type JobChange,
   type TurnedAwayReaction,
   type WorldEvent,
@@ -52,7 +53,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 16;
+export const SAVE_VERSION = 17;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -329,6 +330,15 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     const world = asObject(old.world, 'world');
     // Checked in full once upgraded; withEveryTown only reads names, ids and the seed.
     return { ...old, version: 16, world: withEveryTown(world as unknown as WorldState) };
+  },
+  // v17 made each county rings of farm towns and suburbs around a city, so
+  // the towns generated for the earlier board are gone: anything in a town
+  // that's no longer on the map is dropped, and the new towns are filled.
+  // Tin Street and Crestview, and everyone in them, stay.
+  16: (old) => {
+    const world = asObject(old.world, 'world') as unknown as WorldState;
+    const gone = asStringList(world.towns, 'world.towns').filter((t) => !TOWNS[t]);
+    return { ...old, version: 17, world: withEveryTown(withoutTowns(world, gone)) };
   },
 };
 

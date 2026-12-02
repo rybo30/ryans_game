@@ -518,6 +518,28 @@ describe('parseSave', () => {
     expect(result).toEqual({ ok: true, save: { ...rest, version: SAVE_VERSION, world: withEveryTown(tutorialWorld(MIGRATED_WORLD_SEED)) } });
   });
 
+  it('upgrades a v16 save from the earlier board: towns no longer on the map go, with everyone in them, and the new towns are filled', () => {
+    const save = validSave();
+    const stranger = { ...save.world.people.marta, name: 'Old Board Person', homeId: null, homeless: true, townId: 'old-board-town', role: 'unemployed' as const };
+    const v16 = {
+      ...save,
+      version: 16,
+      world: {
+        ...save.world,
+        towns: [...save.world.towns, 'old-board-town'],
+        people: { ...save.world.people, 'old-board-person': stranger },
+        spending: { ...save.world.spending, 'old-board-town': 5 },
+      },
+    };
+    const result = parseSave(v16);
+    if (!result.ok) throw new Error(result.error);
+    const after = result.save.world;
+    expect(after.towns).toEqual(Object.keys(TOWNS).sort());
+    expect(after.people['old-board-person']).toBeUndefined();
+    expect(after.spending['old-board-town']).toBeUndefined();
+    for (const [id, person] of Object.entries(save.world.people)) expect(after.people[id]).toEqual(person);
+  });
+
   it('upgrades a v15 save: towns on the map that the world lacks are filled with people, and nobody already there changes', () => {
     const v15 = { ...validSave(), version: 15 };
     const result = parseSave(v15);

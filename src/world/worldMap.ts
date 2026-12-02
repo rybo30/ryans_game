@@ -60,13 +60,13 @@ export const WORLD_SEED = 1;
 export const WORLD_COUNTIES = { across: 1, down: 1 } as const;
 
 /**
- * The world board: the hand-drawn towns on their squares (Crestview a
- * suburb on the west side of the first county, Tin Street the farm town
- * south of it), and generated towns everywhere else.
+ * The world board: the hand-drawn towns on their squares (Crestview at the
+ * south-west corner of the first county's ring of suburbs, Tin Street the
+ * farm town just south of it), and generated towns everywhere else.
  */
 export const WORLD_BOARD: Board = buildBoard(WORLD_SEED, {
   counties: WORLD_COUNTIES,
-  fixed: { '0,1': CRESTVIEW, '0,2': TIN_STREET },
+  fixed: { '1,3': CRESTVIEW, '1,4': TIN_STREET },
 });
 
 /** Every town in the world, by id. */
@@ -153,9 +153,18 @@ export const WORLD_BUILDINGS: readonly WorldBuilding[] = Object.values(TOWNS).fl
   }));
 });
 
+const BUILDINGS_BY_ID = new Map(WORLD_BUILDINGS.map((b) => [b.id, b]));
+const BUILDINGS_BY_TOWN = new Map<string, WorldBuilding[]>();
+for (const b of WORLD_BUILDINGS) BUILDINGS_BY_TOWN.set(b.townId, [...(BUILDINGS_BY_TOWN.get(b.townId) ?? []), b]);
+
+/** Every building in a town, in world tiles. */
+export function buildingsIn(townId: string): readonly WorldBuilding[] {
+  return BUILDINGS_BY_TOWN.get(townId) ?? [];
+}
+
 /** A building by id. Throws on an unknown id. */
 export function buildingById(id: string): WorldBuilding {
-  const building = WORLD_BUILDINGS.find((b) => b.id === id);
+  const building = BUILDINGS_BY_ID.get(id);
   if (!building) throw new Error(`Unknown building: ${id}`);
   return building;
 }

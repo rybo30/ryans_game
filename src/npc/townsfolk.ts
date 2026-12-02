@@ -13,7 +13,7 @@ import type { PersonState, Role } from '../simulation/people';
 import type { WorldState } from '../simulation/world';
 import type { CharacterAppearance } from '../world/appearance';
 import { SOLID_TILES, TILE, type TileId } from '../world/tiles';
-import { buildingById, WORLD_BUILDINGS } from '../world/worldMap';
+import { buildingById, buildingsIn } from '../world/worldMap';
 import type { NewsKind, NpcDefinition } from './npc';
 
 const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac, 0xa0662f];
@@ -159,7 +159,7 @@ export function dayBuildingOf(id: string, world: WorldState): string | null {
  * buildings, always the same one for the same person.
  */
 export function haunt(id: string, townId: string): string | null {
-  const buildings = WORLD_BUILDINGS.filter((b) => b.townId === townId);
+  const buildings = buildingsIn(townId);
   return buildings.length > 0 ? pick(buildings, id, 'haunt').id : null;
 }
 

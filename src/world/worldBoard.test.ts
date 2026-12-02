@@ -7,7 +7,7 @@ import { TIN_STREET } from './towns/tinStreet';
 import { buildBoard, connected, COUNTY, planBoard, roadSides, sketchBoard, type BoardPlan } from './worldBoard';
 import { composeWorld, edgeProblems } from './worldMap';
 
-const STORY = { '0,1': CRESTVIEW, '0,2': TIN_STREET };
+const STORY = { '1,3': CRESTVIEW, '1,4': TIN_STREET };
 
 /** How many roads each square has. */
 function roadCounts(plan: BoardPlan): Record<string, number> {
@@ -40,22 +40,42 @@ describe('planning the board', () => {
     }
   });
 
-  it('joins every town by road; farm towns have exactly one road, cities one on every side', () => {
+  it('is rings: farm towns all around the edge of a county, suburbs inside them, a city in the middle', () => {
+    const plan = planBoard(1, { counties: { across: 1, down: 1 } });
+    for (const [at, type] of Object.entries(plan.types)) {
+      const [col, row] = at.split(',').map(Number);
+      const ring = Math.min(col, row, 4 - col, 4 - row);
+      expect(type, at).toBe(['rural', 'suburban', 'urban'][ring]);
+    }
+  });
+
+  it('joins every town by road; farm towns have one road of their own, cities one on every side', () => {
     for (const counties of sizes) {
       for (let seed = 1; seed <= 10; seed++) {
         const plan = planBoard(seed, { counties });
         expect(connected(plan).size).toBe(plan.cols * plan.rows);
         const counts = roadCounts(plan);
         for (const [at, type] of Object.entries(plan.types)) {
-          if (type === 'rural') expect(counts[at], `farm at ${at}`).toBe(1);
+          // One road of its own, plus a highway or a corner farm's road passing through.
+          if (type === 'rural') expect(counts[at], `farm at ${at}`).toBeGreaterThanOrEqual(1);
+          if (type === 'rural') expect(counts[at], `farm at ${at}`).toBeLessThanOrEqual(3);
           if (type === 'urban') expect(counts[at], `city at ${at}`).toBe(4);
         }
         for (const r of plan.roads) {
           expect(Math.abs(r.a.col - r.b.col) + Math.abs(r.a.row - r.b.row)).toBe(1);
-          expect(plan.types[`${r.a.col},${r.a.row}`] === 'rural' && plan.types[`${r.b.col},${r.b.row}`] === 'rural').toBe(false);
         }
       }
     }
+  });
+
+  it('joins neighbouring counties with highways, through the middle of the edge they share', () => {
+    const plan = planBoard(3, { counties: { across: 2, down: 2 } });
+    const has = (a: string, b: string) => plan.roads.some((r) => `${r.a.col},${r.a.row}` === a && `${r.b.col},${r.b.row}` === b);
+    expect(has('4,2', '5,2')).toBe(true); // west county to east county
+    expect(has('2,4', '2,5')).toBe(true); // north county to south county
+    expect(has('7,4', '7,5')).toBe(true);
+    // Farms along a county edge are otherwise not joined across it.
+    expect(has('4,0', '5,0')).toBe(false);
   });
 
   it('gives the same plan for the same seed', () => {
@@ -64,19 +84,19 @@ describe('planning the board', () => {
 
   it("places hand-drawn towns, keeping to the roads they were drawn with", () => {
     const plan = planBoard(1, { counties: { across: 1, down: 1 }, fixed: STORY });
-    expect(roadSides(plan, { col: 0, row: 2 })).toEqual(['north']); // Tin Street: only north, to Crestview
-    expect(roadSides(plan, { col: 0, row: 1 }).sort()).toEqual(['east', 'south']); // Crestview: the city, and Tin Street
+    expect(roadSides(plan, { col: 1, row: 4 })).toEqual(['north']); // Tin Street: only north, to Crestview
+    expect(roadSides(plan, { col: 1, row: 3 }).sort()).toEqual(['east', 'south']); // Crestview: the next suburb, and Tin Street
   });
 
   it("refuses a hand-drawn town on the wrong kind of square", () => {
-    expect(() => planBoard(1, { counties: { across: 1, down: 1 }, fixed: { '1,1': TIN_STREET } })).toThrow(/Tin Street is rural, but square 1,1 is for a urban town/);
+    expect(() => planBoard(1, { counties: { across: 1, down: 1 }, fixed: { '2,2': TIN_STREET } })).toThrow(/Tin Street is rural, but square 2,2 is for a urban town/);
   });
 
   it('sketches the board as letters and roads', () => {
     const sketch = sketchBoard(planBoard(1, { counties: { across: 1, down: 1 }, fixed: STORY }));
-    expect(sketch).toHaveLength(5);
-    expect(sketch[2]).toBe('S - U - S');
-    expect(sketch[3][0]).toBe('|'); // Crestview down to Tin Street
+    expect(sketch).toHaveLength(9);
+    expect(sketch[4]).toMatch(/^R . S - U - S . R$/);
+    expect(sketch[7][4]).toBe('|'); // Crestview down to Tin Street
   });
 });
 
@@ -91,8 +111,8 @@ describe('building the board', () => {
       expect(edgeProblems(town), town.name).toEqual([]);
       if (town !== CRESTVIEW && town !== TIN_STREET) expect(rulesBroken(town), town.name).toEqual([]);
     }
-    expect(board.towns['0,1']).toBe(CRESTVIEW);
-    expect(board.towns['0,2']).toBe(TIN_STREET);
+    expect(board.towns['1,3']).toBe(CRESTVIEW);
+    expect(board.towns['1,4']).toBe(TIN_STREET);
   });
 
   it('gives every town its own name and id', () => {
@@ -125,7 +145,7 @@ describe('building the board', () => {
 
   it('builds bigger boards too', () => {
     const big = buildBoard(2, { counties: { across: 2, down: 2 } });
-    expect(Object.keys(big.towns)).toHaveLength(36);
+    expect(Object.keys(big.towns)).toHaveLength(100);
     expect(() => composeWorld(big.pieces, big.roadTiles)).not.toThrow();
   });
 });

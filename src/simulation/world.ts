@@ -45,7 +45,7 @@ import {
   type BadNews,
   type PoliticianState,
 } from './politicsSimulation';
-import { buildingById, TOWNS, WORLD_BUILDINGS } from '../world/worldMap';
+import { buildingById, buildingsIn, TOWNS } from '../world/worldMap';
 import {
   CAREER_RULES,
   claimShop,
@@ -782,8 +782,8 @@ function runBusinesses(
   }
 
   const used = new Set(Object.values(markets).map((m) => m.buildingId));
-  const inWorld = new Set(towns);
-  for (const storefront of WORLD_BUILDINGS.filter((b) => b.kind === 'storefront' && inWorld.has(b.townId) && !used.has(b.id))) {
+  const emptyStorefronts = towns.flatMap((t) => buildingsIn(t)).filter((b) => b.kind === 'storefront' && !used.has(b.id));
+  for (const storefront of emptyStorefronts) {
     if (roll() * 100 >= BUSINESS_RULES.openChancePercent) continue;
     const [low, high] = newShopPrices(storefront.townId);
     const basePrice = low + Math.min(high - low, Math.floor(roll() * (high - low + 1)));
@@ -849,6 +849,72 @@ export function withEveryTown(world: WorldState): WorldState {
     officers: { ...world.officers, ...added.officers },
     politicians: { ...world.politicians, ...added.politicians },
     spending: { ...world.spending, ...startingSpending(added.people) },
+  };
+}
+
+/**
+ * The world without these towns: everyone who lived there, their shops,
+ * gangs based there, and any news about them are gone. Anyone left behind
+ * who worked for, belonged with or dealt with them carries on without
+ * them. (For saves made with towns that are no longer on the map.)
+ */
+export function withoutTowns(world: WorldState, gone: readonly string[]): WorldState {
+  const goneTowns = new Set(gone);
+  if (!world.towns.some((t) => goneTowns.has(t))) return world;
+  const townOfId = (buildingId: string) => buildingId.split('/')[0];
+  const people = Object.fromEntries(Object.entries(world.people).filter(([, p]) => !goneTowns.has(p.townId)));
+  const markets = Object.fromEntries(
+    Object.entries(world.markets)
+      .filter(([, m]) => !goneTowns.has(townOfId(m.buildingId)) && people[m.ownerId])
+      .map(([id, m]) => [id, { ...m, workers: m.workers.filter((w) => people[w.personId]) }]),
+  );
+  const gangs: Record<string, GangState> = {};
+  for (const [id, gang] of Object.entries(world.gangs)) {
+    const memberIds = gang.memberIds.filter((m) => people[m]);
+    if (memberIds.length === 0 || (gang.homeId && goneTowns.has(townOfId(gang.homeId)))) {
+      for (const m of memberIds) people[m] = { ...people[m], role: 'unemployed' };
+      continue;
+    }
+    gangs[id] = {
+      ...gang,
+      memberIds,
+      lastProvided: Object.fromEntries(Object.entries(gang.lastProvided).filter(([m]) => people[m])),
+      rackets: Object.fromEntries(Object.entries(gang.rackets).filter(([m]) => markets[m])),
+    };
+  }
+  // Workers at shops that are gone are out of work.
+  const working = new Set(Object.values(markets).flatMap((m) => m.workers.map((w) => w.personId)));
+  for (const [id, p] of Object.entries(people)) if (p.role === 'worker' && !working.has(id)) people[id] = { ...p, role: 'unemployed' };
+  const officers = Object.fromEntries(
+    Object.entries(world.officers)
+      .filter(([id]) => people[id])
+      .map(([id, o]) => [id, { ...o, beats: Object.fromEntries(Object.entries(o.beats).filter(([m]) => markets[m])) }]),
+  );
+  const politicians = Object.fromEntries(
+    Object.entries(world.politicians)
+      .filter(([id]) => people[id])
+      .map(([id, p]) => [id, { ...p, offers: Object.fromEntries(Object.entries(p.offers).filter(([m]) => markets[m])) }]),
+  );
+  // News that mentions anyone or anything that's gone goes too.
+  const goneIds = new Set([
+    ...gone,
+    ...Object.keys(world.people).filter((id) => !people[id]),
+    ...Object.keys(world.markets).filter((id) => !markets[id]),
+    ...Object.keys(world.gangs).filter((id) => !gangs[id]),
+  ]);
+  const mentionsGone = (event: WorldEvent) =>
+    Object.values(event).some((v) => (typeof v === 'string' && goneIds.has(v)) || (Array.isArray(v) && v.some((x) => goneIds.has(x))));
+  return {
+    ...world,
+    towns: world.towns.filter((t) => !goneTowns.has(t)),
+    people,
+    markets,
+    gangs,
+    officers,
+    politicians,
+    spending: Object.fromEntries(Object.entries(world.spending).filter(([t]) => !goneTowns.has(t))),
+    departed: Object.fromEntries(Object.entries(world.departed).filter(([, d]) => !goneTowns.has(d.townId))),
+    events: world.events.filter((e) => !mentionsGone(e)),
   };
 }
 

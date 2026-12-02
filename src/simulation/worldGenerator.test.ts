@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { gateOf, TOWNS, WORLD_BUILDINGS } from '../world/worldMap';
 import { createStartingPeople, HOMES } from './people';
 import { TIN_STREET_STORY } from './storySeeds';
-import { createWorldState, endDay, type WorldState } from './world';
+import { createWorldState, endDay, withEveryTown, withoutTowns, type WorldState } from './world';
+import { checkWorld } from './healthChecks';
 import { generateWorld, GENERATION_RULES } from './worldGenerator';
 import { runWorld } from './worldRunner';
 import { tutorialWorld } from './tutorialWorld';
@@ -124,6 +125,30 @@ describe('which towns a world is made of', () => {
     expect(Object.values(world.people).every((p) => p.townId === 'tin-street')).toBe(true);
     expect(runWorld(world, 200).problems).toEqual([]);
     expect(() => createWorldState(3, { towns: ['atlantis'] })).toThrow(/Unknown town: atlantis/);
+  });
+});
+
+describe('adding and removing towns', () => {
+  it('a world that has lived a while can lose towns, and nothing left refers to anyone or anything that went with them', () => {
+    let world = createWorldState(4);
+    for (let day = 0; day < 60; day++) world = endDay(world).world;
+    const gone = world.towns.filter((t) => t !== 'tin-street' && t !== 'crestview').slice(0, 6);
+    const after = withoutTowns(world, gone);
+    expect(after.towns.some((t) => gone.includes(t))).toBe(false);
+    expect(checkWorld(after)).toEqual([]);
+    // Tin Street's own people are all still there.
+    for (const [id, p] of Object.entries(world.people)) if (p.townId === 'tin-street') expect(after.people[id]).toBeDefined();
+    // And it carries on running.
+    expect(runWorld(after, 30).problems).toEqual([]);
+  });
+
+  it('a world gains the towns it lacks, and losing none changes nothing', () => {
+    const tutorial = tutorialWorld(5);
+    const full = withEveryTown(tutorial);
+    expect(full.towns).toEqual(Object.keys(TOWNS).sort());
+    expect(checkWorld(full)).toEqual([]);
+    expect(withoutTowns(full, [])).toBe(full);
+    expect(withEveryTown(full)).toBe(full);
   });
 });
 

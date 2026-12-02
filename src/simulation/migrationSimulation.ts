@@ -9,7 +9,7 @@
  */
 
 import type { PersonState } from './people';
-import { WORLD_BUILDINGS } from '../world/worldMap';
+import { buildingsIn } from '../world/worldMap';
 
 export const MIGRATION_RULES = {
   /** The chance, in percent, that a newcomer turns up on a day when a town has work nobody can take. */
@@ -45,7 +45,8 @@ export function homeWithRoom(townId: string, people: Readonly<Record<string, Per
   for (const person of Object.values(people)) {
     if (person.homeId) counts.set(person.homeId, (counts.get(person.homeId) ?? 0) + 1);
   }
-  const homes = WORLD_BUILDINGS.filter((b) => b.kind === 'home' && b.townId === townId)
+  const homes = buildingsIn(townId)
+    .filter((b) => b.kind === 'home')
     .map((b) => ({ id: b.id, count: counts.get(b.id) ?? 0 }))
     .filter((h) => h.count < MIGRATION_RULES.peoplePerHome)
     .sort((a, b) => a.count - b.count || a.id.localeCompare(b.id));
