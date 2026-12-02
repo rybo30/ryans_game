@@ -78,6 +78,13 @@ export class BootScene extends Phaser.Scene {
     }
     g.fillStyle(0x7a3c36).fillRect(at(TILE.RUBBLE) + 6, 9, 4, 1).fillRect(at(TILE.RUBBLE) + 11, 13, 4, 1);
 
+    // Farmland: ploughed earth in rows, with green crops growing along them.
+    g.fillStyle(0x8a6a3e).fillRect(at(TILE.FARMLAND), 0, S, S);
+    g.fillStyle(0x6e5230);
+    for (const y of [3, 7, 11, 15]) g.fillRect(at(TILE.FARMLAND), y, S, 1);
+    g.fillStyle(0x7fae3c);
+    for (const y of [1, 5, 9, 13]) for (const x of [1, 5, 9, 13]) g.fillRect(at(TILE.FARMLAND) + x, y, 2, 2);
+
     g.generateTexture(TILESET_KEY, S * TILE_COUNT, S);
     g.destroy();
   }

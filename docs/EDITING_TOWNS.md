@@ -2,8 +2,8 @@
 
 The world is one continuous map made of towns joined by roads. Each town is typed as text, one character per tile, in its own file:
 
-- **`src/world/towns/tinStreet.ts`**: Tin Street, Marta's run-down neighbourhood (where you start).
-- **`src/world/towns/crestview.ts`**: Crestview, the richer uptown to the north.
+- **`src/world/towns/tinStreet.ts`**: Tin Street, a poor farming hamlet ringed by fields, where Marta keeps the shop (where you start). Rural.
+- **`src/world/towns/crestview.ts`**: Crestview, a well-off suburb and market town to the north. Suburban.
 
 **`src/world/worldMap.ts`** says where each town and road sits in the world (`WORLD_LAYOUT`). Anything no town or road covers is forest.
 
@@ -25,6 +25,7 @@ Open a town file, change some characters and save. If `npm run dev` is running, 
 | `%` | rubble | yes |
 | `s` | **storefront door**: looks like path | yes |
 | `h` | **home door**: looks like path | yes |
+| `f` | farmland (fields of crops) | yes |
 
 ## Buildings
 
@@ -39,6 +40,23 @@ A building is a block of `#` with **exactly one door** in its wall. The door's l
 
 Put a path (`=`) outside the door so people can reach it. Leave at least one tile between buildings: walls that touch count as one building.
 
+## Town types
+
+Every town file says what `type` of town it is, and the tests check that its map fits:
+
+| Type | Buildings | Farmland (`f`) |
+|---|---|---|
+| `rural` | 1 to 9 | at least 25% of the town, with fields on every side of its buildings (north, south, east and west) |
+| `suburban` | 10 to 99 | some, but under 25% of the town (small homesteads) |
+| `urban` | 100 or more | none |
+
+The type also gives the town a starting **profile** (how many people share a home, their savings, shop prices, how many shops start with a worker, empty storefronts, starting gangs). The defaults for each type are in `src/world/townTypes.ts` (`DEFAULT_PROFILES`). A town file only lists what's different about it, for example Tin Street is poorer than most farm towns and starts with a gang:
+
+```ts
+type: 'rural',
+profile: townProfile('rural', { savings: [0, 60], startingGangs: 1 }),
+```
+
 ## Rules the game checks
 
 Run `npm test` after editing. It fails with a message saying what's wrong and where if:
@@ -46,6 +64,7 @@ Run `npm test` after editing. It fails with a message saying what's wrong and wh
 - a building has no door, or more than one;
 - a door isn't set in a wall;
 - a town has fewer than **one storefront for every 4 buildings** (rounded down: 4 to 7 buildings need 1 storefront, 18 need 4);
+- a town doesn't fit its type (too many or too few buildings, or the wrong amount of farmland; see *Town types*);
 - a door can't be reached on foot from where the player starts;
 - two towns or roads overlap in the world layout;
 - the player's starting spot, an NPC or a wild creature ends up inside something solid.
@@ -58,7 +77,7 @@ Positions inside a town are counted from that town's top-left corner, so moving 
 
 ## Adding a town
 
-1. Copy a town file (for example `crestview.ts`) to a new file in `src/world/towns/`, and give it a new `id`, `name` and `gate` (the tile where the road leaves town: newcomers walk in there, and leavers walk out). Its `profile` decides how the town starts out: how many people share a home, how much they've saved, shop prices, how many shops start with a worker, how many storefronts start empty, and how many gangs are already at work. Police officers and council seats follow from the number of buildings.
+1. Copy a town file (for example `crestview.ts`) to a new file in `src/world/towns/`, and give it a new `id`, `name` and `gate` (the tile where the road leaves town: newcomers walk in there, and leavers walk out). Set its `type` (rural, suburban or urban) and draw it to fit (see *Town types*). Its `profile` starts from the type's defaults; list only what's different about this town. Police officers and council seats follow from the number of buildings.
 2. Add it to `TOWNS` in `src/world/worldMap.ts`.
 3. Place it in `WORLD_LAYOUT`, and join it to another town with a road piece (see `NORTH_ROAD`), leaving a gap in each town's tree border where the road meets it.
 4. Run `npm test`: it checks the new town follows the rules and that you can walk to it.

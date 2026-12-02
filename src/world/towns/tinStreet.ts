@@ -1,11 +1,14 @@
 /**
- * Tin Street: Marta's run-down neighbourhood, where the Tin Street Crew
- * works. The road north to Crestview leaves through the gap in the top edge.
+ * Tin Street: a poor farming hamlet, ringed by fields, that grows food for
+ * Crestview and the towns beyond. Marta keeps the corner shop, and the Tin
+ * Street Crew works the village. The road north to Crestview leaves through
+ * the gap in the top edge; farm tracks run east and south through the fields.
  *
  * Each character is one tile; every row must be the same length. See
  * docs/EDITING_TOWNS.md for the characters and the rules every town follows.
  * Positions inside the town (x, y) count from 0 at its top-left corner.
  */
+import { townProfile } from '../townTypes';
 import type { Town } from '../worldMap';
 
 export const TIN_STREET: Town = {
@@ -13,43 +16,54 @@ export const TIN_STREET: Town = {
   name: 'Tin Street',
   // The gap in the top edge, where the road north to Crestview starts.
   gate: { x: 18, y: 0 },
-  // A poor neighbourhood: crowded homes, little money, a gang already at work.
-  profile: {
+  type: 'rural',
+  // Poorer than most farm towns: crowded homes, little money, no jobs going, and a gang already at work.
+  profile: townProfile('rural', {
     residentsPerHome: [3, 3],
     savings: [0, 60],
     ownerSavings: [0, 100],
     basePrice: [7, 9],
     startsWithWorkerPercent: 0,
-    emptyStorefronts: 0,
     startingGangs: 1,
-    membersPerStartingGang: 3,
-  },
+  }),
   rows: [
-    'TTTTTTTTTTTTTTTTTT==TTTTTTTTTTTTTTTTTTTT',
-    'T.................==...................T',
-    'T.................==.............TTTT..T',
-    'T............TT...==...########..TTTT..T',
-    'T...######...TT...==...########..TTTT..T',
-    'T...######........==...########........T',
-    'T...######........==...########........T',
-    'T...######........==...########........T',
-    'T...##h###.....,..==...###s####........T',
-    'T.....=.........,.==......=........,...T',
-    'T..,,.=...........==......=.........,..T',
-    'T.....=...........==......=............T',
-    'T======================================T',
-    'T======================================T',
-    'T.........T.......==.....=.............T',
-    'T.,...........,...==.....=....T........T',
-    'T.....~~~~~.......==...##h##...........T',
-    'T....~~~~~~~......==...#####...........T',
-    'T....~~~~~~~......==...#####....TTTTT..T',
-    'T....~~~~~~~.TT...==...#####....TTTTT..T',
-    'T....~~~~~~~.TT...==............TTTTT..T',
-    'T....~~~~~~~......==.........,..TTTTT..T',
-    'T.....~~~~~.......==..,.........TTTTT..T',
-    'T.................==...................T',
-    'T.................==...................T',
-    'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',
+    'TTTTTTTTTTTTTTTTTT==TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',
+    'Tfffffffffffffffff==fffffffffffffffffff....................T',
+    'Tfffffffffffffffff==fffffffffffffTTTTff..fffffffffffffffff.T',
+    'Tfff.........TT...==...########..TTTT....fffffffffffffffff.T',
+    'Tfff######...TT...==...########..TTTT....fffffffffffffffff.T',
+    'Tfff######........==...########........,.fffffffffffffffff.T',
+    'Tfff######........==...########..........fffffffffffffffff.T',
+    'Tfff######........==...########..........fffffffffffffffff.T',
+    'Tfff##h###.....,..==...###s####..........fffffffffffffffff,T',
+    'Tfff..=.........,.==......=........,.....fffffffffffffffff.T',
+    'Tfff,.=...........==......=.........,....fffffffffffffffff.T',
+    'Tfff..=...........==......=................................T',
+    'T========================================================..T',
+    'T========================================================..T',
+    'Tfff......T.......==.....=.................................T',
+    'Tfff..........,...==.....=....T..........ffffffff.ffffffff.T',
+    'Tfff..~~~~~.......==...##h##.............ffffffff.ffffffff.T',
+    'Tfff.~~~~~~~......==...#####.............ffffffff.ffffffff.T',
+    'Tfff.~~~~~~~......==...#####....TTTTT....ffffffff.ffffffff.T',
+    'Tfff.~~~~~~~.TT...==...#####....TTTTT....ffffffff.ffffffff.T',
+    'Tfff.~~~~~~~.TT...==............TTTTT..,.ffffffff.ffffffff.T',
+    'Tfff.~~~~~~~......==.........,..TTTTT....ffffffff.ffffffff.T',
+    'Tfff..~~~~~.......==..,.........TTTTT....ffffffff.ffffffff.T',
+    'Tfff..............==.....................ffffffff.ffffffff.T',
+    'Tfff..............==.....................ffffffff.ffffffff.T',
+    'T.........,.......==..........,..........ffffffff.ffffffff.T',
+    'T.fffffffffffffff.==.ffffffffffffffffff..ffffffff.ffffffff.T',
+    'T.fffffffffffffff.==.ffffffffffffffffff..ffffffff.ffffffff.T',
+    'T.fffffffffffffff.==.ffffffffffffffffff..ffffffff.ffffffff.T',
+    'T.fffffffffffffff.==.ffffffffffffffffff..ffffffff.ffffffff.T',
+    'T.fffffffffffffff.==.ffffffffffffffffff..ffffffff,ffffffff.T',
+    'T.fffffffffffffff.==.ffffffffffffffffff..ffffffff.ffffffff.T',
+    'T.fffffffffffffff.==.ffffffffffffffffff..ffffffff.ffffffff.T',
+    'T.fffffffffffffff.==.ffffffffffffffffff..ffffffff.ffffffff.T',
+    'T.fffffffffffffff.==.ffffffffffffffffff..ffffffff.ffffffff.T',
+    'T.fffffffffffffff....ffffffffffffffffff..ffffffff.ffffffff.T',
+    'T..........................................................T',
+    'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',
   ],
 };

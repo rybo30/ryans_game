@@ -10,6 +10,7 @@
  */
 
 import { findBuildings, type Building } from './buildings';
+import type { TownProfile, TownType } from './townTypes';
 import { CRESTVIEW } from './towns/crestview';
 import { TIN_STREET } from './towns/tinStreet';
 
@@ -18,33 +19,17 @@ export interface Town {
   id: string;
   /** Shown to the player, e.g. "Tin Street". */
   name: string;
+  /** Rural, suburban or urban: sets the rules its map must follow and its default profile (see townTypes.ts). */
+  type: TownType;
   /** The town's tiles as text, one character per tile. */
   rows: readonly string[];
   /** Where the road out of town leaves it (inside the town): newcomers walk in here, and leavers walk out. */
   gate: { x: number; y: number };
-  /** How the town's people and businesses start out (see worldGenerator.ts). */
+  /** How the town's people and businesses start out (see worldGenerator.ts): its type's defaults, with its own changes. */
   profile: TownProfile;
 }
 
-/** How a town's people and businesses start out. Ranges are inclusive. */
-export interface TownProfile {
-  /** People living in each ordinary home. */
-  residentsPerHome: readonly [number, number];
-  /** An ordinary resident's savings, in coins. */
-  savings: readonly [number, number];
-  /** A shop owner's savings, in coins. */
-  ownerSavings: readonly [number, number];
-  /** The usual price of a shop's average product (its rent and costs follow from it). New shops use this too. */
-  basePrice: readonly [number, number];
-  /** The chance, in percent, that a shop starts with a worker. */
-  startsWithWorkerPercent: number;
-  /** Storefronts left empty at the start (the last ones along the street), waiting for someone to open a business. */
-  emptyStorefronts: number;
-  /** Gangs already working the town at the start. */
-  startingGangs: number;
-  /** Members in each starting gang. */
-  membersPerStartingGang: number;
-}
+export type { TownProfile, TownType } from './townTypes';
 
 /** A block of map text placed somewhere in the world. */
 export interface MapPiece {

@@ -9,6 +9,7 @@ import { TILE, type TileId } from './tiles';
 export const TILE_TOUGHNESS: Readonly<Partial<Record<TileId, number>>> = {
   [TILE.GRASS]: 1,
   [TILE.FLOWERS]: 1,
+  [TILE.FARMLAND]: 1,
   [TILE.TREE]: 2,
   [TILE.PATH]: 3,
   [TILE.WALL]: 5,
@@ -18,6 +19,7 @@ export const TILE_TOUGHNESS: Readonly<Partial<Record<TileId, number>>> = {
 export const DESTROYED_TILE: Readonly<Partial<Record<TileId, TileId>>> = {
   [TILE.GRASS]: TILE.SCORCHED,
   [TILE.FLOWERS]: TILE.SCORCHED,
+  [TILE.FARMLAND]: TILE.SCORCHED,
   [TILE.TREE]: TILE.SCORCHED,
   [TILE.PATH]: TILE.SCORCHED,
   [TILE.WALL]: TILE.RUBBLE,

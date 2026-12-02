@@ -15,6 +15,8 @@ export const TILE = {
   SCORCHED: 6,
   /** What buildings become when destroyed. */
   RUBBLE: 7,
+  /** Fields of crops: farmland, worked by farm hands. */
+  FARMLAND: 8,
 } as const;
 
 export type TileId = (typeof TILE)[keyof typeof TILE];
@@ -37,6 +39,7 @@ const CHAR_TO_TILE: Record<string, TileId> = {
   '#': TILE.WALL,
   _: TILE.SCORCHED,
   '%': TILE.RUBBLE,
+  f: TILE.FARMLAND,
 };
 
 /**
