@@ -35,10 +35,18 @@ export interface WorldSnapshot {
   onAllowance: number;
   /** All the money in councils' treasuries. */
   treasuries: number;
+  /** Banks, their tellers, what's deposited in them, what's in their vaults, and what borrowers still owe them (with interest). */
+  banks: number;
+  tellers: number;
+  deposits: number;
+  vaults: number;
+  loansOwed: number;
+  /** Buildings banks have taken back and not yet sold. */
+  repossessed: number;
   gangs: number;
   /** All the money in the world. */
   money: number;
-  /** The share of everyone's savings held by the richest tenth of people, from 0 to 1. */
+  /** The share of everyone's savings (cash and bank accounts) held by the richest tenth of people, from 0 to 1. */
   richestTenthShare: number;
 }
 
@@ -59,9 +67,17 @@ const MAX_PROBLEMS = 20;
 export function snapshot(world: WorldState): WorldSnapshot {
   const people = Object.values(world.people);
   const count = (test: (p: (typeof people)[number]) => boolean) => people.filter(test).length;
-  const banks = people.map((p) => p.bank).sort((a, b) => b - a);
-  const allSavings = banks.reduce((sum, b) => sum + b, 0);
-  const richestTenth = banks.slice(0, Math.max(1, Math.ceil(banks.length / 10))).reduce((sum, b) => sum + b, 0);
+  const accounts = new Map<string, number>();
+  for (const bank of Object.values(world.banks)) {
+    for (const [id, coins] of Object.entries(bank.accounts)) accounts.set(id, (accounts.get(id) ?? 0) + coins);
+  }
+  const savingsOf = (id: string) => world.people[id].bank + (accounts.get(id) ?? 0);
+  const savings = Object.keys(world.people)
+    .map(savingsOf)
+    .sort((a, b) => b - a);
+  const allSavings = savings.reduce((sum, b) => sum + b, 0);
+  const richestTenth = savings.slice(0, Math.max(1, Math.ceil(savings.length / 10))).reduce((sum, b) => sum + b, 0);
+  const bankMarkets = Object.values(world.markets).filter((m) => m.kind === 'bank');
   return {
     day: world.day,
     people: people.length,
@@ -81,14 +97,20 @@ export function snapshot(world: WorldState): WorldSnapshot {
       .reduce((n, m) => n + m.workers.filter((w) => m.kind === 'distributor' || w.duty === 'driver').length, 0),
     depots: Object.values(world.markets).filter((m) => m.kind === 'depot').length,
     councilWorkers: Object.values(world.councils).reduce((n, c) => n + c.staff.length, 0),
-    homeOwners: Object.keys(world.property).length,
+    homeOwners: Object.values(world.property).filter((p) => world.people[p.ownerId]).length,
     onAllowance: (() => {
       const byTown = new Map<string, number[]>();
-      for (const p of people) byTown.set(p.townId, [...(byTown.get(p.townId) ?? []), p.bank]);
+      for (const [id, p] of Object.entries(world.people)) byTown.set(p.townId, [...(byTown.get(p.townId) ?? []), savingsOf(id)]);
       const lines = new Map([...byTown].map(([t, s]) => [t, allowanceLine(s)]));
-      return people.filter((p) => getsAllowance(p, lines.get(p.townId))).length;
+      return Object.entries(world.people).filter(([id, p]) => getsAllowance({ ...p, bank: savingsOf(id) }, lines.get(p.townId))).length;
     })(),
     treasuries: Object.values(world.councils).reduce((sum, c) => sum + c.treasury, 0),
+    banks: bankMarkets.length,
+    tellers: bankMarkets.reduce((n, m) => n + m.workers.length, 0),
+    deposits: [...accounts.values()].reduce((sum, c) => sum + c, 0),
+    vaults: Object.values(world.banks).reduce((sum, b) => sum + b.vault, 0),
+    loansOwed: Object.values(world.property).reduce((sum, p) => sum + (p.lenderId ? p.owed : 0), 0),
+    repossessed: Object.values(world.property).filter((p) => world.banks[p.ownerId]).length,
     depotHands: Object.values(world.markets)
       .filter((m) => m.kind === 'depot')
       .reduce((n, m) => n + m.workers.length, 0),

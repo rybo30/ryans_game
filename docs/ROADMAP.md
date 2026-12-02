@@ -19,7 +19,7 @@ The simulation is the game. It runs by itself, outside any player involvement, a
 
 ## Where we are
 
-All phases up to and including *Closing the cycle* are complete (see *History*). Phase A steps 1 (the world runner and health checks) and 2 (everything generated, with Tin Street as a story seed) are done, and gangs work as packs. Step 3 was folded into step 4 (the user's decision, 2026-12-01). Phase A step 4 parts 1 to 3 are done: town types and farmland, the town builder, and the world board (counties as rings) in the game. Work moved on to **Phase B step 1, the supply chain**: farms, regional distributors with truck drivers, city-block depots and farm trucks are done. Then landlords (Phase B step 2), the user's choice (2026-12-02) so that rent stays in the world before passing trade is turned down: homes, mortgages and public jobs are done; commercial property is next, then **Phase B step 3, real customers** (limit money from outside the world as much as possible).
+All phases up to and including *Closing the cycle* are complete (see *History*). Phase A steps 1 (the world runner and health checks) and 2 (everything generated, with Tin Street as a story seed) are done, and gangs work as packs. Step 3 was folded into step 4 (the user's decision, 2026-12-01). Phase A step 4 parts 1 to 3 are done: town types and farmland, the town builder, and the world board (counties as rings) in the game. Work moved on to **Phase B step 1, the supply chain**: farms, regional distributors with truck drivers, city-block depots and farm trucks are done. Then landlords (Phase B step 2), the user's choice (2026-12-02) so that rent stays in the world before passing trade is turned down: homes, mortgages and public jobs are done; commercial property is next, then **Phase B step 3, real customers** (limit money from outside the world as much as possible). Then **banks** (2026-12-02, Phase C step 1): the council stops lending, and privately owned banks lend out the towns' savings. Next, the user's plan to give people more to spend on (2026-12-02), in this order: **luxury goods stores**, then **mining towns**, then **manufacturing** (Phase C steps 2 to 4).
 
 ## Phase A — One rulebook, any size (next)
 
@@ -86,8 +86,14 @@ All phases up to and including *Closing the cycle* are complete (see *History*).
 
 **Goal:** The rich get richer, and the world changes shape as they do.
 
-1. [ ] **Investing.** Anyone with money (not just politicians) buys struggling businesses, property and farms, and builds up several.
-2. [ ] **Construction, which pays.** Building is how wealth flows back down: the rich pay builders to put up homes, businesses and whole new towns. Towns have empty plots. When homelessness and unmet demand pile up, the wealthy build housing and businesses on them, and the town grows on the map. Towns overrun by crime and poverty empty out and decay.
+The user's direction (2026-12-02): satirise capitalism, not a council-run economy. Councils keep sales tax, public jobs and the allowance, but private businesses (banks, landlords, shops) run the economy. And food is the only thing anyone can buy today, so the rich have nothing to spend their money on: new layers give them something, one at a time, each built the way food was (source to shop first, the middle steps after).
+
+1. [x] **Banks** (2026-12-02, the user's design; see WORLD_SIMULATION.md, *Banks*). A bank in every suburb and city, owned and run by an ordinary person (anyone with the money can take over a failing one), with tellers. Everyone's savings beyond 100 coins go into the nearest bank; depositors earn nothing. Buyers borrow the whole price of a building from the bank, which pays the seller at once; they owe 15% on top, paid off daily; 7 missed payments and the bank takes the building and lets it until it sells again. The bank lends only above a 20% reserve. Prices lowered (homes 200, business buildings a year's rent). Save v24.
+2. [ ] **Luxury goods stores.** One or two businesses in each town that sell something other than food, for people with money to spend; supplied directly from rural towns to start.
+3. [ ] **Mining towns.** Not every rural town farms: some mine raw materials.
+4. [ ] **Manufacturing.** Factories turn the raw materials into several kinds of goods, which stores buy in bulk and sell one at a time.
+5. [ ] **Investing.** Anyone with money (not just politicians) buys struggling businesses, property and farms, and builds up several. Loans for opening businesses.
+6. [ ] **Construction, which pays.** Building is how wealth flows back down: the rich pay builders to put up homes, businesses and whole new towns. Towns have empty plots. When homelessness and unmet demand pile up, the wealthy build housing and businesses on them, and the town grows on the map. Towns overrun by crime and poverty empty out and decay.
 
 ## Phase D — Hierarchies
 

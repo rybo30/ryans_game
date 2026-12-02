@@ -59,8 +59,8 @@ export function isFarmId(marketId: string): boolean {
 }
 
 /** "farm", "warehouse", "depot" or "shop", for news about a business. */
-export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'shop' {
-  return isFarmId(marketId) ? 'farm' : isWarehouseId(marketId) ? 'warehouse' : isDepotId(marketId) ? 'depot' : 'shop';
+export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'shop' {
+  return isFarmId(marketId) ? 'farm' : isWarehouseId(marketId) ? 'warehouse' : isDepotId(marketId) ? 'depot' : /-bank-\d+$/.test(marketId) ? 'bank' : 'shop';
 }
 
 /** The farmland a farm works: an equal share of its town's. */

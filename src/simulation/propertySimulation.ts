@@ -6,20 +6,21 @@
  *   someone has bought are listed in `WorldState.property`.
  * - Anyone with enough saved for the first few mortgage payments can buy a
  *   home from the council: the one they live in, or an empty one in their
- *   town. They pay `mortgagePayment` a day to the council until they've
- *   paid its price, then live there free.
+ *   town. The bank lends them the price (see bankSimulation.ts) and they
+ *   pay it `mortgagePayment` a day until they've paid it off with
+ *   interest, then live there free.
  * - A home's price rises when the town's shops are doing well and falls
  *   when gangs are squeezing them.
  * - An owner who misses `missedPaymentsToLose` payments in a row loses the
- *   home to the council, which keeps what was paid. They stay on as a
- *   renter.
+ *   home to the bank, which keeps what was paid. They stay on as a renter.
  * - Everyone else living in a home pays the roof part of their living
- *   costs as rent to its owner: the person who bought it, or the council.
+ *   costs as rent to its owner: the person who bought it, a bank, or the
+ *   council.
  *   So that money stays in the world.
  * - Business buildings (storefronts, farms, warehouses, depots) can be
  *   bought too, by anyone with the first few payments saved: the business
- *   inside keeps paying its rent, to the new owner. Their price is two
- *   years' rent (a year's rent at a 50% return), paid off at the rent.
+ *   inside keeps paying its rent, to the new owner. Their price is a year's
+ *   rent, borrowed from the bank and paid off at the rent.
  */
 
 import { buildingById } from '../world/worldMap';
@@ -29,10 +30,10 @@ import { townOfBuilding, type PersonState } from './people';
 import { averageProfit, foodCost, hiringLine, livingCost } from './workSimulation';
 
 export const HOME_RULES = {
-  /** What a home owner pays the council each day until the home is paid for. */
+  /** What a home owner pays the bank each day until the loan is paid off. */
   mortgagePayment: 4,
-  /** A home's price in a town doing ordinarily: 100 days of payments. */
-  baseValue: 400,
+  /** A home's price in a town doing ordinarily: 50 days of payments (the user: prices really low; it was 400). */
+  baseValue: 200,
   /** To buy, someone needs this many payments saved. */
   paymentsToBuy: 3,
   /** The chance each day that someone who could buy a home does (more for the ambitious, less for the content). */
@@ -48,15 +49,22 @@ export const HOME_RULES = {
   maxValuePercent: 150,
 } as const;
 
-/** A building someone has bought, and what they still owe on it. */
+/**
+ * A building someone has bought, and what they still owe on it. The owner
+ * is a person, or a bank that took it back (see bankSimulation.ts).
+ */
 export interface PropertyState {
   ownerId: string;
-  /** Coins still owed to the council; 0 once paid for. */
+  /** Coins still owed (price and interest); 0 once paid for. */
   owed: number;
   /** The daily payment until it's paid for. */
   payment: number;
   /** Payments missed in a row. */
   missed: number;
+  /** The bank that lent the money, by its id. Missing on loans from before the banks, which are still paid to the council. */
+  lenderId?: string;
+  /** Of what's owed, how much is the bank's interest. */
+  interest?: number;
 }
 
 /**
@@ -113,19 +121,19 @@ export function payMortgage(owned: PropertyState, ownerBank: number): { property
 }
 
 /**
- * The home someone would buy, or null: the home they live in, if the
- * council still owns it, or else an empty home in their town that the
- * council owns (the first along the streets). `occupied` is every home
- * someone lives in.
+ * The home someone would buy, or null: the home they live in, if it's for
+ * sale, or else an empty home for sale in their town (the first along the
+ * streets). A home is for sale if the council still owns it, or a bank
+ * took it back (`forSale`). `occupied` is every home someone lives in.
  */
 export function homeToBuy(
   person: PersonState,
-  property: Readonly<Record<string, PropertyState>>,
+  forSale: (buildingId: string) => boolean,
   occupied: ReadonlySet<string>,
   homesInTown: readonly { id: string; kind: string }[],
 ): string | null {
-  if (person.homeId && buildingById(person.homeId).kind === 'home' && !property[person.homeId]) return person.homeId;
-  return homesInTown.find((b) => b.kind === 'home' && !property[b.id] && !occupied.has(b.id))?.id ?? null;
+  if (person.homeId && buildingById(person.homeId).kind === 'home' && forSale(person.homeId)) return person.homeId;
+  return homesInTown.find((b) => b.kind === 'home' && forSale(b.id) && !occupied.has(b.id))?.id ?? null;
 }
 
 /**
@@ -144,8 +152,8 @@ export function buyChance(person: PersonState): number {
 }
 
 export const COMMERCIAL_RULES = {
-  /** A business building's price is a year's rent at this return: 50% makes it two years' rent. */
-  returnPercent: 50,
+  /** A business building's price is a year's rent at this return: 100% makes it one year's rent (the user: prices really low; it was 50%, two years). */
+  returnPercent: 100,
   /** To buy, someone needs this many payments (each a day's rent) saved. */
   paymentsToBuy: 3,
   /** The chance each day that a business owner who could buy the building they trade from does. */

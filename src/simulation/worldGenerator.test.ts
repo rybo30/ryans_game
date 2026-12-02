@@ -27,7 +27,11 @@ function followsTheRules(world: WorldState): void {
     const farms = Object.values(world.markets).filter((m) => m.kind === 'farm' && m.buildingId.startsWith(`${townId}/`));
     expect(farms).toHaveLength(buildings.filter((b) => b.kind === 'farm').length);
     for (const farm of farms) expect(world.people[farm.ownerId]).toMatchObject({ role: 'shop-owner', homeId: farm.buildingId });
-    expect(shops).toHaveLength(storefronts.length - profile.emptyStorefronts);
+    // A bank in every suburb and city, in the last storefront before the empty ones, run by someone living above it.
+    const banks = Object.values(world.markets).filter((m) => m.kind === 'bank' && m.buildingId.startsWith(`${townId}/`));
+    expect(banks).toHaveLength(TOWNS[townId].type === 'rural' ? 0 : 1);
+    for (const bank of banks) expect(world.people[bank.ownerId]).toMatchObject({ role: 'shop-owner', homeId: bank.buildingId });
+    expect(shops).toHaveLength(storefronts.length - profile.emptyStorefronts - banks.length);
     for (const shop of shops) {
       const [low, high] = profile.basePrice;
       if (shop.id !== 'marta-shop') {

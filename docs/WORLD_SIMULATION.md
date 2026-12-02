@@ -294,6 +294,18 @@ The user's rule: passing trade (customers from outside the world, bringing money
 
 So it's **on, at 3** (half what it was): the least a county stays healthy on. What's missing for it to go off is money flowing back down from those who've saved it: the rich spending more than food, investing, and paying builders (Phase C). Then it can be switched off again.
 
+## Banks (Phase C, step 1, 2026-12-02)
+
+The user's design: the council stops being a lender ("I don't necessarily want it to have a communist economy"), and local banks use the towns' savings to make loans, on simple rules tilted toward the bank. See `src/simulation/bankSimulation.ts`.
+
+- **A bank is a business** (kind `bank`) in a storefront: one in every suburb and city, in the last storefront before the empty ones, run by someone living above it. Farm towns use the nearest bank by road. It pays rent, hires tellers when it makes money, and its owner takes the profit. A bank never closes: when its owner goes broke, anyone with the money to open a shop can take it over, paying its debts (`bank-taken-over`).
+- **Deposits:** at the end of each day everyone keeps 100 coins to hand (`cashOnHand`) and the rest goes into their account at the nearest bank; anyone short tops up from their accounts. The coins really move into the vault, so the money ledger counts vaults (and income not yet settled), not accounts. Depositors earn nothing. Anyone who needs more than they have to hand (to open a shop, or a politician buying one) takes it out first. When someone dies, their account stays with the bank (until inheritance, Phase B step 5).
+- **Loans:** the council (or a bank holding a repossessed building) still sells, but the buyer borrows the whole price from their town's bank, which pays the seller at once. A council's sale money goes to its treasury but doesn't count as income for hiring. The buyer owes the price plus 15% (flat), paid at 4 coins a day for a home and the rent for a business building. Each payment is split in proportion between interest (the bank's till) and principal (back into the vault).
+- **Limits:** a bank lends only while it keeps 20% of its deposits in the vault.
+- **Falling behind:** 7 missed payments in a row and the bank takes the building; it collects the rent until someone buys it. A borrower who dies still owing loses it to the bank too. Loans from before the banks keep being paid to the council.
+- **Lower prices** (the user: "really low"): homes 200 coins in an ordinary town (from 400), business buildings a year's rent (from two).
+- **Result** (one county, 3 worlds, 3 years, passing trade at 3, compared with before): every building for sale is bought in the first year, as before (484). Loans peak at about 226,000 coins owed in year 1 and are all paid off by year 3. After that the banks have nothing to lend for: about 9.4 million coins sit in the vaults, tellers fall from 5 to 1, and the richest tenth's share of savings is 49% (45% before). Council treasuries are lower (110,000 against 318,000 in year 3), since sales pay them once instead of over months, so the allowance is smaller; homeless 32 (19 before), jobless 188 (170). A day takes about 13.5 ms (10 before). As expected, the bank alone doesn't bring money back down: it needs things to lend for (luxury goods, construction, new businesses), Phase C steps 2 onward.
+
 ## The council's allowance, and a growing population (2026-12-02)
 
 The user's goals: councils spend all their earnings on their people in a way that puts money back into the hands of the poor; the rich never get extra money from the government; and the population grows.

@@ -1,3 +1,4 @@
+import { savingsOf } from './bankSimulation';
 import { describe, expect, it } from 'vitest';
 import { allowanceIn, hasProperty, housingToday } from './housingForTests';
 import {
@@ -117,7 +118,7 @@ describe('endDay', () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       let world = tutorialWorld(seed);
       for (let day = 0; day < 20; day++) {
-        const before = world.people.marta.bank;
+        const before = savingsOf(world, 'marta');
         const ownsProperty = hasProperty(world, 'marta');
         const ended = endDay(world);
         world = ended.world;
@@ -126,7 +127,7 @@ describe('endDay', () => {
         if (martaDay(ended.events).ownerId !== 'marta') continue;
         const banked = martaDay(ended.events).banked;
         const living = Math.min(livingCost(world.people.marta), before + banked);
-        expect(world.people.marta.bank).toBe(before + banked - living + allowanceIn(ended.events, 'marta'));
+        expect(savingsOf(world, 'marta')).toBe(before + banked - living + allowanceIn(ended.events, 'marta'));
         if (banked > 0) savedSomething = true;
       }
     }
@@ -356,7 +357,7 @@ describe('the gang, the officer and the owner', () => {
       let world = tutorialWorld(seed);
       for (let i = 0; i < 120; i++) {
         const before = world.gangs['tin-street-crew'] as (typeof world.gangs)[string] | undefined;
-        const pikeBefore = world.people['officer-pike'].bank;
+        const pikeBefore = savingsOf(world, 'officer-pike');
         const pikeCosts = foodCost(world.people['officer-pike']) + housingToday(world, 'officer-pike');
         // (On days he owns property, his tenants' rent depends on whether they can pay; the daily money ledger covers those.)
         const pikeOwns = hasProperty(world, 'officer-pike');
@@ -394,7 +395,7 @@ describe('the gang, the officer and the owner', () => {
         }
         // Bribes only move money from gangs to Pike, who also pays his living costs.
         const pikeIncome = pikeBefore + paidToPike + allBribes;
-        if (!pikeOwns) expect(world.people['officer-pike'].bank).toBe(pikeIncome - Math.min(pikeCosts, pikeIncome) + allowanceIn(ended.events, 'officer-pike'));
+        if (!pikeOwns) expect(savingsOf(world, 'officer-pike')).toBe(pikeIncome - Math.min(pikeCosts, pikeIncome) + allowanceIn(ended.events, 'officer-pike'));
       }
     }
     expect(shared).toBeGreaterThan(0);
@@ -556,9 +557,9 @@ describe('the politician', () => {
         .filter((e) => e.ownerId === 'councillor-voss')
         .reduce((sum, e) => sum + (e.type === 'protection' && e.paid ? e.demand : e.type === 'police-visit' ? e.fee : 0), 0);
       const livingCosts = foodCost(before.people['councillor-voss']) + housingToday(before, 'councillor-voss');
-      const expected = before.people['councillor-voss'].bank + fromHisShops - sale.price - livingCosts;
-      expect(after.people['councillor-voss'].bank).toBeLessThanOrEqual(expected);
-      expect(after.people['councillor-voss'].bank).toBeGreaterThanOrEqual(expected - protectionHePaid);
+      const expected = savingsOf(before, 'councillor-voss') + fromHisShops - sale.price - livingCosts;
+      expect(savingsOf(after, 'councillor-voss')).toBeLessThanOrEqual(expected);
+      expect(savingsOf(after, 'councillor-voss')).toBeGreaterThanOrEqual(expected - protectionHePaid);
       // A new owner: the gang hasn't punished him and the police haven't betrayed him.
       // (If the crew is still about: it may have broken up.)
       if (after.gangs['tin-street-crew']?.rackets['marta-shop']) expect(after.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ strikes: 0, timesPunished: 0 });
@@ -646,9 +647,9 @@ describe('jobs and living costs', () => {
         for (const worker of market.workers) {
           // Days when something else touched their money (say, opening a shop, property, or the council feeding them while homeless) are left out.
           if (events.some((e) => e.ownerId === worker.personId) || hasProperty(before, worker.personId) || before.people[worker.personId].homeless) continue;
-          const was = before.people[worker.personId].bank + worker.wage;
+          const was = savingsOf(before, worker.personId) + worker.wage;
           const living = Math.min(livingCost(before.people[worker.personId]), was);
-          expect(days[i + 1].before.people[worker.personId].bank).toBe(was - living + allowanceIn(events, worker.personId));
+          expect(savingsOf(days[i + 1].before, worker.personId)).toBe(was - living + allowanceIn(events, worker.personId));
           checked++;
         }
       }

@@ -10,7 +10,7 @@ import { ROLES } from './people';
 import type { MoneyFlows, WorldState } from './world';
 import { buildingById, TOWNS } from '../world/worldMap';
 
-/** All the money in the world: everyone's savings, the shops' tills, the gangs' funds, and the towns' food money. */
+/** All the money in the world: everyone's cash, the businesses' tills, the gangs' funds, the towns' food money, the councils' treasuries, and the banks' vaults and income not yet settled. (Accounts are what the banks owe their depositors, not more money.) */
 export function totalMoney(world: WorldState): number {
   const sum = (values: number[]) => values.reduce((total, n) => total + n, 0);
   return (
@@ -18,7 +18,8 @@ export function totalMoney(world: WorldState): number {
     sum(Object.values(world.markets).map((m) => m.cash)) +
     sum(Object.values(world.gangs).map((g) => g.bank)) +
     sum(Object.values(world.spending)) +
-    sum(Object.values(world.councils).map((c) => c.treasury))
+    sum(Object.values(world.councils).map((c) => c.treasury)) +
+    sum(Object.values(world.banks).map((b) => b.vault + b.income))
   );
 }
 
@@ -74,7 +75,9 @@ export function checkWorld(world: WorldState): string[] {
     else if (m.kind === 'farm' && buildingById(m.buildingId).kind !== 'farm') problem(`${id} is a farm in a building that isn't a farm`);
     else if (m.kind === 'distributor' && buildingById(m.buildingId).kind !== 'warehouse') problem(`${id} is a distributor in a building that isn't a warehouse`);
     else if (m.kind === 'depot' && buildingById(m.buildingId).kind !== 'depot') problem(`${id} is a depot in a building that isn't a depot`);
-    if (!['shop', 'farm', 'distributor', 'depot'].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
+    else if (m.kind === 'bank' && buildingById(m.buildingId).kind !== 'storefront') problem(`${id} is a bank in a building that isn't a storefront`);
+    if (!['shop', 'farm', 'distributor', 'depot', 'bank'].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
+    if (m.kind === 'bank' && !world.banks[id]) problem(`${id} is a bank with no vault`);
     if (storefronts.has(m.buildingId)) problem(`${id} and ${storefronts.get(m.buildingId)} share a building`);
     storefronts.set(m.buildingId, id);
     if (m.stock < 0) problem(`${id} has ${m.stock} items on its shelves`);
@@ -98,11 +101,20 @@ export function checkWorld(world: WorldState): string[] {
       employedAt.set(w.personId, `the ${townId} council`);
     }
   }
-  // Property: bought buildings, owned by people who exist, never owing less than nothing.
+  // Banks: a vault for every bank, never holding less than nothing.
+  for (const [id, b] of Object.entries(world.banks)) {
+    if (world.markets[id]?.kind !== 'bank') problem(`there's a vault for ${id}, which isn't a bank`);
+    if (!Number.isInteger(b.vault) || b.vault < 0) problem(`${id}'s vault holds ${b.vault} coins`);
+    if (b.income < 0) problem(`${id} has ${b.income} coins of income`);
+    for (const [personId, coins] of Object.entries(b.accounts)) if (!(coins > 0)) problem(`${personId} has ${coins} coins in ${id}`);
+  }
+  // Property: bought buildings, owned by people or banks that exist, never owing less than nothing; loans from banks that exist.
   for (const [buildingId, owned] of Object.entries(world.property)) {
     if (!isBuilding(buildingId)) problem(`${buildingId} is owned by ${owned.ownerId}, but isn't on the map`);
-    if (!isPerson(owned.ownerId)) problem(`${buildingId} is owned by ${owned.ownerId}, who doesn't exist`);
+    if (!isPerson(owned.ownerId) && !world.banks[owned.ownerId]) problem(`${buildingId} is owned by ${owned.ownerId}, who doesn't exist`);
     if (owned.owed < 0) problem(`${owned.ownerId} owes ${owned.owed} coins on ${buildingId}`);
+    if (owned.lenderId !== undefined && !world.banks[owned.lenderId]) problem(`${buildingId} was bought with a loan from ${owned.lenderId}, which isn't a bank`);
+    if (owned.interest !== undefined && (owned.interest < 0 || owned.interest > owned.owed)) problem(`${buildingId} has ${owned.interest} coins of interest owing out of ${owned.owed}`);
   }
   for (const [id, p] of Object.entries(world.people)) {
     if (p.role === 'worker' && !employedAt.has(id)) problem(`${id} is a worker with no job`);

@@ -204,7 +204,7 @@ describe('parseSave', () => {
     ['a negative bank balance', (s) => (s.world.people.marta.bank = -1)],
     ['a missing base price', (s) => delete s.world.markets['marta-shop'].basePrice],
     ['an unknown event type', (s) => (s.world.events[0].type = 'alien-invasion')],
-    ['an unknown shop action', (s) => (s.world.events[0].action = 'burn-it-down')],
+    ['an unknown shop action', (s) => (s.world.events[eventIndex(s, 'market-day')].action = 'burn-it-down')],
     ['a missing rent', (s) => delete s.world.markets['marta-shop'].rent],
     ['a wrecked flag that is not true or false', (s) => (s.world.markets['marta-shop'].wrecked = 'very')],
     ['a missing gangs list', (s) => delete s.world.gangs],
@@ -458,7 +458,9 @@ describe('parseSave', () => {
     expect(people['dace-mercer'].homeId).toBe('tin-street/building-6-8');
     expect(markets['marta-shop'].buildingId).toBe('tin-street/building-26-8');
     const crestviewShops = Object.values(markets).filter((m) => m.buildingId.startsWith('crestview/'));
-    expect(crestviewShops).toHaveLength(5); // One storefront starts empty.
+    // One storefront started empty; the upgrade to v24 opened a bank in it.
+    expect(crestviewShops.filter((m) => m.kind === 'shop')).toHaveLength(5);
+    expect(crestviewShops.filter((m) => m.kind === 'bank')).toHaveLength(1);
     expect(crestviewShops.filter((m) => m.ownerId === 'councillor-voss')).toHaveLength(2);
   });
 
@@ -532,6 +534,32 @@ describe('parseSave', () => {
     const { world: _, ...rest } = validSave();
     const result = parseSave({ ...rest, version: 1 });
     expect(result).toEqual({ ok: true, save: { ...rest, version: SAVE_VERSION, world: withEveryTown(tutorialWorld(MIGRATED_WORLD_SEED)) } });
+  });
+
+  it('upgrades a v23 save: a bank opens in an empty storefront in each suburb and city, and loans already running stay with the council', () => {
+    const save = validSave();
+    // A v23 world had no banks: take them out, with whoever ran them going back to being jobless, living elsewhere.
+    const bankIds = Object.keys(save.world.markets).filter((id) => save.world.markets[id].kind === 'bank');
+    const markets = Object.fromEntries(Object.entries(save.world.markets).filter(([id]) => !bankIds.includes(id)));
+    const people = { ...save.world.people };
+    for (const id of bankIds) {
+      const ownerId = save.world.markets[id].ownerId;
+      people[ownerId] = { ...people[ownerId], role: 'unemployed', homeId: null, homeless: true };
+    }
+    const { banks: _none, ...world } = save.world;
+    const homeId = Object.keys(world.property).find((b) => world.property[b].ownerId in people);
+    const property = homeId ? { [homeId]: { ownerId: world.property[homeId].ownerId, owed: 100, payment: 4, missed: 0 } } : {};
+    const result = parseSave({ ...save, version: 23, world: { ...world, markets, people, property } });
+    if (!result.ok) throw new Error(result.error);
+    const after = result.save.world;
+    const banks = Object.values(after.markets).filter((m) => m.kind === 'bank');
+    expect(banks.length).toBeGreaterThan(0);
+    for (const bank of banks) {
+      expect(after.banks[bank.id]).toEqual({ vault: 0, accounts: {}, income: 0 });
+      expect(after.people[bank.ownerId]).toMatchObject({ role: 'shop-owner', homeId: bank.buildingId });
+      expect(Object.values(markets).some((m) => m.buildingId === bank.buildingId)).toBe(false);
+    }
+    if (homeId) expect(after.property[homeId].lenderId).toBeUndefined();
   });
 
   it('upgrades a v16 save from the earlier board: towns no longer on the map go, with everyone in them, and the new towns are filled', () => {

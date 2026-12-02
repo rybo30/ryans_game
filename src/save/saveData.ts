@@ -6,6 +6,7 @@ import { DIRECTIONS, type Direction } from '../world/direction';
 import { createFoodMarket, createMartasMarket, type BusinessKind, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
 import type { CouncilState } from '../simulation/councilSimulation';
 import type { PropertyState } from '../simulation/propertySimulation';
+import type { BankVault } from '../simulation/bankSimulation';
 import type { BuildingKind } from '../world/buildings';
 import { populateTowns } from '../simulation/population';
 import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
@@ -43,6 +44,7 @@ import { SeededRandom } from '../simulation/random';
 import { WORK_RULES, type Worker } from '../simulation/workSimulation';
 import {
   createWorldState,
+  withBanks,
   withEveryTown,
   withoutTowns,
   type JobChange,
@@ -56,7 +58,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 23;
+export const SAVE_VERSION = 24;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -405,6 +407,12 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     }
     return { ...old, version: 23, world: { ...world, markets, property } };
   },
+  // v24 brought banks: every suburb and city with an empty storefront gets
+  // one (see withBanks). Loans already running stay with the council.
+  23: (old) => {
+    const world = asObject(old.world, 'world');
+    return { ...old, version: 24, world: withBanks({ ...world, banks: world.banks ?? {} } as unknown as WorldState) };
+  },
 };
 
 /**
@@ -429,7 +437,7 @@ function townsWithMovedBuildings(world: WorldState): string[] {
   const livable = (id: string | null) => id === null || businesses.has(id) || ['home', 'storefront', 'farm'].includes(kindOf(id) ?? 'gone');
   for (const p of Object.values(world.people)) check(p.homeId, () => livable(p.homeId));
   for (const g of Object.values(world.gangs)) check(g.homeId, () => livable(g.homeId));
-  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot' } as const;
+  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront' } as const;
   for (const m of Object.values(world.markets)) check(m.buildingId, (kind) => kind === buildingFor[m.kind ?? 'shop']);
   return [...towns].sort();
 }
@@ -537,12 +545,12 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
     const market = asObject(raw, `world.markets.${id}`);
     const what = `world.markets.${id}`;
-    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot'], `${what}.kind`) as BusinessKind;
+    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank'], `${what}.kind`) as BusinessKind;
     markets[id] = {
       id,
       kind,
       ownerId: asString(market.ownerId, `${what}.ownerId`),
-      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot' } as const)[kind]),
+      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront' } as const)[kind]),
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
@@ -686,10 +694,24 @@ function asWorldState(value: unknown): WorldState {
     property[buildingId] = {
       ownerId: asString(owned.ownerId, `${what}.ownerId`),
       owed: asWholeNumber(owned.owed, `${what}.owed`, 0),
-      payment: asWholeNumber(owned.payment, `${what}.payment`, 1),
+      payment: asWholeNumber(owned.payment, `${what}.payment`, 0),
       missed: asWholeNumber(owned.missed, `${what}.missed`, 0),
+      ...(owned.lenderId !== undefined ? { lenderId: asString(owned.lenderId, `${what}.lenderId`) } : {}),
+      ...(owned.interest !== undefined ? { interest: asWholeNumber(owned.interest, `${what}.interest`, 0) } : {}),
     };
   }
+  const banks: Record<string, BankVault> = {};
+  for (const [id, raw] of Object.entries(asObject(world.banks, 'world.banks'))) {
+    const what = `world.banks.${id}`;
+    if (markets[id]?.kind !== 'bank') throw new Error(`${what} is the vault of a business that isn't a bank`);
+    const bank = asObject(raw, what);
+    const accounts: Record<string, number> = {};
+    for (const [personId, coins] of Object.entries(asObject(bank.accounts, `${what}.accounts`))) {
+      accounts[personId] = asWholeNumber(coins, `${what}.accounts.${personId}`, 1);
+    }
+    banks[id] = { vault: asWholeNumber(bank.vault, `${what}.vault`, 0), accounts, income: asWholeNumber(bank.income, `${what}.income`, 0) };
+  }
+  for (const [id, m] of Object.entries(markets)) if (m.kind === 'bank' && !banks[id]) throw new Error(`world.markets.${id} is a bank with no vault in world.banks`);
 
   return {
     day: asWholeNumber(world.day, 'world.day', 1),
@@ -701,12 +723,19 @@ function asWorldState(value: unknown): WorldState {
     departed,
     councils,
     property,
+    banks,
     markets,
     gangs,
     officers,
     politicians,
     events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
+}
+
+/** The loan on a purchase, in news from after the banks: the lender and what's owed. */
+function loanOf(e: Record<string, unknown>, what: string): { lenderId?: string; owed?: number } {
+  if (e.lenderId === undefined) return {};
+  return { lenderId: asString(e.lenderId, `${what}.lenderId`), owed: asWholeNumber(e.owed, `${what}.owed`, 0) };
 }
 
 const MARKET_ACTIONS: readonly string[] = ['restock', 'lower-price', 'raise-price', 'repair', 'carry-on'];
@@ -776,6 +805,17 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       buildingId: asBuildingId(e.buildingId, `${what}.buildingId`),
       price: asWholeNumber(e.price, `${what}.price`, 0),
       ownBusiness: asBoolean(e.ownBusiness, `${what}.ownBusiness`),
+      ...loanOf(e, what),
+    };
+  }
+  if (e.type === 'bank-taken-over') {
+    return {
+      type: 'bank-taken-over',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      formerOwnerId: asString(e.formerOwnerId, `${what}.formerOwnerId`),
+      cost: asWholeNumber(e.cost, `${what}.cost`, 0),
     };
   }
   if (e.type === 'home-bought' || e.type === 'home-lost' || e.type === 'council-job') {
@@ -786,8 +826,13 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       ownerId: asString(e.ownerId, `${what}.ownerId`),
       townId: asTown(e.townId, `${what}.townId`),
     };
-    if (e.type === 'home-bought') return { type: 'home-bought', ...common, buildingId: asBuildingId(e.buildingId, `${what}.buildingId`), price: asWholeNumber(e.price, `${what}.price`, 0) };
-    if (e.type === 'home-lost') return { type: 'home-lost', ...common, buildingId: asBuildingId(e.buildingId, `${what}.buildingId`), owed: asWholeNumber(e.owed, `${what}.owed`, 0) };
+    if (e.type === 'home-bought') {
+      return { type: 'home-bought', ...common, buildingId: asBuildingId(e.buildingId, `${what}.buildingId`), price: asWholeNumber(e.price, `${what}.price`, 0), ...loanOf(e, what) };
+    }
+    if (e.type === 'home-lost') {
+      const lender = e.lenderId === undefined ? {} : { lenderId: e.lenderId === null ? null : asString(e.lenderId, `${what}.lenderId`) };
+      return { type: 'home-lost', ...common, buildingId: asBuildingId(e.buildingId, `${what}.buildingId`), owed: asWholeNumber(e.owed, `${what}.owed`, 0), ...lender };
+    }
     const change = asOneOf(e.change, ['hired', 'fired'], `${what}.change`) as 'hired' | 'fired';
     return { type: 'council-job', ...common, change, wage: asWholeNumber(e.wage, `${what}.wage`, 0) };
   }

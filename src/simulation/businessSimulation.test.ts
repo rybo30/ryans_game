@@ -1,3 +1,4 @@
+import { savingsOf } from './bankSimulation';
 import { describe, expect, it } from 'vitest';
 import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, openingCost, openShop } from './businessSimulation';
 import { createMartasMarket, restockCost } from './foodMarketSimulation';
@@ -103,14 +104,13 @@ describe('money and shops across whole worlds', () => {
     );
     expect(opened.length).toBeGreaterThan(0);
     for (const { e, states } of opened) {
-      const before = states[e.day - 1].people[e.ownerId];
       const after = states[e.day];
       // Their savings, with that day's wages if they had a job, covered it.
       const wages = Object.values(states[e.day - 1].markets)
         .flatMap((m) => m.workers)
         .filter((w) => w.personId === e.ownerId)
         .reduce((sum, w) => sum + w.wage, 0);
-      expect(before.bank + wages).toBeGreaterThanOrEqual(e.cost);
+      expect(savingsOf(states[e.day - 1], e.ownerId) + wages).toBeGreaterThanOrEqual(e.cost);
       expect(after.markets[e.marketId]).toMatchObject({ ownerId: e.ownerId });
       // They move in upstairs, unless they bought a home of their own the same day.
       const boughtAHome = states[e.day].events.some((b) => b.type === 'home-bought' && b.day === e.day && b.ownerId === e.ownerId);

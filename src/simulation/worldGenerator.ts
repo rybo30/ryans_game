@@ -161,7 +161,12 @@ function generateTown(
     world.politicians[id] = { id, offers: {} };
     councillors.push(id);
   }
-  const open = storefronts.slice(0, storefronts.length - profile.emptyStorefronts);
+  // A bank in every suburb and city: the last storefront along the street
+  // before the empty ones (which are left for people to open shops in).
+  // Farm towns use the nearest.
+  const lastOpen = storefronts.length - profile.emptyStorefronts - 1;
+  const bankFront = TOWNS[townId].type !== 'rural' && lastOpen >= 1 ? storefronts[lastOpen] : null;
+  const open = storefronts.slice(0, storefronts.length - profile.emptyStorefronts).filter((s) => s !== bankFront);
   const councillorShops = new Map<string, string>();
   if (councillors.length > 0) {
     const count = Math.floor((storefronts.length * GENERATION_RULES.councillorShopsPercent) / 100);
@@ -236,6 +241,13 @@ function generateTown(
     const target = targets.sort((a, b) => byDoor(byId(a.buildingId), byId(b.buildingId)))[g];
     if (target) world.gangs[gang.id] = { ...gang, rackets: { [target.id]: newRacket(0) } };
   });
+
+  // The bank: run by someone who lives above it, with its vault empty until the town's savings come in tonight.
+  if (bankFront) {
+    const ownerId = person(`owner:${bankFront.id}`, 'shop-owner', between(profile.ownerSavings), bankFront.id);
+    const bank = createFoodMarket(`${townId}-bank-1`, ownerId, middlemanPrice(profile.basePrice), bankFront.id, 'bank');
+    world.markets[bank.id] = { ...bank, stock: 0 };
+  }
 
   // Farms: each run by someone who lives there, with a day's harvest already in store.
   buildings

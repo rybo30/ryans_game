@@ -65,12 +65,13 @@ describe('buying a home', () => {
     expect(buyChance(person(0, null, { traits: { ambition: 1, ruthlessness: 0, nerve: 0 } }))).toBeGreaterThan(buyChance(person(0, null, { traits: { ambition: 0, ruthlessness: 0, nerve: 0 } })));
   });
 
-  it("buys the home they live in if the council owns it, or else an empty one the council owns", () => {
+  it('buys the home they live in if it is for sale, or else an empty one that is', () => {
     const occupied = new Set([HOMES[0].id, HOMES[1].id]);
     const town = buildingsIn('crestview');
-    expect(homeToBuy(person(50), {}, occupied, town)).toBe(HOMES[0].id);
-    expect(homeToBuy(person(50), { [HOMES[0].id]: owns('bo') }, occupied, town)).toBe(HOMES[2].id);
-    expect(homeToBuy(person(50, null), {}, occupied, town)).toBe(HOMES[2].id);
+    const all = () => true;
+    expect(homeToBuy(person(50), all, occupied, town)).toBe(HOMES[0].id);
+    expect(homeToBuy(person(50), (id) => id !== HOMES[0].id, occupied, town)).toBe(HOMES[2].id);
+    expect(homeToBuy(person(50, null), all, occupied, town)).toBe(HOMES[2].id);
   });
 });
 

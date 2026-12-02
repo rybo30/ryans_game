@@ -1,5 +1,6 @@
 import {
   appeal,
+  createFoodMarket,
   applyMarketAction,
   decideMarketAction,
   repairBill,
@@ -80,6 +81,8 @@ import {
   payMortgage,
   type PropertyState,
 } from './propertySimulation';
+import { BANK_RULES, canLend, createVault, heldByBank, newLoan, splitPayment, type BankVault } from './bankSimulation';
+import { businessValue } from './politicsSimulation';
 import { TIN_STREET_STORY } from './storySeeds';
 import { generateWorld, type StorySeed } from './worldGenerator';
 import { pickByScore, pickWeighted, SeededRandom } from './random';
@@ -157,6 +160,8 @@ export interface WorldState {
   councils: Record<string, CouncilState>;
   /** Buildings someone has bought, by building id; everything else belongs to its town's council (see propertySimulation.ts). */
   property: Record<string, PropertyState>;
+  /** Each bank's vault and its depositors' accounts, by the bank's business id (see bankSimulation.ts). */
+  banks: Record<string, BankVault>;
   /**
    * Each town's money waiting to be spent at its shops, by town id: what
    * its people paid for food, which becomes the next day's customers.
@@ -431,7 +436,7 @@ export interface ArrivedEvent {
   reason: 'work' | 'fresh-start';
 }
 
-/** Someone bought a home from the council, on a mortgage. */
+/** Someone bought a home (from the council, or a bank that took it back), with a loan from a bank. */
 export interface HomeBoughtEvent {
   type: 'home-bought';
   day: number;
@@ -441,6 +446,9 @@ export interface HomeBoughtEvent {
   townId: string;
   buildingId: string;
   price: number;
+  /** The bank that lent the money (missing in news from before the banks), and what's owed it with interest. */
+  lenderId?: string;
+  owed?: number;
 }
 
 /** Someone bought a business building from the council, on a mortgage; the business in it now pays them its rent. */
@@ -456,9 +464,12 @@ export interface PropertyBoughtEvent {
   price: number;
   /** Whether the buyer runs the business in it. */
   ownBusiness: boolean;
+  /** The bank that lent the money (missing in news from before the banks), and what's owed it with interest. */
+  lenderId?: string;
+  owed?: number;
 }
 
-/** An owner fell too far behind on their payments, and the council took the home (or business building) back. */
+/** An owner fell too far behind on their payments, and the lender (a bank, or the council) took the home (or business building) back. */
 export interface HomeLostEvent {
   type: 'home-lost';
   day: number;
@@ -468,6 +479,20 @@ export interface HomeLostEvent {
   buildingId: string;
   /** What they still owed. */
   owed: number;
+  /** The bank that took it, or null (or missing, in older news) if it was the council. */
+  lenderId?: string | null;
+}
+
+/** A bank's owner went broke, and someone with the money took the bank on, paying its debts. */
+export interface BankTakenOverEvent {
+  type: 'bank-taken-over';
+  day: number;
+  marketId: string;
+  /** The new owner. */
+  ownerId: string;
+  formerOwnerId: string;
+  /** What the new owner put into the till. */
+  cost: number;
 }
 
 /** A town council paid its poorer people their daily allowance. */
@@ -519,6 +544,7 @@ export interface GangDisbandedEvent {
 }
 
 export type WorldEvent =
+  | BankTakenOverEvent
   | HomeBoughtEvent
   | HomeLostEvent
   | PropertyBoughtEvent
@@ -568,6 +594,7 @@ export function createWorldState(seed: number, options: { story?: StorySeed | nu
     politicians: generated.politicians,
     councils: Object.fromEntries(towns.map((t) => [t, createCouncil()])),
     property: {},
+    banks: Object.fromEntries(Object.values(generated.markets).flatMap((m) => (m.kind === 'bank' ? [[m.id, createVault()]] : []))),
     events: [],
   };
 }
@@ -648,12 +675,83 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   // Buildings people own; everything else is the council's. A business pays
   // its rent to whoever owns its building: a person, or the council.
   const property: Record<string, PropertyState> = { ...world.property };
-  const payRent = (buildingId: string, coins: number) => {
-    const landlordId = property[buildingId]?.ownerId;
-    const landlord = landlordId !== undefined ? people[landlordId] : undefined;
-    if (landlordId !== undefined && landlord) people[landlordId] = { ...landlord, bank: landlord.bank + coins };
-    else payCouncil(townOfBuilding(buildingId), coins);
+  /** Coins from a building's council sale: into the treasury, but not counted as income (so the council doesn't hire on a one-off). */
+  const councilSale = (townId: string, coins: number) => {
+    councils[townId] = { ...council(townId), treasury: council(townId).treasury + coins };
   };
+
+  // The banks: their vaults, their depositors' accounts, and the income
+  // (interest and rent) waiting for them to settle up.
+  // (Each bank's accounts are copied once and then changed in place: there's one for nearly everyone.)
+  const banks: Record<string, BankVault> = Object.fromEntries(Object.entries(world.banks).map(([id, b]) => [id, { ...b, accounts: { ...b.accounts } }]));
+  /** Which banks each person has an account at. */
+  const accountsOf = new Map<string, string[]>();
+  for (const bankId of Object.keys(banks).sort()) {
+    for (const personId of Object.keys(banks[bankId].accounts)) accountsOf.set(personId, [...(accountsOf.get(personId) ?? []), bankId]);
+  }
+  const bankIncome = (bankId: string, coins: number) => {
+    banks[bankId] = { ...banks[bankId], income: banks[bankId].income + coins };
+  };
+  /** What someone has in the bank. */
+  const inTheBank = (personId: string) => (accountsOf.get(personId) ?? []).reduce((sum, b) => sum + (banks[b].accounts[personId] ?? 0), 0);
+  /** Takes up to `want` coins out of someone's accounts, as far as the banks' vaults allow; returns what came out (for the caller to put in their pocket). */
+  const takeOut = (personId: string, want: number): number => {
+    let got = 0;
+    for (const bankId of accountsOf.get(personId) ?? []) {
+      if (got >= want) break;
+      const bank = banks[bankId];
+      const out = Math.max(0, Math.min(want - got, bank.accounts[personId] ?? 0, bank.vault));
+      bank.vault -= out;
+      bank.accounts[personId] -= out;
+      if (bank.accounts[personId] <= 0) delete bank.accounts[personId];
+      got += out;
+    }
+    if (got > 0) accountsOf.set(personId, (accountsOf.get(personId) ?? []).filter((b) => banks[b].accounts[personId]));
+    return got;
+  };
+  /** Takes up to `want` coins out of someone's accounts and into their pocket. */
+  const withdrawFor = (personId: string, want: number): void => {
+    const got = takeOut(personId, want);
+    if (got > 0) people[personId] = { ...people[personId], bank: people[personId].bank + got };
+  };
+  /** Puts what someone has beyond their cash in hand into the nearest bank, or tops their cash back up from their accounts. */
+  const settleAccount = (personId: string) => {
+    const cash = people[personId].bank;
+    if (cash < BANK_RULES.cashOnHand) {
+      if (accountsOf.has(personId)) withdrawFor(personId, BANK_RULES.cashOnHand - cash);
+      return;
+    }
+    const bankId = bankFor(people[personId].townId);
+    if (!bankId || cash === BANK_RULES.cashOnHand) return;
+    banks[bankId].vault += cash - BANK_RULES.cashOnHand;
+    banks[bankId].accounts[personId] = (banks[bankId].accounts[personId] ?? 0) + cash - BANK_RULES.cashOnHand;
+    people[personId] = { ...people[personId], bank: BANK_RULES.cashOnHand };
+    const held = accountsOf.get(personId) ?? [];
+    if (!held.includes(bankId)) accountsOf.set(personId, [...held, bankId]);
+  };
+  // Each town's bank: the one in town, or else the nearest by road.
+  const bankInTown = new Map<string, string>();
+  for (const id of Object.keys(world.markets).sort()) {
+    const town = townOfBuilding(world.markets[id].buildingId);
+    if (world.markets[id].kind === 'bank' && !bankInTown.has(town)) bankInTown.set(town, id);
+  }
+  const nearestBank = new Map<string, string | null>();
+  const bankFor = (townId: string): string | null => {
+    if (!nearestBank.has(townId)) {
+      const town = bankInTown.has(townId) ? townId : nearestTowns(townId, world.towns).find((t) => bankInTown.has(t));
+      nearestBank.set(townId, town ? bankInTown.get(town)! : null);
+    }
+    return nearestBank.get(townId)!;
+  };
+
+  /** Rent to a building's owner: a person, a bank, or (if nobody has bought it) the town's council. */
+  const payLandlord = (landlordId: string | null | undefined, townId: string, coins: number) => {
+    if (landlordId && people[landlordId]) people[landlordId] = { ...people[landlordId], bank: people[landlordId].bank + coins };
+    else if (landlordId && banks[landlordId]) bankIncome(landlordId, coins);
+    else payCouncil(townId, coins);
+  };
+  // A business pays its rent to whoever owns its building.
+  const payRent = (buildingId: string, coins: number) => payLandlord(property[buildingId]?.ownerId, townOfBuilding(buildingId), coins);
 
   // The farms bring in the day's harvest, and the warehouses' trucks and the depots' hands are ready to go.
   let chain: SupplyChain = emptySupplyChain();
@@ -836,6 +934,37 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     for (const gangId of Object.keys(gangs)) gangs[gangId] = watchMarket(gangs[gangId], id, profit);
   }
 
+  // The banks settle up: the interest and rent they took in come into the
+  // till, rent and the tellers' wages go out, the owner takes the profit
+  // or covers the loss, and they take on or let go a teller. A wrecked
+  // bank is repaired once it can pay.
+  for (const id of Object.keys(world.markets).sort()) {
+    if (world.markets[id].kind !== 'bank') continue;
+    const income = banks[id]?.income ?? 0;
+    banks[id] = { ...(banks[id] ?? createVault()), income: 0 };
+    const wages = wageBill(world.markets[id]);
+    let bank: FoodMarketState = { ...world.markets[id], cash: world.markets[id].cash + income - world.markets[id].rent - wages };
+    payRent(bank.buildingId, bank.rent);
+    for (const worker of bank.workers) {
+      const person = personOf(people, worker.personId);
+      people[worker.personId] = { ...person, bank: person.bank + worker.wage };
+    }
+    if (bank.wrecked && bank.cash + Math.max(0, personOf(people, bank.ownerId).bank) >= repairBill(bank)) {
+      payCouncil(townOfBuilding(bank.buildingId), repairBill(bank));
+      bank = { ...bank, wrecked: false, cash: bank.cash - repairBill(bank) };
+    }
+    const owner = personOf(people, bank.ownerId);
+    const settled = settleWithOwner(bank, owner.bank);
+    people[bank.ownerId] = { ...owner, bank: settled.ownerBank };
+    const profit = income - bank.rent - wages;
+    const staffed = runStaffing(rememberProfit(settled.market, profit), people, world.day, roll);
+    markets[id] = staffed.market;
+    people = staffed.people;
+    if (staffed.unfilled) townsNeedingWorkers.add(townOfBuilding(staffed.market.buildingId));
+    events.push(...staffed.events);
+    for (const gangId of Object.keys(gangs)) gangs[gangId] = watchMarket(gangs[gangId], id, profit);
+  }
+
   let officers: Record<string, OfficerState> = { ...world.officers };
   for (const gangId of Object.keys(gangs).sort()) {
     for (const marketId of Object.keys(gangs[gangId].rackets).sort()) {
@@ -887,6 +1016,9 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     // Nothing wrong, or a politician owns it already.
     if (!reason || politicians[markets[marketId].ownerId]) continue;
     for (const politicianId of Object.keys(politicians).sort()) {
+      // Enough out of the bank for the most they'd offer (what's left goes back in tonight).
+      const most = businessValue(markets[marketId].rent);
+      if (people[politicianId] && people[politicianId].bank < most) withdrawFor(politicianId, most - people[politicianId].bank);
       const result = runBuyoutOffer(
         { politician: politicians[politicianId], market: markets[marketId], people, gangs, officers },
         reason,
@@ -924,7 +1056,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     }
   }
 
-  const business = runBusinesses({ people, markets, gangs, officers }, world.day, roll, money, world.towns);
+  const business = runBusinesses({ people, markets, gangs, officers }, world.day, roll, money, world.towns, { inTheBank, takeOut });
   ({ people, gangs, officers } = business);
   for (const id of Object.keys(markets)) delete markets[id];
   Object.assign(markets, business.markets);
@@ -1011,35 +1143,66 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       if (housing.kind === 'rent') {
         const paid = Math.min(housing.amount, Math.max(0, bank));
         bank -= paid;
-        const landlord = housing.landlordId !== null ? people[housing.landlordId] : undefined;
-        if (housing.landlordId !== null && landlord) people[housing.landlordId] = { ...landlord, bank: landlord.bank + paid };
-        else payCouncil(housing.townId, paid);
+        payLandlord(housing.landlordId, housing.townId, paid);
       }
       people[id] = { ...people[id], bank };
     }
     people[id] = fadeNotoriety(people[id]);
   }
 
-  // Owners pay the council what's due on what they're buying, wherever
-  // they live. Too far behind, the council takes it back and keeps what was
-  // paid; anyone living there stays on, renting.
+  // Owners pay what's due on what they're buying, wherever they live: to
+  // the bank that lent them the money (interest into its till, the rest
+  // back into its vault), or, on loans from before the banks, to the
+  // council. Too far behind, the lender takes the building and keeps what
+  // was paid; anyone living there stays on, renting.
   for (const buildingId of Object.keys(property).sort()) {
     const owned = property[buildingId];
+    if (!people[owned.ownerId] || owned.owed === 0) continue;
+    if (people[owned.ownerId].bank < owned.payment) withdrawFor(owned.ownerId, owned.payment - people[owned.ownerId].bank);
     const owner = people[owned.ownerId];
-    if (!owner) continue;
     const townId = townOfBuilding(buildingId);
     const paid = payMortgage(owned, owner.bank);
     people[owned.ownerId] = { ...owner, bank: paid.bank };
-    payCouncil(townId, paid.paid);
+    const lender = owned.lenderId && banks[owned.lenderId] ? owned.lenderId : null;
+    if (lender) {
+      const split = splitPayment(owned, paid.paid);
+      banks[lender] = { ...banks[lender], vault: banks[lender].vault + split.principal };
+      bankIncome(lender, split.interest);
+      if (paid.property) paid.property = { ...paid.property, interest: (owned.interest ?? 0) - split.interest };
+    } else payCouncil(townId, paid.paid);
     if (paid.property) property[buildingId] = paid.property;
     else {
-      delete property[buildingId];
-      events.push({ type: 'home-lost', day: world.day, marketId: null, ownerId: owned.ownerId, townId, buildingId, owed: owned.owed });
+      if (lender) property[buildingId] = heldByBank(lender);
+      else delete property[buildingId];
+      events.push({ type: 'home-lost', day: world.day, marketId: null, ownerId: owned.ownerId, townId, buildingId, owed: owned.owed, lenderId: lender });
     }
   }
 
-  // A home whose owner has left or died goes back to the council.
-  for (const [buildingId, owned] of Object.entries(property)) if (!people[owned.ownerId]) delete property[buildingId];
+  // A building whose owner has left or died goes to the bank, if they still
+  // owed it money, and otherwise back to the council.
+  for (const [buildingId, owned] of Object.entries(property)) {
+    if (people[owned.ownerId] || banks[owned.ownerId]) continue;
+    if (owned.owed > 0 && owned.lenderId && banks[owned.lenderId]) property[buildingId] = heldByBank(owned.lenderId);
+    else delete property[buildingId];
+  }
+
+  /** Whether a building is for sale: the council still owns it, or a bank took it back. */
+  const isForSale = (buildingId: string) => !property[buildingId] || banks[property[buildingId].ownerId] !== undefined;
+  /**
+   * Someone buys a building with a loan from their town's bank, if it will
+   * lend: the bank pays the seller (the council, or the bank that holds
+   * it), and the buyer owes the bank the price with interest.
+   */
+  const buyWithLoan = (buyerId: string, buildingId: string, price: number, payment: number): string | null => {
+    const lender = bankFor(people[buyerId].townId);
+    if (!lender || !canLend(banks[lender], price)) return null;
+    banks[lender] = { ...banks[lender], vault: banks[lender].vault - price };
+    const seller = property[buildingId]?.ownerId;
+    if (seller && banks[seller]) banks[seller] = { ...banks[seller], vault: banks[seller].vault + price };
+    else councilSale(townOfBuilding(buildingId), price);
+    property[buildingId] = newLoan(buyerId, price, payment, lender);
+    return lender;
+  };
 
   // Some who could buy a home do: the one they live in, or an empty one in their town.
   const owners = new Set(Object.entries(property).flatMap(([b, p]) => (buildingById(b).kind === 'home' ? [p.ownerId] : [])));
@@ -1047,22 +1210,23 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   for (const id of Object.keys(people).sort()) {
     const person = people[id];
     if (!canBuyHome(person, owners.has(id)) || roll() >= buyChance(person)) continue;
-    const home = homeToBuy(person, property, occupied, buildingsIn(person.townId));
+    const home = homeToBuy(person, isForSale, occupied, buildingsIn(person.townId));
     if (!home) continue;
     const price = homeValue(person.townId, markets, gangs);
-    property[home] = { ownerId: id, owed: price, payment: HOME_RULES.mortgagePayment, missed: 0 };
+    const lender = buyWithLoan(id, home, price, HOME_RULES.mortgagePayment);
+    if (!lender) continue;
     owners.add(id);
     occupied.add(home);
     if (person.homeId !== home) people[id] = { ...person, homeId: home, homeless: false };
-    events.push({ type: 'home-bought', day: world.day, marketId: null, ownerId: id, townId: person.townId, buildingId: home, price });
+    events.push({ type: 'home-bought', day: world.day, marketId: null, ownerId: id, townId: person.townId, buildingId: home, price, lenderId: lender, owed: property[home].owed });
   }
 
-  // Business buildings the council still owns, by town: a business owner
-  // may buy the one they trade from; anyone may buy one in their town to let.
+  // Business buildings for sale, by town: a business owner may buy the one
+  // they trade from; anyone may buy one in their town to let.
   const forSale = new Map<string, FoodMarketState[]>();
   for (const id of Object.keys(markets).sort()) {
     const m = markets[id];
-    if (property[m.buildingId]) continue;
+    if (!isForSale(m.buildingId)) continue;
     const town = townOfBuilding(m.buildingId);
     forSale.set(town, [...(forSale.get(town) ?? []), m]);
   }
@@ -1079,9 +1243,21 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     }
     if (!pick) continue;
     const price = commercialValue(pick.rent);
-    property[pick.buildingId] = { ownerId: id, owed: price, payment: pick.rent, missed: 0 };
+    const lender = buyWithLoan(id, pick.buildingId, price, pick.rent);
+    if (!lender) continue;
     forSale.set(person.townId, inTown.filter((m) => m !== pick));
-    events.push({ type: 'property-bought', day: world.day, marketId: pick.id, ownerId: id, townId: person.townId, buildingId: pick.buildingId, price, ownBusiness: pick === own });
+    events.push({
+      type: 'property-bought',
+      day: world.day,
+      marketId: pick.id,
+      ownerId: id,
+      townId: person.townId,
+      buildingId: pick.buildingId,
+      price,
+      ownBusiness: pick === own,
+      lenderId: lender,
+      owed: property[pick.buildingId].owed,
+    });
   }
 
   // The councils pay their workers and take on more while they can afford
@@ -1116,15 +1292,15 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
 
   // What each council has beyond its reserve goes to its poorer half as a daily allowance.
   const savingsByTown = new Map<string, number[]>();
-  for (const p of Object.values(people)) {
+  for (const [id, p] of Object.entries(people)) {
     const list = savingsByTown.get(p.townId);
-    if (list) list.push(p.bank);
-    else savingsByTown.set(p.townId, [p.bank]);
+    if (list) list.push(p.bank + inTheBank(id));
+    else savingsByTown.set(p.townId, [p.bank + inTheBank(id)]);
   }
   const lines = new Map([...savingsByTown].map(([t, s]) => [t, allowanceLine(s)]));
   const eligible = new Map<string, string[]>();
   for (const id of Object.keys(people).sort()) {
-    if (!getsAllowance(people[id], lines.get(people[id].townId))) continue;
+    if (!getsAllowance({ ...people[id], bank: people[id].bank + inTheBank(id) }, lines.get(people[id].townId))) continue;
     const list = eligible.get(people[id].townId);
     if (list) list.push(id);
     else eligible.set(people[id].townId, [id]);
@@ -1138,6 +1314,10 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     events.push({ type: 'allowance-paid', day: world.day, marketId: null, ownerId: null, townId, each, recipientIds: poor });
   }
 
+  // Last thing: everyone puts what they have beyond their cash in hand into
+  // the bank, or tops their cash back up from it.
+  for (const id of Object.keys(people).sort()) settleAccount(id);
+
   return {
     world: {
       ...world,
@@ -1150,6 +1330,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       politicians,
       councils,
       property,
+      banks,
       spending,
       departed,
       events: [...world.events, ...events].slice(-MAX_EVENTS),
@@ -1177,6 +1358,8 @@ function runBusinesses(
   roll: () => number,
   money: MoneyFlows,
   towns: readonly string[],
+  /** Someone's bank accounts: what they have in them, and taking coins out (as far as the vaults allow; the caller pockets them). */
+  bank: { inTheBank: (personId: string) => number; takeOut: (personId: string, want: number) => number },
 ): {
   people: Record<string, PersonState>;
   markets: Record<string, FoodMarketState>;
@@ -1189,11 +1372,59 @@ function runBusinesses(
   const gangs = { ...start.gangs };
   const officers = { ...start.officers };
   const events: WorldEvent[] = [];
+  /** Someone as they look to a seller: with their savings in the bank counted. */
+  const withSavings = (id: string): PersonState => ({ ...people[id], bank: people[id].bank + bank.inTheBank(id) });
+  /** Gets `cost` into someone's pocket from the bank if need be; whether they have it. */
+  const raise = (id: string, cost: number): boolean => {
+    if (people[id].bank < cost) people[id] = { ...people[id], bank: people[id].bank + bank.takeOut(id, cost - people[id].bank) };
+    return people[id].bank >= cost;
+  };
+  /** Someone with the money for a business of `cost` in a town, picked by keenness, or null. */
+  const someoneToTakeOn = (cost: number, townId: string, not?: string): string | null =>
+    pickWeighted(
+      Object.keys(people)
+        .sort()
+        .filter((id) => id !== not && canOpenShop(withSavings(id), cost))
+        .map((id) => ({ item: id, weight: keennessToOpen(withSavings(id), cost, townId) })),
+      roll,
+    );
+  /** A new owner leaves any job or gang they had. */
+  const leaveJobAndGang = (ownerId: string) => {
+    for (const other of Object.keys(markets)) {
+      const workers = markets[other].workers.filter((w) => w.personId !== ownerId);
+      if (workers.length !== markets[other].workers.length) markets[other] = { ...markets[other], workers };
+    }
+    for (const gangId of Object.keys(gangs)) {
+      if (gangs[gangId].memberIds.includes(ownerId)) {
+        gangs[gangId] = { ...gangs[gangId], memberIds: gangs[gangId].memberIds.filter((m) => m !== ownerId) };
+      }
+    }
+  };
 
   for (const id of Object.keys(markets).sort()) {
     const market = markets[id];
     const owner = people[market.ownerId];
     if (!hasFailed(market, owner.bank)) continue;
+    // A bank doesn't close: someone with the money takes it on, paying its
+    // debts (with the vault and accounts as they are). If nobody can, it
+    // carries on in debt.
+    if (market.kind === 'bank') {
+      const cost = openingCost(market.basePrice);
+      const newOwnerId = someoneToTakeOn(cost, townOfBuilding(market.buildingId), market.ownerId);
+      if (!newOwnerId || !raise(newOwnerId, cost)) continue;
+      leaveJobAndGang(newOwnerId);
+      const stillOwns = Object.values(markets).some((m) => m.id !== id && m.ownerId === market.ownerId);
+      people[market.ownerId] = {
+        ...owner,
+        ...(owner.role === 'shop-owner' && !stillOwns ? { role: 'unemployed' as const } : {}),
+        ...(owner.homeId === market.buildingId ? { homeId: null, homeless: true } : {}),
+      };
+      const before = people[newOwnerId];
+      people[newOwnerId] = { ...before, role: 'shop-owner', bank: before.bank - cost, homeId: market.buildingId, homeless: false, townId: townOfBuilding(market.buildingId) };
+      markets[id] = { ...markets[id], ownerId: newOwnerId, cash: market.cash + cost };
+      events.push({ type: 'bank-taken-over', day, marketId: id, ownerId: newOwnerId, formerOwnerId: market.ownerId, cost });
+      continue;
+    }
     delete markets[id];
     for (const worker of market.workers) people[worker.personId] = { ...people[worker.personId], role: 'unemployed' };
     const stillOwns = Object.values(markets).some((m) => m.ownerId === market.ownerId);
@@ -1225,12 +1456,8 @@ function runBusinesses(
     const rolled = low + Math.min(high - low, Math.floor(roll() * (high - low + 1)));
     const basePrice = storefront.kind === 'warehouse' || storefront.kind === 'depot' ? middlemanPrice([low, high]) : rolled;
     const cost = openingCost(basePrice);
-    const candidates = Object.keys(people)
-      .sort()
-      .filter((id) => canOpenShop(people[id], cost))
-      .map((id) => ({ item: id, weight: keennessToOpen(people[id], cost, storefront.townId) }));
-    const ownerId = pickWeighted(candidates, roll);
-    if (!ownerId) continue;
+    const ownerId = someoneToTakeOn(cost, storefront.townId);
+    if (!ownerId || !raise(ownerId, cost)) continue;
 
     const before = people[ownerId];
     const word = storefront.kind === 'storefront' ? 'shop' : storefront.kind;
@@ -1246,15 +1473,7 @@ function runBusinesses(
             ? { ...createDepot(marketId, ownerId, basePrice, storefront.id), cash: cost }
             : openShop(marketId, ownerId, basePrice, storefront.id);
     addFlow(money.out, 'supplier', cost - markets[marketId].cash);
-    for (const other of Object.keys(markets)) {
-      const workers = markets[other].workers.filter((w) => w.personId !== ownerId);
-      if (workers.length !== markets[other].workers.length) markets[other] = { ...markets[other], workers };
-    }
-    for (const gangId of Object.keys(gangs)) {
-      if (gangs[gangId].memberIds.includes(ownerId)) {
-        gangs[gangId] = { ...gangs[gangId], memberIds: gangs[gangId].memberIds.filter((m) => m !== ownerId) };
-      }
-    }
+    leaveJobAndGang(ownerId);
     people[ownerId] = {
       ...before,
       role: 'shop-owner',
@@ -1296,8 +1515,39 @@ export function withEveryTown(world: WorldState): WorldState {
     politicians: { ...world.politicians, ...added.politicians },
     councils: { ...(world.councils ?? {}), ...Object.fromEntries(missing.map((t) => [t, createCouncil()])) },
     property: world.property ?? {},
+    banks: { ...(world.banks ?? {}), ...Object.fromEntries(Object.values(added.markets).flatMap((m) => (m.kind === 'bank' ? [[m.id, createVault()]] : []))) },
     spending: { ...world.spending, ...startingSpending(added.people) },
   };
+}
+
+/**
+ * The world with a bank in every suburb and city that has room for one
+ * (for saves from before the banks): in an empty storefront, run by the
+ * richest jobless person in town, who moves in upstairs. A town with no
+ * empty storefront, or nobody to run it, uses the nearest bank.
+ */
+export function withBanks(world: WorldState): WorldState {
+  const markets = { ...world.markets };
+  const people = { ...world.people };
+  const banks = { ...(world.banks ?? {}) };
+  const used = new Set(Object.values(markets).map((m) => m.buildingId));
+  for (const townId of world.towns) {
+    if (TOWNS[townId].type === 'rural' || Object.values(markets).some((m) => m.kind === 'bank' && townOfBuilding(m.buildingId) === townId)) continue;
+    const storefront = buildingsIn(townId)
+      .filter((b) => b.kind === 'storefront' && !used.has(b.id))
+      .at(-1);
+    const ownerId = Object.keys(people)
+      .filter((id) => people[id].townId === townId && people[id].role === 'unemployed' && people[id].jailedUntil === null)
+      .sort((a, b) => people[b].bank - people[a].bank || a.localeCompare(b))[0];
+    if (!storefront || !ownerId) continue;
+    const [low, high] = newShopPrices(townId);
+    const bank = createFoodMarket(`${townId}-bank-1`, ownerId, middlemanPrice([low, high]), storefront.id, 'bank');
+    markets[bank.id] = { ...bank, stock: 0, cash: 0 };
+    banks[bank.id] = createVault();
+    people[ownerId] = { ...people[ownerId], role: 'shop-owner', homeId: storefront.id, homeless: false };
+    used.add(storefront.id);
+  }
+  return { ...world, markets, people, banks };
 }
 
 /**
@@ -1341,8 +1591,12 @@ export function withoutTowns(world: WorldState, gone: readonly string[]): WorldS
       .filter(([t]) => !goneTowns.has(t))
       .map(([t, c]) => [t, { ...c, staff: c.staff.filter((w) => people[w.personId]) }]),
   );
+  // Banks in towns that are gone go too, with their accounts (their coins with them); loans from them are written off.
+  const banks = Object.fromEntries(Object.entries(world.banks ?? {}).filter(([id]) => markets[id]));
   const property = Object.fromEntries(
-    Object.entries(world.property ?? {}).filter(([b, p]) => !goneTowns.has(townOfId(b)) && people[p.ownerId]),
+    Object.entries(world.property ?? {})
+      .filter(([b, p]) => !goneTowns.has(townOfId(b)) && (people[p.ownerId] || banks[p.ownerId]))
+      .map(([b, p]) => [b, p.lenderId && !banks[p.lenderId] ? { ownerId: p.ownerId, owed: 0, payment: p.payment, missed: 0 } : p]),
   );
   // Workers at shops that are gone are out of work.
   const working = new Set([
@@ -1375,6 +1629,7 @@ export function withoutTowns(world: WorldState, gone: readonly string[]): WorldS
     people,
     councils,
     property,
+    banks,
     markets,
     gangs,
     officers,
@@ -2004,6 +2259,8 @@ export function isNewsworthy(event: WorldEvent): boolean {
 }
 
 const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
+/** "the Crestview bank", from a bank's business id ("<town>-bank-<n>"). */
+const bankName = (bankId: string) => `the ${TOWNS[bankId.replace(/-bank-\d+$/, '')]?.name ?? 'local'} bank`;
 const items = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`;
 
 /** A one-line summary of an event, e.g. for the town news panel. */
@@ -2039,15 +2296,22 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     case 'moved-away':
       return `With no work and no money left, ${nameOf(event.ownerId)} left ${TOWNS[event.townId]?.name ?? 'town'} for good.`;
     case 'home-bought':
-      return `${nameOf(event.ownerId)} bought a home in ${TOWNS[event.townId]?.name ?? 'town'} from the council for ${coins(event.price)}, to be paid off at ${coins(HOME_RULES.mortgagePayment)} a day.`;
+      return event.lenderId
+        ? `${nameOf(event.ownerId)} bought a home in ${TOWNS[event.townId]?.name ?? 'town'} for ${coins(event.price)}, borrowing it all from ${bankName(event.lenderId)}: ${coins(event.owed ?? event.price)} to pay back at ${coins(HOME_RULES.mortgagePayment)} a day.`
+        : `${nameOf(event.ownerId)} bought a home in ${TOWNS[event.townId]?.name ?? 'town'} from the council for ${coins(event.price)}, to be paid off at ${coins(HOME_RULES.mortgagePayment)} a day.`;
     case 'home-lost': {
       const what = buildingById(event.buildingId).kind === 'home' ? 'their home' : 'their building';
-      return `${nameOf(event.ownerId)} fell ${HOME_RULES.missedPaymentsToLose} payments behind, and the council took ${what} back with ${coins(event.owed)} still owing.`;
+      const taker = event.lenderId ? bankName(event.lenderId) : 'the council';
+      return `${nameOf(event.ownerId)} fell ${HOME_RULES.missedPaymentsToLose} payments behind, and ${taker} took ${what} with ${coins(event.owed)} still owing.`;
     }
-    case 'property-bought':
+    case 'property-bought': {
+      const loan = event.lenderId ? `, borrowed from ${bankName(event.lenderId)} (${coins(event.owed ?? event.price)} to pay back)` : '';
       return event.ownBusiness
-        ? `${nameOf(event.ownerId)} bought the building their ${businessWord(event.marketId)} trades from, for ${coins(event.price)}.`
-        : `${nameOf(event.ownerId)} bought a ${businessWord(event.marketId)}'s building for ${coins(event.price)}, and its rent now goes to them.`;
+        ? `${nameOf(event.ownerId)} bought the building their ${businessWord(event.marketId)} trades from, for ${coins(event.price)}${loan}.`
+        : `${nameOf(event.ownerId)} bought a ${businessWord(event.marketId)}'s building for ${coins(event.price)}${loan}, and its rent now goes to them.`;
+    }
+    case 'bank-taken-over':
+      return `${nameOf(event.formerOwnerId)} went broke, and ${nameOf(event.ownerId)} took over ${bankName(event.marketId)}, putting in ${coins(event.cost)}.`;
     case 'allowance-paid':
       return `The ${TOWNS[event.townId]?.name ?? 'town'} council paid ${event.recipientIds.length} of its poorer people an allowance of ${coins(event.each)}.`;
     case 'council-job':
@@ -2076,7 +2340,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         worker: `${who} gave up a job on the till and put`,
         unemployed: `${who} put`,
       };
-      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', shop: 'opening a shop' }[businessWord(event.marketId)];
+      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', shop: 'opening a shop' }[businessWord(event.marketId)];
       return `${before[event.formerRole] ?? `${who} put`} ${coins(event.cost)} of savings into ${what}.`;
     }
     case 'released':
@@ -2115,6 +2379,7 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
             : `${boss} took on ${worker} as a farm hand for ${coins(event.wage)} a day.`,
         warehouse: `${boss} took on ${worker} as a truck driver for ${coins(event.wage)} a day.`,
         depot: `${boss} took on ${worker} at the depot for ${coins(event.wage)} a day.`,
+        bank: `${boss} took on ${worker} as a bank teller for ${coins(event.wage)} a day.`,
         shop: `${boss} took on ${worker} at the shop for ${coins(event.wage)} a day.`,
       }[place];
     case 'fired':
@@ -2125,6 +2390,7 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
             : `With more food than the shops would buy, or money running short, ${boss} let ${worker} go from the farm.`,
         warehouse: `With too little to haul, or money running short, ${boss} let ${worker} go from the warehouse.`,
         depot: `With too little coming through, or money running short, ${boss} let ${worker} go from the depot.`,
+        bank: `The bank was losing money, and ${boss} let ${worker} go from the counter.`,
         shop: `The shop kept losing money, and ${boss} had to let ${worker} go.`,
       }[place];
     case 'fired-by-new-owner':
