@@ -13,6 +13,7 @@ import {
   lineFor,
   make,
   makerTooMany,
+  materialStore,
   MINE_RULES,
   minePrice,
   restockStore,
@@ -20,10 +21,11 @@ import {
   wantsMaker,
   wholesalePrice,
   withLines,
+  workerEarns,
   type IndustryChain,
 } from './industrySimulation';
 import { createFoodMarket } from './foodMarketSimulation';
-import { hire } from './workSimulation';
+import { hire, hiringLine, offeredWage, wantsToHire, WORK_RULES } from './workSimulation';
 import { createWorldState, endDay, type WorldEvent, type WorldState } from './world';
 
 const mineTown = (material: string) => Object.values(TOWNS).find((t) => t.type === 'rural' && t.industry === material)!;
@@ -46,10 +48,22 @@ describe('mines', () => {
   });
 });
 
+describe('taking on hands, one piece a day each', () => {
+  it('a mine or factory hires whenever a day of one more worker brings in more than their wage, even while its own profit is thin', () => {
+    const thin = { ...mineIn('gold'), profitHistory: Array(WORK_RULES.profitDaysRemembered).fill(0) };
+    expect(0).toBeLessThan(hiringLine());
+    expect(workerEarns(thin)).toBeGreaterThan(offeredWage(0));
+    expect(wantsToHire(thin, 100, 5, 7)).toBe(false);
+    expect(wantsToHire(thin, 100, 5, 7, workerEarns(thin))).toBe(true);
+    expect(wantsToHire(thin, 100, 5, 7, offeredWage(0))).toBe(false);
+    expect(workerEarns(factoryOf('gold'))).toBeGreaterThan(offeredWage(0));
+  });
+});
+
 describe('factories', () => {
   it('make as much of their material into goods as the owner and makers can work, and their shelves hold', () => {
     const factory = { ...factoryOf('silver'), materials: 100 };
-    expect(make(factory)).toMatchObject({ stock: FACTORY_RULES.goodsPerMakerPerDay, materials: 100 - FACTORY_RULES.goodsPerMakerPerDay, regulars: 4 });
+    expect(make(factory)).toMatchObject({ stock: FACTORY_RULES.goodsPerMakerPerDay, materials: 100 - FACTORY_RULES.goodsPerMakerPerDay, regulars: FACTORY_RULES.goodsPerMakerPerDay });
     expect(make({ ...factory, materials: 1 })).toMatchObject({ stock: 1, materials: 0 });
     const withMaker = hire(factory, 'hand', 8, 1);
     expect(factoryPace(withMaker)).toBe(2 * FACTORY_RULES.goodsPerMakerPerDay);
@@ -58,8 +72,9 @@ describe('factories', () => {
 
   it('take on a maker while material piles up and goods sell, and let one go when goods pile up or there is nothing to work', () => {
     const factory = factoryOf('gems');
-    expect(wantsMaker(make({ ...factory, materials: 20 }))).toBe(true);
-    expect(wantsMaker(make({ ...factory, materials: 4 }))).toBe(false);
+    const day = FACTORY_RULES.goodsPerMakerPerDay;
+    expect(wantsMaker(make({ ...factory, materials: 5 * day }))).toBe(true);
+    expect(wantsMaker(make({ ...factory, materials: day }))).toBe(false);
     const staffed = hire(factory, 'hand', 8, 1);
     expect(makerTooMany(make({ ...staffed, materials: 0 }), 20)).toBe(true);
     expect(makerTooMany(make({ ...staffed, materials: 0 }), 3)).toBe(false); // Too soon after hiring.
@@ -74,9 +89,10 @@ describe('factories', () => {
       const chain: IndustryChain = { mines: { [mine.id]: mine, [otherLine.id]: otherLine }, factories: { [factory.id]: factory }, trucks: { [mine.id]: startTruckDay(mine) } };
       const supplied = supplyFactory(factory, chain);
       expect(countyOf(mineTown(material).id)).toBe(countyOf(factoryTown(material).id));
-      expect(supplied.factory.materials).toBe(10);
+      const room = Math.min(10, materialStore(factory));
+      expect(supplied.factory.materials).toBe(room);
       expect(supplied.chain.mines[otherLine.id].stock).toBe(10);
-      expect(supplied.paid[mine.id]).toBe(Math.ceil(10 * minePrice(factory)));
+      expect(supplied.paid[mine.id]).toBe(Math.ceil(room * minePrice(factory)));
       expect(supplied.spent).toBe(supplied.paid[mine.id]);
       expect(supplied.factory.cash).toBe(factory.cash - supplied.spent);
       // With no driver, nothing comes.

@@ -127,11 +127,16 @@ export function staffRoom(building: { width: number; height: number }): number {
  * Whether an owner wants to take someone on: the shop has room (`room`
  * workers, from staffRoom), it has made enough over the last week, after
  * the wages it already pays, and it hasn't just hired.
+ *
+ * Where each worker's own output has a price (`workerEarns`: what a day of
+ * one more miner's or maker's work brings in, less what it's made from),
+ * the owner hires as long as that is more than the wage they'd offer,
+ * whatever the business made last week: each pair of hands pays for itself.
  */
-export function wantsToHire(market: FoodMarketState, day: number, room = 1, daysBetweenHires: number = WORK_RULES.daysBetweenHires): boolean {
+export function wantsToHire(market: FoodMarketState, day: number, room = 1, daysBetweenHires: number = WORK_RULES.daysBetweenHires, workerEarns?: number): boolean {
   if (market.wrecked || market.workers.length >= room) return false;
   if (market.profitHistory.length < WORK_RULES.profitDaysRemembered) return false;
-  if (averageProfit(market) < hiringLine()) return false;
+  if (workerEarns !== undefined ? workerEarns <= offeredWage(averageProfit(market)) : averageProfit(market) < hiringLine()) return false;
   const lastHire = Math.max(-Infinity, ...market.workers.map((w) => w.hiredDay));
   return day - lastHire >= daysBetweenHires;
 }

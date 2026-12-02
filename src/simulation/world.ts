@@ -105,6 +105,7 @@ import {
   supplyFactory,
   wantsMaker,
   wholesalePrice,
+  workerEarns,
   type IndustryChain,
 } from './industrySimulation';
 import { TIN_STREET_STORY } from './storySeeds';
@@ -2244,11 +2245,14 @@ function runStaffing(
   else if (farm && workload !== undefined && wantsHelp(market, workload, day, FARM_DRIVER_STAFF, farmDrivers)) {
     wants = true;
     duty = 'driver';
-  } else if (farm) wants = sellingOut(market) && wantsToHire(market, day, farmHandRoom(market) + farmDrivers, FARM_RULES.daysBetweenChanges);
+  } else if (farm) {
+    const earns = market.kind === 'mine' ? workerEarns(market) : undefined;
+    wants = sellingOut(market) && wantsToHire(market, day, farmHandRoom(market) + farmDrivers, FARM_RULES.daysBetweenChanges, earns);
+  }
   else if (factory && workload !== undefined && wantsHelp(market, workload, day, FACTORY_DRIVER_STAFF, farmDrivers)) {
     wants = true;
     duty = 'driver';
-  } else if (factory) wants = wantsMaker(market) && wantsToHire(market, day, FACTORY_RULES.maxMakers + farmDrivers, FACTORY_RULES.daysBetweenChanges);
+  } else if (factory) wants = wantsMaker(market) && wantsToHire(market, day, FACTORY_RULES.maxMakers + farmDrivers, FACTORY_RULES.daysBetweenChanges, workerEarns(market));
   else wants = wantsToHire(market, day, staffRoom(buildingById(market.buildingId)), WORK_RULES.daysBetweenHires);
   if (!wants) return { market, people, events: [] };
   // Nobody hires someone in the cells, or with a name for crime.

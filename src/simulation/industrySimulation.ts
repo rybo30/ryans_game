@@ -41,9 +41,9 @@ import type { MovingStaff, Worker } from './workSimulation';
 
 export const MINE_RULES = {
   /** One person can work this many tiles of quarry. */
-  tilesPerMiner: 40,
-  /** Units of material one miner digs in a day. */
-  unitsPerMinerPerDay: 4,
+  tilesPerMiner: 10,
+  /** Units of material one miner digs in a day: hard, slow work (the user's call, 2026-12-02, so wages are a real cost). */
+  unitsPerMinerPerDay: 1,
   /** A mine's store holds this many days of its full dig. */
   storeDays: 3,
   /** What a factory pays a mine per unit: this share of the factory's own luxury price. */
@@ -52,9 +52,9 @@ export const MINE_RULES = {
 
 export const FACTORY_RULES = {
   /** Finished pieces the owner and each maker make in a day, a unit of material each. */
-  goodsPerMakerPerDay: 4,
+  goodsPerMakerPerDay: 1,
   /** The most makers a factory takes on. */
-  maxMakers: 6,
+  maxMakers: 24,
   /** The most truck drivers a factory takes on. */
   maxDrivers: 2,
   /** A factory holds this many days of material, and this many days of finished goods, at its full pace. */
@@ -128,6 +128,18 @@ export function minePrice(factory: FoodMarketState): number {
 /** What a store pays a factory per piece. */
 export function wholesalePrice(store: FoodMarketState): number {
   return (store.price * FACTORY_RULES.wholesalePercent) / 100;
+}
+
+/**
+ * What a day of one more pair of hands brings a mine or factory: a
+ * miner's dig at what the factories pay for it, or a maker's pieces at
+ * what the stores pay, less the material in them. Prices are reckoned from
+ * the business's own base price, as the luxury price there.
+ */
+export function workerEarns(business: FoodMarketState): number {
+  const piece = luxuryPrice(business.basePrice);
+  if (business.kind === 'mine') return (MINE_RULES.unitsPerMinerPerDay * piece * MINE_RULES.minePricePercent) / 100;
+  return (FACTORY_RULES.goodsPerMakerPerDay * piece * (FACTORY_RULES.wholesalePercent - MINE_RULES.minePricePercent)) / 100;
 }
 
 /** A factory's day at the bench: as much of its material as its people can work, and its shelves hold, made into finished goods. */
