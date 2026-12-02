@@ -17,8 +17,8 @@ import { runLength } from './distributorSimulation';
 export const MIGRATION_RULES = {
   /** The chance, in percent, that someone from a nearby town moves over on a day when a town has work nobody can take. */
   arrivalChancePercent: 40,
-  /** Every this many days, someone in each county comes of age (with no money: nothing comes from outside the world). */
-  comingOfAgeEveryDays: 20,
+  /** Every this many days, someone in each county comes of age (with no money: nothing comes from outside the world). 10, the user's choice (it was 20), so the population grows. */
+  comingOfAgeEveryDays: 10,
   /** Most people who share a home. A newcomer finds a room in a home with space, or sleeps rough. */
   peoplePerHome: 3,
   /** How many people who are gone (killed) are remembered (by name, for the news). */

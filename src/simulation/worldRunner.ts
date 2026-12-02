@@ -6,6 +6,7 @@
  */
 
 import { checkMoney, checkWorld, totalMoney } from './healthChecks';
+import { allowanceLine, getsAllowance } from './councilSimulation';
 import { endDay, type WorldState } from './world';
 
 /** What a world looks like on one day. */
@@ -30,6 +31,10 @@ export interface WorldSnapshot {
   /** People working for a town council, and people who have bought a home. */
   councilWorkers: number;
   homeOwners: number;
+  /** People with little enough saved to get the council's allowance (below their town's line). */
+  onAllowance: number;
+  /** All the money in councils' treasuries. */
+  treasuries: number;
   gangs: number;
   /** All the money in the world. */
   money: number;
@@ -77,6 +82,13 @@ export function snapshot(world: WorldState): WorldSnapshot {
     depots: Object.values(world.markets).filter((m) => m.kind === 'depot').length,
     councilWorkers: Object.values(world.councils).reduce((n, c) => n + c.staff.length, 0),
     homeOwners: Object.keys(world.property).length,
+    onAllowance: (() => {
+      const byTown = new Map<string, number[]>();
+      for (const p of people) byTown.set(p.townId, [...(byTown.get(p.townId) ?? []), p.bank]);
+      const lines = new Map([...byTown].map(([t, s]) => [t, allowanceLine(s)]));
+      return people.filter((p) => getsAllowance(p, lines.get(p.townId))).length;
+    })(),
+    treasuries: Object.values(world.councils).reduce((sum, c) => sum + c.treasury, 0),
     depotHands: Object.values(world.markets)
       .filter((m) => m.kind === 'depot')
       .reduce((n, m) => n + m.workers.length, 0),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasProperty } from './housingForTests';
+import { allowanceIn, hasProperty } from './housingForTests';
 import { createMartasMarket, type FoodMarketState } from './foodMarketSimulation';
 import { createTinStreetCrew, GANG_RULES } from './gangSimulation';
 import { createPerson, HOMES, type PersonState } from './people';
@@ -187,7 +187,12 @@ describe('careers across whole worlds', () => {
         );
         // (Leaving out anyone fined, killed or gone today, and anyone with a home of their own, paying for it or renting it out.)
         const atHome = crew.memberIds.filter(
-          (id) => before.people[id].homeId === crew.homeId && !fined.has(id) && states[day].people[id] !== undefined && !hasProperty(before, id),
+          (id) =>
+            before.people[id].homeId === crew.homeId &&
+            !fined.has(id) &&
+            states[day].people[id] !== undefined &&
+            !hasProperty(before, id) &&
+            allowanceIn(events.filter((e) => e.day === day), id) === 0,
         );
         const changes = new Set(atHome.map((id) => states[day].people[id].bank - before.people[id].bank));
         expect(changes.size).toBeLessThanOrEqual(1);

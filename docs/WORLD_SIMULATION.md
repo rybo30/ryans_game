@@ -293,3 +293,12 @@ The user's rule: passing trade (customers from outside the world, bringing money
 | 6 (before) | healthy |
 
 So it's **on, at 3** (half what it was): the least a county stays healthy on. What's missing for it to go off is money flowing back down from those who've saved it: the rich spending more than food, investing, and paying builders (Phase C). Then it can be switched off again.
+
+## The council's allowance, and a growing population (2026-12-02)
+
+The user's goals: councils spend all their earnings on their people in a way that puts money back into the hands of the poor; the rich never get extra money from the government; and the population grows.
+
+- **A daily allowance** replaces feeding the homeless. Whatever a council has beyond a week's wages in reserve is shared, at the end of each day, among its town's poorer people: everyone with less saved than the town's median (or than 30 coins, if that's more), and not in the cells. Each gets up to a day's living costs (6 coins), shared evenly in whole coins when there isn't enough. The line moves with the town, so the rich never qualify. (A fixed line of 30 coins alone wasn't enough: the allowance lifted people over it within days, only about 10 people a day qualified, and councils still piled up nearly 2 million coins in three years.) The news reports it once a day per town (`allowance-paid`).
+- **Coming of age every 10 days** per county (it was 20), so the population grows.
+- **Result** (one county, 3 worlds, 3 years, passing trade at 3): the population grows from 863 to about 886; about 385 people a day get the allowance; council treasuries peak at about 650,000 coins in year 2 and fall to about 320,000 by year 3; the richest tenth's share of savings falls from 62% to 45%; about 19 homeless, 34 in gangs and 170 jobless. A day takes about 12.5 ms.
+- **With passing trade off**, the allowance turns a collapse into a slow decline (503 people after 3 years instead of 133; shops stay open), and a trial of the rich spending 1% a day of their savings above 200 coins at their town's shops helps further (626 people; the richest tenth's share 57% instead of 91%). It still isn't enough: with food the only thing anyone buys, shops make too little to employ many (about 100 workers, hundreds jobless). That trial wasn't kept.

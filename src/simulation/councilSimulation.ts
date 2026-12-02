@@ -7,10 +7,13 @@
  * (2026-12-02): that money goes back into circulation through public jobs,
  * not to the police or the councillors, who are rich already.
  *
- * Beyond its reserve, a council's money feeds its town's homeless: it pays
- * for their food, which they buy at the town's shops. (The user's decision,
- * 2026-12-02: the government shouldn't make that much money, and what it
- * does make goes back to the town.)
+ * Beyond its reserve, a council's money goes back to its poorest people as
+ * a daily allowance: everyone in town with less than `allowanceBelowSavings`
+ * saved gets up to `allowancePerDay`, shared evenly when there isn't
+ * enough for everyone. So the rich never get anything from the council,
+ * and the poor get help. (The user's decisions, 2026-12-02: the government
+ * shouldn't make that much money, and it should spend what it does make on
+ * its people, in a way that puts money back into the hands of the poor.)
  *
  * A council takes on one of its town's jobless at a time, at the minimum
  * wage, when what it has been taking in (over the last `incomeDays` days)
@@ -20,6 +23,7 @@
  * it can't pay today's wages.
  */
 
+import type { PersonState } from './people';
 import { WORK_RULES, wageBill, type Worker } from './workSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 
@@ -32,6 +36,10 @@ export const COUNCIL_RULES = {
   reserveDays: 7,
   /** A council employs at most one person for every this many people in its town, so it never soaks up all the jobless (the user's decision). */
   residentsPerJob: 10,
+  /** Anyone with less than this saved (or less than the town's median, if that's higher) gets the council's daily allowance: about five days of living costs. */
+  allowanceBelowSavings: 30,
+  /** The most anyone gets as an allowance in a day: a day's living costs. */
+  allowancePerDay: WORK_RULES.livingCost,
   /** What a council pays: the minimum wage. */
   wage: WORK_RULES.minimumWage,
 } as const;
@@ -109,4 +117,30 @@ export function runCouncil(
     staff = [...staff, hired];
   }
   return { council: { treasury, staff, income }, letGo, hired };
+}
+
+/**
+ * Today's allowance for each of `eligible` people: what the council has
+ * beyond its reserve, shared evenly in whole coins, at most a day's living
+ * costs each (0 if there's not a coin each).
+ */
+export function allowanceEach(council: CouncilState, eligible: number): number {
+  if (eligible === 0) return 0;
+  return Math.min(COUNCIL_RULES.allowancePerDay, Math.floor(councilSpare(council) / eligible));
+}
+
+/**
+ * The savings below which a town's people get the council's allowance: the
+ * town's median (so the poorer half), or `allowanceBelowSavings` if that's
+ * higher. The rich never get it.
+ */
+export function allowanceLine(savings: readonly number[]): number {
+  const sorted = [...savings].sort((a, b) => a - b);
+  const median = sorted.length === 0 ? 0 : sorted[Math.floor((sorted.length - 1) / 2)];
+  return Math.max(COUNCIL_RULES.allowanceBelowSavings, median);
+}
+
+/** Whether someone gets the council's allowance: less saved than the line, and not in the cells. */
+export function getsAllowance(person: PersonState, line: number = COUNCIL_RULES.allowanceBelowSavings): boolean {
+  return person.bank < line && person.jailedUntil === null;
 }

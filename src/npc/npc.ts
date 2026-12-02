@@ -105,6 +105,7 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
     case 'home-lost':
     case 'property-bought':
     case 'council-job':
+    case 'allowance-paid':
     case 'killed':
     case 'gang-disbanded':
       return null;

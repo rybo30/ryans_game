@@ -754,6 +754,18 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     const reason = asOneOf(e.reason, ['work', 'fresh-start'], `${what}.reason`) as 'work' | 'fresh-start';
     return { type: 'arrived', ...common, reason };
   }
+  if (e.type === 'allowance-paid') {
+    if (e.marketId !== null || e.ownerId !== null) throw new Error(`${what} should name no business or person`);
+    return {
+      type: 'allowance-paid',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: null,
+      townId: asTown(e.townId, `${what}.townId`),
+      each: asWholeNumber(e.each, `${what}.each`, 0),
+      recipientIds: asStringList(e.recipientIds, `${what}.recipientIds`),
+    };
+  }
   if (e.type === 'property-bought') {
     return {
       type: 'property-bought',

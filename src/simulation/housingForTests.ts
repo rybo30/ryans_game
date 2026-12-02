@@ -6,7 +6,7 @@
 
 import { isJailed } from './justiceSimulation';
 import { housingFor } from './propertySimulation';
-import type { WorldState } from './world';
+import type { WorldEvent, WorldState } from './world';
 
 /** Whether someone sleeps free tonight: in their gang's house, or in the cells. */
 function sleepsFree(world: WorldState, id: string): boolean {
@@ -42,4 +42,9 @@ export function housingToday(world: WorldState, id: string): number {
 /** Whether someone's housing money today is more than a plain rent: they own property, or are buying it. */
 export function hasProperty(world: WorldState, id: string): boolean {
   return Object.values(world.property).some((p) => p.ownerId === id);
+}
+
+/** What someone got as the council's allowance in a day's events. */
+export function allowanceIn(events: readonly WorldEvent[], id: string): number {
+  return events.reduce((sum, e) => sum + (e.type === 'allowance-paid' && e.recipientIds.includes(id) ? e.each : 0), 0);
 }

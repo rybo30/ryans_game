@@ -66,7 +66,7 @@ import { arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_
 import { homeWithRoom, MIGRATION_RULES, nearestTowns, rememberDeparture, townToMoveTo, type DepartedPerson } from './migrationSimulation';
 import { countyOf } from '../world/worldMap';
 import { inventPerson } from './population';
-import { COUNCIL_RULES, councilJobs, councilSpare, createCouncil, runCouncil, type CouncilState } from './councilSimulation';
+import { allowanceEach, allowanceLine, COUNCIL_RULES, councilJobs, createCouncil, getsAllowance, runCouncil, type CouncilState } from './councilSimulation';
 import {
   buyChance,
   canBuyCommercial,
@@ -470,6 +470,19 @@ export interface HomeLostEvent {
   owed: number;
 }
 
+/** A town council paid its poorer people their daily allowance. */
+export interface AllowancePaidEvent {
+  type: 'allowance-paid';
+  day: number;
+  marketId: null;
+  /** Nobody in particular: the council paid everyone in `recipientIds`. */
+  ownerId: null;
+  townId: string;
+  /** What each of them got. */
+  each: number;
+  recipientIds: string[];
+}
+
 /** A town council took someone on, or let them go. */
 export interface CouncilJobEvent {
   type: 'council-job';
@@ -510,6 +523,7 @@ export type WorldEvent =
   | HomeLostEvent
   | PropertyBoughtEvent
   | CouncilJobEvent
+  | AllowancePaidEvent
   | KilledEvent
   | GangDisbandedEvent
   | MovedAwayEvent
@@ -990,13 +1004,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   for (const id of Object.keys(people).sort()) {
     if (!freeBeds.has(id) && !isJailed(people[id])) {
       const person = people[id];
-      // The council feeds the homeless, out of what it has beyond its reserve; the food is bought at the town's shops all the same.
-      const fedByCouncil = person.homeless && councilSpare(council(person.townId)) >= foodCost(person);
-      if (fedByCouncil) {
-        councils[person.townId] = { ...council(person.townId), treasury: council(person.townId).treasury - foodCost(person) };
-        spending[person.townId] = (spending[person.townId] ?? 0) + foodCost(person);
-      }
-      const food = fedByCouncil ? 0 : Math.min(foodCost(person), Math.max(0, person.bank));
+      const food = Math.min(foodCost(person), Math.max(0, person.bank));
       let bank = person.bank - food;
       spending[person.townId] = (spending[person.townId] ?? 0) + food;
       const housing = housingFor(id, person, property);
@@ -1104,6 +1112,30 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       people[ran.hired.personId] = { ...people[ran.hired.personId], role: 'worker' };
       events.push({ type: 'council-job', day: world.day, marketId: null, ownerId: ran.hired.personId, townId, change: 'hired', wage: ran.hired.wage });
     }
+  }
+
+  // What each council has beyond its reserve goes to its poorer half as a daily allowance.
+  const savingsByTown = new Map<string, number[]>();
+  for (const p of Object.values(people)) {
+    const list = savingsByTown.get(p.townId);
+    if (list) list.push(p.bank);
+    else savingsByTown.set(p.townId, [p.bank]);
+  }
+  const lines = new Map([...savingsByTown].map(([t, s]) => [t, allowanceLine(s)]));
+  const eligible = new Map<string, string[]>();
+  for (const id of Object.keys(people).sort()) {
+    if (!getsAllowance(people[id], lines.get(people[id].townId))) continue;
+    const list = eligible.get(people[id].townId);
+    if (list) list.push(id);
+    else eligible.set(people[id].townId, [id]);
+  }
+  for (const townId of world.towns) {
+    const poor = eligible.get(townId) ?? [];
+    const each = allowanceEach(council(townId), poor.length);
+    if (each === 0) continue;
+    for (const id of poor) people[id] = { ...people[id], bank: people[id].bank + each };
+    councils[townId] = { ...council(townId), treasury: council(townId).treasury - each * poor.length };
+    events.push({ type: 'allowance-paid', day: world.day, marketId: null, ownerId: null, townId, each, recipientIds: poor });
   }
 
   return {
@@ -2016,6 +2048,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return event.ownBusiness
         ? `${nameOf(event.ownerId)} bought the building their ${businessWord(event.marketId)} trades from, for ${coins(event.price)}.`
         : `${nameOf(event.ownerId)} bought a ${businessWord(event.marketId)}'s building for ${coins(event.price)}, and its rent now goes to them.`;
+    case 'allowance-paid':
+      return `The ${TOWNS[event.townId]?.name ?? 'town'} council paid ${event.recipientIds.length} of its poorer people an allowance of ${coins(event.each)}.`;
     case 'council-job':
       return event.change === 'hired'
         ? `The ${TOWNS[event.townId]?.name ?? 'town'} council took on ${nameOf(event.ownerId)} for ${coins(event.wage)} a day.`

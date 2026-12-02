@@ -4,7 +4,7 @@ import { createFoodMarket, repairBill, repairCost } from './foodMarketSimulation
 import { newRacket, type GangState } from './gangSimulation';
 import { createPerson, type PersonState } from './people';
 import { buyChance, canBuyHome, HOME_RULES, homeToBuy, homeValue, housingFor, payMortgage, type PropertyState } from './propertySimulation';
-import { councilJobs, councilSpare, createCouncil, runCouncil, COUNCIL_RULES } from './councilSimulation';
+import { allowanceEach, allowanceLine, councilJobs, councilSpare, createCouncil, getsAllowance, runCouncil, COUNCIL_RULES } from './councilSimulation';
 import { endDay, type WorldState } from './world';
 import { tutorialWorld } from './tutorialWorld';
 import { checkWorld } from './healthChecks';
@@ -117,6 +117,24 @@ describe('councils', () => {
     expect(broke.letGo.map((w) => w.personId)).toEqual(['di', 'cy']);
     // Someone who has since opened a shop, or left, isn't on the staff any more.
     expect(runCouncil({ treasury: 500, staff, income: income(30) }, 30, (id) => id !== 'cy', [], 99, 9, () => 0).council.staff.map((w) => w.personId)).toEqual(['di']);
+  });
+});
+
+describe("the council's allowance", () => {
+  it("goes to the poorer half of a town (or anyone under 30 coins, if that's more), never the rich", () => {
+    expect(allowanceLine([0, 5, 10, 500, 900])).toBe(COUNCIL_RULES.allowanceBelowSavings); // Median 10: the floor of 30 applies.
+    expect(allowanceLine([40, 60, 100, 500, 900])).toBe(100);
+    expect(getsAllowance(person(99), 100)).toBe(true);
+    expect(getsAllowance(person(100), 100)).toBe(false);
+    expect(getsAllowance(person(0, null, { jailedUntil: 9 }), 100)).toBe(false);
+  });
+
+  it("shares what the council has beyond its reserve, up to a day's living costs each", () => {
+    const rich = { ...createCouncil(), treasury: 1000 };
+    expect(allowanceEach(rich, 10)).toBe(COUNCIL_RULES.allowancePerDay);
+    expect(allowanceEach({ ...createCouncil(), treasury: 25 }, 10)).toBe(2);
+    expect(allowanceEach({ ...createCouncil(), treasury: 5 }, 10)).toBe(0);
+    expect(allowanceEach(rich, 0)).toBe(0);
   });
 });
 

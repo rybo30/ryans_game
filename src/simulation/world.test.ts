@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasProperty, housingToday } from './housingForTests';
+import { allowanceIn, hasProperty, housingToday } from './housingForTests';
 import {
   advanceTime,
   DAY_LENGTH_MS,
@@ -108,7 +108,8 @@ describe('endDay', () => {
     const { world, events } = endDay(tutorialWorld(1));
     const event = martaDay(events);
     expect(event.cash).toBe(world.markets['marta-shop'].cash);
-    expect(event.ownerBank).toBe(world.people.marta.bank);
+    // (Less any allowance the council paid her at the end of the day.)
+    expect(event.ownerBank).toBe(world.people.marta.bank - allowanceIn(events, 'marta'));
   });
 
   it("moves profit into Marta's bank account, and she pays her living costs from it", () => {
@@ -125,7 +126,7 @@ describe('endDay', () => {
         if (martaDay(ended.events).ownerId !== 'marta') continue;
         const banked = martaDay(ended.events).banked;
         const living = Math.min(livingCost(world.people.marta), before + banked);
-        expect(world.people.marta.bank).toBe(before + banked - living);
+        expect(world.people.marta.bank).toBe(before + banked - living + allowanceIn(ended.events, 'marta'));
         if (banked > 0) savedSomething = true;
       }
     }
@@ -393,7 +394,7 @@ describe('the gang, the officer and the owner', () => {
         }
         // Bribes only move money from gangs to Pike, who also pays his living costs.
         const pikeIncome = pikeBefore + paidToPike + allBribes;
-        if (!pikeOwns) expect(world.people['officer-pike'].bank).toBe(pikeIncome - Math.min(pikeCosts, pikeIncome));
+        if (!pikeOwns) expect(world.people['officer-pike'].bank).toBe(pikeIncome - Math.min(pikeCosts, pikeIncome) + allowanceIn(ended.events, 'officer-pike'));
       }
     }
     expect(shared).toBeGreaterThan(0);
@@ -559,7 +560,8 @@ describe('the politician', () => {
       expect(after.people['councillor-voss'].bank).toBeLessThanOrEqual(expected);
       expect(after.people['councillor-voss'].bank).toBeGreaterThanOrEqual(expected - protectionHePaid);
       // A new owner: the gang hasn't punished him and the police haven't betrayed him.
-      expect(after.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ strikes: 0, timesPunished: 0 });
+      // (If the crew is still about: it may have broken up.)
+      if (after.gangs['tin-street-crew']?.rackets['marta-shop']) expect(after.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ strikes: 0, timesPunished: 0 });
       const beat = after.officers['officer-pike'].beats['marta-shop'];
       if (beat) expect(beat.trust).toBe(1);
     }
@@ -646,7 +648,7 @@ describe('jobs and living costs', () => {
           if (events.some((e) => e.ownerId === worker.personId) || hasProperty(before, worker.personId) || before.people[worker.personId].homeless) continue;
           const was = before.people[worker.personId].bank + worker.wage;
           const living = Math.min(livingCost(before.people[worker.personId]), was);
-          expect(days[i + 1].before.people[worker.personId].bank).toBe(was - living);
+          expect(days[i + 1].before.people[worker.personId].bank).toBe(was - living + allowanceIn(events, worker.personId));
           checked++;
         }
       }
