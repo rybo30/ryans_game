@@ -19,7 +19,7 @@ The simulation is the game. It runs by itself, outside any player involvement, a
 
 ## Where we are
 
-All phases up to and including *Closing the cycle* are complete (see *History*). Phase A steps 1 (the world runner and health checks) and 2 (everything generated, with Tin Street as a story seed) are done, and gangs work as packs. Step 3 was folded into step 4 (the user's decision, 2026-12-01). Next is **Phase A, step 4: a generated world of connected towns**. Parts 1 (town types and farmland) and 2 (the town builder) are done, and part 3 has its board; next is putting the board into the game (part 3, continued).
+All phases up to and including *Closing the cycle* are complete (see *History*). Phase A steps 1 (the world runner and health checks) and 2 (everything generated, with Tin Street as a story seed) are done, and gangs work as packs. Step 3 was folded into step 4 (the user's decision, 2026-12-01). Phase A step 4 parts 1 to 3 are done: town types and farmland, the town builder, and the world board (counties as rings) in the game. Work moved on to **Phase B step 1, the supply chain**: farms are done; next are regional distributors and truck drivers.
 
 ## Phase A — One rulebook, any size (next)
 
@@ -63,7 +63,12 @@ All phases up to and including *Closing the cycle* are complete (see *History*).
 
 **Goal:** Nothing appears from nowhere or vanishes: money only moves between people, and people only move between towns, are born, or die. Today some money appears from nowhere (passing trade) and some vanishes (suppliers, rent, roofs), and the long runs show the world's money growing about 30-fold in 10 years. Closing the loop keeps a world of any size stable. A closed population needs many towns within reach, so this comes after Phase A has generated the big connected world. The health checks gain "every person accounted for" alongside the money ledger.
 
-1. [ ] **Farms and the supply chain.** Shops buy their stock from farms instead of an invisible supplier. Rural farms grow most of the food and offer plenty of honest, decently paid work, but they're far from everywhere. Suburbs have small homesteads that supply their local shops. Inner cities have no farmland and depend on food shipped in along the roads. Suburbs can take part in the supply chain too (homesteads, and the businesses that move food). Crestview is the first distribution town: Tin Street's farm produce goes through it to the towns beyond.
+1. [ ] **Farms and the supply chain.** In parts, the user's design (2026-12-01): farms, then regional distributors in the suburbs (several workers each) and truck drivers moving food along the roads, then a small depot on each city block receiving the trucks and supplying the neighbourhood shops, then shops. One kind of goods to start: food.
+   - [x] **Farms** (2026-12-01): farm buildings (`b`) in farm towns and suburbs; owners and farm hands; the harvest grows from the fields; shops buy from their county's farms instead of the invisible supplier; farm jobs follow the demand for food (see WORLD_SIMULATION.md, *Farms*). Save v18.
+   - [ ] **Regional distributors and truck drivers.**
+   - [ ] **City-block depots.**
+
+   The original description: Shops buy their stock from farms instead of an invisible supplier. Rural farms grow most of the food and offer plenty of honest, decently paid work, but they're far from everywhere. Suburbs have small homesteads that supply their local shops. Inner cities have no farmland and depend on food shipped in along the roads. Suburbs can take part in the supply chain too (homesteads, and the businesses that move food). Crestview is the first distribution town: Tin Street's farm produce goes through it to the towns beyond.
 2. [ ] **Landlords.** Homes, storefronts and farms are owned, and rent and the roof part of living costs go to their owners.
 3. [ ] **Real customers.** Passing trade "from outside" is replaced by real people: travellers along the roads, and city folk buying from farther afield.
 4. [ ] **A closed population.** Someone who leaves a town walks to the nearest town by road and arrives there with only what they had. Drifters stop appearing from nowhere; towns with work pull people in from neighbouring towns. People drift from town to town looking for work or a gang, save up, and buy shops, property or farms, and the rich can go into politics.

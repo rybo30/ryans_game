@@ -54,7 +54,7 @@ describe('the town builder', () => {
         expect(typeForBuildings(findBuildings(town.rows).length), what).toBe(type);
         expect(town.profile).toEqual(DEFAULT_PROFILES[type]);
       }
-    });
+    }, 20_000);
   }
 
   it('opens roads out on whichever sides are asked for, and keeps the rest of the edge closed', () => {

@@ -12,6 +12,7 @@
 
 import { buildingById, buildingsIn, TOWNS, gateOf, type WorldBuilding } from '../world/worldMap';
 import { newGangName } from './careerSimulation';
+import { createFarm, harvest } from './farmSimulation';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import { newRacket, type GangState } from './gangSimulation';
 import { JUSTICE_RULES } from './justiceSimulation';
@@ -232,6 +233,16 @@ function generateTown(
     const target = targets.sort((a, b) => byDoor(byId(a.buildingId), byId(b.buildingId)))[g];
     if (target) world.gangs[gang.id] = { ...gang, rackets: { [target.id]: newRacket(0) } };
   });
+
+  // Farms: each run by someone who lives there, with a day's harvest already in store.
+  buildings
+    .filter((b) => b.kind === 'farm')
+    .sort(byDoor)
+    .forEach((building, i) => {
+      const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
+      const farm = createFarm(`${townId}-farm-${i + 1}`, ownerId, between(profile.basePrice), building.id);
+      world.markets[farm.id] = harvest(farm);
+    });
 }
 
 const byId = buildingById;

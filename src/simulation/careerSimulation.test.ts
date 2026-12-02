@@ -128,7 +128,7 @@ describe('careers across whole worlds', () => {
     }
     return { states, events };
   }
-  const worlds = Array.from({ length: 8 }, (_, i) => run(i + 1, 160));
+  const worlds = Array.from({ length: 16 }, (_, i) => run(i + 1, 365));
 
   it('broke people turn to crime and join gangs, and poor people band together as new gangs', () => {
     // Not in every world: some leave town instead.

@@ -14,7 +14,7 @@ import { findBuildings, type Building } from './buildings';
 import type { Gate, Side } from './gates';
 import type { TownProfile, TownType } from './townTypes';
 import { CRESTVIEW } from './towns/crestview';
-import { buildBoard, type Board } from './worldBoard';
+import { buildBoard, COUNTY, type Board } from './worldBoard';
 import { TIN_STREET } from './towns/tinStreet';
 
 export interface Town {
@@ -74,6 +74,27 @@ export const TOWNS: Readonly<Record<string, Town>> = Object.fromEntries(Object.v
 
 /** Where every town goes, in world tiles. */
 export const WORLD_LAYOUT: readonly MapPiece[] = WORLD_BOARD.pieces;
+
+const COUNTY_OF_TOWN = new Map(
+  Object.entries(WORLD_BOARD.towns).map(([square, town]) => {
+    const [col, row] = square.split(',').map(Number);
+    return [town.id, `${Math.floor(col / COUNTY[0].length)},${Math.floor(row / COUNTY.length)}`];
+  }),
+);
+
+/** The county a town is in, e.g. "0,0" for the first. */
+export function countyOf(townId: string): string {
+  const county = COUNTY_OF_TOWN.get(townId);
+  if (county === undefined) throw new Error(`Unknown town: ${townId}`);
+  return county;
+}
+
+const FARMLAND_IN_TOWN = new Map(Object.values(TOWNS).map((t) => [t.id, t.rows.join('').split('f').length - 1]));
+
+/** How many tiles of farmland a town has. */
+export function farmlandIn(townId: string): number {
+  return FARMLAND_IN_TOWN.get(townId) ?? 0;
+}
 
 
 

@@ -27,11 +27,13 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
   const columns: [string, (s: WorldSnapshot) => number, number][] = [
     ['people', (s) => s.people, 0],
     ['workers', (s) => s.workers, 0],
+    ['farm hands', (s) => s.farmHands, 0],
     ['jobless', (s) => s.unemployed, 0],
     ['in gangs', (s) => s.gangMembers, 0],
     ['homeless', (s) => s.homeless, 1],
     ['in cells', (s) => s.inTheCells, 1],
     ['shops', (s) => s.shops, 1],
+    ['farms', (s) => s.farms, 1],
     ['gangs', (s) => s.gangs, 1],
     ['money', (s) => s.money, 0],
     ['richest 10%', (s) => s.richestTenthShare * 100, 0],

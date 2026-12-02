@@ -17,7 +17,7 @@ function days(seeds: number[], length: number): { world: WorldState; visits: Vis
   return out;
 }
 
-const all = days([1, 2, 3, 4], 150);
+const all = days([1, 2, 3, 4, 5, 6, 7, 8], 300);
 const visits = all.flatMap((d) => d.visits);
 
 describe('planning the day ahead', () => {

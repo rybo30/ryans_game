@@ -18,6 +18,9 @@ export interface WorldSnapshot {
   homeless: number;
   inTheCells: number;
   shops: number;
+  /** Farms, and the hands working on them (also counted among the workers). */
+  farms: number;
+  farmHands: number;
   gangs: number;
   /** All the money in the world. */
   money: number;
@@ -53,7 +56,11 @@ export function snapshot(world: WorldState): WorldSnapshot {
     gangMembers: count((p) => p.role === 'gang-member'),
     homeless: count((p) => p.homeless),
     inTheCells: count((p) => p.jailedUntil !== null),
-    shops: Object.keys(world.markets).length,
+    shops: Object.values(world.markets).filter((m) => m.kind === 'shop').length,
+    farms: Object.values(world.markets).filter((m) => m.kind === 'farm').length,
+    farmHands: Object.values(world.markets)
+      .filter((m) => m.kind === 'farm')
+      .reduce((n, m) => n + m.workers.length, 0),
     gangs: Object.keys(world.gangs).length,
     money: totalMoney(world),
     richestTenthShare: allSavings > 0 ? richestTenth / allSavings : 0,

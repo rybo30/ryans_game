@@ -26,8 +26,9 @@ let sample: WorldState | null = null;
 /**
  * The first world (by seed), stopped within its first 24 days, whose news
  * has a market day, a protection visit, a police offer and visit, a buyout
- * offer for Marta and a job change, with Pike watching Marta's shop and a
- * worker there. Found once and reused.
+ * offer for Marta (which she turned down: she still runs her shop) and a
+ * job change, with Pike watching Marta's shop and a worker there. Found
+ * once and reused.
  */
 function sampleWorld(): WorldState {
   if (sample) return structuredClone(sample);
@@ -41,6 +42,7 @@ function sampleWorld(): WorldState {
         wanted.every((t) => types.has(t as WorldEvent['type'])) &&
         world.events.some((e) => e.type === 'buyout-offer' && e.marketId === 'marta-shop') &&
         world.officers['officer-pike'].beats['marta-shop'] &&
+        world.markets['marta-shop']?.ownerId === 'marta' &&
         world.markets['marta-shop']?.workers.length > 0;
       if (ready) {
         sample = world;

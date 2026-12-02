@@ -126,12 +126,12 @@ export function staffRoom(building: { width: number; height: number }): number {
  * workers, from staffRoom), it has made enough over the last week, after
  * the wages it already pays, and it hasn't just hired.
  */
-export function wantsToHire(market: FoodMarketState, day: number, room = 1): boolean {
+export function wantsToHire(market: FoodMarketState, day: number, room = 1, daysBetweenHires: number = WORK_RULES.daysBetweenHires): boolean {
   if (market.wrecked || market.workers.length >= room) return false;
   if (market.profitHistory.length < WORK_RULES.profitDaysRemembered) return false;
   if (averageProfit(market) < hiringLine()) return false;
   const lastHire = Math.max(-Infinity, ...market.workers.map((w) => w.hiredDay));
-  return day - lastHire >= WORK_RULES.daysBetweenHires;
+  return day - lastHire >= daysBetweenHires;
 }
 
 export function hire(market: FoodMarketState, personId: string, wage: number, day: number): FoodMarketState {

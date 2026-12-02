@@ -17,7 +17,7 @@ import {
 } from './world';
 import { POLITICS_RULES } from './politicsSimulation';
 import { CAREER_RULES } from './careerSimulation';
-import { WORK_RULES } from './workSimulation';
+import { livingCost, WORK_RULES } from './workSimulation';
 import { tutorialWorld } from './tutorialWorld';
 
 /** The first `count` seeds where Marta sells her shop within 200 days. */
@@ -97,7 +97,8 @@ describe('endDay', () => {
     const start = tutorialWorld(1);
     const { world, events } = endDay(start);
     expect(world.day).toBe(2);
-    expect(events.map((e) => e.marketId).sort()).toEqual(Object.keys(start.markets).sort());
+    const shops = Object.values(start.markets).filter((m) => m.kind === 'shop').map((m) => m.id);
+    expect(events.filter((e) => e.type === 'market-day').map((e) => e.marketId).sort()).toEqual(shops.sort());
     expect(martaDay(events)).toMatchObject({ type: 'market-day', day: 1, marketId: 'marta-shop', ownerId: 'marta' });
     expect(world.events).toEqual(events);
   });
@@ -117,10 +118,11 @@ describe('endDay', () => {
         const before = world.people.marta.bank;
         const ended = endDay(world);
         world = ended.world;
-        // Only days when nobody else (gang, police, buyer) touched her money.
+        // Only days when she still has the shop and nobody else (gang, police, buyer) touched her money.
         if (ended.events.some((e) => e.ownerId === 'marta' && e.type !== 'market-day')) continue;
+        if (martaDay(ended.events).ownerId !== 'marta') continue;
         const banked = martaDay(ended.events).banked;
-        const living = Math.min(WORK_RULES.livingCost, before + banked);
+        const living = Math.min(livingCost(world.people.marta), before + banked);
         expect(world.people.marta.bank).toBe(before + banked - living);
         if (banked > 0) savedSomething = true;
       }
@@ -660,7 +662,11 @@ describe('jobs and living costs', () => {
         for (const fired of jobs(days[i].events).filter((e) => e.change !== 'hired' && e.change !== 'pay-cut')) {
           firings++;
           const after = days[i + 1].before;
-          expect(after.people[fired.workerId].role).toBe('unemployed');
+          // Out of work, unless another business took them on (or they took one on) the same day.
+          const role = after.people[fired.workerId].role;
+          if (role === 'worker') {
+            expect(Object.values(after.markets).some((m) => m.id !== fired.marketId && m.workers.some((w) => w.personId === fired.workerId))).toBe(true);
+          } else expect(['unemployed', 'shop-owner', 'gang-member']).toContain(role);
           // (The shop may have closed for good the same day.)
           expect(after.markets[fired.marketId]?.workers.some((w) => w.personId === fired.workerId) ?? false).toBe(false);
         }
@@ -680,7 +686,12 @@ describe('jobs and living costs', () => {
       );
       const worker = days[i].before.markets['marta-shop'].workers[0];
       if (!worker || worker.wage <= WORK_RULES.minimumWage) continue;
-      const change = jobs(days[i].events).find((e) => e.ownerId === 'councillor-voss' && e.marketId === 'marta-shop')!;
+      const change = jobs(days[i].events).find((e) => e.ownerId === 'councillor-voss' && e.marketId === 'marta-shop');
+      if (!change) {
+        // Marta had already let them go that day, before the sale.
+        expect(jobs(days[i].events).some((e) => e.ownerId === 'marta' && e.workerId === worker.personId && e.change === 'fired')).toBe(true);
+        continue;
+      }
       const after = days[i + 1].before.markets['marta-shop'];
       if (change.change === 'pay-cut') {
         cuts++;

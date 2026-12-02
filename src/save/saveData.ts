@@ -3,7 +3,8 @@ import { getSpecies } from '../creatures/creatures';
 import type { NpcState } from '../npc/npc';
 import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
 import { DIRECTIONS, type Direction } from '../world/direction';
-import { createFoodMarket, createMartasMarket, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
+import { createFoodMarket, createMartasMarket, type BusinessKind, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
+import type { BuildingKind } from '../world/buildings';
 import { populateTowns } from '../simulation/population';
 import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
 import { buildingById, TOWNS } from '../world/worldMap';
@@ -53,7 +54,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 17;
+export const SAVE_VERSION = 18;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -340,6 +341,14 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     const gone = asStringList(world.towns, 'world.towns').filter((t) => !TOWNS[t]);
     return { ...old, version: 17, world: withEveryTown(withoutTowns(world, gone)) };
   },
+  // v18 brought farms: every business so far is a shop. (The new farm
+  // buildings stand empty in older worlds until someone takes them on.)
+  17: (old) => {
+    const world = asObject(old.world, 'world');
+    const markets: Record<string, unknown> = {};
+    for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) markets[id] = { kind: 'shop', ...asObject(raw, `world.markets.${id}`) };
+    return { ...old, version: 18, world: { ...world, markets } };
+  },
 };
 
 /** Random traits that always come out the same for the same id. */
@@ -445,10 +454,12 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
     const market = asObject(raw, `world.markets.${id}`);
     const what = `world.markets.${id}`;
+    const kind = asOneOf(market.kind, ['shop', 'farm'], `${what}.kind`) as BusinessKind;
     markets[id] = {
       id,
+      kind,
       ownerId: asString(market.ownerId, `${what}.ownerId`),
-      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, 'storefront'),
+      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, kind === 'farm' ? 'farm' : 'storefront'),
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
@@ -791,7 +802,7 @@ function asTraits(value: unknown, what: string): Traits {
 }
 
 /** A building on the map, by id; optionally of one kind. */
-function asBuildingId(value: unknown, what: string, kind?: 'home' | 'storefront'): string {
+function asBuildingId(value: unknown, what: string, kind?: BuildingKind): string {
   const id = asString(value, what);
   let building;
   try {

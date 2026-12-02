@@ -82,7 +82,9 @@ import {
   wageBill,
   staffRoom,
   wantsToHire,
+  WORK_RULES,
 } from './workSimulation';
+import { businessWord, buyFromFarms, createFarm, isFarmId, FARM_RULES, farmHandRoom, handTooMany, harvest, sellingOut } from './farmSimulation';
 
 /** How long one world day lasts in real time while the game is open. */
 export const DAY_LENGTH_MS = 2 * 60 * 1000;
@@ -504,9 +506,16 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   /** Towns where a shop wanted to hire today and found nobody. */
   const townsNeedingWorkers = new Set<string>();
 
+  // The farms bring in the day's harvest, ready to sell to the county's shops.
+  let farms: Record<string, FoodMarketState> = {};
+  for (const id of Object.keys(world.markets).sort()) if (world.markets[id].kind === 'farm') farms[id] = harvest(world.markets[id]);
+  /** What each farm was paid by shops today. */
+  const farmSales: Record<string, number> = {};
+
   // Everything is visited in sorted id order, so the order of random rolls
   // never depends on object key order.
   for (const id of Object.keys(world.markets).sort()) {
+    if (world.markets[id].kind === 'farm') continue;
     const traded = tradeOneDay(world.markets[id], roll, budgets[id] ?? 0);
     spending[townOfBuilding(world.markets[id].buildingId)] -= traded.sales.localSpending;
     addFlow(money.in, 'passing trade', traded.sales.takings - traded.sales.localSpending);
@@ -520,7 +529,17 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     const owner = personOf(people, paidUp.ownerId);
     const action = decideMarketAction(paidUp, traded.sales, roll, owner.bank);
     const acted = applyMarketAction(paidUp, action);
-    if (action.kind === 'restock') addFlow(money.out, 'supplier', restockCost(paidUp, action.amount));
+    if (action.kind === 'restock') {
+      // Stock comes from the county's farms, as far as they have it; the rest from outside.
+      const bought = buyFromFarms(paidUp, action.amount, farms);
+      farms = bought.farms;
+      let toFarms = 0;
+      for (const [farmId, coins] of Object.entries(bought.paid) as [string, number][]) {
+        farmSales[farmId] = (farmSales[farmId] ?? 0) + coins;
+        toFarms += coins;
+      }
+      addFlow(money.out, 'supplier', restockCost(paidUp, action.amount) - toFarms);
+    }
     if (action.kind === 'repair') addFlow(money.out, 'repairs', action.amount);
     const settled = settleWithOwner(acted, owner.bank);
     people[acted.ownerId] = { ...owner, bank: settled.ownerBank };
@@ -548,6 +567,34 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     });
     events.push(...staffed.events);
     for (const gangId of Object.keys(gangs)) gangs[gangId] = watchMarket(gangs[gangId], id, dayIncome);
+  }
+
+  // The farms settle up: what the shops paid comes in, rent and the hands'
+  // wages go out, the owner takes the profit or covers the loss, and they
+  // hire or let someone go. A wrecked farm is repaired once it can pay.
+  for (const id of Object.keys(farms).sort()) {
+    const sales = farmSales[id] ?? 0;
+    const wages = wageBill(farms[id]);
+    let farm: FoodMarketState = { ...farms[id], cash: farms[id].cash + sales - farms[id].rent - wages };
+    addFlow(money.out, 'rent', farm.rent);
+    for (const worker of farm.workers) {
+      const person = personOf(people, worker.personId);
+      people[worker.personId] = { ...person, bank: person.bank + worker.wage };
+    }
+    if (farm.wrecked && farm.cash >= repairCost(farm)) {
+      addFlow(money.out, 'repairs', repairCost(farm));
+      farm = { ...farm, wrecked: false, cash: farm.cash - repairCost(farm) };
+    }
+    const owner = personOf(people, farm.ownerId);
+    const settled = settleWithOwner(farm, owner.bank);
+    people[farm.ownerId] = { ...owner, bank: settled.ownerBank };
+    const profit = sales - farm.rent - wages;
+    const staffed = runStaffing(rememberProfit(settled.market, profit), people, world.day, roll);
+    markets[id] = staffed.market;
+    people = staffed.people;
+    if (staffed.unfilled) townsNeedingWorkers.add(townOfBuilding(staffed.market.buildingId));
+    events.push(...staffed.events);
+    for (const gangId of Object.keys(gangs)) gangs[gangId] = watchMarket(gangs[gangId], id, profit);
   }
 
   let officers: Record<string, OfficerState> = { ...world.officers };
@@ -782,7 +829,8 @@ function runBusinesses(
   }
 
   const used = new Set(Object.values(markets).map((m) => m.buildingId));
-  const emptyStorefronts = towns.flatMap((t) => buildingsIn(t)).filter((b) => b.kind === 'storefront' && !used.has(b.id));
+  // Empty storefronts and farms, waiting for someone to take them on.
+  const emptyStorefronts = towns.flatMap((t) => buildingsIn(t)).filter((b) => (b.kind === 'storefront' || b.kind === 'farm') && !used.has(b.id));
   for (const storefront of emptyStorefronts) {
     if (roll() * 100 >= BUSINESS_RULES.openChancePercent) continue;
     const [low, high] = newShopPrices(storefront.townId);
@@ -796,9 +844,11 @@ function runBusinesses(
     if (!ownerId) continue;
 
     const before = people[ownerId];
-    let marketId = `${storefront.townId}-shop-1`;
-    for (let n = 2; markets[marketId]; n++) marketId = `${storefront.townId}-shop-${n}`;
-    markets[marketId] = openShop(marketId, ownerId, basePrice, storefront.id);
+    const kind = storefront.kind === 'farm' ? 'farm' : 'shop';
+    let marketId = `${storefront.townId}-${kind}-1`;
+    for (let n = 2; markets[marketId]; n++) marketId = `${storefront.townId}-${kind}-${n}`;
+    // A new farm starts with its opening money in the till and an empty store; a shop spends some on its first stock.
+    markets[marketId] = kind === 'farm' ? { ...createFarm(marketId, ownerId, basePrice, storefront.id), cash: cost } : openShop(marketId, ownerId, basePrice, storefront.id);
     addFlow(money.out, 'supplier', cost - markets[marketId].cash);
     for (const other of Object.keys(markets)) {
       const workers = markets[other].workers.filter((w) => w.personId !== ownerId);
@@ -939,7 +989,7 @@ export function shareSpending(
   const budgets: Record<string, number> = {};
   const byTown = new Map<string, FoodMarketState[]>();
   for (const market of Object.values(markets)) {
-    if (market.wrecked) continue;
+    if (market.wrecked || market.kind !== 'shop') continue;
     const town = townOfBuilding(market.buildingId);
     byTown.set(town, [...(byTown.get(town) ?? []), market]);
   }
@@ -1228,7 +1278,8 @@ function runStaffing(
     wage,
   });
 
-  if (mustLetSomeoneGo(market, personOf(people, market.ownerId).bank)) {
+  // A farm with more in store than it sells grows too much: it lets a hand go.
+  if (mustLetSomeoneGo(market, personOf(people, market.ownerId).bank) || (market.kind === 'farm' && handTooMany(market, day))) {
     const { market: smaller, worker } = letGo(market);
     const person = personOf(people, worker.personId);
     return {
@@ -1238,7 +1289,11 @@ function runStaffing(
     };
   }
 
-  if (!wantsToHire(market, day, staffRoom(buildingById(market.buildingId)))) return { market, people, events: [] };
+  // A farm only takes on hands when it's selling what it grows: its store ran low today.
+  if (market.kind === 'farm' && !sellingOut(market)) return { market, people, events: [] };
+  const room = market.kind === 'farm' ? farmHandRoom(market) : staffRoom(buildingById(market.buildingId));
+  const hireEvery = market.kind === 'farm' ? FARM_RULES.daysBetweenChanges : WORK_RULES.daysBetweenHires;
+  if (!wantsToHire(market, day, room, hireEvery)) return { market, people, events: [] };
   // Nobody hires someone in the cells, or with a name for crime.
   const seekers = Object.keys(people)
     .sort()
@@ -1516,7 +1571,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     case 'protection':
       return describeProtection(event, nameOf);
     case 'police-offer':
-      return `${event.officerName} heard about ${event.gangName} and offered to protect ${nameOf(event.ownerId)}'s shop for ${coins(event.fee)} a visit.`;
+      return `${event.officerName} heard about ${event.gangName} and offered to protect ${nameOf(event.ownerId)}'s ${businessWord(event.marketId)} for ${coins(event.fee)} a visit.`;
     case 'police-visit':
       return describePoliceVisit(event, nameOf);
     case 'buyout-offer':
@@ -1531,7 +1586,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return `${list} banded together as ${event.gangName}.`;
     }
     case 'shop-claimed':
-      return `${capitalise(event.gangName)} set their sights on ${nameOf(event.ownerId)}'s shop.`;
+      return `${capitalise(event.gangName)} set their sights on ${nameOf(event.ownerId)}'s ${businessWord(event.marketId)}.`;
     case 'investigation':
       return describeInvestigation(event, nameOf);
     case 'killed':
@@ -1545,7 +1600,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         ? `${nameOf(event.ownerId)} came to ${TOWNS[event.townId]?.name ?? 'town'}, hearing there was work.`
         : `${nameOf(event.ownerId)} drifted into ${TOWNS[event.townId]?.name ?? 'town'}, looking for a fresh start.`;
     case 'shop-closed':
-      return `${nameOf(event.ownerId)}'s shop closed for good, ${coins(event.debt)} in debt.`;
+      return `${nameOf(event.ownerId)}'s ${businessWord(event.marketId)} closed for good, ${coins(event.debt)} in debt.`;
     case 'shop-opened': {
       const who = nameOf(event.ownerId);
       const before: Partial<Record<Role, string>> = {
@@ -1553,7 +1608,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         worker: `${who} gave up a job on the till and put`,
         unemployed: `${who} put`,
       };
-      return `${before[event.formerRole] ?? `${who} put`} ${coins(event.cost)} of savings into opening a shop.`;
+      const what = isFarmId(event.marketId) ? 'taking on an empty farm' : 'opening a shop';
+      return `${before[event.formerRole] ?? `${who} put`} ${coins(event.cost)} of savings into ${what}.`;
     }
     case 'released':
       return `${nameOf(event.ownerId)} came out of the cells after ${event.days} days, with no money and a name nobody will hire.`;
@@ -1562,7 +1618,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
 
 /** e.g. "Officer Hale arrested Milo of the Lamplighters for the robbery at Edda's shop. Milo paid a 60-coin fine." */
 function describeInvestigation(event: InvestigationEvent, nameOf: (npcId: string) => string): string {
-  const at = `the ${event.crime} at ${nameOf(event.ownerId)}'s shop`;
+  const at = `the ${event.crime} at ${nameOf(event.ownerId)}'s ${businessWord(event.marketId)}`;
   if (!event.arrestedId) {
     return event.paidToLookAway
       ? `${event.officerName} looked into ${at}, and somehow found nothing. ${capitalise(event.gangName)} pay well.`
@@ -1581,15 +1637,20 @@ const capitalise = (text: string) => text[0].toUpperCase() + text.slice(1);
 function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string {
   const boss = nameOf(event.ownerId);
   const worker = nameOf(event.workerId);
+  const place = businessWord(event.marketId);
   switch (event.change) {
     case 'hired':
-      return `${boss} took on ${worker} at the shop for ${coins(event.wage)} a day.`;
+      return place === 'farm'
+        ? `${boss} took on ${worker} as a farm hand for ${coins(event.wage)} a day.`
+        : `${boss} took on ${worker} at the shop for ${coins(event.wage)} a day.`;
     case 'fired':
-      return `The shop kept losing money, and ${boss} had to let ${worker} go.`;
+      return place === 'farm'
+        ? `With more food than the shops would buy, or money running short, ${boss} let ${worker} go from the farm.`
+        : `The shop kept losing money, and ${boss} had to let ${worker} go.`;
     case 'fired-by-new-owner':
-      return `${boss} took over the shop and let ${worker} go.`;
+      return `${boss} took over the ${place} and let ${worker} go.`;
     case 'pay-cut':
-      return `${boss} took over the shop and cut ${worker}'s pay to ${coins(event.wage)} a day.`;
+      return `${boss} took over the ${place} and cut ${worker}'s pay to ${coins(event.wage)} a day.`;
   }
 }
 
@@ -1602,7 +1663,7 @@ function describeBuyoutOffer(event: BuyoutOfferEvent, nameOf: (npcId: string) =>
     betrayed: 'After the police let the gang in',
     'in-debt': `With ${who} in debt`,
   };
-  const offer = `${after[event.reason]}, ${event.politicianName} offered to buy ${who}'s shop for ${coins(event.price)}.`;
+  const offer = `${after[event.reason]}, ${event.politicianName} offered to buy ${who}'s ${businessWord(event.marketId)} for ${coins(event.price)}.`;
   return event.accepted ? `${offer} ${who} sold, and lost the home above it.` : `${offer} ${who} refused.`;
 }
 

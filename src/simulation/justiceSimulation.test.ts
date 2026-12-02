@@ -82,7 +82,7 @@ describe('justice across whole worlds', () => {
     }
     return { states, events };
   }
-  const worlds = Array.from({ length: 12 }, (_, i) => run(i + 1, 200));
+  const worlds = Array.from({ length: 16 }, (_, i) => run(i + 1, 365));
   const investigations = worlds.flatMap(({ events }) => events.filter((e): e is InvestigationEvent => e.type === 'investigation'));
 
   it('every robbery and wrecking is looked into, by the officer who polices that town', () => {

@@ -42,11 +42,16 @@ export const FOOD_MARKET_RULES = {
 } as const;
 
 /** One food market's business state. The owner's personal money is kept separately, in their bank account. */
+/** What a business is: a shop selling food to the town, or a farm growing it (see farmSimulation.ts). */
+export type BusinessKind = 'shop' | 'farm';
+
 export interface FoodMarketState {
   id: string;
+  /** A shop sells to the town; a farm grows food and sells it to the county's shops. */
+  kind: BusinessKind;
   /** The NPC who runs the market and makes its decisions. */
   ownerId: string;
-  /** The storefront it trades from (a world building id, see worldMap.ts). */
+  /** The storefront it trades from, or the farm building (a world building id, see worldMap.ts). */
   buildingId: string;
   /** The usual price of its average product. All of its costs come from this. */
   basePrice: number;
@@ -68,9 +73,10 @@ export interface FoodMarketState {
   regulars: number;
 }
 
-export function createFoodMarket(id: string, ownerId: string, basePrice: number, buildingId: string): FoodMarketState {
+export function createFoodMarket(id: string, ownerId: string, basePrice: number, buildingId: string, kind: BusinessKind = 'shop'): FoodMarketState {
   return {
     id,
+    kind,
     ownerId,
     buildingId,
     basePrice,

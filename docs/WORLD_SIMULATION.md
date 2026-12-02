@@ -191,3 +191,15 @@ Every NPC in the simulation is the same kind of thing: a person with money, a ho
 **People coming and going (built 2026-12-01).** The numbers are in `MIGRATION_RULES` (`src/simulation/migrationSimulation.ts`). Someone struggling who rethinks their life weighs leaving town (0.3 + 1.5 × nerve) alongside looking for work and turning to crime; leavers are removed from the world and remembered by name in `departed`. A town gets a newcomer 40% of days when a shop there wanted to hire and found nobody, and 2% of days otherwise (drifters looking for a fresh start). Newcomers bring 20–150 coins and take a room in the emptiest home with space (3 to a home), or sleep rough.
 
 **Growing with the map.** People and businesses are created from data, not hard-coded, so that later the map can decide how many there are: for example, so many shops and residents per building. As the map grows (bigger cities, a road to another town), the population grows with it. The user's longer-term picture is an NPC database: lots of varied characters, each starting somewhere on the map with fixed personality traits, free to move anywhere, take any job and choose any career.
+
+## Farms (Phase B, step 1, part 1, 2026-12-01)
+
+The start of the supply chain the user designed: farms, then regional distributors and truck drivers, then city-block depots, then shops.
+
+- **Farms are businesses in farm buildings** (barns, door `b` on the map). Farm towns have 1 to 3, suburbs 1 or 2 (homesteads), cities none. Each of a town's farms works an equal share of its farmland.
+- **The fields set the work:** one person per 40 tiles of farmland, the owner included. Each person working the fields grows 20 food a day. A farm's store holds 3 days of its full harvest.
+- **Shops buy their stock from the farms of their county**: their own town's farms first, then the fullest. They pay what they would have paid a supplier (25% of their usual price per item), so that money now goes to the farms, and on to the farm hands and owners, instead of out of the world. Only what the county's farms can't supply comes from outside.
+- **Farm jobs follow the demand for food.** A farm takes on a hand when its store ran low (less than a day's harvest left after the shops bought) and it's making enough, and lets one go when food piles up (more than 2 days' harvest unsold). Either way, at most one change a week.
+- **Farms are like shops in every other way:** they pay rent, pay wages, settle up with their owner, can be squeezed by gangs, bought by councillors, close when broke, and be taken on again by someone with savings.
+- **Result** (one county, 3 worlds, years 1 to 3): about 100 farm hands; 393 workers and 61 in gangs by year 2, against 285 and 95 before farms; about 650 people stay, against 580.
+

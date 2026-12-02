@@ -22,7 +22,11 @@ function followsTheRules(world: WorldState): void {
     expect(councillors).toHaveLength(Math.floor(buildings.length / GENERATION_RULES.buildingsPerCouncilSeat));
 
     const storefronts = buildings.filter((b) => b.kind === 'storefront');
-    const shops = Object.values(world.markets).filter((m) => m.buildingId.startsWith(`${townId}/`));
+    const shops = Object.values(world.markets).filter((m) => m.kind === 'shop' && m.buildingId.startsWith(`${townId}/`));
+    // Every farm building has a farm, run by someone living there.
+    const farms = Object.values(world.markets).filter((m) => m.kind === 'farm' && m.buildingId.startsWith(`${townId}/`));
+    expect(farms).toHaveLength(buildings.filter((b) => b.kind === 'farm').length);
+    for (const farm of farms) expect(world.people[farm.ownerId]).toMatchObject({ role: 'shop-owner', homeId: farm.buildingId });
     expect(shops).toHaveLength(storefronts.length - profile.emptyStorefronts);
     for (const shop of shops) {
       const [low, high] = profile.basePrice;

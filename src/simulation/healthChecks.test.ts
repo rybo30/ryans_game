@@ -27,7 +27,7 @@ describe('health checks', () => {
     ['a shop owner with no shop', (w) => (w.people['abel-coyle'].role = 'shop-owner'), /abel-coyle is a shop owner with no shop/],
     ['two shops in one storefront', (w) => {
       w.markets['copy'] = { ...w.markets['marta-shop'], id: 'copy' };
-    }, /share a storefront/],
+    }, /share a building/],
     ['a racket on a shop that is gone', (w) => delete w.markets['marta-shop'], /squeezing marta-shop, which doesn't exist/],
     ['a homeless person with a home', (w) => (w.people.marta.homeless = true), /homeless but has a home/],
     ['someone who left but is still here', (w) => (w.departed.marta = { name: 'Marta Quill', day: 1, townId: 'tin-street', fate: 'left' }), /has left town but is still here/],

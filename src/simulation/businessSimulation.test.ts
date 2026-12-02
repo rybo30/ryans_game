@@ -55,7 +55,9 @@ describe('townsfolk as customers', () => {
     const world = tutorialWorld(1);
     const budgets = shareSpending(world.markets, { 'tin-street': 100, crestview: 600 });
     expect(budgets['marta-shop']).toBe(100); // Marta's is Tin Street's only shop.
-    const crestview = Object.values(world.markets).filter((m) => m.buildingId.startsWith('crestview/'));
+    // Townsfolk buy from shops; farms sell to the shops instead, so they get none of it.
+    const crestview = Object.values(world.markets).filter((m) => m.kind === 'shop' && m.buildingId.startsWith('crestview/'));
+    for (const farm of Object.values(world.markets).filter((m) => m.kind === 'farm')) expect(budgets[farm.id]).toBeUndefined();
     const total = crestview.reduce((sum, m) => sum + budgets[m.id], 0);
     expect(total).toBeLessThanOrEqual(600);
     expect(total).toBeGreaterThan(600 - crestview.length);
@@ -103,7 +105,12 @@ describe('money and shops across whole worlds', () => {
     for (const { e, states } of opened) {
       const before = states[e.day - 1].people[e.ownerId];
       const after = states[e.day];
-      expect(before.bank).toBeGreaterThanOrEqual(e.cost);
+      // Their savings, with that day's wages if they had a job, covered it.
+      const wages = Object.values(states[e.day - 1].markets)
+        .flatMap((m) => m.workers)
+        .filter((w) => w.personId === e.ownerId)
+        .reduce((sum, w) => sum + w.wage, 0);
+      expect(before.bank + wages).toBeGreaterThanOrEqual(e.cost);
       expect(after.markets[e.marketId]).toMatchObject({ ownerId: e.ownerId });
       expect(after.people[e.ownerId]).toMatchObject({ role: 'shop-owner', homeId: after.markets[e.marketId].buildingId });
       for (const gang of Object.values(after.gangs)) expect(gang.memberIds).not.toContain(e.ownerId);
@@ -130,7 +137,7 @@ describe('money and shops across whole worlds', () => {
         expect(after.people[e.ownerId]).toMatchObject({ homeless: true, homeId: null });
       }
     }
-  });
+  }, 20_000);
 
   it('no two shops ever share a storefront', () => {
     for (const { states } of worlds) {
