@@ -15,9 +15,14 @@
  *
  * A farm is a FoodMarketState of kind 'farm', so hiring, firing, wages,
  * gangs, buyouts and closing work as they do for shops.
+ *
+ * A mine (kind 'mine', see industrySimulation.ts) works its town's quarry
+ * just as a farm works its fields, so these rules cover it too, with the
+ * mine's own numbers: what one person works, and what they bring in a day.
  */
 
-import { buildingById, buildingsIn, farmlandIn } from '../world/worldMap';
+import { buildingById, buildingsIn, farmlandIn, quarryIn } from '../world/worldMap';
+import { isFactoryId, isMineId, MINE_RULES } from './industrySimulation';
 import { isDepotId } from './depotSimulation';
 import { isWarehouseId } from './distributorSimulation';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
@@ -59,24 +64,31 @@ export function isFarmId(marketId: string): boolean {
 }
 
 /** "farm", "warehouse", "depot" or "shop", for news about a business. */
-export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'shop' {
+export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'shop' {
   if (isFarmId(marketId)) return 'farm';
+  if (isMineId(marketId)) return 'mine';
+  if (isFactoryId(marketId)) return 'factory';
   if (isWarehouseId(marketId)) return 'warehouse';
   if (isDepotId(marketId)) return 'depot';
   if (/-bank-\d+$/.test(marketId)) return 'bank';
   return /-luxury-\d+$/.test(marketId) ? 'luxury store' : 'shop';
 }
 
-/** The farmland a farm works: an equal share of its town's. */
+/** The farmland a farm works (or the quarry a mine works): an equal share of its town's. */
 export function fieldsOf(buildingId: string): number {
-  const { townId } = buildingById(buildingId);
-  const farms = buildingsIn(townId).filter((b) => b.kind === 'farm').length;
-  return farms === 0 ? 0 : Math.floor(farmlandIn(townId) / farms);
+  const { townId, kind } = buildingById(buildingId);
+  const farms = buildingsIn(townId).filter((b) => b.kind === kind).length;
+  const land = kind === 'mine' ? quarryIn(townId) : farmlandIn(townId);
+  return farms === 0 ? 0 : Math.floor(land / farms);
 }
+
+/** What one person in a farm's fields (or a mine's quarry) works, in tiles, and brings in a day. */
+const tilesPerHand = (farm: FoodMarketState) => (farm.kind === 'mine' ? MINE_RULES.tilesPerMiner : FARM_RULES.tilesPerHand);
+const perHandPerDay = (farm: FoodMarketState) => (farm.kind === 'mine' ? MINE_RULES.unitsPerMinerPerDay : FARM_RULES.foodPerHandPerDay);
 
 /** How many people a farm's fields have work for, the owner included (at least the owner). */
 export function fieldHands(farm: FoodMarketState): number {
-  return Math.max(1, Math.floor(fieldsOf(farm.buildingId) / FARM_RULES.tilesPerHand));
+  return Math.max(1, Math.floor(fieldsOf(farm.buildingId) / tilesPerHand(farm)));
 }
 
 /** Room for farm hands: everyone the fields have work for, besides the owner. */
@@ -87,12 +99,12 @@ export function farmHandRoom(farm: FoodMarketState): number {
 /** What a farm grows in a day: the owner and hands working the fields, as far as the fields go. */
 export function dailyHarvest(farm: FoodMarketState): number {
   if (farm.wrecked) return 0;
-  return FARM_RULES.foodPerHandPerDay * Math.min(handsOf(farm).length + 1, fieldHands(farm));
+  return perHandPerDay(farm) * Math.min(handsOf(farm).length + 1, fieldHands(farm));
 }
 
 /** The most food a farm's store holds. */
 export function farmStore(farm: FoodMarketState): number {
-  return FARM_RULES.storeDays * FARM_RULES.foodPerHandPerDay * fieldHands(farm);
+  return FARM_RULES.storeDays * perHandPerDay(farm) * fieldHands(farm);
 }
 
 /**

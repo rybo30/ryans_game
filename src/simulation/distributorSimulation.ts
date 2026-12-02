@@ -75,9 +75,10 @@ export function warehouseReserve(warehouse: FoodMarketState): number {
   return Math.ceil(warehouseStore() * farmGatePrice(warehouse)) + 2 * dailyRent(warehouse);
 }
 
-/** A business's truck drivers: a farm's drivers, or everyone working for a warehouse. */
+/** A business's truck drivers: a farm's, mine's or factory's drivers, or everyone working for a warehouse. */
 export function driversOf(business: FoodMarketState): Worker[] {
-  return business.kind === 'farm' ? business.workers.filter((w) => w.duty === 'driver') : business.workers;
+  const someDrive = business.kind === 'farm' || business.kind === 'mine' || business.kind === 'factory';
+  return someDrive ? business.workers.filter((w) => w.duty === 'driver') : business.workers;
 }
 
 /** How much road a warehouse's or farm's trucks can cover in a day: every driver's. A wrecked one sends none out. */

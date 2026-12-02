@@ -1,4 +1,6 @@
 import type { Creature } from '../creatures/creature';
+import { MATERIALS, type Material } from '../world/industry';
+import { withLines } from '../simulation/industrySimulation';
 import { getSpecies } from '../creatures/creatures';
 import type { NpcState } from '../npc/npc';
 import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
@@ -58,7 +60,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 25;
+export const SAVE_VERSION = 26;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -421,6 +423,14 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     const world = asObject(old.world, 'world') as unknown as WorldState;
     return { ...old, version: 25, world: withEveryTown(withoutTowns(world, townsWithMovedBuildings(world))) };
   },
+  // v26 brought mines and factories as businesses, and every luxury store
+  // sells one line: each store takes the line its county has fewest of. The
+  // empty mines and factories are taken on as anyone can afford to.
+  25: (old) => {
+    const world = asObject(old.world, 'world');
+    const markets = withLines(asObject(world.markets, 'world.markets') as unknown as Record<string, FoodMarketState>);
+    return { ...old, version: 26, world: { ...world, markets } };
+  },
 };
 
 /**
@@ -445,7 +455,7 @@ function townsWithMovedBuildings(world: WorldState): string[] {
   const livable = (id: string | null) => id === null || businesses.has(id) || ['home', 'storefront', 'farm'].includes(kindOf(id) ?? 'gone');
   for (const p of Object.values(world.people)) check(p.homeId, () => livable(p.homeId));
   for (const g of Object.values(world.gangs)) check(g.homeId, () => livable(g.homeId));
-  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront' } as const;
+  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory' } as const;
   for (const m of Object.values(world.markets)) check(m.buildingId, (kind) => kind === buildingFor[m.kind ?? 'shop']);
   return [...towns].sort();
 }
@@ -553,12 +563,12 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
     const market = asObject(raw, `world.markets.${id}`);
     const what = `world.markets.${id}`;
-    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury'], `${what}.kind`) as BusinessKind;
+    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory'], `${what}.kind`) as BusinessKind;
     markets[id] = {
       id,
       kind,
       ownerId: asString(market.ownerId, `${what}.ownerId`),
-      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront' } as const)[kind]),
+      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory' } as const)[kind]),
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
@@ -570,7 +580,10 @@ function asWorldState(value: unknown): WorldState {
         asInteger(p, `${what}.profitHistory[${i}]`),
       ),
       regulars: asWholeNumber(market.regulars, `${what}.regulars`, 0),
+      ...(market.material === undefined ? {} : { material: asOneOf(market.material, MATERIALS, `${what}.material`) as Material }),
+      ...(market.materials === undefined ? {} : { materials: asWholeNumber(market.materials, `${what}.materials`, 0) }),
     };
+    if (['mine', 'factory', 'luxury'].includes(kind) && markets[id].material === undefined) throw new Error(`${what} has no line (material)`);
     if (Object.values(markets).some((m) => m.id !== id && m.buildingId === markets[id].buildingId)) {
       throw new Error(`${what} shares its building with another market`);
     }
@@ -827,6 +840,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       ownerId: asString(e.ownerId, `${what}.ownerId`),
       price: asWholeNumber(e.price, `${what}.price`, 0),
       buyerIds: asStringList(e.buyerIds, `${what}.buyerIds`),
+      ...(e.items === undefined ? {} : { items: asStringList(e.items, `${what}.items`) }),
     };
   }
   if (e.type === 'bank-taken-over') {

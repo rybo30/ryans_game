@@ -564,7 +564,7 @@ describe('parseSave', () => {
     if (homeId) expect(after.property[homeId].lenderId).toBeUndefined();
   });
 
-  it('upgrades a v24 save: a mining town whose barn was still a farm, with its farmer living there, is generated afresh; other towns stay as they were', () => {
+  it('upgrades a v24 save: a mining town whose barn was still a farm, with its farmer living there, is generated afresh, with a mine in it; other towns stay as they were', () => {
     const save = validSave();
     const mine = Object.values(TOWNS).find((t) => t.type === 'rural' && t.industry)!;
     const head = buildingsIn(mine.id).find((b) => b.kind === 'mine')!;
@@ -578,7 +578,7 @@ describe('parseSave', () => {
     const after = result.save.world;
     expect(after.markets['old-farm']).toBeUndefined();
     expect(after.people['old-farmer']).toBeUndefined();
-    for (const m of Object.values(after.markets)) expect(buildingById(m.buildingId).kind).not.toBe('mine');
+    for (const m of Object.values(after.markets)) if (buildingById(m.buildingId).kind === 'mine') expect(m).toMatchObject({ kind: 'mine', material: TOWNS[buildingById(m.buildingId).townId].industry });
     expect(after.people.marta).toEqual(save.world.people.marta);
     expect(after.towns).toContain(mine.id);
     expect(Object.values(after.people).some((p) => p.townId === mine.id)).toBe(true);

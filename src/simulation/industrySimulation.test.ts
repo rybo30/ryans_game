@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import { MATERIALS } from '../world/industry';
+import { buildingById, buildingsIn, countyOf, quarryIn, TOWNS } from '../world/worldMap';
+import { startTruckDay } from './distributorSimulation';
+import { dailyHarvest, fieldHands } from './farmSimulation';
+import { checkWorld } from './healthChecks';
+import {
+  createFactory,
+  createMine,
+  FACTORY_RULES,
+  factoryPace,
+  GOODS,
+  lineFor,
+  make,
+  makerTooMany,
+  MINE_RULES,
+  minePrice,
+  restockStore,
+  supplyFactory,
+  wantsMaker,
+  wholesalePrice,
+  withLines,
+  type IndustryChain,
+} from './industrySimulation';
+import { createFoodMarket } from './foodMarketSimulation';
+import { hire } from './workSimulation';
+import { createWorldState, endDay, type WorldEvent, type WorldState } from './world';
+
+const mineTown = (material: string) => Object.values(TOWNS).find((t) => t.type === 'rural' && t.industry === material)!;
+const factoryTown = (material: string) => Object.values(TOWNS).find((t) => t.type === 'suburban' && t.industry === material)!;
+const mineIn = (material: (typeof MATERIALS)[number]) => {
+  const head = buildingsIn(mineTown(material).id).find((b) => b.kind === 'mine')!;
+  return { ...createMine(`${head.townId}-mine-1`, 'miner', 10, head.id, material), cash: 1000 };
+};
+const factoryOf = (material: (typeof MATERIALS)[number]) => {
+  const works = buildingsIn(factoryTown(material).id).find((b) => b.kind === 'factory')!;
+  return { ...createFactory(`${works.townId}-factory-1`, 'maker', 10, works.id, material), cash: 10_000 };
+};
+
+describe('mines', () => {
+  it('a mine works its share of its town\'s quarry like a farm works its fields: a miner per 40 tiles, 4 units a day each', () => {
+    const mine = mineIn('gold');
+    const heads = buildingsIn(mineTown('gold').id).filter((b) => b.kind === 'mine').length;
+    expect(fieldHands(mine)).toBe(Math.max(1, Math.floor(Math.floor(quarryIn(mineTown('gold').id) / heads) / MINE_RULES.tilesPerMiner)));
+    expect(dailyHarvest(mine)).toBe(MINE_RULES.unitsPerMinerPerDay);
+  });
+});
+
+describe('factories', () => {
+  it('make as much of their material into goods as the owner and makers can work, and their shelves hold', () => {
+    const factory = { ...factoryOf('silver'), materials: 100 };
+    expect(make(factory)).toMatchObject({ stock: FACTORY_RULES.goodsPerMakerPerDay, materials: 100 - FACTORY_RULES.goodsPerMakerPerDay, regulars: 4 });
+    expect(make({ ...factory, materials: 1 })).toMatchObject({ stock: 1, materials: 0 });
+    const withMaker = hire(factory, 'hand', 8, 1);
+    expect(factoryPace(withMaker)).toBe(2 * FACTORY_RULES.goodsPerMakerPerDay);
+    expect(factoryPace({ ...withMaker, wrecked: true })).toBe(0);
+  });
+
+  it('take on a maker while material piles up and goods sell, and let one go when goods pile up or there is nothing to work', () => {
+    const factory = factoryOf('gems');
+    expect(wantsMaker(make({ ...factory, materials: 20 }))).toBe(true);
+    expect(wantsMaker(make({ ...factory, materials: 4 }))).toBe(false);
+    const staffed = hire(factory, 'hand', 8, 1);
+    expect(makerTooMany(make({ ...staffed, materials: 0 }), 20)).toBe(true);
+    expect(makerTooMany(make({ ...staffed, materials: 0 }), 3)).toBe(false); // Too soon after hiring.
+    expect(makerTooMany(make({ ...staffed, materials: 50 }), 20)).toBe(false);
+  });
+
+  it('buy their material from the mines of their own line and county, at 20% of their luxury price a unit, brought in by the mines\' trucks', () => {
+    for (const material of MATERIALS) {
+      const factory = factoryOf(material);
+      const mine = { ...mineIn(material), stock: 10, workers: [{ personId: 'd', wage: 8, hiredDay: 1, duty: 'driver' as const }] };
+      const otherLine = { ...mineIn(material === 'gold' ? 'silver' : 'gold'), stock: 10 };
+      const chain: IndustryChain = { mines: { [mine.id]: mine, [otherLine.id]: otherLine }, factories: { [factory.id]: factory }, trucks: { [mine.id]: startTruckDay(mine) } };
+      const supplied = supplyFactory(factory, chain);
+      expect(countyOf(mineTown(material).id)).toBe(countyOf(factoryTown(material).id));
+      expect(supplied.factory.materials).toBe(10);
+      expect(supplied.chain.mines[otherLine.id].stock).toBe(10);
+      expect(supplied.paid[mine.id]).toBe(Math.ceil(10 * minePrice(factory)));
+      expect(supplied.spent).toBe(supplied.paid[mine.id]);
+      expect(supplied.factory.cash).toBe(factory.cash - supplied.spent);
+      // With no driver, nothing comes.
+      const noDriver = { ...mine, workers: [] };
+      expect(supplyFactory(factory, { ...chain, mines: { [mine.id]: noDriver }, trucks: { [mine.id]: startTruckDay(noDriver) } }).factory.materials).toBe(0);
+    }
+  });
+});
+
+describe('luxury stores', () => {
+  it('fill their shelves from their own line\'s factory, paying half their price a piece', () => {
+    const factory = { ...factoryOf('gold'), stock: 30, workers: [{ personId: 'd', wage: 8, hiredDay: 1, duty: 'driver' as const }] };
+    const front = Object.values(TOWNS)
+      .filter((t) => t.type === 'suburban' && t.id !== factoryTown('gold').id && countyOf(t.id) === countyOf(factoryTown('gold').id))
+      .flatMap((t) => buildingsIn(t.id))
+      .find((b) => b.kind === 'storefront')!;
+    const store = { ...createFoodMarket(`${front.townId}-luxury-1`, 'seller', 10, front.id, 'luxury'), price: 100, stock: 0, cash: 5000, material: 'gold' as const };
+    const chain: IndustryChain = { mines: {}, factories: { [factory.id]: factory }, trucks: { [factory.id]: startTruckDay(factory) } };
+    const restocked = restockStore(store, 20, chain);
+    expect(restocked.store.stock).toBe(20);
+    expect(restocked.paid[factory.id]).toBe(Math.ceil(20 * wholesalePrice(store)));
+    expect(wholesalePrice(store)).toBe(50);
+    expect(restocked.chain.factories[factory.id].stock).toBe(10);
+    // A silversmith gets nothing from a goldsmith.
+    expect(restockStore({ ...store, material: 'silver' }, 20, chain).store.stock).toBe(0);
+  });
+
+  it('each takes up the line its county has fewest stores of', () => {
+    const front = buildingById(buildingsIn(factoryTown('gold').id).find((b) => b.kind === 'storefront')!.id);
+    const store = (id: string, material?: (typeof MATERIALS)[number]) => ({ ...createFoodMarket(id, 'x', 10, front.id, 'luxury'), ...(material ? { material } : {}) });
+    expect(lineFor(front.townId, [])).toBe('gold');
+    expect(lineFor(front.townId, [store('a', 'gold')])).toBe('silver');
+    expect(lineFor(front.townId, [store('a', 'gold'), store('b', 'silver')])).toBe('gems');
+    const lined = withLines({ a: store('a'), b: store('b'), c: store('c'), d: store('d') });
+    expect(['a', 'b', 'c', 'd'].map((id) => lined[id].material)).toEqual(['gold', 'silver', 'gems', 'gold']);
+  });
+});
+
+describe('the chain in a running world', () => {
+  let world: WorldState = createWorldState(2);
+  const events: WorldEvent[] = [];
+  for (let day = 0; day < 90; day++) {
+    const ended = endDay(world);
+    events.push(...ended.events);
+    world = ended.world;
+  }
+
+  it('every county starts with its mines, its factories, and luxury stores of every line', () => {
+    const start = createWorldState(2);
+    const kinds = (k: string) => Object.values(start.markets).filter((m) => m.kind === k);
+    expect(new Set(kinds('mine').map((m) => m.material))).toEqual(new Set(MATERIALS));
+    expect(new Set(kinds('factory').map((m) => m.material))).toEqual(new Set(MATERIALS));
+    expect(new Set(kinds('luxury').map((m) => m.material))).toEqual(new Set(MATERIALS));
+    for (const m of [...kinds('mine'), ...kinds('factory')]) expect(m.material).toBe(TOWNS[buildingById(m.buildingId).townId].industry);
+  });
+
+  it('miners dig, factories take on makers and drivers, and the stores sell their own line\'s goods', () => {
+    const hired = events.filter((e) => e.type === 'job' && e.change === 'hired');
+    const at = (kind: string) => hired.filter((e) => e.type === 'job' && world.markets[e.marketId]?.kind === kind);
+    expect(at('factory').length).toBeGreaterThan(0);
+    expect(at('mine').length).toBeGreaterThan(0);
+    const sales = events.filter((e) => e.type === 'luxury-sales');
+    expect(sales.length).toBeGreaterThan(0);
+    for (const sale of sales) {
+      if (sale.type !== 'luxury-sales') continue;
+      const line = world.markets[sale.marketId]?.material;
+      expect(sale.items).toHaveLength(sale.buyerIds.length);
+      if (line) for (const item of sale.items!) expect(GOODS[line]).toContain(item);
+    }
+    expect(checkWorld(world)).toEqual([]);
+  });
+});

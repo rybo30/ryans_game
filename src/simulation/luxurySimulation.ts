@@ -6,10 +6,10 @@
  * - A luxury store is a business like any other (a FoodMarketState of kind
  *   'luxury', in a storefront): one in every suburb and two in every city.
  *   Farm folk shop at the nearest.
- * - **It makes its own goods** for now: the owner and each worker craft
- *   `craftPerPerson` items a day in the back, up to `maxStock`. Its costs
- *   are its rent and wages. (Once mines and factories exist, stores will
- *   buy from them instead.)
+ * - **It sells one line** (gold, silver or gems: a jeweller, silversmith or
+ *   gem dealer), filling its shelves, up to `maxStock`, from its line's
+ *   factories (see industrySimulation.ts). Until 2026-12-02 stores made
+ *   their own goods in the back.
  * - **Prices** are `priceMultiple` times the town's usual food price,
  *   fixed for now.
  * - **Who buys:** anyone with savings (cash and bank) above
@@ -26,17 +26,14 @@
  *   another in an empty storefront there, and buyers split between them.
  */
 
-import type { FoodMarketState } from './foodMarketSimulation';
 import type { Traits } from './people';
 import type { TownType } from '../world/townTypes';
 
 export const LUXURY_RULES = {
   /** A luxury item costs this many times the town's usual food price. */
   priceMultiple: 10,
-  /** Items the owner and each worker make a day. */
-  craftPerPerson: 1,
   /** The most a store keeps on its shelves. */
-  maxStock: 10,
+  maxStock: 20,
   /** People spend only from savings above this. */
   comfortableSavings: 200,
   /** Of their savings above that, the share someone spends on luxuries a day: from this, for the least ambitious and bold... */
@@ -52,12 +49,6 @@ export const LUXURY_RULES = {
 /** What a luxury item costs in a town whose usual food price is this. */
 export function luxuryPrice(foodPrice: number): number {
   return foodPrice * LUXURY_RULES.priceMultiple;
-}
-
-/** A store's day at the workbench: the owner and each worker make their items, up to a full shelf. */
-export function craft(store: FoodMarketState): FoodMarketState {
-  const made = LUXURY_RULES.craftPerPerson * (1 + store.workers.length);
-  return { ...store, stock: Math.min(LUXURY_RULES.maxStock, store.stock + made) };
 }
 
 /** The share of their spare savings someone spends on luxuries a day, in percent: the more ambitious and bold, the more. */

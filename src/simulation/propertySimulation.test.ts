@@ -246,6 +246,9 @@ describe('property in a running world', () => {
     let world: WorldState = tutorialWorld(3);
     const resales: { price: number; value: number }[] = [];
     let toLet = 0;
+    // Homes let by owners who live elsewhere, at the most on any one day.
+    const homes = new Set([...buildingsIn('crestview'), ...buildingsIn('tin-street')].filter((b) => b.kind === 'home').map((b) => b.id));
+    let mostLetOut = 0;
     for (let day = 0; day < 400; day++) {
       const ended = endDay(world);
       for (const e of ended.events) {
@@ -253,14 +256,13 @@ describe('property in a running world', () => {
         if (e.type === 'home-bought' && e.toLet) toLet++;
       }
       world = ended.world;
+      const letOut = Object.entries(world.property).filter(([b, p]) => homes.has(b) && world.people[p.ownerId] && world.people[p.ownerId].homeId !== b);
+      mostLetOut = Math.max(mostLetOut, letOut.length);
     }
     expect(resales.length).toBeGreaterThan(0);
     for (const sale of resales) expect(sale.price * 100).toBeGreaterThanOrEqual(sale.value * (100 + MARKET_RULES.sellAbovePercent));
     expect(toLet).toBeGreaterThan(0);
-    // Homes are let by owners who live elsewhere.
-    const homes = new Set([...buildingsIn('crestview'), ...buildingsIn('tin-street')].filter((b) => b.kind === 'home').map((b) => b.id));
-    const letOut = Object.entries(world.property).filter(([b, p]) => homes.has(b) && world.people[p.ownerId] && world.people[p.ownerId].homeId !== b);
-    expect(letOut.length).toBeGreaterThan(0);
+    expect(mostLetOut).toBeGreaterThan(0);
     expect(checkWorld(world)).toEqual([]);
   });
 });

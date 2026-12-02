@@ -47,10 +47,16 @@ export interface WorldSnapshot {
   repossessed: number;
   /** Buildings sold by one person to another since the last snapshot. */
   resales: number;
-  /** Luxury stores, their craftsmen, and the fine things sold since the last snapshot. */
+  /** Luxury stores, their shop assistants, and the fine things sold since the last snapshot. */
   luxuryStores: number;
   craftsmen: number;
   luxurySold: number;
+  /** Mines and factories open, their miners and makers, and everyone driving their trucks. */
+  mines: number;
+  factories: number;
+  miners: number;
+  makers: number;
+  industryDrivers: number;
   /** Homes owned by someone who doesn't live there (let out), and the most homes any one person owns. */
   homesLet: number;
   biggestLandlord: number;
@@ -128,6 +134,13 @@ export function snapshot(world: WorldState): WorldSnapshot {
     luxuryStores: Object.values(world.markets).filter((m) => m.kind === 'luxury').length,
     craftsmen: Object.values(world.markets).filter((m) => m.kind === 'luxury').reduce((sum, m) => sum + m.workers.length, 0),
     luxurySold: 0,
+    mines: Object.values(world.markets).filter((m) => m.kind === 'mine').length,
+    factories: Object.values(world.markets).filter((m) => m.kind === 'factory').length,
+    miners: Object.values(world.markets).filter((m) => m.kind === 'mine').reduce((sum, m) => sum + m.workers.filter((w) => w.duty !== 'driver').length, 0),
+    makers: Object.values(world.markets).filter((m) => m.kind === 'factory').reduce((sum, m) => sum + m.workers.filter((w) => w.duty !== 'driver').length, 0),
+    industryDrivers: Object.values(world.markets)
+      .filter((m) => m.kind === 'mine' || m.kind === 'factory')
+      .reduce((sum, m) => sum + m.workers.filter((w) => w.duty === 'driver').length, 0),
     ...(() => {
       const homesOf = new Map<string, number>();
       let homesLet = 0;

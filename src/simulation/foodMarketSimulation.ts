@@ -1,4 +1,5 @@
 import { pickWeighted } from './random';
+import type { Material } from '../world/industry';
 import type { Worker } from './workSimulation';
 
 /**
@@ -64,10 +65,11 @@ export const FOOD_MARKET_RULES = {
  * distributorSimulation.ts), or a city depot taking in the trucks and
  * supplying the shops nearby (see depotSimulation.ts), a bank, keeping the
  * town's savings and lending them out (see bankSimulation.ts), or a luxury
- * store, making and selling fine things to those with money to spare (see
- * luxurySimulation.ts).
+ * store, selling fine things to those with money to spare (see
+ * luxurySimulation.ts), a mine, digging a material, or a factory, making it
+ * into fine goods for the luxury stores (see industrySimulation.ts).
  */
-export type BusinessKind = 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury';
+export type BusinessKind = 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury' | 'mine' | 'factory';
 
 export interface FoodMarketState {
   id: string;
@@ -93,8 +95,12 @@ export interface FoodMarketState {
   workers: Worker[];
   /** The business's profit on each of the last few days, oldest first (see WORK_RULES). */
   profitHistory: number[];
-  /** Townsfolk who came in to buy yesterday, as a guide to how many will come today. */
+  /** Townsfolk who came in to buy yesterday, as a guide to how many will come today. (A factory: the pieces it made today.) */
   regulars: number;
+  /** The line a mine digs, a factory works, or a luxury store sells (only those). */
+  material?: Material;
+  /** The material a factory holds, waiting to be made into goods (only a factory). */
+  materials?: number;
 }
 
 export function createFoodMarket(id: string, ownerId: string, basePrice: number, buildingId: string, kind: BusinessKind = 'shop'): FoodMarketState {

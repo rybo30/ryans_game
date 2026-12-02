@@ -550,7 +550,12 @@ describe('the politician', () => {
 
       expect(after.markets['marta-shop'].ownerId).toBe('councillor-voss');
       expect(before.people.marta).toMatchObject({ homeless: false, role: 'shop-owner' });
-      expect(after.people.marta).toMatchObject({ homeless: true, role: 'unemployed' });
+      expect(after.people.marta.homeless).toBe(true);
+      // (Out of work, unless someone, or the council, took her on that same day.)
+      const takenOn = days[saleDay].events.some(
+        (e) => (e.type === 'job' && e.change === 'hired' && e.workerId === 'marta') || (e.type === 'council-job' && e.change === 'hired' && e.ownerId === 'marta'),
+      );
+      expect(after.people.marta.role).toBe(takenOn ? 'worker' : 'unemployed');
       // Voss's dealings that day: the purchase, his living costs, and settling up with the shops
       // he already owned (Marta's shop's takings that day were still hers).
       const fromHisShops = days[saleDay].events

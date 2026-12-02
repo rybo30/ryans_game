@@ -76,7 +76,17 @@ export function checkWorld(world: WorldState): string[] {
     else if (m.kind === 'distributor' && buildingById(m.buildingId).kind !== 'warehouse') problem(`${id} is a distributor in a building that isn't a warehouse`);
     else if (m.kind === 'depot' && buildingById(m.buildingId).kind !== 'depot') problem(`${id} is a depot in a building that isn't a depot`);
     else if ((m.kind === 'bank' || m.kind === 'luxury') && buildingById(m.buildingId).kind !== 'storefront') problem(`${id} is a ${m.kind} business in a building that isn't a storefront`);
-    if (!['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury'].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
+    else if ((m.kind === 'mine' || m.kind === 'factory') && buildingById(m.buildingId).kind !== m.kind) problem(`${id} is a ${m.kind} in a building that isn't one`);
+    if (!['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory'].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
+    // Lines: every mine, factory and luxury store has one; a mine's or factory's is its town's.
+    const lined = m.kind === 'mine' || m.kind === 'factory' || m.kind === 'luxury';
+    if (lined && !m.material) problem(`${id} is a ${m.kind} with no line`);
+    if (!lined && m.material !== undefined) problem(`${id} is a ${m.kind} with a line, "${m.material}"`);
+    if ((m.kind === 'mine' || m.kind === 'factory') && isBuilding(m.buildingId) && m.material !== TOWNS[buildingById(m.buildingId).townId]?.industry) {
+      problem(`${id} works ${m.material}, but its town's industry is ${TOWNS[buildingById(m.buildingId).townId]?.industry ?? 'none'}`);
+    }
+    if (m.kind === 'factory' && (!Number.isInteger(m.materials) || (m.materials ?? -1) < 0)) problem(`${id} holds ${m.materials} material`);
+    if (m.kind !== 'factory' && m.materials !== undefined) problem(`${id} is a ${m.kind} holding material`);
     if (m.kind === 'bank' && !world.banks[id]) problem(`${id} is a bank with no vault`);
     if (storefronts.has(m.buildingId)) problem(`${id} and ${storefronts.get(m.buildingId)} share a building`);
     storefronts.set(m.buildingId, id);

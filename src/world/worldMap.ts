@@ -99,6 +99,13 @@ export function farmlandIn(townId: string): number {
   return FARMLAND_IN_TOWN.get(townId) ?? 0;
 }
 
+const QUARRY_IN_TOWN = new Map(Object.values(TOWNS).map((t) => [t.id, t.rows.join('').split('q').length - 1]));
+
+/** How many tiles of quarry a town has (a mining town's, worked by its mines). */
+export function quarryIn(townId: string): number {
+  return QUARRY_IN_TOWN.get(townId) ?? 0;
+}
+
 
 
 /**
