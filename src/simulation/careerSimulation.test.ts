@@ -141,7 +141,7 @@ describe('careers across whole worlds', () => {
       for (const formed of events.filter((e): e is GangFormedEvent => e.type === 'gang-formed')) {
         expect(formed.memberIds.length).toBeGreaterThanOrEqual(CAREER_RULES.foundersNeeded);
         const before = states[formed.day - 1];
-        const towns = new Set(formed.memberIds.map((id) => before.people[id].homeId?.split('/')[0] ?? 'nowhere'));
+        const towns = new Set(formed.memberIds.map((id) => before.people[id].townId));
         expect(towns.size).toBe(1);
       }
     }

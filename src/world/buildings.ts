@@ -6,16 +6,17 @@
  *   s  storefront door (a business that can trade)
  *   h  home door (where people live)
  *   b  barn door (a farm, which works the town's fields)
+ *   w  warehouse door (a distributor, which moves food from farms to shops)
  *
  * Doors look and walk like path. Keeping buildings in the map text means a
  * town is edited in one place: draw the walls, put a door letter in them,
  * and the game works out the rest.
  */
 
-export type BuildingKind = 'home' | 'storefront' | 'farm';
+export type BuildingKind = 'home' | 'storefront' | 'farm' | 'warehouse';
 
 /** Map letters for doors, and the kind of building each one marks. */
-export const DOOR_CHARS: Readonly<Record<string, BuildingKind>> = { s: 'storefront', h: 'home', b: 'farm' };
+export const DOOR_CHARS: Readonly<Record<string, BuildingKind>> = { s: 'storefront', h: 'home', b: 'farm', w: 'warehouse' };
 
 export interface Building {
   /** Stable while the door stays put, e.g. "building-26-8". */

@@ -28,6 +28,7 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['people', (s) => s.people, 0],
     ['workers', (s) => s.workers, 0],
     ['farm hands', (s) => s.farmHands, 0],
+    ['drivers', (s) => s.drivers, 0],
     ['jobless', (s) => s.unemployed, 0],
     ['in gangs', (s) => s.gangMembers, 0],
     ['homeless', (s) => s.homeless, 1],

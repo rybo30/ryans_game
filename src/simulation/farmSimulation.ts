@@ -9,14 +9,16 @@
  * grow (up to what the store holds). It sells to the shops of its county,
  * at the price they would pay a supplier: the shops' restocking money goes
  * to the farms, and on to the farm hands and owners, instead of out of the
- * world. Only food the county's farms can't supply comes from outside.
+ * world. A shop buys from the farms of its own town directly, and from the
+ * rest of the county through the warehouses (see distributorSimulation.ts).
  *
  * A farm is a FoodMarketState of kind 'farm', so hiring, firing, wages,
  * gangs, buyouts and closing work as they do for shops.
  */
 
-import { buildingById, buildingsIn, countyOf, farmlandIn } from '../world/worldMap';
-import { createFoodMarket, supplierCost, type FoodMarketState } from './foodMarketSimulation';
+import { buildingById, buildingsIn, farmlandIn } from '../world/worldMap';
+import { isWarehouseId } from './distributorSimulation';
+import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 
 export const FARM_RULES = {
   /** One person can work this many tiles of farmland. */
@@ -36,9 +38,9 @@ export function isFarmId(marketId: string): boolean {
   return /-farm-\d+$/.test(marketId);
 }
 
-/** "farm" or "shop", for news about a business. */
-export function businessWord(marketId: string): 'farm' | 'shop' {
-  return isFarmId(marketId) ? 'farm' : 'shop';
+/** "farm", "warehouse" or "shop", for news about a business. */
+export function businessWord(marketId: string): 'farm' | 'warehouse' | 'shop' {
+  return isFarmId(marketId) ? 'farm' : isWarehouseId(marketId) ? 'warehouse' : 'shop';
 }
 
 /** The farmland a farm works: an equal share of its town's. */
@@ -102,40 +104,4 @@ export function harvest(farm: FoodMarketState): FoodMarketState {
 /** A new farm, with an empty store. */
 export function createFarm(id: string, ownerId: string, basePrice: number, buildingId: string): FoodMarketState {
   return { ...createFoodMarket(id, ownerId, basePrice, buildingId, 'farm'), stock: 0 };
-}
-
-/**
- * A shop buys `units` of food for its shelves from the farms of its county
- * that have food in store (its own town's first, then the fullest), at the price it would pay a
- * supplier. Returns the farms after the sale, what each was paid (in whole
- * coins, adding up exactly to what that much food costs), and how much
- * food the farms couldn't supply.
- */
-export function buyFromFarms(
-  shop: FoodMarketState,
-  units: number,
-  farms: Readonly<Record<string, FoodMarketState>>,
-): { farms: Record<string, FoodMarketState>; paid: Record<string, number>; short: number } {
-  const town = buildingById(shop.buildingId).townId;
-  const county = countyOf(town);
-  const local = (f: FoodMarketState) => (buildingById(f.buildingId).townId === town ? 0 : 1);
-  const sellers = Object.values(farms)
-    .filter((f) => f.stock > 0 && !f.wrecked && countyOf(buildingById(f.buildingId).townId) === county)
-    .sort((a, b) => local(a) - local(b) || b.stock - a.stock || a.id.localeCompare(b.id));
-  const price = supplierCost(shop);
-  const after = { ...farms };
-  const paid: Record<string, number> = {};
-  let bought = 0;
-  let paidSoFar = 0;
-  for (const farm of sellers) {
-    if (bought >= units) break;
-    const take = Math.min(farm.stock, units - bought);
-    bought += take;
-    // Pay as the running total comes to, so the farms' shares add up to the whole.
-    const owed = Math.ceil(bought * price) - paidSoFar;
-    paidSoFar += owed;
-    paid[farm.id] = owed;
-    after[farm.id] = { ...farm, stock: farm.stock - take };
-  }
-  return { farms: after, paid, short: units - bought };
 }

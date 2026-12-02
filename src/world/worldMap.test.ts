@@ -63,9 +63,10 @@ describe('every town', () => {
     expect(marta.home.y - door.y).toBeLessThanOrEqual(2);
   });
 
-  it('Crestview has 3 streets of 6 buildings, with a High Street of shops, and a homestead', () => {
+  it('Crestview has 3 streets of 6 buildings, with a High Street of shops, a homestead and a warehouse', () => {
     const buildings = findBuildings(TOWNS.crestview.rows);
-    expect(buildings).toHaveLength(19);
+    expect(buildings).toHaveLength(20);
+    expect(buildings.filter((b) => b.kind === 'warehouse')).toHaveLength(1);
     expect(buildings.filter((b) => b.kind === 'storefront')).toHaveLength(6);
     expect(buildings.filter((b) => b.kind === 'farm')).toHaveLength(1);
   });

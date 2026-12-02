@@ -8,9 +8,16 @@ const HOME = ['###', '#h#'];
 /** A small farm: the same shape as a home, with a barn door. */
 const FARM = ['###', '#b#'];
 
-/** A map of `count` small buildings in a row (the last `farms` of them farms), on `ground`, with a ring of fields or of `ground` around them. */
-function village(count: number, ground: string, fieldsAround: boolean, farms = 1): string[] {
-  const inner = Array.from({ length: count }, (_, i) => (i >= count - farms ? FARM : HOME));
+/** A small warehouse: the same shape again, with a warehouse door. */
+const WAREHOUSE = ['###', '#w#'];
+
+/**
+ * A map of `count` small buildings in a row (the last `farms` of them farms,
+ * the first `warehouses` warehouses), on `ground`, with a ring of fields or
+ * of `ground` around them.
+ */
+function village(count: number, ground: string, fieldsAround: boolean, farms = 1, warehouses = 0): string[] {
+  const inner = Array.from({ length: count }, (_, i) => (i >= count - farms ? FARM : i < warehouses ? WAREHOUSE : HOME));
   const width = count * 4 + 1;
   const edge = fieldsAround ? 'f' : ground;
   const line = (cells: string) => edge + cells.padEnd(width - 2, ground) + edge;
@@ -75,12 +82,24 @@ describe('town types', () => {
   });
 
   it('a suburb needs some farmland, but less than a farm town', () => {
-    const none = village(10, '.', false);
+    const none = village(10, '.', false, 1, 1);
     expect(townTypeProblems('Lawnton', 'suburban', none)).toEqual(["Lawnton is suburban, so it needs some farmland ('f'), but has none."]);
     const some = none.map((row, y) => (y === 0 ? 'ff' + row.slice(2) : row));
     expect(townTypeProblems('Lawnton', 'suburban', some)).toEqual([]);
-    const lots = village(10, 'f', true);
+    const lots = village(10, 'f', true, 1, 1);
     expect(townTypeProblems('Fieldton', 'suburban', lots)[0]).toMatch(/^Fieldton is suburban, so its farmland must be under 25% of the town, but it's \d+%\.$/);
+  });
+
+  it('every suburb has a warehouse, and farm towns and cities none (yet)', () => {
+    const suburb = (warehouses: number) => village(10, '.', false, 1, warehouses).map((row, y) => (y === 0 ? 'ff' + row.slice(2) : row));
+    expect(townTypeProblems('Lawnton', 'suburban', suburb(0))).toEqual([
+      "Lawnton is suburban, so it needs 1 to 2 warehouses (buildings with a warehouse door, 'w'), but has 0.",
+    ]);
+    expect(townTypeProblems('Lawnton', 'suburban', suburb(2))).toEqual([]);
+    expect(townTypeProblems('Lawnton', 'suburban', suburb(3))[0]).toMatch(/needs 1 to 2 warehouses/);
+    expect(townTypeProblems('Farmton', 'rural', village(3, 'f', true, 1, 1))).toEqual([
+      "Farmton is rural, so it needs 0 warehouses (buildings with a warehouse door, 'w'), but has 1.",
+    ]);
   });
 
   it('a city has no farmland', () => {

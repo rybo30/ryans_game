@@ -42,16 +42,20 @@ export const FOOD_MARKET_RULES = {
 } as const;
 
 /** One food market's business state. The owner's personal money is kept separately, in their bank account. */
-/** What a business is: a shop selling food to the town, or a farm growing it (see farmSimulation.ts). */
-export type BusinessKind = 'shop' | 'farm';
+/**
+ * What a business is: a shop selling food to the town, a farm growing it
+ * (see farmSimulation.ts), or a distributor trucking it from the farms to
+ * the shops (see distributorSimulation.ts).
+ */
+export type BusinessKind = 'shop' | 'farm' | 'distributor';
 
 export interface FoodMarketState {
   id: string;
-  /** A shop sells to the town; a farm grows food and sells it to the county's shops. */
+  /** A shop sells to the town; a farm grows food; a distributor buys it from the farms and trucks it to the shops. */
   kind: BusinessKind;
   /** The NPC who runs the market and makes its decisions. */
   ownerId: string;
-  /** The storefront it trades from, or the farm building (a world building id, see worldMap.ts). */
+  /** The storefront it trades from, the farm building, or the warehouse (a world building id, see worldMap.ts). */
   buildingId: string;
   /** The usual price of its average product. All of its costs come from this. */
   basePrice: number;
@@ -331,13 +335,16 @@ export function applyMarketAction(market: FoodMarketState, action: MarketAction)
  * the day. Cash above the working reserve is banked as the owner's profit;
  * if the till is in debt, the owner covers it from savings as far as they
  * can. `transfer` is how much moved into the bank (negative: taken out).
+ * `reserve` is what the owner leaves in the till (a shop's working reserve
+ * unless given).
  */
 export function settleWithOwner(
   market: FoodMarketState,
   ownerBank: number,
+  reserve = workingReserve(market),
 ): { market: FoodMarketState; ownerBank: number; transfer: number } {
   let transfer = 0;
-  const spare = market.cash - workingReserve(market);
+  const spare = market.cash - reserve;
   if (spare > 0) transfer = spare;
   else if (market.cash < 0) transfer = -Math.min(-market.cash, Math.max(0, ownerBank));
   return { market: { ...market, cash: market.cash - transfer }, ownerBank: ownerBank + transfer, transfer };

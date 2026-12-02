@@ -12,6 +12,7 @@
 
 import { buildingById, buildingsIn, TOWNS, gateOf, type WorldBuilding } from '../world/worldMap';
 import { newGangName } from './careerSimulation';
+import { createDistributor, DISTRIBUTOR_RULES } from './distributorSimulation';
 import { createFarm, harvest } from './farmSimulation';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import { newRacket, type GangState } from './gangSimulation';
@@ -242,6 +243,16 @@ function generateTown(
       const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
       const farm = createFarm(`${townId}-farm-${i + 1}`, ownerId, between(profile.basePrice), building.id);
       world.markets[farm.id] = harvest(farm);
+    });
+
+  // Warehouses: each run by someone who lives there, with a truckload already in store.
+  buildings
+    .filter((b) => b.kind === 'warehouse')
+    .sort(byDoor)
+    .forEach((building, i) => {
+      const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
+      const warehouse = createDistributor(`${townId}-warehouse-${i + 1}`, ownerId, between(profile.basePrice), building.id);
+      world.markets[warehouse.id] = { ...warehouse, stock: DISTRIBUTOR_RULES.truckLoad };
     });
 }
 

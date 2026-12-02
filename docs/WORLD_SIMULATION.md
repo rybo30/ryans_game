@@ -202,4 +202,18 @@ The start of the supply chain the user designed: farms, then regional distributo
 - **Farm jobs follow the demand for food.** A farm takes on a hand when its store ran low (less than a day's harvest left after the shops bought) and it's making enough, and lets one go when food piles up (more than 2 days' harvest unsold). Either way, at most one change a week.
 - **Farms are like shops in every other way:** they pay rent, pay wages, settle up with their owner, can be squeezed by gangs, bought by councillors, close when broke, and be taken on again by someone with savings.
 - **Result** (one county, 3 worlds, years 1 to 3): about 100 farm hands; 393 workers and 61 in gangs by year 2, against 285 and 95 before farms; about 650 people stay, against 580.
+- Since warehouses (below), a shop buys straight from the farms of **its own town** only; the rest of the county's food reaches it by truck. A wrecked farm (or warehouse) is repaired as soon as the till and the owner's savings together can pay (before, only the till counted, so a wrecked farm whose owner banked its profits stayed wrecked for good).
+
+## Warehouses and truck drivers (Phase B, step 1, part 2, 2026-12-01)
+
+The middle of the supply chain. The user's decisions (2026-12-01): trucks are simulated, not drawn yet; warehouses are a new kind of building; farms sell cheaper so shops keep paying what they always did; a shop buys from its own town's farm first.
+
+- **Warehouses are businesses in warehouse buildings** (door `w` on the map). Every suburb has one or two (the town builder puts one just past the storefronts, near the road in; Crestview's is where its eastern pond was). Farm towns and cities have none.
+- **The owner drives, and hires truck drivers.** Each driver, the owner included, covers 800 tiles of road a day. Every run is a round trip along the roads, gate to gate (20 tiles inside the warehouse's own town), and a truck carries 100 items. Orders from several shops in one town ride on the same truck. Far-off farms and shops use up more of a driver's day than near ones.
+- **Prices:** a warehouse pays farms the farm-gate price, 15% of its usual price per item, and sells to shops at the price they have always paid a supplier (25% of theirs). The difference pays its rent, its drivers and its owner. A farm selling to a shop in its own town still gets the full 25%.
+- **Shops buy** from their own town's farms first (fullest first), then from the county's warehouses that have food in store and road left to deliver it (nearest first). Only what neither can supply comes from outside the world.
+- **Warehouses buy** at the end of the day, after the shops: they fill their store (4 truckloads) from the county's farms, nearest first, as far as their road and money go. The owner dips into savings to buy stock when the till is short.
+- **Drivers follow the hauling.** A warehouse takes on a driver (at most 6) when it had food or work it couldn't get to for want of drivers and it's making enough; it lets one go when two drivers' days of road went unused. At most one change a week.
+- **Like shops in every other way:** rent, wages, settling up, gangs, buyouts, closing, and being taken on again.
+- **Result** (one county, 3 worlds, 2 years): food from outside the world falls to almost nothing; about 9 truck drivers and 73 farm hands (against about 100 farm hands before, since farms now earn 15% instead of 25% on food going to other towns, and fewer clear the hiring line); the busiest warehouses make 400–600 coins a day. A day takes about 8 ms.
 

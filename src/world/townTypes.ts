@@ -21,11 +21,11 @@ export const FARMLAND_CHAR = 'f';
 
 /** What a town of each type must look like. */
 export const TOWN_TYPE_RULES: Readonly<
-  Record<TownType, { minBuildings: number; maxBuildings: number; farmland: 'all-around' | 'some' | 'none'; farms: readonly [number, number] }>
+  Record<TownType, { minBuildings: number; maxBuildings: number; farmland: 'all-around' | 'some' | 'none'; farms: readonly [number, number]; warehouses: readonly [number, number] }>
 > = {
-  rural: { minBuildings: 1, maxBuildings: 9, farmland: 'all-around', farms: [1, 3] },
-  suburban: { minBuildings: 10, maxBuildings: 99, farmland: 'some', farms: [1, 2] },
-  urban: { minBuildings: 100, maxBuildings: Infinity, farmland: 'none', farms: [0, 0] },
+  rural: { minBuildings: 1, maxBuildings: 9, farmland: 'all-around', farms: [1, 3], warehouses: [0, 0] },
+  suburban: { minBuildings: 10, maxBuildings: 99, farmland: 'some', farms: [1, 2], warehouses: [1, 2] },
+  urban: { minBuildings: 100, maxBuildings: Infinity, farmland: 'none', farms: [0, 0], warehouses: [0, 0] },
 };
 
 export const FARMLAND_RULES = {
@@ -121,6 +121,14 @@ export function townTypeProblems(name: string, type: TownType, rows: readonly st
   if (farms < fewestFarms || farms > mostFarms) {
     const range = fewestFarms === mostFarms ? `${fewestFarms}` : `${fewestFarms} to ${mostFarms}`;
     problems.push(`${name} is ${type}, so it needs ${range} farms (buildings with a barn door, 'b'), but has ${farms}.`);
+  }
+
+  // Warehouses (door 'w') move food from the farms to the shops: one or two in every suburb, none elsewhere (yet).
+  const warehouses = buildings.filter((b) => b.kind === 'warehouse').length;
+  const [fewestWarehouses, mostWarehouses] = rules.warehouses;
+  if (warehouses < fewestWarehouses || warehouses > mostWarehouses) {
+    const range = fewestWarehouses === mostWarehouses ? `${fewestWarehouses}` : `${fewestWarehouses} to ${mostWarehouses}`;
+    problems.push(`${name} is ${type}, so it needs ${range} warehouses (buildings with a warehouse door, 'w'), but has ${warehouses}.`);
   }
 
   const fields: { x: number; y: number }[] = [];

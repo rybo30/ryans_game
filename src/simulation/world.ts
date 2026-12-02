@@ -84,7 +84,19 @@ import {
   wantsToHire,
   WORK_RULES,
 } from './workSimulation';
-import { businessWord, buyFromFarms, createFarm, isFarmId, FARM_RULES, farmHandRoom, handTooMany, harvest, sellingOut } from './farmSimulation';
+import { businessWord, createFarm, FARM_RULES, farmHandRoom, handTooMany, harvest, sellingOut } from './farmSimulation';
+import {
+  buyStock,
+  collectFromFarms,
+  createDistributor,
+  driverTooMany,
+  farmGatePrice,
+  startTruckDay,
+  wantsDriver,
+  warehouseReserve,
+  type SupplyChain,
+  type TruckDay,
+} from './distributorSimulation';
 
 /** How long one world day lasts in real time while the game is open. */
 export const DAY_LENGTH_MS = 2 * 60 * 1000;
@@ -506,16 +518,26 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   /** Towns where a shop wanted to hire today and found nobody. */
   const townsNeedingWorkers = new Set<string>();
 
-  // The farms bring in the day's harvest, ready to sell to the county's shops.
-  let farms: Record<string, FoodMarketState> = {};
-  for (const id of Object.keys(world.markets).sort()) if (world.markets[id].kind === 'farm') farms[id] = harvest(world.markets[id]);
-  /** What each farm was paid by shops today. */
-  const farmSales: Record<string, number> = {};
+  // The farms bring in the day's harvest, and the warehouses' trucks are ready to go out.
+  let chain: SupplyChain = { farms: {}, warehouses: {}, trucks: {} };
+  for (const id of Object.keys(world.markets).sort()) {
+    const business = world.markets[id];
+    if (business.kind === 'farm') chain.farms[id] = harvest(business);
+    if (business.kind === 'distributor') {
+      chain.warehouses[id] = business;
+      chain.trucks[id] = startTruckDay(business);
+    }
+  }
+  /** What each farm and warehouse was paid for food today. */
+  const supplySales: Record<string, number> = {};
+  const addSales = (paid: Record<string, number>) => {
+    for (const [sellerId, coins] of Object.entries(paid)) supplySales[sellerId] = (supplySales[sellerId] ?? 0) + coins;
+  };
 
   // Everything is visited in sorted id order, so the order of random rolls
   // never depends on object key order.
   for (const id of Object.keys(world.markets).sort()) {
-    if (world.markets[id].kind === 'farm') continue;
+    if (world.markets[id].kind !== 'shop') continue;
     const traded = tradeOneDay(world.markets[id], roll, budgets[id] ?? 0);
     spending[townOfBuilding(world.markets[id].buildingId)] -= traded.sales.localSpending;
     addFlow(money.in, 'passing trade', traded.sales.takings - traded.sales.localSpending);
@@ -530,15 +552,12 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     const action = decideMarketAction(paidUp, traded.sales, roll, owner.bank);
     const acted = applyMarketAction(paidUp, action);
     if (action.kind === 'restock') {
-      // Stock comes from the county's farms, as far as they have it; the rest from outside.
-      const bought = buyFromFarms(paidUp, action.amount, farms);
-      farms = bought.farms;
-      let toFarms = 0;
-      for (const [farmId, coins] of Object.entries(bought.paid) as [string, number][]) {
-        farmSales[farmId] = (farmSales[farmId] ?? 0) + coins;
-        toFarms += coins;
-      }
-      addFlow(money.out, 'supplier', restockCost(paidUp, action.amount) - toFarms);
+      // Stock comes from the town's own farms, then the county's warehouses, as far as they have it; the rest from outside.
+      const bought = buyStock(paidUp, action.amount, chain);
+      chain = bought.chain;
+      addSales(bought.paid);
+      const inTheWorld = Object.values(bought.paid).reduce((sum, coins) => sum + coins, 0);
+      addFlow(money.out, 'supplier', restockCost(paidUp, action.amount) - inTheWorld);
     }
     if (action.kind === 'repair') addFlow(money.out, 'repairs', action.amount);
     const settled = settleWithOwner(acted, owner.bank);
@@ -569,11 +588,48 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     for (const gangId of Object.keys(gangs)) gangs[gangId] = watchMarket(gangs[gangId], id, dayIncome);
   }
 
-  // The farms settle up: what the shops paid comes in, rent and the hands'
-  // wages go out, the owner takes the profit or covers the loss, and they
-  // hire or let someone go. A wrecked farm is repaired once it can pay.
+  // The warehouses settle up: they fill their stores from the farms for
+  // tomorrow, what the shops paid comes in, rent and the drivers' wages go
+  // out, the owner takes the profit or covers the loss, and they take on or
+  // let go a driver. A wrecked warehouse is repaired once it can pay.
+  for (const id of Object.keys(chain.warehouses).sort()) {
+    const sold = world.markets[id].stock - chain.warehouses[id].stock;
+    const collected = collectFromFarms(id, chain, personOf(people, chain.warehouses[id].ownerId).bank);
+    chain = collected.chain;
+    addSales(collected.paid);
+    const sales = supplySales[id] ?? 0;
+    const wages = wageBill(chain.warehouses[id]);
+    let warehouse: FoodMarketState = { ...chain.warehouses[id], cash: chain.warehouses[id].cash + sales - chain.warehouses[id].rent - wages };
+    addFlow(money.out, 'rent', warehouse.rent);
+    for (const worker of warehouse.workers) {
+      const person = personOf(people, worker.personId);
+      people[worker.personId] = { ...person, bank: person.bank + worker.wage };
+    }
+    // Repairs come out of the till, and the owner's savings make up the rest (when settling up).
+    if (warehouse.wrecked && warehouse.cash + Math.max(0, personOf(people, warehouse.ownerId).bank) >= repairCost(warehouse)) {
+      addFlow(money.out, 'repairs', repairCost(warehouse));
+      warehouse = { ...warehouse, wrecked: false, cash: warehouse.cash - repairCost(warehouse) };
+    }
+    const owner = personOf(people, warehouse.ownerId);
+    const settled = settleWithOwner(warehouse, owner.bank, warehouseReserve(warehouse));
+    people[warehouse.ownerId] = { ...owner, bank: settled.ownerBank };
+    // The day's profit: what the shops paid, less what that food cost at the farm gate, less rent and wages.
+    const profit = sales - Math.ceil(sold * farmGatePrice(warehouse)) - warehouse.rent - wages;
+    const staffed = runStaffing(rememberProfit(settled.market, profit), people, world.day, roll, chain.trucks[id]);
+    markets[id] = staffed.market;
+    people = staffed.people;
+    if (staffed.unfilled) townsNeedingWorkers.add(townOfBuilding(staffed.market.buildingId));
+    events.push(...staffed.events);
+    for (const gangId of Object.keys(gangs)) gangs[gangId] = watchMarket(gangs[gangId], id, profit);
+  }
+
+  // The farms settle up: what the shops and warehouses paid comes in, rent
+  // and the hands' wages go out, the owner takes the profit or covers the
+  // loss, and they hire or let someone go. A wrecked farm is repaired once
+  // it can pay.
+  const farms = chain.farms;
   for (const id of Object.keys(farms).sort()) {
-    const sales = farmSales[id] ?? 0;
+    const sales = supplySales[id] ?? 0;
     const wages = wageBill(farms[id]);
     let farm: FoodMarketState = { ...farms[id], cash: farms[id].cash + sales - farms[id].rent - wages };
     addFlow(money.out, 'rent', farm.rent);
@@ -581,7 +637,8 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       const person = personOf(people, worker.personId);
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
-    if (farm.wrecked && farm.cash >= repairCost(farm)) {
+    // Repairs come out of the till, and the owner's savings make up the rest (when settling up).
+    if (farm.wrecked && farm.cash + Math.max(0, personOf(people, farm.ownerId).bank) >= repairCost(farm)) {
       addFlow(money.out, 'repairs', repairCost(farm));
       farm = { ...farm, wrecked: false, cash: farm.cash - repairCost(farm) };
     }
@@ -828,9 +885,10 @@ function runBusinesses(
     addFlow(money.in, 'debts written off', -market.cash);
   }
 
-  const used = new Set(Object.values(markets).map((m) => m.buildingId));
-  // Empty storefronts and farms, waiting for someone to take them on.
-  const emptyStorefronts = towns.flatMap((t) => buildingsIn(t)).filter((b) => (b.kind === 'storefront' || b.kind === 'farm') && !used.has(b.id));
+  // A building that emptied today stands empty until tomorrow at least.
+  const used = new Set([...Object.values(markets), ...Object.values(start.markets)].map((m) => m.buildingId));
+  // Empty storefronts, farms and warehouses, waiting for someone to take them on.
+  const emptyStorefronts = towns.flatMap((t) => buildingsIn(t)).filter((b) => b.kind !== 'home' && !used.has(b.id));
   for (const storefront of emptyStorefronts) {
     if (roll() * 100 >= BUSINESS_RULES.openChancePercent) continue;
     const [low, high] = newShopPrices(storefront.townId);
@@ -844,11 +902,16 @@ function runBusinesses(
     if (!ownerId) continue;
 
     const before = people[ownerId];
-    const kind = storefront.kind === 'farm' ? 'farm' : 'shop';
-    let marketId = `${storefront.townId}-${kind}-1`;
-    for (let n = 2; markets[marketId]; n++) marketId = `${storefront.townId}-${kind}-${n}`;
-    // A new farm starts with its opening money in the till and an empty store; a shop spends some on its first stock.
-    markets[marketId] = kind === 'farm' ? { ...createFarm(marketId, ownerId, basePrice, storefront.id), cash: cost } : openShop(marketId, ownerId, basePrice, storefront.id);
+    const word = storefront.kind === 'storefront' ? 'shop' : storefront.kind;
+    let marketId = `${storefront.townId}-${word}-1`;
+    for (let n = 2; markets[marketId]; n++) marketId = `${storefront.townId}-${word}-${n}`;
+    // A new farm or warehouse starts with its opening money in the till and an empty store; a shop spends some on its first stock.
+    markets[marketId] =
+      storefront.kind === 'farm'
+        ? { ...createFarm(marketId, ownerId, basePrice, storefront.id), cash: cost }
+        : storefront.kind === 'warehouse'
+          ? { ...createDistributor(marketId, ownerId, basePrice, storefront.id), cash: cost }
+          : openShop(marketId, ownerId, basePrice, storefront.id);
     addFlow(money.out, 'supplier', cost - markets[marketId].cash);
     for (const other of Object.keys(markets)) {
       const workers = markets[other].workers.filter((w) => w.personId !== ownerId);
@@ -1267,6 +1330,8 @@ function runStaffing(
   people: Record<string, PersonState>,
   day: number,
   roll: () => number,
+  /** A warehouse's trucks today, which tell it whether it needs another driver or has one too many. */
+  trucks?: TruckDay,
 ): { market: FoodMarketState; people: Record<string, PersonState>; events: JobEvent[]; unfilled?: boolean } {
   const job = (workerId: string, change: JobChange, wage: number): JobEvent => ({
     type: 'job',
@@ -1279,7 +1344,10 @@ function runStaffing(
   });
 
   // A farm with more in store than it sells grows too much: it lets a hand go.
-  if (mustLetSomeoneGo(market, personOf(people, market.ownerId).bank) || (market.kind === 'farm' && handTooMany(market, day))) {
+  // A warehouse whose trucks stood idle has a driver too many.
+  const tooMany =
+    (market.kind === 'farm' && handTooMany(market, day)) || (market.kind === 'distributor' && trucks !== undefined && driverTooMany(market, trucks, day));
+  if (mustLetSomeoneGo(market, personOf(people, market.ownerId).bank) || tooMany) {
     const { market: smaller, worker } = letGo(market);
     const person = personOf(people, worker.personId);
     return {
@@ -1290,10 +1358,15 @@ function runStaffing(
   }
 
   // A farm only takes on hands when it's selling what it grows: its store ran low today.
+  // A warehouse only takes on drivers when it couldn't get to everything today.
   if (market.kind === 'farm' && !sellingOut(market)) return { market, people, events: [] };
-  const room = market.kind === 'farm' ? farmHandRoom(market) : staffRoom(buildingById(market.buildingId));
-  const hireEvery = market.kind === 'farm' ? FARM_RULES.daysBetweenChanges : WORK_RULES.daysBetweenHires;
-  if (!wantsToHire(market, day, room, hireEvery)) return { market, people, events: [] };
+  const wants =
+    market.kind === 'distributor'
+      ? trucks !== undefined && wantsDriver(market, trucks, day)
+      : market.kind === 'farm'
+        ? wantsToHire(market, day, farmHandRoom(market), FARM_RULES.daysBetweenChanges)
+        : wantsToHire(market, day, staffRoom(buildingById(market.buildingId)), WORK_RULES.daysBetweenHires);
+  if (!wants) return { market, people, events: [] };
   // Nobody hires someone in the cells, or with a name for crime.
   const seekers = Object.keys(people)
     .sort()
@@ -1608,7 +1681,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         worker: `${who} gave up a job on the till and put`,
         unemployed: `${who} put`,
       };
-      const what = isFarmId(event.marketId) ? 'taking on an empty farm' : 'opening a shop';
+      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', shop: 'opening a shop' }[businessWord(event.marketId)];
       return `${before[event.formerRole] ?? `${who} put`} ${coins(event.cost)} of savings into ${what}.`;
     }
     case 'released':
@@ -1640,13 +1713,17 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
   const place = businessWord(event.marketId);
   switch (event.change) {
     case 'hired':
-      return place === 'farm'
-        ? `${boss} took on ${worker} as a farm hand for ${coins(event.wage)} a day.`
-        : `${boss} took on ${worker} at the shop for ${coins(event.wage)} a day.`;
+      return {
+        farm: `${boss} took on ${worker} as a farm hand for ${coins(event.wage)} a day.`,
+        warehouse: `${boss} took on ${worker} as a truck driver for ${coins(event.wage)} a day.`,
+        shop: `${boss} took on ${worker} at the shop for ${coins(event.wage)} a day.`,
+      }[place];
     case 'fired':
-      return place === 'farm'
-        ? `With more food than the shops would buy, or money running short, ${boss} let ${worker} go from the farm.`
-        : `The shop kept losing money, and ${boss} had to let ${worker} go.`;
+      return {
+        farm: `With more food than the shops would buy, or money running short, ${boss} let ${worker} go from the farm.`,
+        warehouse: `With too little to haul, or money running short, ${boss} let ${worker} go from the warehouse.`,
+        shop: `The shop kept losing money, and ${boss} had to let ${worker} go.`,
+      }[place];
     case 'fired-by-new-owner':
       return `${boss} took over the ${place} and let ${worker} go.`;
     case 'pay-cut':

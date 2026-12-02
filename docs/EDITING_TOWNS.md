@@ -28,11 +28,12 @@ Open a town file, change some characters and save. If `npm run dev` is running, 
 | `s` | **storefront door**: looks like path | yes |
 | `h` | **home door**: looks like path | yes |
 | `b` | **barn door** (a farm): looks like path | yes |
+| `w` | **warehouse door** (a distributor): looks like path | yes |
 | `f` | farmland (fields of crops) | yes |
 
 ## Buildings
 
-A building is a block of `#` with **exactly one door** in its wall. The door's letter says what kind of building it is: `s` for a storefront (a business), `h` for a home, `b` for a farm (its barn; a farm works the fields of its town). For example, a small home with its door at the bottom:
+A building is a block of `#` with **exactly one door** in its wall. The door's letter says what kind of building it is: `s` for a storefront (a business), `h` for a home, `b` for a farm (its barn; a farm works the fields of its town), `w` for a warehouse (a distributor, which trucks food from the farms to the shops; every suburb has one or two, other towns none). For example, a small home with its door at the bottom:
 
 ```
 .#####.
