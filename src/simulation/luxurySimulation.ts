@@ -13,10 +13,12 @@
  * - **Prices** are `priceMultiple` times the town's usual food price,
  *   fixed for now.
  * - **Who buys:** anyone with savings (cash and bank) above
- *   `comfortableSavings` spends about `spendPercent` of what's above it
- *   each day: each day they buy an item with that chance (the share of the
- *   excess they'd spend, over the price). So it's mostly the rich, and the
- *   richer they are, the more often.
+ *   `comfortableSavings` spends some of what's above it each day: each day
+ *   they buy an item with the chance that spends that share. How big a
+ *   share depends on the person (the user, 2026-12-02): from
+ *   `minSpendPercent` for the timid and content to `maxSpendPercent` for
+ *   the ambitious and bold (the average of their ambition and nerve). So
+ *   it's mostly the rich, the richer the more often, and the showy most.
  * - Each item sold pays the council its sales tax, as a food shop's does.
  * - **Competition** (rather than higher wages, the user's rule for curbing
  *   wealth): while a town's luxury stores all do very well
@@ -25,6 +27,7 @@
  */
 
 import type { FoodMarketState } from './foodMarketSimulation';
+import type { Traits } from './people';
 import type { TownType } from '../world/townTypes';
 
 export const LUXURY_RULES = {
@@ -36,8 +39,10 @@ export const LUXURY_RULES = {
   maxStock: 10,
   /** People spend only from savings above this. */
   comfortableSavings: 200,
-  /** Of their savings above that, the share people spend on luxuries a day, on average. */
-  spendPercent: 1,
+  /** Of their savings above that, the share someone spends on luxuries a day: from this, for the least ambitious and bold... */
+  minSpendPercent: 1,
+  /** ...to this, for the most. */
+  maxSpendPercent: 25,
   /** A town's luxury stores all making this many times the hiring line a day on average draw a competitor into an empty storefront. */
   competitorAtProfitMultiple: 3,
   /** How many luxury stores each kind of town starts with (and keeps: an empty storefront opens as one while it has fewer). */
@@ -55,9 +60,15 @@ export function craft(store: FoodMarketState): FoodMarketState {
   return { ...store, stock: Math.min(LUXURY_RULES.maxStock, store.stock + made) };
 }
 
-/** The chance today that someone with these savings buys an item at this price: what they'd spend, over the price (at most certain). */
-export function buyLuxuryChance(savings: number, price: number): number {
+/** The share of their spare savings someone spends on luxuries a day, in percent: the more ambitious and bold, the more. */
+export function luxurySpendPercent(traits: Traits): number {
+  const showiness = (traits.ambition + traits.nerve) / 2;
+  return LUXURY_RULES.minSpendPercent + (LUXURY_RULES.maxSpendPercent - LUXURY_RULES.minSpendPercent) * showiness;
+}
+
+/** The chance today that someone with these savings and ways buys an item at this price: what they'd spend, over the price (at most certain). */
+export function buyLuxuryChance(savings: number, price: number, traits: Traits): number {
   const excess = savings - LUXURY_RULES.comfortableSavings;
   if (excess <= 0 || price <= 0) return 0;
-  return Math.min(1, (excess * LUXURY_RULES.spendPercent) / 100 / price);
+  return Math.min(1, (excess * luxurySpendPercent(traits)) / 100 / price);
 }

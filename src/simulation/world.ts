@@ -1023,7 +1023,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       if (open.length === 0) continue;
       const storeId = open[Math.min(open.length - 1, Math.floor(roll() * open.length))];
       const price = luxury[storeId].price;
-      if (roll() >= buyLuxuryChance(people[id].bank + inTheBank(id), price)) continue;
+      if (roll() >= buyLuxuryChance(people[id].bank + inTheBank(id), price, people[id].traits)) continue;
       if (people[id].bank < price) withdrawFor(id, price - people[id].bank);
       if (people[id].bank < price) continue;
       people[id] = { ...people[id], bank: people[id].bank - price };
@@ -1230,11 +1230,14 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   // the council), or a payment on a home of their own.
   for (const id of Object.keys(people).sort()) {
     if (!freeBeds.has(id) && !isJailed(people[id])) {
+      const housing = housingFor(id, people[id], property, people[id].homeId ? rents.get(townOfBuilding(people[id].homeId!)) : 100);
+      // Anyone short in hand (say, after a luxury) takes the rest from the bank.
+      const due = foodCost(people[id]) + (housing.kind === 'rent' ? housing.amount : 0);
+      if (people[id].bank < due) withdrawFor(id, due - Math.max(0, people[id].bank));
       const person = people[id];
       const food = Math.min(foodCost(person), Math.max(0, person.bank));
       let bank = person.bank - food;
       spending[person.townId] = (spending[person.townId] ?? 0) + food;
-      const housing = housingFor(id, person, property, person.homeId ? rents.get(townOfBuilding(person.homeId)) : 100);
       if (housing.kind === 'rent') {
         const paid = Math.min(housing.amount, Math.max(0, bank));
         bank -= paid;

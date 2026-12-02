@@ -122,28 +122,33 @@ describe('money and shops across whole worlds', () => {
 
   it('a shop that fails closes for good: its workers lose their jobs, and the gangs and police drop it', () => {
     // Shops rarely fail, so look through worlds until a few have.
-    const closed: { e: ShopClosedEvent; states: WorldState[]; boughtAHome: boolean }[] = [];
+    const closed: { e: ShopClosedEvent; states: WorldState[]; events: WorldEvent[]; boughtAHome: boolean }[] = [];
     for (let seed = 1; closed.length < 3 && seed <= 80; seed++) {
       const { states, events } = run(seed, 365);
       for (const e of events) {
         if (e.type !== 'shop-closed') continue;
-        // A new roof the same day: a home bought, or a bed in a gang's house.
+        // A new roof the same day: a home bought, a move to another town, or a bed in a gang's house.
         const boughtAHome = events.some(
           (b) =>
             b.day === e.day &&
             ((b.type === 'home-bought' && b.ownerId === e.ownerId) ||
+              (b.type === 'moved' && b.ownerId === e.ownerId) ||
               (b.type === 'joined-gang' && b.ownerId === e.ownerId) ||
               (b.type === 'gang-formed' && b.memberIds.includes(e.ownerId))),
         );
-        closed.push({ e, states, boughtAHome });
+        closed.push({ e, states, events, boughtAHome });
       }
     }
     expect(closed.length).toBeGreaterThan(0);
-    for (const { e, states, boughtAHome } of closed) {
+    for (const { e, states, events, boughtAHome } of closed) {
       const before = states[e.day - 1];
       const after = states[e.day];
       expect(after.markets[e.marketId]).toBeUndefined();
-      for (const worker of before.markets[e.marketId].workers) expect(after.people[worker.personId].role).not.toBe('worker');
+      // (Unless someone else took them on the same day.)
+      const hiredToday = new Set(events.filter((j) => j.type === 'job' && j.day === e.day && j.change === 'hired').map((j) => (j.type === 'job' ? j.workerId : '')));
+      for (const worker of before.markets[e.marketId].workers) {
+        if (!hiredToday.has(worker.personId)) expect(after.people[worker.personId].role).not.toBe('worker');
+      }
       for (const gang of Object.values(after.gangs)) expect(gang.rackets[e.marketId]).toBeUndefined();
       for (const officer of Object.values(after.officers)) expect(officer.beats[e.marketId]).toBeUndefined();
       // (Unless they left town, or found a new roof, the same day.)

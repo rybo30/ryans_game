@@ -395,7 +395,8 @@ describe('the gang, the officer and the owner', () => {
           shared += sharedToday;
         }
         // Bribes only move money from gangs to Pike, who also pays his living costs.
-        const pikeIncome = pikeBefore + paidToPike + allBribes;
+        // (Luxuries are bought before living costs are paid, which take only what's left.)
+        const pikeIncome = pikeBefore + paidToPike + allBribes - luxurySpentIn(ended.events, 'officer-pike');
         if (!pikeOwns) expect(savingsOf(world, 'officer-pike')).toBe(pikeIncome - Math.min(pikeCosts, pikeIncome) + allowanceIn(ended.events, 'officer-pike'));
       }
     }
@@ -560,7 +561,7 @@ describe('the politician', () => {
         .filter((e) => e.ownerId === 'councillor-voss')
         .reduce((sum, e) => sum + (e.type === 'protection' && e.paid ? e.demand : e.type === 'police-visit' ? e.fee : 0), 0);
       const livingCosts = foodCost(before.people['councillor-voss']) + housingToday(before, 'councillor-voss');
-      const expected = savingsOf(before, 'councillor-voss') + fromHisShops - sale.price - livingCosts;
+      const expected = savingsOf(before, 'councillor-voss') + fromHisShops - sale.price - livingCosts - luxurySpentIn(days[saleDay].events, 'councillor-voss');
       // (Only when all he owns is shops: a farm, warehouse or depot settles up with him without news of it.)
       if (!Object.values(before.markets).some((m) => m.ownerId === 'councillor-voss' && m.kind !== 'shop')) {
         expect(savingsOf(after, 'councillor-voss')).toBeLessThanOrEqual(expected);
