@@ -17,6 +17,7 @@
  */
 
 import { buildingById, buildingsIn, farmlandIn } from '../world/worldMap';
+import { isDepotId } from './depotSimulation';
 import { isWarehouseId } from './distributorSimulation';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 
@@ -38,9 +39,9 @@ export function isFarmId(marketId: string): boolean {
   return /-farm-\d+$/.test(marketId);
 }
 
-/** "farm", "warehouse" or "shop", for news about a business. */
-export function businessWord(marketId: string): 'farm' | 'warehouse' | 'shop' {
-  return isFarmId(marketId) ? 'farm' : isWarehouseId(marketId) ? 'warehouse' : 'shop';
+/** "farm", "warehouse", "depot" or "shop", for news about a business. */
+export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'shop' {
+  return isFarmId(marketId) ? 'farm' : isWarehouseId(marketId) ? 'warehouse' : isDepotId(marketId) ? 'depot' : 'shop';
 }
 
 /** The farmland a farm works: an equal share of its town's. */

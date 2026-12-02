@@ -102,10 +102,17 @@ describe('town types', () => {
     ]);
   });
 
+  it('a city has depots, and other towns none', () => {
+    const city = ['.'.repeat(401), '###.'.repeat(100) + '.', '#h#.'.repeat(100) + '.'];
+    expect(townTypeProblems('Bigcity', 'urban', city)).toEqual(["Bigcity is urban, so it needs at least 1 depots (buildings with a depot door, 'd'), but has 0."]);
+    const suburb = village(10, '.', false, 1, 1).map((row, y) => (y === 0 ? 'ff' + row.slice(2) : y === 2 ? row.replace('#h#', '#d#') : row));
+    expect(townTypeProblems('Lawnton', 'suburban', suburb)).toEqual(["Lawnton is suburban, so it needs 0 depots (buildings with a depot door, 'd'), but has 1."]);
+  });
+
   it('a city has no farmland', () => {
-    // 100 small homes side by side, with one field tile in the corner.
-    const city = ['f' + '.'.repeat(400), '###.'.repeat(100) + '.', '#h#.'.repeat(100) + '.'];
-    expect(townTypeProblems('Farmcity', 'urban', [city[0].replace('f', '.'), city[1], '#b#.' + city[2].slice(4)])).toEqual([
+    // 100 small buildings side by side (99 homes and a depot), with one field tile in the corner.
+    const city = ['f' + '.'.repeat(400), '###.'.repeat(100) + '.', '#d#.' + '#h#.'.repeat(99) + '.'];
+    expect(townTypeProblems('Farmcity', 'urban', [city[0].replace('f', '.'), city[1], '#d#.#b#.' + city[2].slice(8)])).toEqual([
       "Farmcity is urban, so it needs 0 farms (buildings with a barn door, 'b'), but has 1.",
     ]);
     expect(townTypeProblems('Bigcity', 'urban', city)).toEqual(["Bigcity is urban, so it can't have farmland, but has 1 tiles of it (first at (0, 0))."]);

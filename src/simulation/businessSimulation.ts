@@ -33,6 +33,16 @@ export function newShopPrices(townId: string): readonly [number, number] {
   return TOWNS[townId]?.profile.basePrice ?? [8, 8];
 }
 
+/**
+ * The base price of a warehouse or depot in a town with these shop prices:
+ * the cheapest. They don't sell to the public, so it only sets their rent
+ * and what they pay for food, which must be less than any shop they supply
+ * pays them.
+ */
+export function middlemanPrice(townPrices: readonly [number, number]): number {
+  return townPrices[0];
+}
+
 /** Whether a shop has failed for good: deep in debt, and an owner with nothing left to cover it. */
 export function hasFailed(market: FoodMarketState, ownerBank: number): boolean {
   return ownerBank <= 0 && market.cash < -dailyRent(market) * BUSINESS_RULES.closeAtDebtDaysOfRent;

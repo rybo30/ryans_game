@@ -192,3 +192,37 @@ export function reviewStaffForNewOwner(market: FoodMarketState): { market: FoodM
   });
   return { market: { ...market, workers: kept }, changes };
 }
+
+// --- businesses that move goods (warehouses, depots) ---
+
+/**
+ * How a business that moves goods got on today: whether it had more to
+ * move than its people could manage, and how many people's worth of work
+ * went unused.
+ */
+export interface Workload {
+  short: boolean;
+  idle: number;
+}
+
+/** How a business that moves goods staffs up and down. */
+export interface MovingStaff {
+  /** The most people it takes on, besides the owner. */
+  maxStaff: number;
+  /** Days to wait after taking someone on before taking on or letting go another. */
+  daysBetweenChanges: number;
+  /** It lets someone go when this many people's worth of work went unused. */
+  idleToLetGo: number;
+}
+
+/** Whether it takes someone on: it had more to move than it could, and it's doing well enough to pay them. */
+export function wantsHelp(market: FoodMarketState, load: Workload, day: number, staff: MovingStaff): boolean {
+  return load.short && wantsToHire(market, day, staff.maxStaff, staff.daysBetweenChanges);
+}
+
+/** Whether it has someone too many: plenty of work went unused, and its last hire has had time to settle in. */
+export function helpTooMany(market: FoodMarketState, load: Workload, day: number, staff: MovingStaff): boolean {
+  if (market.workers.length === 0 || load.short || load.idle < staff.idleToLetGo) return false;
+  const lastHire = Math.max(...market.workers.map((w) => w.hiredDay));
+  return day - lastHire >= staff.daysBetweenChanges;
+}

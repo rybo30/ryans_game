@@ -44,10 +44,11 @@ export const FOOD_MARKET_RULES = {
 /** One food market's business state. The owner's personal money is kept separately, in their bank account. */
 /**
  * What a business is: a shop selling food to the town, a farm growing it
- * (see farmSimulation.ts), or a distributor trucking it from the farms to
- * the shops (see distributorSimulation.ts).
+ * (see farmSimulation.ts), a distributor trucking it from the farms (see
+ * distributorSimulation.ts), or a city depot taking in the trucks and
+ * supplying the shops nearby (see depotSimulation.ts).
  */
-export type BusinessKind = 'shop' | 'farm' | 'distributor';
+export type BusinessKind = 'shop' | 'farm' | 'distributor' | 'depot';
 
 export interface FoodMarketState {
   id: string;

@@ -25,12 +25,13 @@
  */
 
 import { buildingById, countyOf, gateOf } from '../world/worldMap';
-import { createFoodMarket, dailyRent, supplierCost, type FoodMarketState } from './foodMarketSimulation';
-import { wantsToHire } from './workSimulation';
+import { createFoodMarket, dailyRent, type FoodMarketState } from './foodMarketSimulation';
+import type { SupplyChain } from './supplyChain';
+import type { MovingStaff, Workload } from './workSimulation';
 
 export const DISTRIBUTOR_RULES = {
-  /** What a warehouse pays a farm per item: 15% of its base price (shops pay it 25% of theirs). */
-  farmGatePercent: 15,
+  /** What a warehouse pays a farm per item: 20% of its base price (shops pay 25% of theirs). */
+  farmGatePercent: 20,
   /** Tiles of road one driver (the owner included) covers in a day. */
   roadPerDriverPerDay: 800,
   /** Items one truck carries on one run. */
@@ -94,7 +95,8 @@ export function runLength(fromTown: string, toTown: string): number {
   return length;
 }
 
-const townOf = (business: FoodMarketState) => buildingById(business.buildingId).townId;
+/** The town a business is in. */
+export const townOf = (business: FoodMarketState) => buildingById(business.buildingId).townId;
 
 /** A warehouse's trucks over one day: road left to cover, and room left on the runs already setting out. */
 export interface TruckDay {
@@ -141,7 +143,7 @@ export function haul(trucks: TruckDay, run: string, length: number, units: numbe
  * seller, what's been paid is the whole coins owed for everything bought so
  * far, so the shares add up exactly to what it all cost.
  */
-function payer(pricePerItem: number) {
+export function payer(pricePerItem: number) {
   let bought = 0;
   let paidSoFar = 0;
   return (items: number): number => {
@@ -150,62 +152,6 @@ function payer(pricePerItem: number) {
     paidSoFar += owed;
     return owed;
   };
-}
-
-/** Everything a shop's or warehouse's buying changes: the farms and warehouses after it, their trucks, and who was paid what. */
-export interface SupplyChain {
-  farms: Record<string, FoodMarketState>;
-  warehouses: Record<string, FoodMarketState>;
-  trucks: Record<string, TruckDay>;
-}
-
-/**
- * A shop buys `units` items for its shelves at the price it would pay a
- * supplier: from the farms of its own town (fullest first), then from the
- * warehouses of its county with food in store and road left to deliver it
- * (nearest first). Returns the supply chain after, what each seller was
- * paid (in whole coins, adding up to what that much food costs), and how
- * many items nobody could supply.
- */
-export function buyStock(
-  shop: FoodMarketState,
-  units: number,
-  chain: SupplyChain,
-): { chain: SupplyChain; paid: Record<string, number>; short: number } {
-  const town = townOf(shop);
-  const county = countyOf(town);
-  const farms = { ...chain.farms };
-  const warehouses = { ...chain.warehouses };
-  const trucks = { ...chain.trucks };
-  const paid: Record<string, number> = {};
-  const pay = payer(supplierCost(shop));
-  let left = units;
-
-  const localFarms = Object.values(farms)
-    .filter((f) => f.stock > 0 && !f.wrecked && townOf(f) === town)
-    .sort((a, b) => b.stock - a.stock || a.id.localeCompare(b.id));
-  for (const farm of localFarms) {
-    if (left === 0) break;
-    const take = Math.min(farm.stock, left);
-    left -= take;
-    paid[farm.id] = pay(take);
-    farms[farm.id] = { ...farm, stock: farm.stock - take };
-  }
-
-  const nearest = Object.values(warehouses)
-    .filter((w) => w.stock > 0 && !w.wrecked && countyOf(townOf(w)) === county)
-    .map((w) => ({ w, length: runLength(townOf(w), town) }))
-    .sort((a, b) => a.length - b.length || a.w.id.localeCompare(b.w.id));
-  for (const { w, length } of nearest) {
-    if (left === 0) break;
-    const hauled = haul(trucks[w.id] ?? startTruckDay(w), `to:${town}`, length, Math.min(w.stock, left));
-    trucks[w.id] = hauled.trucks;
-    if (hauled.carried === 0) continue;
-    left -= hauled.carried;
-    paid[w.id] = pay(hauled.carried);
-    warehouses[w.id] = { ...w, stock: w.stock - hauled.carried };
-  }
-  return { chain: { farms, warehouses, trucks }, paid, short: left };
 }
 
 /**
@@ -253,25 +199,20 @@ export function collectFromFarms(
   }
   const after = { ...warehouse, stock: warehouse.stock + bought, cash: warehouse.cash - spent };
   return {
-    chain: { farms, warehouses: { ...chain.warehouses, [warehouseId]: after }, trucks: { ...chain.trucks, [warehouseId]: trucks } },
+    chain: { ...chain, farms, warehouses: { ...chain.warehouses, [warehouseId]: after }, trucks: { ...chain.trucks, [warehouseId]: trucks } },
     paid,
     spent,
   };
 }
 
-/** How many drivers' days of road a warehouse's trucks left unused today. */
-export function idleDrivers(trucks: TruckDay): number {
-  return Math.floor(trucks.roadLeft / DISTRIBUTOR_RULES.roadPerDriverPerDay);
-}
+/** How a warehouse staffs up and down (see workSimulation.ts). */
+export const WAREHOUSE_STAFF: MovingStaff = {
+  maxStaff: DISTRIBUTOR_RULES.maxDrivers,
+  daysBetweenChanges: DISTRIBUTOR_RULES.daysBetweenChanges,
+  idleToLetGo: DISTRIBUTOR_RULES.idleDriversToLetGo,
+};
 
-/** Whether a warehouse wants another driver: it couldn't get to everything today, and it's doing well enough to pay one. */
-export function wantsDriver(warehouse: FoodMarketState, trucks: TruckDay, day: number): boolean {
-  return trucks.shortOfDrivers && wantsToHire(warehouse, day, DISTRIBUTOR_RULES.maxDrivers, DISTRIBUTOR_RULES.daysBetweenChanges);
-}
-
-/** Whether a warehouse has a driver too many: its trucks left plenty of road unused, and its last hire has had time to settle in. */
-export function driverTooMany(warehouse: FoodMarketState, trucks: TruckDay, day: number): boolean {
-  if (warehouse.workers.length === 0 || trucks.shortOfDrivers || idleDrivers(trucks) < DISTRIBUTOR_RULES.idleDriversToLetGo) return false;
-  const lastHire = Math.max(...warehouse.workers.map((w) => w.hiredDay));
-  return day - lastHire >= DISTRIBUTOR_RULES.daysBetweenChanges;
+/** How a warehouse's trucks got on today, for taking on or letting go a driver: drivers' days of road left unused. */
+export function truckWorkload(trucks: TruckDay): Workload {
+  return { short: trucks.shortOfDrivers, idle: Math.floor(trucks.roadLeft / DISTRIBUTOR_RULES.roadPerDriverPerDay) };
 }

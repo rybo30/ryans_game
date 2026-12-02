@@ -12,6 +12,8 @@
 
 import { buildingById, buildingsIn, TOWNS, gateOf, type WorldBuilding } from '../world/worldMap';
 import { newGangName } from './careerSimulation';
+import { createDepot, DEPOT_RULES } from './depotSimulation';
+import { middlemanPrice } from './businessSimulation';
 import { createDistributor, DISTRIBUTOR_RULES } from './distributorSimulation';
 import { createFarm, harvest } from './farmSimulation';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
@@ -251,8 +253,18 @@ function generateTown(
     .sort(byDoor)
     .forEach((building, i) => {
       const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
-      const warehouse = createDistributor(`${townId}-warehouse-${i + 1}`, ownerId, between(profile.basePrice), building.id);
+      const warehouse = createDistributor(`${townId}-warehouse-${i + 1}`, ownerId, middlemanPrice(profile.basePrice), building.id);
       world.markets[warehouse.id] = { ...warehouse, stock: DISTRIBUTOR_RULES.truckLoad };
+    });
+
+  // Depots: each run by someone who lives there, with a third of a store's worth of food in.
+  buildings
+    .filter((b) => b.kind === 'depot')
+    .sort(byDoor)
+    .forEach((building, i) => {
+      const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
+      const depot = createDepot(`${townId}-depot-${i + 1}`, ownerId, middlemanPrice(profile.basePrice), building.id);
+      world.markets[depot.id] = { ...depot, stock: Math.floor(DEPOT_RULES.store / 3) };
     });
 }
 

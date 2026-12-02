@@ -1,7 +1,7 @@
 /**
  * Building templates: the shapes the town builder (townBuilder.ts) puts on
  * its plots. Draw them like a town file: `#` for wall and exactly one door
- * letter (`h` home, `s` storefront, `b` farm, `w` warehouse) on the BOTTOM row, facing the street.
+ * letter (`h` home, `s` storefront, `b` farm, `w` warehouse, `d` depot) on the BOTTOM row, facing the street.
  * On the far side of a street the builder flips them upside down, so their
  * doors still face the street.
  *
@@ -32,7 +32,10 @@ export const BUILDING_TEMPLATES = {
   homestead: { rows: ['#####', '#####', '##b##'] },
 
   // Warehouses (distributors)
-  depot: { rows: ['#########', '#########', '#########', '####w####'] },
+  warehouse: { rows: ['#########', '#########', '#########', '####w####'] },
+
+  // City-block depots
+  depot: { rows: ['#######', '#######', '###d###'] },
 } as const satisfies Record<string, BuildingTemplate>;
 
 export type BuildingTemplateName = keyof typeof BUILDING_TEMPLATES;

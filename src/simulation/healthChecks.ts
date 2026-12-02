@@ -72,7 +72,8 @@ export function checkWorld(world: WorldState): string[] {
     else if (m.kind === 'shop' && buildingById(m.buildingId).kind !== 'storefront') problem(`${id} is a shop in a building that isn't a storefront`);
     else if (m.kind === 'farm' && buildingById(m.buildingId).kind !== 'farm') problem(`${id} is a farm in a building that isn't a farm`);
     else if (m.kind === 'distributor' && buildingById(m.buildingId).kind !== 'warehouse') problem(`${id} is a distributor in a building that isn't a warehouse`);
-    if (m.kind !== 'shop' && m.kind !== 'farm' && m.kind !== 'distributor') problem(`${id} is an unknown kind of business, "${m.kind}"`);
+    else if (m.kind === 'depot' && buildingById(m.buildingId).kind !== 'depot') problem(`${id} is a depot in a building that isn't a depot`);
+    if (!['shop', 'farm', 'distributor', 'depot'].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
     if (storefronts.has(m.buildingId)) problem(`${id} and ${storefronts.get(m.buildingId)} share a building`);
     storefronts.set(m.buildingId, id);
     if (m.stock < 0) problem(`${id} has ${m.stock} items on its shelves`);

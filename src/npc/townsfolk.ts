@@ -53,9 +53,9 @@ export function occupationFor(id: string, world: WorldState): string {
   const person = world.people[id];
   switch (person.role) {
     case 'shop-owner':
-      return { farm: 'Farmer', distributor: 'Distributor', shop: 'Shop owner' }[Object.values(world.markets).find((m) => m.ownerId === id)?.kind ?? 'shop'];
+      return { farm: 'Farmer', distributor: 'Distributor', depot: 'Depot keeper', shop: 'Shop owner' }[Object.values(world.markets).find((m) => m.ownerId === id)?.kind ?? 'shop'];
     case 'worker':
-      return { farm: 'Farm hand', distributor: 'Truck driver', shop: 'Shop worker' }[
+      return { farm: 'Farm hand', distributor: 'Truck driver', depot: 'Depot hand', shop: 'Shop worker' }[
         Object.values(world.markets).find((m) => m.workers.some((w) => w.personId === id))?.kind ?? 'shop'
       ];
     case 'gang-member': {

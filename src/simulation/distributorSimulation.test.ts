@@ -1,25 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { buildingsIn, countyOf, gateOf, TOWNS } from '../world/worldMap';
 import {
-  buyStock,
   collectFromFarms,
   createDistributor,
   DISTRIBUTOR_RULES,
-  driverTooMany,
   farmGatePrice,
   haul,
-  idleDrivers,
   isWarehouseId,
   roadPerDay,
   runLength,
   startTruckDay,
-  wantsDriver,
+  truckWorkload,
+  WAREHOUSE_STAFF,
   warehouseStore,
-  type SupplyChain,
 } from './distributorSimulation';
+import { buyStock, emptySupplyChain, type SupplyChain } from './supplyChain';
 import { createFarm } from './farmSimulation';
 import { createFoodMarket, restockCost } from './foodMarketSimulation';
-import { hire, WORK_RULES } from './workSimulation';
+import { helpTooMany, hire, wantsHelp, WORK_RULES } from './workSimulation';
 import { describeWorldEvent, endDay, type WorldState } from './world';
 import { tutorialWorld } from './tutorialWorld';
 
@@ -36,7 +34,7 @@ const warehouse = (stock: number, cash = 500) => ({ ...createDistributor('crest-
 const chainOf = (parts: Partial<SupplyChain>): SupplyChain => {
   const warehouses = parts.warehouses ?? {};
   const trucks = parts.trucks ?? Object.fromEntries(Object.entries(warehouses).map(([id, w]) => [id, startTruckDay(w)]));
-  return { farms: parts.farms ?? {}, warehouses, trucks };
+  return { ...emptySupplyChain(), farms: parts.farms ?? {}, warehouses, trucks };
 };
 
 describe('warehouses on the road', () => {
@@ -130,19 +128,21 @@ describe('truck drivers', () => {
   const doingWell = { ...warehouse(0), profitHistory: Array(WORK_RULES.profitDaysRemembered).fill(100) };
 
   it('a warehouse doing well takes on a driver when it had more to haul than it could', () => {
+    const wantsDriver = (w: typeof doingWell, trucks: ReturnType<typeof startTruckDay>) => wantsHelp(w, truckWorkload(trucks), 30, WAREHOUSE_STAFF);
     const busy = { ...startTruckDay(doingWell), shortOfDrivers: true };
-    expect(wantsDriver(doingWell, busy, 30)).toBe(true);
-    expect(wantsDriver(doingWell, startTruckDay(doingWell), 30)).toBe(false);
-    expect(wantsDriver({ ...doingWell, profitHistory: Array(7).fill(0) }, busy, 30)).toBe(false);
+    expect(wantsDriver(doingWell, busy)).toBe(true);
+    expect(wantsDriver(doingWell, startTruckDay(doingWell))).toBe(false);
+    expect(wantsDriver({ ...doingWell, profitHistory: Array(7).fill(0) }, busy)).toBe(false);
   });
 
   it('lets a driver go when two days of road went unused, once the last hire has settled in', () => {
     const w = hire(hire(hire(doingWell, 'a', 8, 1), 'b', 8, 2), 'c', 8, 3);
+    const driverTooMany = (trucks: ReturnType<typeof startTruckDay>, day: number) => helpTooMany(w, truckWorkload(trucks), day, WAREHOUSE_STAFF);
     const quiet = startTruckDay(w);
-    expect(idleDrivers(quiet)).toBe(4);
-    expect(driverTooMany(w, quiet, 3 + DISTRIBUTOR_RULES.daysBetweenChanges)).toBe(true);
-    expect(driverTooMany(w, quiet, 4)).toBe(false); // Too soon after the last hire.
-    expect(driverTooMany(w, { ...quiet, roadLeft: DISTRIBUTOR_RULES.roadPerDriverPerDay }, 30)).toBe(false);
+    expect(truckWorkload(quiet).idle).toBe(4);
+    expect(driverTooMany(quiet, 3 + DISTRIBUTOR_RULES.daysBetweenChanges)).toBe(true);
+    expect(driverTooMany(quiet, 4)).toBe(false); // Too soon after the last hire.
+    expect(driverTooMany({ ...quiet, roadLeft: DISTRIBUTOR_RULES.roadPerDriverPerDay }, 30)).toBe(false);
   });
 
   it('news talks about warehouses and truck drivers', () => {
