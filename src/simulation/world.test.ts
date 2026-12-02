@@ -661,7 +661,8 @@ describe('jobs and living costs', () => {
           firings++;
           const after = days[i + 1].before;
           expect(after.people[fired.workerId].role).toBe('unemployed');
-          expect(after.markets[fired.marketId].workers.some((w) => w.personId === fired.workerId)).toBe(false);
+          // (The shop may have closed for good the same day.)
+          expect(after.markets[fired.marketId]?.workers.some((w) => w.personId === fired.workerId) ?? false).toBe(false);
         }
       }
     }

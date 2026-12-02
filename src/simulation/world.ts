@@ -80,6 +80,7 @@ import {
   rememberProfit,
   reviewStaffForNewOwner,
   wageBill,
+  staffRoom,
   wantsToHire,
 } from './workSimulation';
 
@@ -1141,7 +1142,7 @@ function runStaffing(
     };
   }
 
-  if (!wantsToHire(market, day)) return { market, people, events: [] };
+  if (!wantsToHire(market, day, staffRoom(buildingById(market.buildingId)))) return { market, people, events: [] };
   // Nobody hires someone in the cells, or with a name for crime.
   const seekers = Object.keys(people)
     .sort()

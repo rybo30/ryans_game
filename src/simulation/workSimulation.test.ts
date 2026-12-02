@@ -14,6 +14,7 @@ import {
   rememberProfit,
   reviewStaffForNewOwner,
   wageBill,
+  staffRoom,
   wantsToHire,
   WORK_RULES,
 } from './workSimulation';
@@ -92,8 +93,27 @@ describe('hiring', () => {
     const market = shopMaking(100);
     expect(wantsToHire({ ...market, wrecked: true }, 30)).toBe(false);
     let full = market;
-    for (let i = 0; i < WORK_RULES.maxWorkersPerShop; i++) full = hire(full, `worker-${i}`, WORK_RULES.minimumWage, 1);
-    expect(wantsToHire(full, 30)).toBe(false);
+    for (let i = 0; i < 2; i++) full = hire(full, `worker-${i}`, WORK_RULES.minimumWage, 1);
+    expect(wantsToHire(full, 30, 2)).toBe(false);
+    expect(wantsToHire(full, 30, 3)).toBe(true);
+  });
+
+  it('bigger shops have room for more workers, from one up to the most a shop can have', () => {
+    const tiles = WORK_RULES.floorTilesPerWorker;
+    expect(staffRoom({ width: 2, height: 2 })).toBe(1);
+    expect(staffRoom({ width: tiles, height: 1 })).toBe(1);
+    expect(staffRoom({ width: tiles, height: 2 })).toBe(Math.min(2, WORK_RULES.maxWorkersPerShop));
+    expect(staffRoom({ width: 100, height: 100 })).toBe(WORK_RULES.maxWorkersPerShop);
+    // A farm stall has room for one; a town shop or a market hall for more.
+    expect(staffRoom({ width: 5, height: 3 })).toBe(1);
+    expect(staffRoom({ width: 9, height: 5 })).toBeGreaterThan(1);
+  });
+
+  it('a second worker is only taken on if the shop still makes enough after paying the first', () => {
+    const busy = hire(shopMaking(hiringLine()), 'worker-1', WORK_RULES.minimumWage, 1);
+    expect(wantsToHire(busy, 30, 2)).toBe(true);
+    const quiet = hire(shopMaking(hiringLine() - 1), 'worker-1', WORK_RULES.minimumWage, 1);
+    expect(wantsToHire(quiet, 30, 2)).toBe(false);
   });
 
   it('never pays below the minimum wage', () => {

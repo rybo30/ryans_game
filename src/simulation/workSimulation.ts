@@ -24,8 +24,10 @@ export const WORK_RULES = {
   minimumWage: 8,
   /** The most an owner will pay, as a percentage of the minimum wage. */
   maxWagePercent: 125,
-  /** How many workers one shop has room for. */
-  maxWorkersPerShop: 1,
+  /** A shop has room for one worker for every this many tiles of floor (its building's width times height)... */
+  floorTilesPerWorker: 12,
+  /** ...but always room for at least one, and never more than this many. */
+  maxWorkersPerShop: 2,
   /** How many days of profit an owner keeps in mind when deciding. */
   profitDaysRemembered: 7,
   /** An owner hires once the average daily profit is at least this percentage of the minimum wage. */
@@ -113,13 +115,19 @@ export function offeredWage(averageDailyProfit: number): number {
   return Math.min(maxWage(), wage);
 }
 
+/** How many workers a shop has room for, from the size of its building: bigger shops hire more people. */
+export function staffRoom(building: { width: number; height: number }): number {
+  const room = Math.floor((building.width * building.height) / WORK_RULES.floorTilesPerWorker);
+  return Math.max(1, Math.min(WORK_RULES.maxWorkersPerShop, room));
+}
+
 /**
- * Whether the owner wants to take someone on today: the shop is open, has
- * room, has been open long enough to judge, has been making enough money,
- * and nobody was hired too recently.
+ * Whether an owner wants to take someone on: the shop has room (`room`
+ * workers, from staffRoom), it has made enough over the last week, after
+ * the wages it already pays, and it hasn't just hired.
  */
-export function wantsToHire(market: FoodMarketState, day: number): boolean {
-  if (market.wrecked || market.workers.length >= WORK_RULES.maxWorkersPerShop) return false;
+export function wantsToHire(market: FoodMarketState, day: number, room = 1): boolean {
+  if (market.wrecked || market.workers.length >= room) return false;
   if (market.profitHistory.length < WORK_RULES.profitDaysRemembered) return false;
   if (averageProfit(market) < hiringLine()) return false;
   const lastHire = Math.max(-Infinity, ...market.workers.map((w) => w.hiredDay));

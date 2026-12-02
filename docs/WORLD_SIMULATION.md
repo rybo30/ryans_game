@@ -167,7 +167,7 @@ Every NPC in the simulation is the same kind of thing: a person with money, a ho
 - Everyone pays 6 coins a day for food and a roof, or 2 while homeless, as far as their money goes. Savings never go below zero.
 - The minimum wage is 8 coins a day, so a minimum-wage worker saves about 2 coins a day. Nobody may pay less, and nobody pays more than 10.
 - An owner remembers the last 7 days of profit (after rent and wages). After a full week averaging at least 16 coins a day (twice the minimum wage), they take on someone looking for work, chosen at random. The wage is the minimum plus 10% of the average profit above that line.
-- Each worker brings in 20% more customers, so a worker roughly pays for themselves. A small shop has room for one worker, so jobs are scarce.
+- Each worker brings in 20% more customers, so a worker roughly pays for themselves. Bigger shops hire more people: a shop has room for one worker per 12 tiles of floor (its building's width times height), at least one and at most two. A farm stall has room for one; a town shop, a Crestview shop, a market hall or Marta's shop for two. An owner only takes on another worker if the last week's profit, after the wages already paid, clears the hiring line, so the second job depends on sales. Jobs are still scarce in a small town.
 - After 3 losing days in a row, if the till and the owner's savings wouldn't cover the wages for 10 days, the owner lets the newest worker go. A rich owner can carry losses for a long time.
 - A new owner owes the old staff nothing: wages above the minimum are cut to it, and workers are kept only while recent profits cover their wages.
 
