@@ -9,7 +9,8 @@ import { NpcSprite } from '../entities/NpcSprite';
 import { Player } from '../entities/Player';
 import { WildCreatureSprite } from '../entities/WildCreatureSprite';
 import { DirectionInput, KEY_DIRECTIONS } from '../input/DirectionInput';
-import { conversationFor, mostNotableNews, recordConversation, starterChosenLines } from '../npc/npc';
+import { NEARBY_RULES, peopleToShow, tooFarToDraw } from '../npc/nearby';
+import { conversationFor, mostNotableNews, recordConversation, starterChosenLines, type NpcState } from '../npc/npc';
 import { NPCS } from '../npc/npcs';
 import { appearanceFor, occupationFor, townsfolkFor } from '../npc/townsfolk';
 import {
@@ -41,7 +42,7 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { buildingById, gateOf, PLAYER_SPAWN, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { buildingById, gateOf, PLAYER_SPAWN, WORLD_BUILDINGS, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { pickWildSpecies, WILD_SPAWNS, type WildSpawn } from '../world/wildCreatures';
@@ -100,6 +101,11 @@ const CANCEL = 'cancel';
 /** While playing, the game also saves this often, so walking around isn't lost. */
 const AUTOSAVE_INTERVAL_MS = 5000;
 
+/** How often to check who should be drawn near the player. */
+const NEARBY_CHECK_MS = 500;
+/** Look for more people to draw once the player has moved this many tiles. */
+const NEARBY_MOVE_TILES = 6;
+
 /**
  * What the dialogue box is currently showing: talking to an NPC, the menu
  * for choosing which creature uses its power, the game menu, or the
@@ -126,6 +132,17 @@ export class WorldScene extends Phaser.Scene {
   private gangVisits!: GangVisits;
   /** How each townsperson is currently dressed, to notice when it should change. */
   private readonly looks = new Map<string, string>();
+  /**
+   * What everyone remembers about the player, by id, including townsfolk
+   * who aren't drawn right now (see npc/nearby.ts); a drawn NPC's own
+   * state is the up-to-date one.
+   */
+  private readonly npcStates = new Map<string, NpcState>();
+  /** When to next check who should be drawn, and where the player was when people were last looked for. */
+  private nextNearbyCheck = 0;
+  private lastShownFrom: { x: number; y: number } | null = null;
+  /** Everyone in the world as of the last day's end, to tell newcomers apart. */
+  private previousPeople: WorldState['people'] = {};
   private ui!: UIScene;
   private directionInput = new DirectionInput();
   private conversation: ConversationState | null = null;
@@ -157,6 +174,7 @@ export class WorldScene extends Phaser.Scene {
     this.grid = savedTiles ?? freshGrid;
     if (save) this.playerState = save.playerState;
     this.world = save?.world ?? createWorldState(newSeed());
+    this.previousPeople = this.world.people;
 
     const map = this.make.tilemap({
       data: this.grid.map((row) => [...row]),
@@ -178,12 +196,11 @@ export class WorldScene extends Phaser.Scene {
     if (save) this.player.face(save.player.facing);
     this.physics.add.collider(this.player, ground);
 
-    // Everyone else the simulation tracks appears as townsfolk, around the hand-written NPCs.
+    // The hand-written NPCs are always here. Everyone else the simulation
+    // tracks appears as townsfolk when they're near the player (refreshNearby).
     const authored = new Set(NPCS.map((def) => def.id));
-    const taken = [PLAYER_SPAWN, ...NPCS.map((def) => def.home), ...WILD_SPAWNS.map((spawn) => spawn.tile)];
-    const townsfolk = townsfolkFor(this.world, this.grid, authored, taken);
-    for (const def of townsfolk) ensureCharacterTextures(this, def.id, def.appearance);
-    this.npcs = [...NPCS, ...townsfolk].map((def) => new NpcSprite(this, def));
+    for (const [id, state] of Object.entries(save?.npcs ?? {})) this.npcStates.set(id, state);
+    this.npcs = NPCS.map((def) => new NpcSprite(this, def));
     // Hand-written NPCs stay where the story puts them; everyone else goes about their day.
     this.dailyLife = new DailyLife(
       () => this.world,
@@ -197,6 +214,7 @@ export class WorldScene extends Phaser.Scene {
       staysPut: (npc) => authored.has(npc.definition.id),
       isTalking: (npc) => this.conversation?.npc === npc,
       isBlocked: (tile) => tile.x === Math.floor(this.player.x / TILE_SIZE) && tile.y === Math.floor(this.player.y / TILE_SIZE),
+      bring: (ids, door) => this.bringToVisit(ids, door),
       onStart: (script) => {
         if (!isNear(this.player, buildingById(script.buildingId).door)) return;
         const gang = script.gangName[0].toUpperCase() + script.gangName.slice(1);
@@ -214,6 +232,7 @@ export class WorldScene extends Phaser.Scene {
       if (remembered) npc.npcState = remembered;
     }
     this.physics.add.collider(this.player, this.npcs);
+    this.refreshNearby(true);
 
     for (const spawn of WILD_SPAWNS) this.spawnWild(spawn);
 
@@ -259,7 +278,10 @@ export class WorldScene extends Phaser.Scene {
       map: toAsciiMap(this.grid),
       player: { x: this.player.x, y: this.player.y, facing: this.player.facing },
       playerState: this.playerState,
-      npcs: Object.fromEntries(this.npcs.map((npc) => [npc.definition.id, npc.npcState])),
+      npcs: {
+        ...Object.fromEntries([...this.npcStates].filter(([id]) => this.world.people[id] || NPCS.some((def) => def.id === id))),
+        ...Object.fromEntries(this.npcs.map((npc) => [npc.definition.id, npc.npcState])),
+      },
       world: this.world,
     };
   }
@@ -311,6 +333,80 @@ export class WorldScene extends Phaser.Scene {
 
     const target = this.findInteractionTarget();
     this.ui.setPrompt(target ? `Space  Talk to ${target.definition.name}` : null);
+
+    if (this.time.now >= this.nextNearbyCheck) {
+      this.nextNearbyCheck = this.time.now + NEARBY_CHECK_MS;
+      this.refreshNearby();
+    }
+  }
+
+  private playerTile(): { x: number; y: number } {
+    return { x: Math.floor(this.player.x / TILE_SIZE), y: Math.floor(this.player.y / TILE_SIZE) };
+  }
+
+  /**
+   * Draws the people near the player and stops drawing those far away (see
+   * npc/nearby.ts). The simulation runs everyone either way. Looks for new
+   * people once the player has moved a little, or when `force`d.
+   */
+  private refreshNearby(force = false): void {
+    const here = this.playerTile();
+    const authored = new Set(NPCS.map((def) => def.id));
+    for (const npc of [...this.npcs]) {
+      if (authored.has(npc.definition.id) || this.conversation?.npc === npc || this.gangVisits?.isBusy(npc)) continue;
+      if (tooFarToDraw(here, npc.tile)) this.stopDrawing(npc);
+    }
+    const last = this.lastShownFrom;
+    if (!force && last && Math.hypot(here.x - last.x, here.y - last.y) < NEARBY_MOVE_TILES) return;
+    this.lastShownFrom = here;
+    const shown = new Set(this.npcs.map((npc) => npc.definition.id));
+    this.draw(peopleToShow(this.world, here, shown, authored));
+  }
+
+  /**
+   * Draws these people as townsfolk, where they spend this part of the day,
+   * or where `startAt` says (say, a town's gate for a newcomer).
+   */
+  private draw(ids: readonly string[], startAt?: (id: string, usual: { x: number; y: number }) => { x: number; y: number }): NpcSprite[] {
+    if (ids.length === 0) return [];
+    const authored = new Set(NPCS.map((def) => def.id));
+    const only = { ...this.world, people: Object.fromEntries(ids.map((id) => [id, this.world.people[id]])) };
+    const taken = [PLAYER_SPAWN, ...WILD_SPAWNS.map((spawn) => spawn.tile), ...this.npcs.map((npc) => npc.tile)];
+    const drawn: NpcSprite[] = [];
+    for (const def of townsfolkFor(only, this.grid, authored, taken)) {
+      ensureCharacterTextures(this, def.id, def.appearance);
+      const npc = new NpcSprite(this, { ...def, home: startAt ? startAt(def.id, def.home) : def.home });
+      const remembered = this.npcStates.get(def.id);
+      if (remembered) npc.npcState = remembered;
+      this.physics.add.collider(this.player, npc);
+      this.npcs.push(npc);
+      this.dailyLife.add(npc, this.time.now);
+      drawn.push(npc);
+    }
+    this.dressTownsfolk();
+    return drawn;
+  }
+
+  /**
+   * A gang visit near the player is starting: anyone taking part who isn't
+   * drawn yet appears, where they'd usually be if that's in view, or else
+   * coming in through the gate of the shop's town.
+   */
+  private bringToVisit(ids: readonly string[], door: { x: number; y: number }): void {
+    const here = this.playerTile();
+    if (Math.hypot(door.x - here.x, door.y - here.y) > NEARBY_RULES.showWithinTiles) return;
+    const shown = new Set(this.npcs.map((npc) => npc.definition.id));
+    const missing = ids.filter((id) => this.world.people[id] && !shown.has(id) && !NPCS.some((def) => def.id === id));
+    const town = WORLD_BUILDINGS.find((b) => b.door.x === door.x && b.door.y === door.y)?.townId;
+    this.draw(missing, (_id, usual) => (tooFarToDraw(here, usual) && town ? gateOf(town) : usual));
+  }
+
+  /** Stops drawing a townsperson (they carry on in the simulation), keeping what they remember. */
+  private stopDrawing(npc: NpcSprite): void {
+    this.npcStates.set(npc.definition.id, npc.npcState);
+    this.dailyLife.forget(npc);
+    this.npcs = this.npcs.filter((other) => other !== npc);
+    npc.destroy();
   }
 
   /** Advances the world simulation, reporting any days that ended. */
@@ -323,6 +419,7 @@ export class WorldScene extends Phaser.Scene {
   private onDaysEnded(events: readonly WorldEvent[]): void {
     this.ui.setDay(this.world.day);
     this.comeAndGo();
+    this.refreshNearby(true);
     this.dressTownsfolk();
     this.planTodaysVisits();
     if (this.ui.isNewsOpen) this.showNews();
@@ -361,17 +458,15 @@ export class WorldScene extends Phaser.Scene {
       if (authored.has(id) || !town) gone();
       else this.dailyLife.sendAway(npc, gateOf(town), gone);
     }
+    // Newcomers near the player walk in through their town's gate.
     const shown = new Set(this.npcs.map((npc) => npc.definition.id));
-    const newcomers = Object.keys(this.world.people).filter((id) => !shown.has(id) && !authored.has(id));
-    if (newcomers.length === 0) return;
-    const onlyThem = { ...this.world, people: Object.fromEntries(newcomers.map((id) => [id, this.world.people[id]])) };
-    for (const def of townsfolkFor(onlyThem, this.grid, authored, [])) {
-      ensureCharacterTextures(this, def.id, def.appearance);
-      const npc = new NpcSprite(this, { ...def, home: gateOf(this.world.people[def.id].townId) });
-      this.physics.add.collider(this.player, npc);
-      this.npcs.push(npc);
-      this.dailyLife.add(npc, this.time.now);
-    }
+    const yesterday = new Set(Object.keys(this.previousPeople));
+    const nearby = peopleToShow(this.world, this.playerTile(), shown, authored);
+    this.draw(
+      nearby.filter((id) => !yesterday.has(id)),
+      (id) => gateOf(this.world.people[id].townId),
+    );
+    this.previousPeople = this.world.people;
   }
 
   /** Changes townsfolk's clothes when their role has changed (say, someone has joined a gang). */

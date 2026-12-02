@@ -36,6 +36,8 @@ export interface GangVisitHooks {
   isTalking: (npc: NpcSprite) => boolean;
   /** Tiles the player stands on, which walkers wait for. */
   isBlocked: (tile: { x: number; y: number }) => boolean;
+  /** Asks for these people to be drawn, if they aren't, for a visit starting at this door. */
+  bring: (ids: readonly string[], door: { x: number; y: number }) => void;
   /** A visit is starting. */
   onStart: (script: VisitScript) => void;
   /** A robbery or wrecking happens, at the shop's door. */
@@ -113,6 +115,10 @@ export class GangVisits {
     const door = buildingById(script.buildingId).door;
     const grid = this.hooks.grid();
     const ids = [script.ownerId, ...script.gangIds, script.officerId];
+    this.hooks.bring(
+      ids.filter((id): id is string => id !== null),
+      door,
+    );
     const actors = ids
       .map((id) => this.sprite(id))
       .filter((npc): npc is NpcSprite => !!npc && !this.hooks.isTalking(npc) && !this.busy.has(npc));
