@@ -15,8 +15,12 @@ import type { Worker } from './workSimulation';
 
 /** The shared rules for every food market. Percentages are of the market's base price. */
 export const FOOD_MARKET_RULES = {
-  /** Daily rent for a new market: 200% = twice the price of the average product. Fixed after that. */
-  rentPercent: 200,
+  /**
+   * Daily rent for a new market: 100% = the price of the average product.
+   * Fixed after that. (It was 200% while rent left the world; halved once
+   * it went to the building's owner, the user's decision, 2026-12-02.)
+   */
+  rentPercent: 100,
   /** What the supplier charges per item: 25%, leaving a 75% margin at the base price. */
   supplierCostPercent: 25,
   /** The owner never prices below this or above `maxPricePercent`. */

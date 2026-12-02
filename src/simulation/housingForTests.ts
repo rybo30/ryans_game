@@ -18,7 +18,8 @@ function sleepsFree(world: WorldState, id: string): boolean {
 /**
  * What someone's housing costs them today, besides food: rent for where
  * they live, plus what's due on property they're buying, less the rent
- * their tenants pay them. Assumes everyone can pay; negative when the rent
+ * their tenants pay them (people in their homes, and businesses in their
+ * buildings). Assumes everyone can pay; negative when the rent
  * coming in is more.
  */
 export function housingToday(world: WorldState, id: string): number {
@@ -28,6 +29,8 @@ export function housingToday(world: WorldState, id: string): number {
     if (housing.kind === 'rent') cost += housing.amount;
   }
   for (const owned of Object.values(world.property)) if (owned.ownerId === id) cost += Math.min(owned.payment, owned.owed);
+  // Businesses in buildings they own pay them rent (their own business included).
+  for (const market of Object.values(world.markets)) if (world.property[market.buildingId]?.ownerId === id) cost -= market.rent;
   for (const [tenantId, tenant] of Object.entries(world.people)) {
     if (tenantId === id || tenant.homeId === null || world.property[tenant.homeId]?.ownerId !== id || sleepsFree(world, tenantId)) continue;
     const housing = housingFor(tenantId, tenant, world.property);

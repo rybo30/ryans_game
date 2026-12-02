@@ -117,10 +117,11 @@ describe('endDay', () => {
       let world = tutorialWorld(seed);
       for (let day = 0; day < 20; day++) {
         const before = world.people.marta.bank;
+        const ownsProperty = hasProperty(world, 'marta');
         const ended = endDay(world);
         world = ended.world;
-        // Only days when she still has the shop and nobody else (gang, police, buyer) touched her money.
-        if (ended.events.some((e) => e.ownerId === 'marta' && e.type !== 'market-day')) continue;
+        // Only days when she still has the shop and nobody else (gang, police, buyer, tenants) touched her money.
+        if (ownsProperty || ended.events.some((e) => e.ownerId === 'marta' && e.type !== 'market-day')) continue;
         if (martaDay(ended.events).ownerId !== 'marta') continue;
         const banked = martaDay(ended.events).banked;
         const living = Math.min(livingCost(world.people.marta), before + banked);
@@ -356,6 +357,8 @@ describe('the gang, the officer and the owner', () => {
         const before = world.gangs['tin-street-crew'] as (typeof world.gangs)[string] | undefined;
         const pikeBefore = world.people['officer-pike'].bank;
         const pikeCosts = foodCost(world.people['officer-pike']) + housingToday(world, 'officer-pike');
+        // (On days he owns property, his tenants' rent depends on whether they can pay; the daily money ledger covers those.)
+        const pikeOwns = hasProperty(world, 'officer-pike');
         const ended = endDay(world);
         world = ended.world;
         let paidToGang = 0;
@@ -390,7 +393,7 @@ describe('the gang, the officer and the owner', () => {
         }
         // Bribes only move money from gangs to Pike, who also pays his living costs.
         const pikeIncome = pikeBefore + paidToPike + allBribes;
-        expect(world.people['officer-pike'].bank).toBe(pikeIncome - Math.min(pikeCosts, pikeIncome));
+        if (!pikeOwns) expect(world.people['officer-pike'].bank).toBe(pikeIncome - Math.min(pikeCosts, pikeIncome));
       }
     }
     expect(shared).toBeGreaterThan(0);
@@ -566,7 +569,8 @@ describe('the politician', () => {
     for (const seed of SELLING_SEEDS) {
       const events = history(seed, 200).flatMap(({ events }) => events);
       const sale = events.findIndex((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop');
-      const later = events.slice(sale + 1).filter((e) => e.marketId === 'marta-shop');
+      // (Anyone may buy the building it trades from; that news names the buyer.)
+      const later = events.slice(sale + 1).filter((e) => e.marketId === 'marta-shop' && e.type !== 'property-bought');
       expect(later.length).toBeGreaterThan(0);
       expect(later.some((e) => e.type === 'buyout-offer')).toBe(false);
       for (const e of later) expect(e.ownerId).toBe('councillor-voss');
@@ -638,8 +642,8 @@ describe('jobs and living costs', () => {
         const marketDay = martaDay(events);
         expect(marketDay.wages).toBe(market.workers.reduce((sum, w) => sum + w.wage, 0));
         for (const worker of market.workers) {
-          // Days when something else touched their money (say, opening a shop, or property) are left out.
-          if (events.some((e) => e.ownerId === worker.personId) || hasProperty(before, worker.personId)) continue;
+          // Days when something else touched their money (say, opening a shop, property, or the council feeding them while homeless) are left out.
+          if (events.some((e) => e.ownerId === worker.personId) || hasProperty(before, worker.personId) || before.people[worker.personId].homeless) continue;
           const was = before.people[worker.personId].bank + worker.wage;
           const living = Math.min(livingCost(before.people[worker.personId]), was);
           expect(days[i + 1].before.people[worker.personId].bank).toBe(was - living);

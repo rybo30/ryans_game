@@ -16,6 +16,10 @@
  * - Everyone else living in a home pays the roof part of their living
  *   costs as rent to its owner: the person who bought it, or the council.
  *   So that money stays in the world.
+ * - Business buildings (storefronts, farms, warehouses, depots) can be
+ *   bought too, by anyone with the first few payments saved: the business
+ *   inside keeps paying its rent, to the new owner. Their price is two
+ *   years' rent (a year's rent at a 50% return), paid off at the rent.
  */
 
 import { buildingById } from '../world/worldMap';
@@ -137,4 +141,32 @@ export function canBuyHome(person: PersonState, ownsProperty: boolean): boolean 
 /** The chance today that someone who could buy a home does: ambition makes it likelier. */
 export function buyChance(person: PersonState): number {
   return (HOME_RULES.buyChancePercent / 100) * (0.5 + person.traits.ambition);
+}
+
+export const COMMERCIAL_RULES = {
+  /** A business building's price is a year's rent at this return: 50% makes it two years' rent. */
+  returnPercent: 50,
+  /** To buy, someone needs this many payments (each a day's rent) saved. */
+  paymentsToBuy: 3,
+  /** The chance each day that a business owner who could buy the building they trade from does. */
+  ownBuildingChancePercent: 1,
+  /** The chance each day that someone who could buy a business building in their town, to let, does. */
+  investChancePercent: 0.2,
+} as const;
+
+/** What a business building is worth: a year of its rent, at the going return. */
+export function commercialValue(rent: number): number {
+  return Math.round((rent * 365 * 100) / COMMERCIAL_RULES.returnPercent);
+}
+
+/** Whether someone could buy a business building paying this rent: free, not in a gang, with the first payments saved. */
+export function canBuyCommercial(person: PersonState, rent: number): boolean {
+  if (person.role === 'gang-member' || person.jailedUntil !== null) return false;
+  return person.bank >= rent * COMMERCIAL_RULES.paymentsToBuy;
+}
+
+/** The chance today that someone buys a business building: their own business's, or one to let; ambition makes it likelier. */
+export function commercialBuyChance(person: PersonState, ownBusiness: boolean): number {
+  const percent = ownBusiness ? COMMERCIAL_RULES.ownBuildingChancePercent : COMMERCIAL_RULES.investChancePercent;
+  return (percent / 100) * (0.5 + person.traits.ambition);
 }

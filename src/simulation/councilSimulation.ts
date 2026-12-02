@@ -7,6 +7,11 @@
  * (2026-12-02): that money goes back into circulation through public jobs,
  * not to the police or the councillors, who are rich already.
  *
+ * Beyond its reserve, a council's money feeds its town's homeless: it pays
+ * for their food, which they buy at the town's shops. (The user's decision,
+ * 2026-12-02: the government shouldn't make that much money, and what it
+ * does make goes back to the town.)
+ *
  * A council takes on one of its town's jobless at a time, at the minimum
  * wage, when what it has been taking in (over the last `incomeDays` days)
  * would pay everyone, the new hire included, and it has `reserveDays` of
@@ -25,6 +30,8 @@ export const COUNCIL_RULES = {
   incomeDays: 7,
   /** Days of wages a council keeps in reserve. */
   reserveDays: 7,
+  /** A council employs at most one person for every this many people in its town, so it never soaks up all the jobless (the user's decision). */
+  residentsPerJob: 10,
   /** What a council pays: the minimum wage. */
   wage: WORK_RULES.minimumWage,
 } as const;
@@ -48,6 +55,16 @@ export function averageIncome(council: CouncilState): number {
   return council.income.length === 0 ? 0 : council.income.reduce((sum, n) => sum + n, 0) / council.income.length;
 }
 
+/** The most people a council employs, for a town of this many people (at least one, in a town with anyone). */
+export function councilJobs(residents: number): number {
+  return residents === 0 ? 0 : Math.max(1, Math.floor(residents / COUNCIL_RULES.residentsPerJob));
+}
+
+/** What a council has beyond its reserve of wages: what it can spend on its town. */
+export function councilSpare(council: CouncilState): number {
+  return Math.max(0, council.treasury - councilWages(council) * COUNCIL_RULES.reserveDays);
+}
+
 /** A council's wages for a day. */
 export function councilWages(council: CouncilState): number {
   return wageBill({ workers: council.staff } as FoodMarketState);
@@ -58,13 +75,14 @@ export function councilWages(council: CouncilState): number {
  * treasury) is counted: it keeps only staff who are still free to work for
  * it (`stillFree`), lets the newest go if it must, pays its staff, and
  * takes someone on from `seekers` (its town's jobless) if its income can
- * keep them. Returns the council after, who it let go, and who it took on.
+ * keep them and it has fewer than `maxStaff`. Returns the council after, who it let go, and who it took on.
  */
 export function runCouncil(
   council: CouncilState,
   takenIn: number,
   stillFree: (personId: string) => boolean,
   seekers: readonly string[],
+  maxStaff: number,
   day: number,
   roll: () => number,
 ): { council: CouncilState; letGo: Worker[]; hired: Worker | null } {
@@ -79,13 +97,14 @@ export function runCouncil(
   };
   // Can't pay today: the newest go until it can.
   while (staff.length > 0 && council.treasury < wagesOf(staff)) letGoNewest();
-  // Income has fallen short and the reserve is spent: one goes.
-  if (staff.length > 0 && earning < wagesOf(staff) && council.treasury < wagesOf(staff) * COUNCIL_RULES.reserveDays) letGoNewest();
+  // Income has fallen short and the reserve is spent, or the town has shrunk: one goes.
+  const shortOfMoney = earning < wagesOf(staff) && council.treasury < wagesOf(staff) * COUNCIL_RULES.reserveDays;
+  if (staff.length > 0 && (shortOfMoney || staff.length > maxStaff)) letGoNewest();
   const treasury = council.treasury - wagesOf(staff);
 
   let hired: Worker | null = null;
   const withOneMore = wagesOf(staff) + COUNCIL_RULES.wage;
-  if (letGo.length === 0 && earning >= withOneMore && treasury >= withOneMore * COUNCIL_RULES.reserveDays && seekers.length > 0) {
+  if (letGo.length === 0 && staff.length < maxStaff && earning >= withOneMore && treasury >= withOneMore * COUNCIL_RULES.reserveDays && seekers.length > 0) {
     hired = { personId: seekers[Math.min(seekers.length - 1, Math.floor(roll() * seekers.length))], wage: COUNCIL_RULES.wage, hiredDay: day };
     staff = [...staff, hired];
   }

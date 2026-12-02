@@ -102,6 +102,7 @@ function withGangNews(world: WorldState): WorldState {
     { type: 'home-bought', day, marketId: null, ownerId: recruits[0], townId: 'tin-street', buildingId: 'tin-street/building-25-16', price: 400 },
     { type: 'home-lost', day, marketId: null, ownerId: recruits[1], townId: 'tin-street', buildingId: 'tin-street/building-25-16', owed: 120 },
     { type: 'council-job', day, marketId: null, ownerId: recruits[2], townId: 'crestview', change: 'hired', wage: 8 },
+    { type: 'property-bought', day, marketId: shop.id, ownerId: recruits[0], townId: 'crestview', buildingId: shop.buildingId, price: 7300, ownBusiness: false },
   ];
   return { ...world, people, gangs: { ...world.gangs, [gang.id]: gang }, events: [...world.events, ...events] };
 }
@@ -285,6 +286,7 @@ describe('parseSave', () => {
       'home-bought',
       'home-lost',
       'council-job',
+      'property-bought',
     ].sort());
   });
 
@@ -483,7 +485,7 @@ describe('parseSave', () => {
     if (!result.ok) throw new Error(result.error);
     expect(result.save.world.markets['marta-shop']).toEqual({
       ...market,
-      rent: 16,
+      rent: 8, // Set at 16 when rent was first stored, then halved in v23.
       wrecked: false,
       buildingId: 'tin-street/building-26-8',
     });

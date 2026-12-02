@@ -4,7 +4,7 @@ import { createFoodMarket, repairBill, repairCost } from './foodMarketSimulation
 import { newRacket, type GangState } from './gangSimulation';
 import { createPerson, type PersonState } from './people';
 import { buyChance, canBuyHome, HOME_RULES, homeToBuy, homeValue, housingFor, payMortgage, type PropertyState } from './propertySimulation';
-import { createCouncil, runCouncil, COUNCIL_RULES } from './councilSimulation';
+import { councilJobs, councilSpare, createCouncil, runCouncil, COUNCIL_RULES } from './councilSimulation';
 import { endDay, type WorldState } from './world';
 import { tutorialWorld } from './tutorialWorld';
 import { checkWorld } from './healthChecks';
@@ -79,15 +79,31 @@ describe('councils', () => {
 
   it('takes someone on when its income would pay them and it has a reserve, and pays its staff from the treasury', () => {
     const council = { ...createCouncil(), treasury: 1000, income: income(20) };
-    const ran = runCouncil(council, 20, () => true, ['bo'], 3, () => 0);
+    const ran = runCouncil(council, 20, () => true, ['bo'], 99, 3, () => 0);
     expect(ran.hired).toEqual({ personId: 'bo', wage: COUNCIL_RULES.wage, hiredDay: 3 });
     expect(ran.council.staff).toHaveLength(1);
     // Not when its income wouldn't cover them, or with nobody to take on.
-    expect(runCouncil({ ...council, income: income(5) }, 5, () => true, ['bo'], 3, () => 0).hired).toBeNull();
-    expect(runCouncil(council, 20, () => true, [], 3, () => 0).hired).toBeNull();
+    expect(runCouncil({ ...council, income: income(5) }, 5, () => true, ['bo'], 99, 3, () => 0).hired).toBeNull();
+    expect(runCouncil(council, 20, () => true, [], 99, 3, () => 0).hired).toBeNull();
     // Paying: the staff's wages come out of the treasury.
     const staffed = { ...council, staff: [{ personId: 'cy', wage: 8, hiredDay: 1 }] };
-    expect(runCouncil(staffed, 20, () => true, [], 4, () => 0).council.treasury).toBe(992);
+    expect(runCouncil(staffed, 20, () => true, [], 99, 4, () => 0).council.treasury).toBe(992);
+  });
+
+  it('employs at most one person for every ten in its town, letting one go a day if the town shrinks', () => {
+    expect(councilJobs(0)).toBe(0);
+    expect(councilJobs(7)).toBe(1);
+    expect(councilJobs(35)).toBe(3);
+    const council = { ...createCouncil(), treasury: 1000, income: income(50) };
+    expect(runCouncil(council, 50, () => true, ['bo'], 0, 3, () => 0).hired).toBeNull();
+    const staff = [1, 2, 3].map((n) => ({ personId: `p${n}`, wage: 8, hiredDay: n }));
+    expect(runCouncil({ ...council, staff }, 50, () => true, [], 2, 9, () => 0).letGo.map((w) => w.personId)).toEqual(['p3']);
+  });
+
+  it('what it has beyond a reserve of wages is spare, to spend on the town', () => {
+    const staff = [{ personId: 'cy', wage: 8, hiredDay: 1 }];
+    expect(councilSpare({ treasury: 100, staff, income: [] })).toBe(100 - 8 * COUNCIL_RULES.reserveDays);
+    expect(councilSpare({ treasury: 20, staff, income: [] })).toBe(0);
   });
 
   it("lets the newest go when its income falls short and its reserve is spent, or it can't pay today", () => {
@@ -95,12 +111,12 @@ describe('councils', () => {
       { personId: 'cy', wage: 8, hiredDay: 1 },
       { personId: 'di', wage: 8, hiredDay: 2 },
     ];
-    const short = runCouncil({ treasury: 50, staff, income: income(5) }, 5, () => true, [], 9, () => 0);
+    const short = runCouncil({ treasury: 50, staff, income: income(5) }, 5, () => true, [], 99, 9, () => 0);
     expect(short.letGo.map((w) => w.personId)).toEqual(['di']);
-    const broke = runCouncil({ treasury: 3, staff, income: income(30) }, 30, () => true, [], 9, () => 0);
+    const broke = runCouncil({ treasury: 3, staff, income: income(30) }, 30, () => true, [], 99, 9, () => 0);
     expect(broke.letGo.map((w) => w.personId)).toEqual(['di', 'cy']);
     // Someone who has since opened a shop, or left, isn't on the staff any more.
-    expect(runCouncil({ treasury: 500, staff, income: income(30) }, 30, (id) => id !== 'cy', [], 9, () => 0).council.staff.map((w) => w.personId)).toEqual(['di']);
+    expect(runCouncil({ treasury: 500, staff, income: income(30) }, 30, (id) => id !== 'cy', [], 99, 9, () => 0).council.staff.map((w) => w.personId)).toEqual(['di']);
   });
 });
 

@@ -26,7 +26,7 @@ describe('shops failing', () => {
 
 describe('opening a shop', () => {
   it(`costs ${BUSINESS_RULES.openingCostDaysOfRent} days of rent, all of which goes into the first stock and the till`, () => {
-    expect(openingCost(8)).toBe(16 * BUSINESS_RULES.openingCostDaysOfRent);
+    expect(openingCost(8)).toBe(8 * BUSINESS_RULES.openingCostDaysOfRent);
     const shop = openShop('new', 'nell', 8, 'crestview/building-52-15');
     expect(shop.cash + restockCost(shop, shop.stock)).toBe(openingCost(8));
     expect(shop).toMatchObject({ ownerId: 'nell', buildingId: 'crestview/building-52-15', workers: [] });
@@ -112,7 +112,9 @@ describe('money and shops across whole worlds', () => {
         .reduce((sum, w) => sum + w.wage, 0);
       expect(before.bank + wages).toBeGreaterThanOrEqual(e.cost);
       expect(after.markets[e.marketId]).toMatchObject({ ownerId: e.ownerId });
-      expect(after.people[e.ownerId]).toMatchObject({ role: 'shop-owner', homeId: after.markets[e.marketId].buildingId });
+      // They move in upstairs, unless they bought a home of their own the same day.
+      const boughtAHome = states[e.day].events.some((b) => b.type === 'home-bought' && b.day === e.day && b.ownerId === e.ownerId);
+      expect(after.people[e.ownerId]).toMatchObject({ role: 'shop-owner', ...(boughtAHome ? {} : { homeId: after.markets[e.marketId].buildingId }) });
       for (const gang of Object.values(after.gangs)) expect(gang.memberIds).not.toContain(e.ownerId);
       for (const market of Object.values(after.markets)) expect(market.workers.map((w) => w.personId)).not.toContain(e.ownerId);
     }

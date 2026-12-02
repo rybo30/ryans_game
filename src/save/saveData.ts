@@ -56,7 +56,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 22;
+export const SAVE_VERSION = 23;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -377,6 +377,33 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     const towns = asStringList(world.towns, 'world.towns');
     const councils = { ...Object.fromEntries(towns.map((t) => [t, { treasury: 0, staff: [], income: [] }])), ...((world.councils as Record<string, unknown>) ?? {}) };
     return { ...old, version: 22, world: { ...world, councils, property: world.property ?? {} } };
+  },
+  // v23 halved rents (rent now goes to the building's owner, not out of the
+  // world), and a business building's mortgage payment with it. Only rents
+  // set by the old rule (twice the base price) are halved: businesses an
+  // earlier upgrade created with today's rules already pay the new rent.
+  22: (old) => {
+    const world = asObject(old.world, 'world');
+    const markets: Record<string, unknown> = {};
+    const halvedRent = new Map<string, number>();
+    for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
+      const market = asObject(raw, `world.markets.${id}`);
+      const oldRent = asFiniteNumber(market.rent, `world.markets.${id}.rent`);
+      if (oldRent !== Math.round(2 * asFiniteNumber(market.basePrice, `world.markets.${id}.basePrice`))) {
+        markets[id] = market;
+        continue;
+      }
+      const rent = Math.max(1, Math.round(oldRent / 2));
+      markets[id] = { ...market, rent };
+      if (typeof market.buildingId === 'string') halvedRent.set(market.buildingId, rent);
+    }
+    const property: Record<string, unknown> = {};
+    for (const [buildingId, raw] of Object.entries(asObject(world.property ?? {}, 'world.property'))) {
+      const owned = asObject(raw, `world.property.${buildingId}`);
+      const rent = halvedRent.get(buildingId);
+      property[buildingId] = rent !== undefined && buildingById(buildingId).kind !== 'home' ? { ...owned, payment: rent } : owned;
+    }
+    return { ...old, version: 23, world: { ...world, markets, property } };
   },
 };
 
@@ -714,6 +741,18 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     if (e.type === 'moved-away') return { type: 'moved-away', ...common };
     const reason = asOneOf(e.reason, ['work', 'fresh-start'], `${what}.reason`) as 'work' | 'fresh-start';
     return { type: 'arrived', ...common, reason };
+  }
+  if (e.type === 'property-bought') {
+    return {
+      type: 'property-bought',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      townId: asTown(e.townId, `${what}.townId`),
+      buildingId: asBuildingId(e.buildingId, `${what}.buildingId`),
+      price: asWholeNumber(e.price, `${what}.price`, 0),
+      ownBusiness: asBoolean(e.ownBusiness, `${what}.ownBusiness`),
+    };
   }
   if (e.type === 'home-bought' || e.type === 'home-lost' || e.type === 'council-job') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
