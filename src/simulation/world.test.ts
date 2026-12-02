@@ -537,6 +537,7 @@ describe('the politician', () => {
   });
 
   it('when Marta sells, the money changes hands and she loses her home', () => {
+    let moneyChecked = 0;
     for (const seed of SELLING_SEEDS) {
       const days = history(seed, 200);
       const saleDay = days.findIndex(({ events }) => events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'));
@@ -559,14 +560,19 @@ describe('the politician', () => {
         .reduce((sum, e) => sum + (e.type === 'protection' && e.paid ? e.demand : e.type === 'police-visit' ? e.fee : 0), 0);
       const livingCosts = foodCost(before.people['councillor-voss']) + housingToday(before, 'councillor-voss');
       const expected = savingsOf(before, 'councillor-voss') + fromHisShops - sale.price - livingCosts;
-      expect(savingsOf(after, 'councillor-voss')).toBeLessThanOrEqual(expected);
-      expect(savingsOf(after, 'councillor-voss')).toBeGreaterThanOrEqual(expected - protectionHePaid);
+      // (Only when all he owns is shops: a farm, warehouse or depot settles up with him without news of it.)
+      if (!Object.values(before.markets).some((m) => m.ownerId === 'councillor-voss' && m.kind !== 'shop')) {
+        expect(savingsOf(after, 'councillor-voss')).toBeLessThanOrEqual(expected);
+        expect(savingsOf(after, 'councillor-voss')).toBeGreaterThanOrEqual(expected - protectionHePaid);
+        moneyChecked++;
+      }
       // A new owner: the gang hasn't punished him and the police haven't betrayed him.
       // (If the crew is still about: it may have broken up.)
       if (after.gangs['tin-street-crew']?.rackets['marta-shop']) expect(after.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ strikes: 0, timesPunished: 0 });
       const beat = after.officers['officer-pike'].beats['marta-shop'];
       if (beat) expect(beat.trust).toBe(1);
     }
+    expect(moneyChecked).toBeGreaterThan(0);
   });
 
   it('after the sale, Voss runs the shop, the gang and police deal with him, and he never makes another offer for it', () => {

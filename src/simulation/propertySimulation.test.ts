@@ -63,9 +63,9 @@ describe('rents and what a building is worth', () => {
     expect(roofRent(50)).toBe(HOME_RULES.roofRent / 2);
   });
 
-  it('a home is worth a year of the rent it brings in, at the going return, and its loan is paid a day of that rent at a time', () => {
-    const yearOfRent = HOME_RULES.roofRent * peoplePerHome('crestview') * 365;
-    expect(homeValue('crestview', 100)).toBe(Math.round((yearOfRent * 100) / MARKET_RULES.returnPercent));
+  it('a home is worth 30 days of the rent it brings in, and its loan is paid a day of that rent at a time', () => {
+    const dayOfRent = HOME_RULES.roofRent * peoplePerHome('crestview');
+    expect(homeValue('crestview', 100)).toBe(Math.round(dayOfRent * MARKET_RULES.valueDaysOfRent));
     expect(homeValue('crestview', 150)).toBe(Math.round(homeValue('crestview', 100) * 1.5));
     expect(dailyPayment(homeValue('crestview'))).toBe(Math.ceil(HOME_RULES.roofRent * peoplePerHome('crestview')));
   });
@@ -76,15 +76,15 @@ describe('the property market', () => {
     expect(councilPrice(1000)).toBe((1000 * MARKET_RULES.councilPricePercent) / 100);
   });
 
-  it('buyers offer around what a building is worth; owners take only more than that, and enough to clear their loan', () => {
+  it('buyers offer around what a building is worth; owners take only 10% or more above that, and enough to clear their loan', () => {
     const spread = MARKET_RULES.offerSpreadPercent / 100;
     expect(offerFor(1000, 0)).toBe(Math.round(1000 * (1 - spread)));
     expect(offerFor(1000, 0.5)).toBe(1000);
     expect(offerFor(1000, 1)).toBe(Math.round(1000 * (1 + spread)));
-    expect(acceptsOffer(1001, 1000, 0)).toBe(true);
+    expect(acceptsOffer(1100, 1000, 0)).toBe(true);
+    expect(acceptsOffer(1099, 1000, 0)).toBe(false);
     expect(acceptsOffer(1000, 1000, 0)).toBe(false);
-    expect(acceptsOffer(900, 1000, 0)).toBe(false);
-    expect(acceptsOffer(1100, 1000, 1200)).toBe(false);
+    expect(acceptsOffer(1140, 1000, 1200)).toBe(false);
   });
 
   it('anyone with savings put by can buy to let, as many as they like, but not gang members or prisoners', () => {
@@ -255,7 +255,7 @@ describe('property in a running world', () => {
       world = ended.world;
     }
     expect(resales.length).toBeGreaterThan(0);
-    for (const sale of resales) expect(sale.price).toBeGreaterThan(sale.value);
+    for (const sale of resales) expect(sale.price * 100).toBeGreaterThanOrEqual(sale.value * (100 + MARKET_RULES.sellAbovePercent));
     expect(toLet).toBeGreaterThan(0);
     // Homes are let by owners who live elsewhere.
     const homes = new Set([...buildingsIn('crestview'), ...buildingsIn('tin-street')].filter((b) => b.kind === 'home').map((b) => b.id));

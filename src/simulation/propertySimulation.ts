@@ -10,12 +10,12 @@
  *   (`rentLevels`): more people than its homes were built for, or shops
  *   doing well, push them up; people leaving, struggling shops and gangs
  *   push them down.
- * - A building is worth a year of the rent it brings in (`homeValue`,
+ * - A building is worth 30 days of the rent it brings in (`homeValue`,
  *   `commercialValue`). Business rents are fixed for now.
  * - Buying: the council sells what it still owns cheap (half its value),
  *   and a bank sells what it took back at its value. Anyone else's building
- *   can be bought only by offering more than it's worth: buyers offer
- *   around its value, and owners turn down anything that isn't above it.
+ *   can be bought only by offering well over what it's worth: buyers offer
+ *   around its value, and owners turn down anything under 10% above it.
  *   The buyer borrows the whole price from the bank (see
  *   bankSimulation.ts), paid off a day's rent at a time. People buy a home
  *   to live in, the building their business trades from, or any building
@@ -51,13 +51,15 @@ export const HOME_RULES = {
 
 /**
  * The property market (the user's design, 2026-12-02): a building is
- * worth its yearly rent divided by a return rate (both could follow the
- * market one day; the rate is fixed for now). Anyone may offer for any
- * building; an owner sells only for more than it's worth.
+ * worth a number of days of the rent it brings in (which could follow the
+ * market one day; fixed for now). Anyone may offer for any building; an
+ * owner sells only for well over what it's worth.
  */
 export const MARKET_RULES = {
-  /** The return a building's rent is valued at: 100% makes it worth a year's rent. */
-  returnPercent: 100,
+  /** A building is worth this many days of its rent (the user: 30 days; it was a year). */
+  valueDaysOfRent: 30,
+  /** An owner sells only for at least this many percent more than a building is worth (the user's decision). */
+  sellAbovePercent: 10,
   /** The council sells what it still owns at this share of its value (the user: prices really low). */
   councilPricePercent: 50,
   /** A buyer's offer for someone's building is its value, up to this many percent more or less. */
@@ -134,15 +136,15 @@ export function roofRent(rentPercent = 100): number {
   return Math.max(1, Math.round((HOME_RULES.roofRent * rentPercent) / 100));
 }
 
-/** What a home in a town is worth at this rent level: a year of the rent it brings in, full, at the going return. */
+/** What a home in a town is worth at this rent level: `valueDaysOfRent` days of the rent it brings in, full. */
 export function homeValue(townId: string, rentPercent = 100): number {
   const dailyRent = (HOME_RULES.roofRent * rentPercent * peoplePerHome(townId)) / 100;
-  return Math.round((dailyRent * 365 * 100) / MARKET_RULES.returnPercent);
+  return Math.round(dailyRent * MARKET_RULES.valueDaysOfRent);
 }
 
 /** The daily payment on a loan for a building of this value: what it would bring in a day in rent (at least a coin). */
 export function dailyPayment(value: number): number {
-  return Math.max(1, Math.ceil((value * MARKET_RULES.returnPercent) / 100 / 365));
+  return Math.max(1, Math.ceil(value / MARKET_RULES.valueDaysOfRent));
 }
 
 /** What the council asks for a building it still owns. */
@@ -155,9 +157,9 @@ export function offerFor(value: number, roll: number): number {
   return Math.round(value * (1 + ((roll * 2 - 1) * MARKET_RULES.offerSpreadPercent) / 100));
 }
 
-/** Whether an owner takes an offer: only for more than the building is worth, and enough to pay off what they still owe on it. */
+/** Whether an owner takes an offer: only for at least `sellAbovePercent` more than the building is worth, and enough to pay off what they still owe on it. */
 export function acceptsOffer(offer: number, value: number, owed: number): boolean {
-  return offer > value && offer >= owed;
+  return offer * 100 >= value * (100 + MARKET_RULES.sellAbovePercent) && offer >= owed;
 }
 
 /** What someone pays for their roof today, and to whom. */
@@ -233,9 +235,9 @@ export const COMMERCIAL_RULES = {
   investChancePercent: 0.2,
 } as const;
 
-/** What a business building is worth: a year of its rent, at the going return. */
+/** What a business building is worth: `valueDaysOfRent` days of its rent. */
 export function commercialValue(rent: number): number {
-  return Math.round((rent * 365 * 100) / MARKET_RULES.returnPercent);
+  return Math.round(rent * MARKET_RULES.valueDaysOfRent);
 }
 
 /** Whether someone could buy a building to let at this price: free, not in a gang, with the first payments and enough savings put by (`savings` counts the bank). */

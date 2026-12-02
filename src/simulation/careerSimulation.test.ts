@@ -1,3 +1,4 @@
+import { savingsOf } from './bankSimulation';
 import { describe, expect, it } from 'vitest';
 import { allowanceIn, hasProperty } from './housingForTests';
 import { createMartasMarket, type FoodMarketState } from './foodMarketSimulation';
@@ -194,7 +195,7 @@ describe('careers across whole worlds', () => {
             !hasProperty(before, id) &&
             allowanceIn(events.filter((e) => e.day === day), id) === 0,
         );
-        const changes = new Set(atHome.map((id) => states[day].people[id].bank - before.people[id].bank));
+        const changes = new Set(atHome.map((id) => savingsOf(states[day], id) - savingsOf(before, id)));
         expect(changes.size).toBeLessThanOrEqual(1);
         for (const change of changes) expect(change).toBeGreaterThanOrEqual(0);
         checked += atHome.length;
