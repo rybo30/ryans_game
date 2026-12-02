@@ -1,0 +1,282 @@
+/**
+ * The town builder: lays out a whole town of a given type from a seed, the
+ * same way every time for the same seed. It's what the world generator will
+ * use to make towns nobody drew by hand.
+ *
+ * Every town it builds has the same shape: a main avenue running down from
+ * the road in (the gate, in the top edge), crossed by one or more streets.
+ * Along each street, on both sides of the avenue and on both sides of the
+ * street, are plots. Each plot holds a building (from the templates in
+ * templates/buildingTemplates.ts, its door facing the street), a field, or
+ * a garden. The town's plan (TOWN_PLANS) says how many streets and plots,
+ * which buildings, and how much of it is fields. Farm towns get a ring of
+ * fields all around.
+ *
+ * The result is checked against every rule a hand-drawn town must follow,
+ * so a town that came out wrong fails loudly instead of quietly breaking
+ * the world.
+ */
+
+import { SeededRandom } from '../simulation/random';
+import { findBuildings, hasEnoughStorefronts, storefrontsRequired } from './buildings';
+import { BUILDING_TEMPLATES, type BuildingTemplateName } from './templates/buildingTemplates';
+import { FARMLAND_CHAR, TOWN_TYPE_RULES, townProfile, townTypeProblems, type TownType } from './townTypes';
+import type { Town } from './worldMap';
+
+/** How a town of one type is laid out. Ranges are inclusive. */
+export interface TownPlan {
+  /** Streets crossing the main avenue. */
+  streets: readonly [number, number];
+  /** Plots along each street, on each side of the avenue and each side of the street. */
+  plotsPerSide: readonly [number, number];
+  /** The building templates its homes and storefronts are picked from. */
+  homes: readonly BuildingTemplateName[];
+  shops: readonly BuildingTemplateName[];
+  /** About this share of its buildings are storefronts (never fewer than the storefront rule needs). */
+  shopPercent: number;
+  /** The chance that a plot is a field. */
+  fieldPlotPercent: number;
+  /** The chance that a plot is a garden. */
+  gardenPercent: number;
+  /** Whether fields surround the whole town (farm towns). */
+  fieldRing: boolean;
+}
+
+export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
+  // A farm hamlet: one street, a handful of cottages and farmhouses, a stall or two, fields all around.
+  rural: {
+    streets: [1, 1],
+    plotsPerSide: [1, 2],
+    homes: ['cottage', 'farmhouse'],
+    shops: ['stall'],
+    shopPercent: 25,
+    fieldPlotPercent: 20,
+    gardenPercent: 10,
+    fieldRing: true,
+  },
+  // A suburb: a few streets of houses, a high street of shops, the odd homestead field.
+  suburban: {
+    streets: [2, 3],
+    plotsPerSide: [2, 5],
+    homes: ['house', 'cottage', 'villa'],
+    shops: ['shop'],
+    shopPercent: 30,
+    fieldPlotPercent: 8,
+    gardenPercent: 12,
+    fieldRing: false,
+  },
+  // A city: street after street of tenements and houses, shops and market halls, hardly a garden.
+  urban: {
+    streets: [5, 7],
+    plotsPerSide: [5, 7],
+    homes: ['tenement', 'house'],
+    shops: ['shop', 'hall'],
+    shopPercent: 35,
+    fieldPlotPercent: 0,
+    gardenPercent: 4,
+    fieldRing: false,
+  },
+};
+
+/** At most this share of a suburb's plots are fields, so a suburb never farms like a farm town. */
+const MAX_FIELD_PLOTS_PERCENT = 10;
+
+const NAME_STARTS = [
+  'Ash', 'Oak', 'Elm', 'Mill', 'Stone', 'Brook', 'Fair', 'Red', 'Green', 'Wex', 'Hollow', 'Thorn',
+  'Bram', 'Cold', 'Dun', 'Kings', 'Marsh', 'North', 'West', 'Lark', 'Copper', 'Willow', 'Black', 'Har',
+];
+const NAME_ENDS = ['ford', 'field', 'ton', 'ley', 'bury', 'wick', 'stead', 'by', 'dale', 'well', 'gate', 'moor'];
+
+/** What goes on a plot. */
+type Plot =
+  | { kind: 'building'; template: BuildingTemplateName; storefront: boolean }
+  | { kind: 'field' }
+  | { kind: 'garden' };
+
+interface PlotSpot {
+  street: number;
+  /** -1 left of the avenue, 1 right. */
+  side: -1 | 1;
+  /** Above the street (door at the bottom) or below it (flipped, door at the top). */
+  above: boolean;
+  /** 0 is next to the avenue. */
+  index: number;
+  plot: Plot;
+}
+
+/** A town's own random stream, from the seed and its type. */
+function randomFor(seed: number, type: TownType): SeededRandom {
+  let h = 2166136261 ^ seed;
+  for (const ch of `town:${type}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return new SeededRandom(h >>> 0);
+}
+
+/** A name for a generated town, e.g. "Ashford". */
+export function townName(random: () => number): string {
+  const pick = <T>(list: readonly T[]) => list[Math.floor(random() * list.length)];
+  return pick(NAME_STARTS) + pick(NAME_ENDS);
+}
+
+/** A name as an id, e.g. "Ashford" to "ashford". */
+export function townIdFor(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+}
+
+/**
+ * Builds a town of a type from a seed. The same seed and type always give
+ * the same town. Throws if the town breaks a rule (which the tests make
+ * sure never happens).
+ */
+export function buildTown(seed: number, type: TownType, options: { id?: string; name?: string } = {}): Town {
+  const plan = TOWN_PLANS[type];
+  const rules = TOWN_TYPE_RULES[type];
+  const random = randomFor(seed, type);
+  const roll = () => random.next();
+  const between = ([min, max]: readonly [number, number]) => min + Math.floor(roll() * (max - min + 1));
+  const pick = <T>(list: readonly T[]) => list[Math.floor(roll() * list.length)];
+
+  const name = options.name ?? townName(roll);
+  const id = options.id ?? townIdFor(name);
+  const streets = between(plan.streets);
+  const plotsPerSide = between(plan.plotsPerSide);
+
+  // Decide what goes on every plot.
+  const spots: PlotSpot[] = [];
+  for (let street = 0; street < streets; street++) {
+    for (const above of [true, false]) {
+      for (const side of [-1, 1] as const) {
+        for (let index = 0; index < plotsPerSide; index++) {
+          const r = roll() * 100;
+          const plot: Plot =
+            r < plan.fieldPlotPercent
+              ? { kind: 'field' }
+              : r < plan.fieldPlotPercent + plan.gardenPercent
+                ? { kind: 'garden' }
+                : { kind: 'building', template: pick(plan.homes), storefront: false };
+          spots.push({ street, side, above, index, plot });
+        }
+      }
+    }
+  }
+  // Nearest the road in first: earlier streets, then nearer the avenue.
+  const byNearness = (a: PlotSpot, b: PlotSpot) => a.street - b.street || a.index - b.index || Number(b.above) - Number(a.above) || a.side - b.side;
+  const nearestFirst = [...spots].sort(byNearness);
+  const farthestFirst = [...nearestFirst].reverse();
+  const count = (kind: Plot['kind']) => spots.filter((s) => s.plot.kind === kind).length;
+  const home = (): Plot => ({ kind: 'building', template: pick(plan.homes), storefront: false });
+
+  // Suburbs keep their fields few, but always have at least one.
+  if (plan.fieldPlotPercent > 0 && !plan.fieldRing) {
+    const most = Math.max(1, Math.floor((spots.length * MAX_FIELD_PLOTS_PERCENT) / 100));
+    for (const spot of nearestFirst) if (spot.plot.kind === 'field' && count('field') > most) spot.plot = { kind: 'garden' };
+    if (count('field') === 0) farthestFirst[0].plot = { kind: 'field' };
+  }
+  // Keep the number of buildings within the type's range.
+  for (const spot of nearestFirst) {
+    if (count('building') >= rules.minBuildings) break;
+    if (spot.plot.kind === 'garden') spot.plot = home();
+  }
+  for (const spot of nearestFirst) {
+    if (count('building') >= rules.minBuildings) break;
+    if (spot.plot.kind === 'field' && (plan.fieldRing || count('field') > 1)) spot.plot = home();
+  }
+  for (const spot of farthestFirst) {
+    if (count('building') <= rules.maxBuildings) break;
+    if (spot.plot.kind === 'building') spot.plot = plan.fieldRing ? { kind: 'field' } : { kind: 'garden' };
+  }
+  // Storefronts: those nearest the road in, along the first street.
+  const buildings = nearestFirst.filter((s) => s.plot.kind === 'building');
+  const shops = Math.max(storefrontsRequired(buildings.length), Math.round((buildings.length * plan.shopPercent) / 100), 1);
+  buildings.slice(0, shops).forEach((s) => (s.plot = { kind: 'building', template: pick(plan.shops), storefront: true }));
+
+  // Lay it out. Farm towns widen their ring of fields until there's enough farmland.
+  const decorationSeed = Math.floor(roll() * 4294967296);
+  for (let ring = plan.fieldRing ? 3 : 0; ring <= 40; ring++) {
+    const town: Town = { id, name, type, profile: townProfile(type), ...layOut(plan, spots, streets, plotsPerSide, ring, decorationSeed) };
+    const problems = rulesBroken(town);
+    if (problems.length === 0) return town;
+    if (!plan.fieldRing) throw new Error(`Built a ${type} town (seed ${seed}) that breaks the rules: ${problems.join(' ')}`);
+  }
+  throw new Error(`Couldn't build a ${type} town (seed ${seed}) with enough farmland.`);
+}
+
+/** Every rule a town breaks: its type's rules and the storefront rule. */
+export function rulesBroken(town: Town): string[] {
+  const problems = townTypeProblems(town.name, town.type, town.rows);
+  if (!hasEnoughStorefronts(findBuildings(town.rows))) problems.push(`${town.name} doesn't have enough storefronts.`);
+  return problems;
+}
+
+/** Draws the town: its rows and its gate. */
+function layOut(
+  plan: TownPlan,
+  spots: readonly PlotSpot[],
+  streets: number,
+  plotsPerSide: number,
+  ring: number,
+  decorationSeed: number,
+): Pick<Town, 'rows' | 'gate'> {
+  const decoration = new SeededRandom(decorationSeed);
+  const deco = () => decoration.next();
+  const templates = [...plan.homes, ...plan.shops].map((t) => BUILDING_TEMPLATES[t].rows);
+  // Every plot is the same size: room for the biggest building, a tile of space each side, the path to its door, and a tile behind it.
+  const plotWidth = Math.max(...templates.map((t) => t[0].length)) + 2;
+  const plotHeight = Math.max(...templates.map((t) => t.length)) + 2;
+  const streetHeight = plotHeight * 2 + 2;
+  const coreWidth = plotsPerSide * plotWidth * 2 + 2;
+  const coreHeight = streets * streetHeight + (streets - 1);
+  const pad = 1;
+  const width = 2 + 2 * ring + 2 * pad + coreWidth;
+  const height = 2 + 2 * ring + 2 * pad + coreHeight;
+  const left = 1 + ring + pad;
+  const top = 1 + ring + pad;
+  const avenueX = left + plotsPerSide * plotWidth;
+
+  const grid: string[][] = Array.from({ length: height }, (_, y) =>
+    Array.from({ length: width }, (_, x) => {
+      if (x === 0 || y === 0 || x === width - 1 || y === height - 1) return 'T';
+      const inRing = x <= ring || y <= ring || x >= width - 1 - ring || y >= height - 1 - ring;
+      return inRing && plan.fieldRing ? FARMLAND_CHAR : '.';
+    }),
+  );
+  const set = (x: number, y: number, ch: string) => (grid[y][x] = ch);
+
+  // Plots.
+  for (const spot of spots) {
+    const streetTop = top + spot.street * (streetHeight + 1);
+    const x0 = spot.side < 0 ? avenueX - (spot.index + 1) * plotWidth : avenueX + 2 + spot.index * plotWidth;
+    const y0 = spot.above ? streetTop : streetTop + plotHeight + 2;
+    const { plot } = spot;
+    if (plot.kind === 'field') {
+      for (let y = 0; y < plotHeight; y++) for (let x = 0; x < plotWidth; x++) set(x0 + x, y0 + y, FARMLAND_CHAR);
+    } else if (plot.kind === 'garden') {
+      for (let y = 1; y < plotHeight - 1; y++) for (let x = 1; x < plotWidth - 1; x++) if (deco() < 0.2) set(x0 + x, y0 + y, 'T');
+    } else {
+      // The building sits against the street, its door facing it, with a path to the street.
+      const rows = BUILDING_TEMPLATES[plot.template].rows.map((r) => (plot.storefront ? r.replace('h', 's') : r.replace('s', 'h')));
+      const drawn = spot.above ? rows : [...rows].reverse();
+      const bx = x0 + Math.floor((plotWidth - rows[0].length) / 2);
+      const by = spot.above ? y0 + plotHeight - 1 - rows.length : y0 + 1;
+      drawn.forEach((row, y) => [...row].forEach((ch, x) => set(bx + x, by + y, ch)));
+      const doorX = bx + drawn[spot.above ? drawn.length - 1 : 0].search(/[hs]/);
+      set(doorX, spot.above ? by + rows.length : by - 1, '=');
+    }
+  }
+
+  // Streets, then the avenue from the gate down to the last street.
+  let lastStreetY = top;
+  for (let s = 0; s < streets; s++) {
+    const y = top + s * (streetHeight + 1) + plotHeight;
+    for (let x = left; x < left + coreWidth; x++) {
+      set(x, y, '=');
+      set(x, y + 1, '=');
+    }
+    lastStreetY = y + 1;
+  }
+  for (let y = 0; y <= lastStreetY; y++) for (const x of [avenueX, avenueX + 1]) set(x, y, '=');
+
+  // A few flowers on the grass.
+  for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) if (grid[y][x] === '.' && deco() < 0.04) set(x, y, ',');
+
+  return { rows: grid.map((r) => r.join('')), gate: { x: avenueX, y: 0 } };
+}

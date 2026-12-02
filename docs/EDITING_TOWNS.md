@@ -57,6 +57,14 @@ type: 'rural',
 profile: townProfile('rural', { savings: [0, 60], startingGangs: 1 }),
 ```
 
+## Generated towns and building templates
+
+Besides the towns drawn by hand, the game can build towns by itself: `src/world/townBuilder.ts` lays out a town of any type from a seed number (the same seed always gives the same town). Every generated town has a main avenue coming down from the road in, crossed by streets, with plots along them holding buildings, fields or gardens. How many streets and plots each type gets, and which buildings, is in `TOWN_PLANS` in the same file.
+
+The buildings come from **`src/world/templates/buildingTemplates.ts`**, drawn in the same characters as a town: `#` for walls and one door letter (`h` home, `s` storefront) on the bottom row. You can change their shapes or add your own, then name a new one in a plan's `homes` or `shops` list. The builder turns buildings on the far side of a street upside down so their doors face the street.
+
+**To see generated towns**, run `npm run towns`. It prints a farm town, a suburb and a city as map text, with their size, buildings and farmland. To pick: `TOWN_TYPE=urban TOWN_SEED=12 npm run towns` (in PowerShell: `$env:TOWN_TYPE='urban'; $env:TOWN_SEED=12; npm run towns`). `npm test` builds 60 towns of each type and checks every one follows all the rules below, so if a template change breaks something, you'll know.
+
 ## Rules the game checks
 
 Run `npm test` after editing. It fails with a message saying what's wrong and where if:

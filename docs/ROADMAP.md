@@ -19,7 +19,7 @@ The simulation is the game. It runs by itself, outside any player involvement, a
 
 ## Where we are
 
-All phases up to and including *Closing the cycle* are complete (see *History*). Phase A steps 1 (the world runner and health checks) and 2 (everything generated, with Tin Street as a story seed) are done, and gangs work as packs. Step 3 was folded into step 4 (the user's decision, 2026-12-01). Next is **Phase A, step 4: a generated world of connected towns**. Part 1 (town types, farmland, Tin Street as a farming hamlet) is done; next is part 2, templates.
+All phases up to and including *Closing the cycle* are complete (see *History*). Phase A steps 1 (the world runner and health checks) and 2 (everything generated, with Tin Street as a story seed) are done, and gangs work as packs. Step 3 was folded into step 4 (the user's decision, 2026-12-01). Next is **Phase A, step 4: a generated world of connected towns**. Parts 1 (town types and farmland) and 2 (the town builder) are done; next is part 3, the generated world.
 
 ## Phase A — One rulebook, any size (next)
 
@@ -44,7 +44,7 @@ All phases up to and including *Closing the cycle* are complete (see *History*).
 
    Parts, in order:
    1. [x] **Town types and farmland** (2026-12-01). Farmland is the map character `f`. Every town file has a `type`, and the tests check the rules above (rural: 1–9 buildings, at least 25% farmland, fields on all four sides; suburban: 10–99 buildings, some farmland but under 25%; urban: 100+ buildings, no farmland). Each type has a default profile (`DEFAULT_PROFILES` in `src/world/townTypes.ts`); a town file lists only what's different. Tin Street grew east and south into a ring of fields (its buildings didn't move, so nothing about its people changed), and Crestview gained two homestead fields.
-   2. [ ] **Templates**: a few town shapes per type for the generator to copy and vary.
+   2. [x] **Templates and the town builder** (2026-12-01). Building templates are text (`src/world/templates/buildingTemplates.ts`: cottage, farmhouse, house, villa, tenement, stall, shop, hall). `buildTown(seed, type)` (`src/world/townBuilder.ts`) lays out a whole town from its type's plan (`TOWN_PLANS`): a main avenue from the gate, crossing streets, and plots holding buildings, fields or gardens; storefronts nearest the road in; farm towns ringed by fields. Farm towns come out with 1–8 buildings, suburbs 16–60 plots, cities 100–200 buildings. The tests build 60 towns of each type and check every rule (type, storefronts, every door reachable from the gate). `npm run towns` prints them.
    3. [ ] **The generated world**: many towns, farms on the outskirts and cities in the middle, joined by roads; only the area near the player is drawn.
    4. [ ] **The world map** view.
    5. [ ] **The speed check**: a world of 100+ towns runs for years with no problems, and a day stays quick.

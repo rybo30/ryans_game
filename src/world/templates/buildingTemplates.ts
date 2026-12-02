@@ -1,0 +1,31 @@
+/**
+ * Building templates: the shapes the town builder (townBuilder.ts) puts on
+ * its plots. Draw them like a town file: `#` for wall and exactly one door
+ * letter (`h` home, `s` storefront) on the BOTTOM row, facing the street.
+ * On the far side of a street the builder flips them upside down, so their
+ * doors still face the street.
+ *
+ * Add a template here and name it in a town plan (townBuilder.ts) to use it.
+ * The tests build hundreds of towns and check every one still follows the
+ * rules, so a broken template fails loudly.
+ */
+
+export interface BuildingTemplate {
+  rows: readonly string[];
+}
+
+export const BUILDING_TEMPLATES = {
+  // Homes
+  cottage: { rows: ['#####', '#####', '##h##'] },
+  farmhouse: { rows: ['#######', '#######', '#######', '###h###'] },
+  house: { rows: ['#######', '#######', '#######', '#######', '###h###'] },
+  villa: { rows: ['#########', '#########', '#########', '#########', '####h####'] },
+  tenement: { rows: ['#######', '#######', '#######', '#######', '#######', '###h###'] },
+
+  // Storefronts
+  stall: { rows: ['#####', '#####', '##s##'] },
+  shop: { rows: ['#######', '#######', '#######', '###s###'] },
+  hall: { rows: ['#########', '#########', '#########', '#########', '####s####'] },
+} as const satisfies Record<string, BuildingTemplate>;
+
+export type BuildingTemplateName = keyof typeof BUILDING_TEMPLATES;

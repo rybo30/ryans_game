@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "world": "vitest run --config vitest.world.config.ts --silent=false --reporter=dot"
+    "world": "vitest run --config vitest.world.config.ts --silent=false --reporter=dot worldReport",
+    "towns": "vitest run --config vitest.world.config.ts --silent=false --reporter=dot townPreview"
   },
   "dependencies": {
     "phaser": "4.2.1"
