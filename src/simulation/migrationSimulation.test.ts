@@ -1,21 +1,40 @@
 import { describe, expect, it } from 'vitest';
 import { scoreCareerChoice } from './careerSimulation';
-import { homeWithRoom, MIGRATION_RULES, rememberDeparture } from './migrationSimulation';
+import { homeWithRoom, MIGRATION_RULES, nearestTowns, rememberDeparture, townToMoveTo } from './migrationSimulation';
 import { createPerson, type PersonState } from './people';
-import { endDay, type ArrivedEvent, type MovedAwayEvent, type WorldEvent, type WorldState } from './world';
+import { endDay, type CameOfAgeEvent, type MovedEvent, type WorldEvent, type WorldState } from './world';
 import { tutorialWorld } from './tutorialWorld';
+import { runLength } from './distributorSimulation';
 
-describe('leaving town', () => {
+describe('moving to another town', () => {
   it('is one of the choices for someone struggling, and the bold are likelier to take it', () => {
     const person = (nerve: number) => createPerson('Ivy Marsh', 'unemployed', 0, null, { ambition: 0.5, ruthlessness: 0.5, nerve });
-    expect(scoreCareerChoice(person(0.9))['leave-town']).toBeGreaterThan(scoreCareerChoice(person(0.1))['leave-town']);
-    expect(scoreCareerChoice(person(0))['leave-town']).toBeGreaterThan(0);
+    expect(scoreCareerChoice(person(0.9))['move-town']).toBeGreaterThan(scoreCareerChoice(person(0.1))['move-town']);
+    expect(scoreCareerChoice(person(0))['move-town']).toBeGreaterThan(0);
   });
 
-  it(`remembers the last ${MIGRATION_RULES.departedRemembered} people who left, forgetting the oldest`, () => {
+  it('goes to a town with work if there is one, then the nearest by road, and only where there is a room', () => {
+    const world = tutorialWorld(1);
+    const towns = ['tin-street', 'crestview'];
+    expect(townToMoveTo('tin-street', towns, new Set(), world.people)?.townId).toBe('crestview');
+    expect(townToMoveTo('crestview', ['crestview'], new Set(), world.people)).toBeNull(); // Nowhere else to go.
+    const order = nearestTowns('crestview', Object.keys({ 'tin-street': 1, crestview: 1 }));
+    expect(order).toEqual(['tin-street']);
+    // Fill every room in Crestview: nobody can move there.
+    const crowded: Record<string, PersonState> = { ...world.people };
+    for (let i = 0; i < 200; i++) {
+      const room = homeWithRoom('crestview', crowded);
+      if (!room) break;
+      crowded[`lodger-${i}`] = createPerson(`Lodger ${i}`, 'unemployed', 0, room);
+    }
+    expect(townToMoveTo('tin-street', towns, new Set(['crestview']), crowded)).toBeNull();
+    expect(runLength('tin-street', 'crestview')).toBeGreaterThan(0);
+  });
+
+  it(`remembers the last ${MIGRATION_RULES.departedRemembered} people who are gone, forgetting the oldest`, () => {
     let departed = {};
     for (let day = 1; day <= MIGRATION_RULES.departedRemembered + 5; day++) {
-      departed = rememberDeparture(departed, `person-${day}`, { name: `Person ${day}`, day, townId: 'tin-street', fate: 'left' });
+      departed = rememberDeparture(departed, `person-${day}`, { name: `Person ${day}`, day, townId: 'tin-street', fate: 'killed' });
     }
     expect(Object.keys(departed)).toHaveLength(MIGRATION_RULES.departedRemembered);
     expect(departed).not.toHaveProperty('person-1');
@@ -24,7 +43,7 @@ describe('leaving town', () => {
 });
 
 describe('finding a room', () => {
-  it('puts a newcomer in the emptiest home in town, never in a shop flat, and nowhere once every home is full', () => {
+  it('puts someone in the emptiest home in town, never in a shop flat, and nowhere once every home is full', () => {
     const world = tutorialWorld(1);
     const home = homeWithRoom('crestview', world.people)!;
     expect(home.startsWith('crestview/')).toBe(true);
@@ -47,7 +66,7 @@ describe('finding a room', () => {
   });
 });
 
-describe('people coming and going across whole worlds', () => {
+describe('a closed world, across whole worlds', () => {
   function run(seed: number, days: number): { states: WorldState[]; events: WorldEvent[] } {
     let world = tutorialWorld(seed);
     const states = [world];
@@ -62,40 +81,47 @@ describe('people coming and going across whole worlds', () => {
   }
   const worlds = Array.from({ length: 10 }, (_, i) => run(i + 1, 200));
 
-  it('people leave and newcomers arrive, and the population changes over time', () => {
-    const left = worlds.flatMap(({ events }) => events.filter((e) => e.type === 'moved-away'));
-    const arrived = worlds.flatMap(({ events }) => events.filter((e) => e.type === 'arrived'));
-    expect(left.length).toBeGreaterThan(0);
-    expect(arrived.length).toBeGreaterThan(0);
-    expect(worlds.some(({ states }) => Object.keys(states[200].people).length !== Object.keys(states[0].people).length)).toBe(true);
-  });
-
-  it('only the broke and jobless leave, and once gone they are remembered but play no part', () => {
+  it('nobody leaves the world and nobody arrives from outside: people only move, come of age, or are killed', () => {
     for (const { states, events } of worlds) {
-      for (const e of events.filter((e): e is MovedAwayEvent => e.type === 'moved-away')) {
-        const before = states[e.day - 1].people[e.ownerId];
-        const after = states[e.day];
-        expect(before.role).toBe('unemployed');
-        expect(after.people[e.ownerId]).toBeUndefined();
-        if (after.departed[e.ownerId]) expect(after.departed[e.ownerId]).toMatchObject({ name: before.name, day: e.day, townId: e.townId, fate: 'left' });
-        for (const gang of Object.values(after.gangs)) expect(gang.memberIds).not.toContain(e.ownerId);
-        for (const market of Object.values(after.markets)) {
-          expect(market.ownerId).not.toBe(e.ownerId);
-          expect(market.workers.map((w) => w.personId)).not.toContain(e.ownerId);
+      expect(events.some((e) => e.type === 'moved-away' || e.type === 'arrived')).toBe(false);
+      for (let day = 1; day < states.length; day++) {
+        const today = events.filter((e) => e.day === day);
+        for (const id of Object.keys(states[day - 1].people)) {
+          if (!states[day].people[id]) expect(today.some((e) => e.type === 'killed' && e.ownerId === id)).toBe(true);
+        }
+        for (const id of Object.keys(states[day].people)) {
+          if (!states[day - 1].people[id]) expect(today.some((e) => e.type === 'came-of-age' && e.ownerId === id)).toBe(true);
         }
       }
     }
   });
 
-  it('newcomers belong to the town they came to, with a little money and a room if there is one', () => {
+  it('people move between towns, taking their money with them into a room in the new town', () => {
+    const moves = worlds.flatMap(({ states, events }) => events.filter((e): e is MovedEvent => e.type === 'moved').map((e) => ({ e, states })));
+    expect(moves.length).toBeGreaterThan(0);
+    for (const { e, states } of moves) {
+      const after = states[e.day].people[e.ownerId];
+      expect(e.fromTownId).not.toBe(e.townId);
+      expect(states[e.day - 1].people[e.ownerId].townId).toBe(e.fromTownId);
+      // (They may have moved on again, or found a new role, later the same day: check where they settled that day.)
+      if (after.townId === e.townId && after.homeId) expect(after.homeId.startsWith(`${e.townId}/`)).toBe(true);
+    }
+  });
+
+  it(`someone in the county comes of age every ${MIGRATION_RULES.comingOfAgeEveryDays} days, with nothing to their name`, () => {
     for (const { states, events } of worlds) {
-      for (const e of events.filter((e): e is ArrivedEvent => e.type === 'arrived')) {
+      const cameOfAge = events.filter((e): e is CameOfAgeEvent => e.type === 'came-of-age');
+      expect(cameOfAge.length).toBeGreaterThan(0);
+      for (const e of cameOfAge) {
+        expect(e.day % MIGRATION_RULES.comingOfAgeEveryDays).toBe(0);
         const person = states[e.day].people[e.ownerId];
-        expect(person).toBeDefined();
-        expect(states[e.day - 1].people[e.ownerId]).toBeUndefined();
         expect(person.townId).toBe(e.townId);
-        if (person.homeId) expect(person.homeId.startsWith(`${e.townId}/`)).toBe(true);
+        // Out of work, unless the council took them on the same day.
+        expect(['unemployed', 'worker']).toContain(person.role);
       }
+      // Never more than one a time in the tutorial's one county.
+      const days = cameOfAge.map((e) => e.day);
+      expect(new Set(days).size).toBe(days.length);
     }
   });
 

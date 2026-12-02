@@ -63,7 +63,8 @@ import {
 } from './careerSimulation';
 import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice, newShopPrices, openingCost, openShop } from './businessSimulation';
 import { arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
-import { homeWithRoom, MIGRATION_RULES, rememberDeparture, type DepartedPerson } from './migrationSimulation';
+import { homeWithRoom, MIGRATION_RULES, nearestTowns, rememberDeparture, townToMoveTo, type DepartedPerson } from './migrationSimulation';
+import { countyOf } from '../world/worldMap';
 import { inventPerson } from './population';
 import { COUNCIL_RULES, councilJobs, councilSpare, createCouncil, runCouncil, type CouncilState } from './councilSimulation';
 import {
@@ -397,7 +398,28 @@ export interface MovedAwayEvent {
   townId: string;
 }
 
-/** Someone new came to town looking for work. */
+/** Someone moved from one town to another. */
+export interface MovedEvent {
+  type: 'moved';
+  day: number;
+  marketId: null;
+  ownerId: string;
+  fromTownId: string;
+  townId: string;
+  /** Whether they went for a job nobody there could take, or just for a fresh start. */
+  reason: 'work' | 'fresh-start';
+}
+
+/** Someone in the county came of age: a new adult, with nothing to their name. */
+export interface CameOfAgeEvent {
+  type: 'came-of-age';
+  day: number;
+  marketId: null;
+  ownerId: string;
+  townId: string;
+}
+
+/** Someone new came to town looking for work. (From before the world was closed; only in older saves' news.) */
 export interface ArrivedEvent {
   type: 'arrived';
   day: number;
@@ -492,6 +514,8 @@ export type WorldEvent =
   | GangDisbandedEvent
   | MovedAwayEvent
   | ArrivedEvent
+  | MovedEvent
+  | CameOfAgeEvent
   | ShopClosedEvent
   | ShopOpenedEvent
   | InvestigationEvent
@@ -912,30 +936,47 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   ({ people, gangs } = careers);
   events.push(...careers.events);
 
-  // People come and go with the work: the broke who've given up leave for
-  // good, and towns with jobs nobody can take may draw a newcomer.
-  let departed = departedSoFar;
+  // People move with the work, but never out of the world: the broke
+  // who've given up on their town move to another (home owners stay put),
+  // and towns with jobs nobody can take draw the jobless from nearby.
+  const departed = departedSoFar;
+  const homeOwners = new Set(Object.entries(world.property).flatMap(([b, p]) => (buildingById(b).kind === 'home' ? [p.ownerId] : [])));
+  const move = (id: string, to: { townId: string; homeId: string }, reason: 'work' | 'fresh-start') => {
+    const from = people[id].townId;
+    people[id] = { ...people[id], townId: to.townId, homeId: to.homeId, homeless: false };
+    events.push({ type: 'moved', day: world.day, marketId: null, ownerId: id, fromTownId: from, townId: to.townId, reason });
+  };
   for (const id of careers.leaving) {
-    const person = people[id];
-    departed = rememberDeparture(departed, id, { name: person.name, day: world.day, townId: person.townId, fate: 'left' });
-    addFlow(money.out, "leavers' savings", person.bank);
-    delete people[id];
-    events.push({ type: 'moved-away', day: world.day, marketId: null, ownerId: id, townId: person.townId });
+    if (homeOwners.has(id)) continue;
+    const to = townToMoveTo(people[id].townId, world.towns, townsNeedingWorkers, people);
+    if (to) move(id, to, townsNeedingWorkers.has(to.townId) ? 'work' : 'fresh-start');
   }
   for (const townId of world.towns) {
-    const reason = townsNeedingWorkers.has(townId) ? 'work' : 'fresh-start';
-    const chance = reason === 'work' ? MIGRATION_RULES.arrivalChancePercent : MIGRATION_RULES.drifterChancePercent;
-    if (roll() * 100 >= chance) continue;
-    // Drifters only come to a town with a room free; a crowded town doesn't draw them.
-    if (reason === 'fresh-start' && !homeWithRoom(townId, people)) continue;
-    const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
-    const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
-    const [low, high] = MIGRATION_RULES.newcomerSavings;
-    const savings = low + Math.floor(roll() * (high - low + 1));
-    const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', savings, homeWithRoom(townId, people), townId);
-    people[id] = person;
-    addFlow(money.in, "newcomers' savings", person.bank);
-    events.push({ type: 'arrived', day: world.day, marketId: null, ownerId: id, townId, reason });
+    if (!townsNeedingWorkers.has(townId) || roll() * 100 >= MIGRATION_RULES.arrivalChancePercent) continue;
+    const homeId = homeWithRoom(townId, people);
+    if (!homeId) continue;
+    const mover = nearestTowns(townId, world.towns)
+      .map((t) =>
+        Object.keys(people)
+          .sort()
+          .find((id) => people[id].townId === t && people[id].role === 'unemployed' && isHireable(people[id]) && !homeOwners.has(id)),
+      )
+      .find((id) => id !== undefined);
+    if (mover) move(mover, { townId, homeId }, 'work');
+  }
+  // Someone in each county comes of age now and then: in a town with work if there is one, or a room.
+  if (world.day % MIGRATION_RULES.comingOfAgeEveryDays === 0) {
+    const counties = new Map<string, string[]>();
+    for (const t of world.towns) counties.set(countyOf(t), [...(counties.get(countyOf(t)) ?? []), t]);
+    for (const towns of [...counties.values()]) {
+      const townId = towns.find((t) => townsNeedingWorkers.has(t) && homeWithRoom(t, people)) ?? towns.find((t) => homeWithRoom(t, people));
+      if (!townId) continue;
+      const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
+      const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
+      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', 0, homeWithRoom(townId, people), townId);
+      people[id] = person;
+      events.push({ type: 'came-of-age', day: world.day, marketId: null, ownerId: id, townId });
+    }
   }
 
   // Everyone pays for food and a roof, as far as their money goes; a gang's house is free for its members.
@@ -1511,7 +1552,7 @@ function runCareers(
     if (!isStruggling(people[id]) || roll() * 100 >= CAREER_RULES.rethinkChancePercent) continue;
     const choice = pickByScore(scoreCareerChoice(people[id]), roll);
     if (choice === 'turn-to-crime') turning.push(id);
-    if (choice === 'leave-town') leaving.push(id);
+    if (choice === 'move-town') leaving.push(id);
   }
 
   const unclaimed = () => {
@@ -1974,6 +2015,15 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return event.change === 'hired'
         ? `The ${TOWNS[event.townId]?.name ?? 'town'} council took on ${nameOf(event.ownerId)} for ${coins(event.wage)} a day.`
         : `Short of money, the ${TOWNS[event.townId]?.name ?? 'town'} council let ${nameOf(event.ownerId)} go.`;
+    case 'moved': {
+      const from = TOWNS[event.fromTownId]?.name ?? 'town';
+      const to = TOWNS[event.townId]?.name ?? 'town';
+      return event.reason === 'work'
+        ? `${nameOf(event.ownerId)} moved from ${from} to ${to}, where there was work.`
+        : `${nameOf(event.ownerId)} packed up and moved from ${from} to ${to}, looking for a fresh start.`;
+    }
+    case 'came-of-age':
+      return `${nameOf(event.ownerId)} came of age in ${TOWNS[event.townId]?.name ?? 'town'}, with nothing to their name yet.`;
     case 'arrived':
       return event.reason === 'work'
         ? `${nameOf(event.ownerId)} came to ${TOWNS[event.townId]?.name ?? 'town'}, hearing there was work.`

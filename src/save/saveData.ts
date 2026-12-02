@@ -730,6 +730,18 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     if (e.type === 'killed') return { type: 'killed', ...common };
     return { type: 'gang-disbanded', ...common, memberIds: asStringList(e.memberIds, `${what}.memberIds`) };
   }
+  if (e.type === 'moved' || e.type === 'came-of-age') {
+    if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
+    const common = {
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      townId: asTown(e.townId, `${what}.townId`),
+    };
+    if (e.type === 'came-of-age') return { type: 'came-of-age', ...common };
+    const reason = asOneOf(e.reason, ['work', 'fresh-start'], `${what}.reason`) as 'work' | 'fresh-start';
+    return { type: 'moved', ...common, fromTownId: asTown(e.fromTownId, `${what}.fromTownId`), reason };
+  }
   if (e.type === 'moved-away' || e.type === 'arrived') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
     const common = {

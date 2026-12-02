@@ -267,3 +267,13 @@ The rest of landlords. Business rent no longer leaves the world: it goes to whoe
 - **Councils kept modest** (the user: "we really don't want our government to make that much money"): a council employs at most 1 person for every 10 in its town, so it never soaks up all the jobless; and what it has beyond a week's wages in reserve pays for its homeless people's food, bought at the town's shops.
 - Without the cap, councils with every business's rent hired nearly everyone (about 470 jobs, 6 jobless in a county), no new gang ever formed (0 in 30 tutorial worlds over 2 years), and over a million coins piled up unspent in a year.
 - **Result** (one county, 3 worlds, 2 years): about 480 home owners and 200 business buildings owned (76 by the business in them after a year); about 74 council jobs, 37 jobless, 46 people in 7 gangs, 31 homeless. Councils still save far more than they spend (about 1.4 million coins in a year, mostly sales tax on passing trade); this is to be looked at again once passing trade is off. A day takes about 11 ms.
+
+## A closed population (Phase B, step 4, 2026-12-02)
+
+The user's decision: "no leaving and no arrivals, only people moving between towns", and someone new now and then.
+
+- **Nobody leaves the world.** Someone broke and jobless who rethinks their life may choose to move to another town instead (the same choice as leaving was: the bold are likelier to). They go to a town where businesses wanted workers today if there is one, otherwise the nearest by road, into a room in a home there, taking their money with them. Home owners stay put. If no other town has a room, they stay.
+- **Nobody arrives from outside.** When a town has work nobody there can take, there's a 40% chance a day that someone jobless (and hireable, and not a home owner) from the nearest town that has one moves over for it, if there's a room.
+- **Coming of age:** every 20 days, someone in each county comes of age (a stand-in for births until Phase B step 5): a new adult with no money, in a town with work if there's one with a room, otherwise a town with a room. One per county keeps it the same at any size.
+- People leave the world only by being killed (gangs kill members who don't provide).
+- **Result** (one county, 3 worlds, 2 years): the population falls from 863 to about 780 in the first year (gang killings outpace one new adult every 20 days) and then holds; no health problems; a day takes about 11.5 ms.

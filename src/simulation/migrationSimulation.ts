@@ -1,26 +1,27 @@
 /**
- * Migration: people come and go with the work. Someone broke and out of
- * work may leave town for good (one of their choices when they rethink
- * their life; see careerSimulation.ts). When a shop wants to hire and
- * nobody in town can take the job, word gets around and a newcomer may
- * arrive looking for work; and now and then someone drifts in anyway,
- * looking for a fresh start. So the population follows the jobs, and the
- * world never settles into one fixed state.
+ * Moving between towns. The world is closed (the user's decision,
+ * 2026-12-02): nobody leaves it and nobody arrives from outside. Someone
+ * broke and out of work may pack up and move to another town (one of
+ * their choices when they rethink their life; see careerSimulation.ts),
+ * taking what they have with them. When a business wants to hire and
+ * nobody in town can take the job, word gets around and someone jobless
+ * from a nearby town may move over for it. And every so often someone in
+ * each county comes of age, with nothing to their name. So the population
+ * follows the jobs, and the world never settles into one fixed state.
  */
 
 import type { PersonState } from './people';
 import { buildingsIn } from '../world/worldMap';
+import { runLength } from './distributorSimulation';
 
 export const MIGRATION_RULES = {
-  /** The chance, in percent, that a newcomer turns up on a day when a town has work nobody can take. */
+  /** The chance, in percent, that someone from a nearby town moves over on a day when a town has work nobody can take. */
   arrivalChancePercent: 40,
-  /** The chance, in percent, that someone drifts into a town on any day, looking for a fresh start. */
-  drifterChancePercent: 2,
-  /** A newcomer's savings, in coins (an inclusive range). */
-  newcomerSavings: [20, 150] as const,
+  /** Every this many days, someone in each county comes of age (with no money: nothing comes from outside the world). */
+  comingOfAgeEveryDays: 20,
   /** Most people who share a home. A newcomer finds a room in a home with space, or sleeps rough. */
   peoplePerHome: 3,
-  /** How many people who have left are remembered (by name, for the news). */
+  /** How many people who are gone (killed) are remembered (by name, for the news). */
   departedRemembered: 100,
 } as const;
 
@@ -61,4 +62,33 @@ export function rememberDeparture(
 ): Record<string, DepartedPerson> {
   const entries = [...Object.entries(departed), [id, person] as const].sort((a, b) => a[1].day - b[1].day);
   return Object.fromEntries(entries.slice(-MIGRATION_RULES.departedRemembered));
+}
+
+/**
+ * Where someone moving out of `fromTown` goes, or null if no other town
+ * has a room: a town where businesses wanted workers today if there is
+ * one, then the nearest by road.
+ */
+export function townToMoveTo(
+  fromTown: string,
+  towns: readonly string[],
+  needingWorkers: ReadonlySet<string>,
+  people: Readonly<Record<string, PersonState>>,
+): { townId: string; homeId: string } | null {
+  const choices = towns
+    .filter((t) => t !== fromTown)
+    .map((t) => ({ t, needs: needingWorkers.has(t) ? 0 : 1, far: runLength(fromTown, t) }))
+    .sort((a, b) => a.needs - b.needs || a.far - b.far || a.t.localeCompare(b.t));
+  for (const { t } of choices) {
+    const homeId = homeWithRoom(t, people);
+    if (homeId) return { townId: t, homeId };
+  }
+  return null;
+}
+
+/** The other towns, nearest first by road. */
+export function nearestTowns(townId: string, towns: readonly string[]): string[] {
+  return towns
+    .filter((t) => t !== townId)
+    .sort((a, b) => runLength(townId, a) - runLength(townId, b) || a.localeCompare(b));
 }
