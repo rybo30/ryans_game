@@ -75,8 +75,7 @@ export const TOWNS: Readonly<Record<string, Town>> = Object.fromEntries(Object.v
 /** Where every town goes, in world tiles. */
 export const WORLD_LAYOUT: readonly MapPiece[] = WORLD_BOARD.pieces;
 
-/** Identifies this map in save files. */
-export const WORLD_MAP_ID = 'world';
+
 
 /**
  * Puts the pieces together into one map, then lays the roads between them
@@ -122,6 +121,23 @@ export function composeWorld(pieces: readonly MapPiece[], roadTiles: readonly { 
 
 /** The whole world as text. */
 export const WORLD_MAP: readonly string[] = composeWorld(WORLD_LAYOUT, WORLD_BOARD.roadTiles);
+
+/** A short fingerprint of a map's text: any change to the map changes it. */
+export function mapFingerprint(rows: readonly string[]): string {
+  let h = 2166136261;
+  for (const row of rows) {
+    for (let i = 0; i < row.length; i++) h = Math.imul(h ^ row.charCodeAt(i), 16777619);
+    h = Math.imul(h ^ 10, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+/**
+ * Identifies this map in save files. It includes the map's fingerprint, so
+ * a saved game made before the map was edited (a building added, a town
+ * moved) switches to the new map instead of keeping its old copy.
+ */
+export const WORLD_MAP_ID = `world-${mapFingerprint(WORLD_MAP)}`;
 
 /** Turns a position inside a town into a world position (both in tiles). */
 export function inTown(townId: string, x: number, y: number): { x: number; y: number } {

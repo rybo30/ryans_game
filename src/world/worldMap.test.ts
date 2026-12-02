@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NPCS } from '../npc/npcs';
 import { findBuildings, hasEnoughStorefronts } from './buildings';
 import { parseAsciiMap, SOLID_TILES, type TileId } from './tiles';
-import { composeWorld, edgeProblems, inTown, PLAYER_SPAWN, TOWNS, WORLD_LAYOUT, WORLD_MAP } from './worldMap';
+import { composeWorld, edgeProblems, inTown, mapFingerprint, WORLD_MAP_ID, PLAYER_SPAWN, TOWNS, WORLD_LAYOUT, WORLD_MAP } from './worldMap';
 
 const isSolid = (tile: TileId) => SOLID_TILES.includes(tile);
 
@@ -68,6 +68,15 @@ describe('every town', () => {
     expect(buildings).toHaveLength(19);
     expect(buildings.filter((b) => b.kind === 'storefront')).toHaveLength(6);
     expect(buildings.filter((b) => b.kind === 'farm')).toHaveLength(1);
+  });
+});
+
+describe("the map's id", () => {
+  it('changes whenever the map does, so saves made before an edit switch to the new map', () => {
+    expect(mapFingerprint(['..#', '.=.'])).toBe(mapFingerprint(['..#', '.=.']));
+    expect(mapFingerprint(['..#', '.=.'])).not.toBe(mapFingerprint(['..#', '.==']));
+    expect(mapFingerprint(['..#', '.=.'])).not.toBe(mapFingerprint(['..#.=.']));
+    expect(WORLD_MAP_ID).toBe(`world-${mapFingerprint(WORLD_MAP)}`);
   });
 });
 
