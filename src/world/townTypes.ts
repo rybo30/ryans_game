@@ -19,6 +19,9 @@ export type TownType = 'rural' | 'suburban' | 'urban';
 /** The map character for farmland. */
 export const FARMLAND_CHAR = 'f';
 
+/** The map character for quarry: a mining town's broken rock, where a farm town has its fields. */
+export const QUARRY_CHAR = 'q';
+
 /** What a town of each type must look like. */
 export const TOWN_TYPE_RULES: Readonly<
   Record<TownType, { minBuildings: number; maxBuildings: number; farmland: 'all-around' | 'some' | 'none'; farms: readonly [number, number]; warehouses: readonly [number, number]; depots: readonly [number, number] }>
@@ -115,8 +118,23 @@ export function townTypeProblems(name: string, type: TownType, rows: readonly st
     problems.push(`${name} is ${type}, so it needs ${range} buildings, but has ${count} (that makes it ${typeForBuildings(count)}).`);
   }
 
+  // Mines (door 'm'): a mining town is a farm town whose barns are mine heads
+  // and whose fields are quarry, so for the rules its mines count as its farms
+  // and its quarry as its fields. It has no farms or farmland of its own.
+  const mines = buildings.filter((b) => b.kind === 'mine').length;
+  const quarry = rows.join('').split(QUARRY_CHAR).length - 1;
+  const farmsOnly = buildings.filter((b) => b.kind === 'farm').length;
+  const mining = mines > 0;
+  if (mining && type !== 'rural') problems.push(`${name} is ${type}, so it can't have mines (door 'm'); only farm towns become mining towns.`);
+  if (mining && farmsOnly > 0) problems.push(`${name} has mines, so it's a mining town and can't have farms too.`);
+  if (!mining && quarry > 0) problems.push(`${name} has quarry ('${QUARRY_CHAR}') but no mine.`);
+  if (mining && rows.some((r) => r.includes(FARMLAND_CHAR))) problems.push(`${name} is a mining town, so its fields are quarry ('${QUARRY_CHAR}'), not farmland.`);
+  // Factories (door 'k') make fine goods: at most one, in a suburb.
+  const factories = buildings.filter((b) => b.kind === 'factory').length;
+  if (factories > (type === 'suburban' ? 1 : 0)) problems.push(`${name} is ${type}, so it can have ${type === 'suburban' ? 'at most one factory' : 'no factory'} (door 'k'), but has ${factories}.`);
+
   // Farms (barns, door 'b') work the fields: farm towns and suburbs have some, cities none.
-  const farms = buildings.filter((b) => b.kind === 'farm').length;
+  const farms = farmsOnly + mines;
   const [fewestFarms, mostFarms] = rules.farms;
   if (farms < fewestFarms || farms > mostFarms) {
     const range = fewestFarms === mostFarms ? `${fewestFarms}` : `${fewestFarms} to ${mostFarms}`;
@@ -140,7 +158,8 @@ export function townTypeProblems(name: string, type: TownType, rows: readonly st
   }
 
   const fields: { x: number; y: number }[] = [];
-  rows.forEach((row, y) => [...row].forEach((ch, x) => ch === FARMLAND_CHAR && fields.push({ x, y })));
+  const fieldChar = mining ? QUARRY_CHAR : FARMLAND_CHAR;
+  rows.forEach((row, y) => [...row].forEach((ch, x) => ch === fieldChar && fields.push({ x, y })));
   const tiles = rows.length * (rows[0]?.length ?? 0);
   const percent = tiles === 0 ? 0 : (fields.length * 100) / tiles;
   const shown = `${Math.round(percent)}%`;

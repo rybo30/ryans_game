@@ -13,6 +13,7 @@
 import { findBuildings, type Building } from './buildings';
 import type { Gate, Side } from './gates';
 import type { TownProfile, TownType } from './townTypes';
+import type { Material } from './industry';
 import { CRESTVIEW } from './towns/crestview';
 import { buildBoard, COUNTY, type Board } from './worldBoard';
 import { TIN_STREET } from './towns/tinStreet';
@@ -34,6 +35,8 @@ export interface Town {
   gates: readonly Gate[];
   /** How the town's people and businesses start out (see worldGenerator.ts): its type's defaults, with its own changes. */
   profile: TownProfile;
+  /** The material its mines dig (a mining town) or its factory works (a factory suburb), if either. */
+  industry?: Material;
 }
 
 export type { TownProfile, TownType } from './townTypes';

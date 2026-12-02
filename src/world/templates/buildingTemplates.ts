@@ -34,6 +34,9 @@ export const BUILDING_TEMPLATES = {
   // Warehouses (distributors)
   warehouse: { rows: ['#########', '#########', '#########', '####w####'] },
 
+  // Factories (placeholder: a warehouse's shape, for now)
+  factory: { rows: ['#########', '#########', '#########', '####k####'] },
+
   // City-block depots
   depot: { rows: ['#######', '#######', '###d###'] },
 } as const satisfies Record<string, BuildingTemplate>;

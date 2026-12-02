@@ -1575,7 +1575,10 @@ function runBusinesses(
   // A building that emptied today stands empty until tomorrow at least.
   const used = new Set([...Object.values(markets), ...Object.values(start.markets)].map((m) => m.buildingId));
   // Empty storefronts, farms and warehouses, waiting for someone to take them on.
-  const emptyStorefronts = towns.flatMap((t) => buildingsIn(t)).filter((b) => b.kind !== 'home' && !used.has(b.id));
+  // (Mines and factories stand empty for now: they have no businesses yet.)
+  const emptyStorefronts = towns
+    .flatMap((t) => buildingsIn(t))
+    .filter((b) => b.kind !== 'home' && b.kind !== 'mine' && b.kind !== 'factory' && !used.has(b.id));
   /**
    * Whether an empty storefront in a town opens as a luxury store: the town
    * has fewer than its kind of town should, or those it has are all doing so

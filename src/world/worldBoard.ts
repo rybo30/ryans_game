@@ -32,6 +32,8 @@ import { SeededRandom } from '../simulation/random';
 import type { Gate, Side } from './gates';
 import { buildTown, townIdFor, townName } from './townBuilder';
 import type { TownType } from './townTypes';
+import { findBuildings } from './buildings';
+import { MATERIALS, type Material } from './industry';
 import type { MapPiece, Town } from './worldMap';
 
 /**
@@ -261,10 +263,44 @@ export function buildBoard(seed: number, options: BoardOptions): Board {
   const fixed = options.fixed ?? {};
   const random = boardRandom(seed + 1);
 
+  // Industry: in each county, one generated farm town for each material
+  // becomes a mining town, at random (from a stream of its own, so the
+  // towns' names and layouts stay as they were).
+  const industryRandom = boardRandom(seed + 2);
+  const countyOfSquare = (at: string) => {
+    const [col, row] = at.split(',').map(Number);
+    return `${Math.floor(col / COUNTY[0].length)},${Math.floor(row / COUNTY.length)}`;
+  };
+  const generatedOfType = (type: TownType) => {
+    const byCounty = new Map<string, string[]>();
+    for (let row = 0; row < plan.rows; row++) {
+      for (let col = 0; col < plan.cols; col++) {
+        const at = key({ col, row });
+        if (fixed[at] || plan.types[at] !== type) continue;
+        byCounty.set(countyOfSquare(at), [...(byCounty.get(countyOfSquare(at)) ?? []), at]);
+      }
+    }
+    return byCounty;
+  };
+  const mineOf = new Map<string, Material>();
+  for (const farmTowns of generatedOfType('rural').values()) {
+    const left = [...farmTowns];
+    for (const material of MATERIALS) {
+      if (left.length === 0) break;
+      const [at] = left.splice(Math.floor(industryRandom.next() * left.length), 1);
+      mineOf.set(at, material);
+    }
+  }
+
   // Build the towns, each with roads out on the sides it needs, and a name of its own.
   const usedNames = new Set(Object.values(fixed).map((t) => t.name));
   const usedIds = new Set(Object.values(fixed).map((t) => t.id));
   const towns: Record<string, Town> = {};
+  const build = (at: string, name: string, factory?: Material) => {
+    const [col, row] = at.split(',').map(Number);
+    const townSeed = Math.imul(seed + 1, 73856093) ^ Math.imul(col + 1, 19349663) ^ Math.imul(row + 1, 83492791);
+    return buildTown(townSeed >>> 0, plan.types[at], { name, exits: roadSides(plan, { col, row }), mine: mineOf.get(at), factory });
+  };
   for (let row = 0; row < plan.rows; row++) {
     for (let col = 0; col < plan.cols; col++) {
       const at = key({ col, row });
@@ -276,9 +312,15 @@ export function buildBoard(seed: number, options: BoardOptions): Board {
       for (let n = 2; usedNames.has(name) || usedIds.has(townIdFor(name)); n++) name = `${townName(() => random.next())}${n > 20 ? ` ${n}` : ''}`;
       usedNames.add(name);
       usedIds.add(townIdFor(name));
-      const townSeed = Math.imul(seed + 1, 73856093) ^ Math.imul(col + 1, 19349663) ^ Math.imul(row + 1, 83492791);
-      towns[at] = buildTown(townSeed >>> 0, plan.types[at], { name, exits: roadSides(plan, { col, row }) });
+      towns[at] = build(at, name);
     }
+  }
+  // The smallest generated suburbs of each county (fewest buildings), one
+  // for each material, get a factory, built in place of a home.
+  for (const suburbs of generatedOfType('suburban').values()) {
+    const size = (at: string) => findBuildings(towns[at].rows).length;
+    const smallest = [...suburbs].sort((a, b) => size(a) - size(b) || a.localeCompare(b)).slice(0, MATERIALS.length);
+    smallest.forEach((at, i) => (towns[at] = build(at, towns[at].name, MATERIALS[i])));
   }
 
   // Columns and rows as wide as their biggest town, with a gap between.

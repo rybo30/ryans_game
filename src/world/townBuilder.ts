@@ -22,7 +22,8 @@
 import { SeededRandom } from '../simulation/random';
 import { findBuildings, hasEnoughStorefronts, storefrontsRequired } from './buildings';
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from './templates/buildingTemplates';
-import { FARMLAND_CHAR, TOWN_TYPE_RULES, townProfile, townTypeProblems, type TownType } from './townTypes';
+import { FARMLAND_CHAR, QUARRY_CHAR, TOWN_TYPE_RULES, townProfile, townTypeProblems, type TownType } from './townTypes';
+import type { Material } from './industry';
 import { edgeProblems, type Gate, type Side } from './gates';
 import type { Town } from './worldMap';
 
@@ -115,7 +116,7 @@ const NAME_ENDS = ['ford', 'field', 'ton', 'ley', 'bury', 'wick', 'stead', 'by',
 
 /** What goes on a plot. */
 type Plot =
-  | { kind: 'building'; template: BuildingTemplateName; use: 'home' | 'shop' | 'farm' | 'warehouse' | 'depot' }
+  | { kind: 'building'; template: BuildingTemplateName; use: 'home' | 'shop' | 'farm' | 'mine' | 'warehouse' | 'factory' | 'depot' }
   | { kind: 'field' }
   | { kind: 'garden' };
 
@@ -151,14 +152,19 @@ export function townIdFor(name: string): string {
 /**
  * Builds a town of a type from a seed. The same seed and type always give
  * the same town. `exits` are the sides with a road out, the first being
- * its main road (north only, if not given). Throws if the town breaks a
- * rule (which the tests make sure never happens).
+ * its main road (north only, if not given). `mine` makes a farm town a
+ * mining town: its barns are mine heads and its fields quarry. `factory`
+ * gives a suburb a factory, in the next building after its warehouses.
+ * Either way the town is otherwise laid out exactly as without. Throws if
+ * the town breaks a rule (which the tests make sure never happens).
  */
 export function buildTown(
   seed: number,
   type: TownType,
-  options: { id?: string; name?: string; exits?: readonly Side[] } = {},
+  options: { id?: string; name?: string; exits?: readonly Side[]; mine?: Material; factory?: Material } = {},
 ): Town {
+  if (options.mine && type !== 'rural') throw new Error(`Only a farm town can be a mining town, not a ${type} one.`);
+  if (options.factory && type !== 'suburban') throw new Error(`Only a suburb can have a factory, not a ${type} town.`);
   const exits = options.exits ?? ['north'];
   if (exits.length === 0 || new Set(exits).size !== exits.length) throw new Error(`A town needs one to four roads out, each on a different side: ${exits.join(', ')}`);
   const plan = TOWN_PLANS[type];
@@ -231,11 +237,17 @@ export function buildTown(
     .slice(shops)
     .reverse()
     .slice(0, farms)
-    .forEach((s) => (s.plot = { kind: 'building', template: pick(plan.farms), use: 'farm' }));
+    .forEach((s) => (s.plot = { kind: 'building', template: pick(plan.farms), use: options.mine ? 'mine' : 'farm' }));
   // Warehouses: the next nearest the road in after the storefronts, so trucks get in and out.
   buildings
     .slice(shops, shops + warehouses)
     .forEach((s) => (s.plot = { kind: 'building', template: pick(plan.warehouses), use: 'warehouse' }));
+  // A factory: the next building after the warehouses (no roll, so the rest of the town stays as it was).
+  if (options.factory) {
+    const spot = buildings.slice(shops + warehouses).find((s) => s.plot.kind === 'building' && s.plot.use === 'home');
+    if (!spot) throw new Error(`No room for a factory in a ${type} town (seed ${seed}).`);
+    spot.plot = { kind: 'building', template: 'factory', use: 'factory' };
+  }
   // Depots: on every block (a street, one side of the avenue) with
   // storefronts, its home nearest the road in, or else its farthest
   // storefront. If that leaves too few storefronts, the homes nearest the
@@ -258,7 +270,9 @@ export function buildTown(
   // Lay it out. Farm towns widen their ring of fields until there's enough farmland.
   const decorationSeed = Math.floor(roll() * 4294967296);
   for (let ring = plan.fieldRing ? 3 : 0; ring <= 40; ring++) {
-    const town: Town = { id, name, type, profile: townProfile(type), ...layOut(plan, spots, streets, plotsPerSide, ring, decorationSeed, exits) };
+    const industry = options.mine ?? options.factory;
+    const laidOut = layOut(plan, spots, streets, plotsPerSide, ring, decorationSeed, exits, options.mine ? QUARRY_CHAR : FARMLAND_CHAR);
+    const town: Town = { id, name, type, profile: townProfile(type), ...laidOut, ...(industry ? { industry } : {}) };
     const problems = rulesBroken(town);
     if (problems.length === 0) return town;
     if (!plan.fieldRing) throw new Error(`Built a ${type} town (seed ${seed}) that breaks the rules: ${problems.join(' ')}`);
@@ -282,6 +296,7 @@ function layOut(
   ring: number,
   decorationSeed: number,
   exits: readonly Side[],
+  fieldChar: string,
 ): Pick<Town, 'rows' | 'gates'> {
   const decoration = new SeededRandom(decorationSeed);
   const deco = () => decoration.next();
@@ -303,7 +318,7 @@ function layOut(
     Array.from({ length: width }, (_, x) => {
       if (x === 0 || y === 0 || x === width - 1 || y === height - 1) return 'T';
       const inRing = x <= ring || y <= ring || x >= width - 1 - ring || y >= height - 1 - ring;
-      return inRing && plan.fieldRing ? FARMLAND_CHAR : '.';
+      return inRing && plan.fieldRing ? fieldChar : '.';
     }),
   );
   const set = (x: number, y: number, ch: string) => (grid[y][x] = ch);
@@ -315,18 +330,18 @@ function layOut(
     const y0 = spot.above ? streetTop : streetTop + plotHeight + 2;
     const { plot } = spot;
     if (plot.kind === 'field') {
-      for (let y = 0; y < plotHeight; y++) for (let x = 0; x < plotWidth; x++) set(x0 + x, y0 + y, FARMLAND_CHAR);
+      for (let y = 0; y < plotHeight; y++) for (let x = 0; x < plotWidth; x++) set(x0 + x, y0 + y, fieldChar);
     } else if (plot.kind === 'garden') {
       for (let y = 1; y < plotHeight - 1; y++) for (let x = 1; x < plotWidth - 1; x++) if (deco() < 0.2) set(x0 + x, y0 + y, 'T');
     } else {
       // The building sits against the street, its door facing it, with a path to the street.
-      const door = { home: 'h', shop: 's', farm: 'b', warehouse: 'w', depot: 'd' }[plot.use];
-      const rows = BUILDING_TEMPLATES[plot.template].rows.map((r) => r.replace(/[hsbwd]/, door));
+      const door = { home: 'h', shop: 's', farm: 'b', mine: 'm', warehouse: 'w', factory: 'k', depot: 'd' }[plot.use];
+      const rows = BUILDING_TEMPLATES[plot.template].rows.map((r) => r.replace(/[hsbwdmk]/, door));
       const drawn = spot.above ? rows : [...rows].reverse();
       const bx = x0 + Math.floor((plotWidth - rows[0].length) / 2);
       const by = spot.above ? y0 + plotHeight - 1 - rows.length : y0 + 1;
       drawn.forEach((row, y) => [...row].forEach((ch, x) => set(bx + x, by + y, ch)));
-      const doorX = bx + drawn[spot.above ? drawn.length - 1 : 0].search(/[hsbwd]/);
+      const doorX = bx + drawn[spot.above ? drawn.length - 1 : 0].search(/[hsbwdmk]/);
       set(doorX, spot.above ? by + rows.length : by - 1, '=');
     }
   }

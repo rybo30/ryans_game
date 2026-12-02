@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { TOWNS, WORLD_MAP } from '../world/worldMap';
+import { buildingById, buildingsIn, TOWNS, WORLD_MAP } from '../world/worldMap';
+import { createFoodMarket } from '../simulation/foodMarketSimulation';
 import { parseAsciiMap } from '../world/tiles';
 import { endDay, withEveryTown, type WorldEvent, type WorldState } from '../simulation/world';
 import { checkWorld } from '../simulation/healthChecks';
@@ -561,6 +562,26 @@ describe('parseSave', () => {
       expect(Object.values(markets).some((m) => m.buildingId === bank.buildingId)).toBe(false);
     }
     if (homeId) expect(after.property[homeId].lenderId).toBeUndefined();
+  });
+
+  it('upgrades a v24 save: a mining town whose barn was still a farm, with its farmer living there, is generated afresh; other towns stay as they were', () => {
+    const save = validSave();
+    const mine = Object.values(TOWNS).find((t) => t.type === 'rural' && t.industry)!;
+    const head = buildingsIn(mine.id).find((b) => b.kind === 'mine')!;
+    // A v24 world had a farm in that barn, run by someone who lived there.
+    const farm = { ...createFoodMarket('old-farm', 'old-farmer', 10, head.id, 'farm'), stock: 0 };
+    const farmer = { ...save.world.people.marta, name: 'Old Farmer', homeId: head.id, townId: mine.id, role: 'shop-owner' as const };
+    const world = { ...save.world, towns: [...save.world.towns, mine.id], markets: { ...save.world.markets, 'old-farm': farm }, people: { ...save.world.people, 'old-farmer': farmer } };
+    const v24 = { ...save, version: 24, world };
+    const result = parseSave(v24);
+    if (!result.ok) throw new Error(result.error);
+    const after = result.save.world;
+    expect(after.markets['old-farm']).toBeUndefined();
+    expect(after.people['old-farmer']).toBeUndefined();
+    for (const m of Object.values(after.markets)) expect(buildingById(m.buildingId).kind).not.toBe('mine');
+    expect(after.people.marta).toEqual(save.world.people.marta);
+    expect(after.towns).toContain(mine.id);
+    expect(Object.values(after.people).some((p) => p.townId === mine.id)).toBe(true);
   });
 
   it('upgrades a v16 save from the earlier board: towns no longer on the map go, with everyone in them, and the new towns are filled', () => {

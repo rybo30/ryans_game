@@ -85,6 +85,13 @@ export class BootScene extends Phaser.Scene {
     g.fillStyle(0x7fae3c);
     for (const y of [1, 5, 9, 13]) for (const x of [1, 5, 9, 13]) g.fillRect(at(TILE.FARMLAND) + x, y, 2, 2);
 
+    // Quarry: grey broken rock with darker cracks and a few pale stones.
+    g.fillStyle(0x8c8a84).fillRect(at(TILE.QUARRY), 0, S, S);
+    g.fillStyle(0x6a6863);
+    for (const [px, py, w, h] of [[0, 4, 6, 1], [9, 2, 1, 5], [3, 10, 7, 1], [12, 9, 1, 6], [6, 13, 1, 3]]) g.fillRect(at(TILE.QUARRY) + px, py, w, h);
+    g.fillStyle(0xb5b2aa);
+    for (const [px, py] of [[2, 1], [12, 5], [5, 7], [1, 13], [14, 14]]) g.fillRect(at(TILE.QUARRY) + px, py, 2, 2);
+
     g.generateTexture(TILESET_KEY, S * TILE_COUNT, S);
     g.destroy();
   }

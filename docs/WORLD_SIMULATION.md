@@ -306,6 +306,12 @@ The user's design: the council stops being a lender ("I don't necessarily want i
 - **Lower prices** (the user: "really low"): homes 200 coins in an ordinary town (from 400), business buildings a year's rent (from two).
 - **Result** (one county, 3 worlds, 3 years, passing trade at 3, compared with before): every building for sale is bought in the first year, as before (484). Loans peak at about 226,000 coins owed in year 1 and are all paid off by year 3. After that the banks have nothing to lend for: about 9.4 million coins sit in the vaults, tellers fall from 5 to 1, and the richest tenth's share of savings is 49% (45% before). Council treasuries are lower (110,000 against 318,000 in year 3), since sales pay them once instead of over months, so the allowance is smaller; homeless 32 (19 before), jobless 188 (170). A day takes about 13.5 ms (10 before). As expected, the bank alone doesn't bring money back down: it needs things to lend for (luxury goods, construction, new businesses), Phase C steps 2 onward.
 
+## Mining towns and factories (Phase C, step 4, 2026-12-02)
+
+The user's design: "the mining towns mine the raw materials, sell those raw materials to manufacturers in small suburbs, and those manufacturers produce goods that get sold to luxury stores in other suburbs and in the city." Three materials (src/world/industry.ts), each its own line: gold, silver and gems. Built in parts:
+
+- **The map (part 1).** In each county, the world board (worldBoard.ts) picks one generated farm town for each material at random (from a random stream of its own, so no other town changes); it's built as a **mining town**: the same layout, but its barns are mine heads (door `m`) and its fields quarry (`q`, a new tile: grey broken rock). The three smallest generated suburbs (fewest buildings) each get a **factory** (door `k`, a warehouse's shape for now), one per material, in place of the first home past the warehouse. A town's `industry` says which material. Hand-drawn towns (Tin Street, Crestview) are never picked. Until mines and factories are businesses, their buildings stand empty. Result: 29 farms in a county instead of 34, and no change in farm hands, food or anything else that matters (food was already limited by what people buy, not by the farms).
+
 ## Luxury stores (Phase C, step 3, 2026-12-02)
 
 Somewhere for people with money to spend it on something other than food (luxurySimulation.ts; the user chose where they go, where the goods come from, and who buys):
