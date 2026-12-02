@@ -125,9 +125,13 @@ export function minePrice(factory: FoodMarketState): number {
   return (factory.price * MINE_RULES.minePricePercent) / 100;
 }
 
-/** What a store pays a factory per piece. */
+/**
+ * What a store pays a factory per piece: a share of the store's list price
+ * (the luxury price in its town), whatever the store itself charges, so a
+ * store cutting its price cuts its own margin, not the factory's.
+ */
 export function wholesalePrice(store: FoodMarketState): number {
-  return (store.price * FACTORY_RULES.wholesalePercent) / 100;
+  return (luxuryPrice(store.basePrice) * FACTORY_RULES.wholesalePercent) / 100;
 }
 
 /**

@@ -115,6 +115,8 @@ describe('luxury stores', () => {
     expect(restocked.store.stock).toBe(20);
     expect(restocked.paid[factory.id]).toBe(Math.ceil(20 * wholesalePrice(store)));
     expect(wholesalePrice(store)).toBe(50);
+    // A store's own price cuts come out of its margin, not the factory's.
+    expect(wholesalePrice({ ...store, price: 70 })).toBe(50);
     expect(restocked.chain.factories[factory.id].stock).toBe(10);
     // A silversmith gets nothing from a goldsmith.
     expect(restockStore({ ...store, material: 'silver' }, 20, chain).store.stock).toBe(0);

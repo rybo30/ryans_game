@@ -92,7 +92,7 @@ import {
 } from './propertySimulation';
 import { BANK_RULES, canLend, createVault, heldByBank, newLoan, splitPayment, type BankVault } from './bankSimulation';
 import { businessValue } from './politicsSimulation';
-import { buyLuxuryChance, LUXURY_RULES, luxuryPrice } from './luxurySimulation';
+import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice, nextLuxuryPrice } from './luxurySimulation';
 import {
   createFactory,
   createMine,
@@ -1090,7 +1090,8 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       if (people[id].jailedUntil !== null) continue;
       const open = luxuryFor(people[id].townId).filter((s) => luxury[s].stock > 0 && !luxury[s].wrecked);
       if (open.length === 0) continue;
-      const storeId = open[Math.min(open.length - 1, Math.floor(roll() * open.length))];
+      // The cheaper stores draw more buyers.
+      const storeId = pickWeighted(open.map((s) => ({ item: s, weight: luxuryAppeal(luxury[s].price) })), roll)!;
       const price = luxury[storeId].price;
       if (roll() >= buyLuxuryChance(people[id].bank + inTheBank(id), price, people[id].traits)) continue;
       if (people[id].bank < price) withdrawFor(id, price - people[id].bank);
@@ -1130,7 +1131,19 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     addIndustrySales(restocked.paid);
     store = restocked.store;
     // The day's profit: sales, less what those pieces cost from the factory, less rent, wages and sales tax.
-    const profit = sold * store.price - Math.ceil(sold * wholesalePrice(store)) - store.rent - wages - salesTax;
+    const profit = sold * luxury[id].price - Math.ceil(sold * wholesalePrice(store)) - store.rent - wages - salesTax;
+    // Tomorrow's price, against how today went and the cheapest other luxury store in town (buyers take any line).
+    const town = townOfBuilding(store.buildingId);
+    const rival = (luxuryIn.get(town) ?? [])
+      .filter((r) => r !== id)
+      .map((r) => ({ price: luxury[r].price, sold: luxuryBuyers[r]?.length ?? 0 }))
+      .sort((a, b) => a.price - b.price || b.sold - a.sold)[0];
+    const price = nextLuxuryPrice(luxury[id].price, luxuryPrice(store.basePrice), wholesalePrice(store), {
+      sold,
+      unsold: luxury[id].stock,
+      rival: rival ?? null,
+    });
+    store = { ...store, price };
     settleAndStaff(store, profit);
   }
 
