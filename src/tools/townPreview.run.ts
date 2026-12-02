@@ -20,11 +20,12 @@ it('prints towns', () => {
     const town = buildTown(seed, type);
     const buildings = findBuildings(town.rows);
     const shops = buildings.filter((b) => b.kind === 'storefront').length;
+    const farms = buildings.filter((b) => b.kind === 'farm').length;
     const fields = town.rows.join('').split('f').length - 1;
     const percent = Math.round((fields * 100) / (town.rows.length * town.rows[0].length));
     console.log(
       `\n${town.name} (${type}, seed ${seed}): ${town.rows[0].length} x ${town.rows.length} tiles, ` +
-        `${buildings.length} buildings (${buildings.length - shops} homes, ${shops} storefronts), ${percent}% farmland\n`,
+        `${buildings.length} buildings (${buildings.length - shops - farms} homes, ${shops} storefronts, ${farms} farms), ${percent}% farmland\n`,
     );
     console.log(town.rows.join('\n'));
   }

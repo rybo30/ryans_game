@@ -27,11 +27,12 @@ Open a town file, change some characters and save. If `npm run dev` is running, 
 | `%` | rubble | yes |
 | `s` | **storefront door**: looks like path | yes |
 | `h` | **home door**: looks like path | yes |
+| `b` | **barn door** (a farm): looks like path | yes |
 | `f` | farmland (fields of crops) | yes |
 
 ## Buildings
 
-A building is a block of `#` with **exactly one door** in its wall. The door's letter says what kind of building it is: `s` for a storefront (a business), `h` for a home. For example, a small home with its door at the bottom:
+A building is a block of `#` with **exactly one door** in its wall. The door's letter says what kind of building it is: `s` for a storefront (a business), `h` for a home, `b` for a farm (its barn; a farm works the fields of its town). For example, a small home with its door at the bottom:
 
 ```
 .#####.
@@ -48,9 +49,9 @@ Every town file says what `type` of town it is, and the tests check that its map
 
 | Type | Buildings | Farmland (`f`) |
 |---|---|---|
-| `rural` | 1 to 9 | at least 25% of the town, with fields on every side of its buildings (north, south, east and west) |
-| `suburban` | 10 to 99 | some, but under 25% of the town (small homesteads) |
-| `urban` | 100 or more | none |
+| `rural` | 1 to 9 | at least 25% of the town, with fields on every side of its buildings (north, south, east and west), and 1 to 3 farms |
+| `suburban` | 10 to 99 | some, but under 25% of the town (small homesteads), and 1 or 2 farms |
+| `urban` | 100 or more | none, and no farms |
 
 The type also gives the town a starting **profile** (how many people share a home, their savings, shop prices, how many shops start with a worker, empty storefronts, starting gangs). The defaults for each type are in `src/world/townTypes.ts` (`DEFAULT_PROFILES`). A town file only lists what's different about it, for example Tin Street is poorer than most farm towns and starts with a gang:
 

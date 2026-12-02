@@ -32,9 +32,12 @@ export interface TownPlan {
   streets: readonly [number, number];
   /** Plots along each street, on each side of the avenue and each side of the street. */
   plotsPerSide: readonly [number, number];
-  /** The building templates its homes and storefronts are picked from. */
+  /** The building templates its homes, storefronts and farms are picked from. */
   homes: readonly BuildingTemplateName[];
   shops: readonly BuildingTemplateName[];
+  farms: readonly BuildingTemplateName[];
+  /** How many farms it has (out by the fields, farthest from the road in). */
+  farmCount: readonly [number, number];
   /** About this share of its buildings are storefronts (never fewer than the storefront rule needs). */
   shopPercent: number;
   /** The chance that a plot is a field. */
@@ -52,6 +55,8 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
     plotsPerSide: [1, 2],
     homes: ['cottage', 'farmhouse'],
     shops: ['stall'],
+    farms: ['barn'],
+    farmCount: [1, 2],
     shopPercent: 25,
     fieldPlotPercent: 20,
     gardenPercent: 10,
@@ -63,6 +68,8 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
     plotsPerSide: [2, 5],
     homes: ['house', 'cottage', 'villa'],
     shops: ['shop'],
+    farms: ['homestead'],
+    farmCount: [1, 1],
     shopPercent: 30,
     fieldPlotPercent: 8,
     gardenPercent: 12,
@@ -74,6 +81,8 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
     plotsPerSide: [5, 7],
     homes: ['tenement', 'house'],
     shops: ['shop', 'hall'],
+    farms: [],
+    farmCount: [0, 0],
     shopPercent: 35,
     fieldPlotPercent: 0,
     gardenPercent: 4,
@@ -92,7 +101,7 @@ const NAME_ENDS = ['ford', 'field', 'ton', 'ley', 'bury', 'wick', 'stead', 'by',
 
 /** What goes on a plot. */
 type Plot =
-  | { kind: 'building'; template: BuildingTemplateName; storefront: boolean }
+  | { kind: 'building'; template: BuildingTemplateName; use: 'home' | 'shop' | 'farm' }
   | { kind: 'field' }
   | { kind: 'garden' };
 
@@ -162,7 +171,7 @@ export function buildTown(
               ? { kind: 'field' }
               : r < plan.fieldPlotPercent + plan.gardenPercent
                 ? { kind: 'garden' }
-                : { kind: 'building', template: pick(plan.homes), storefront: false };
+                : { kind: 'building', template: pick(plan.homes), use: 'home' };
           spots.push({ street, side, above, index, plot });
         }
       }
@@ -173,7 +182,10 @@ export function buildTown(
   const nearestFirst = [...spots].sort(byNearness);
   const farthestFirst = [...nearestFirst].reverse();
   const count = (kind: Plot['kind']) => spots.filter((s) => s.plot.kind === kind).length;
-  const home = (): Plot => ({ kind: 'building', template: pick(plan.homes), storefront: false });
+  const home = (): Plot => ({ kind: 'building', template: pick(plan.homes), use: 'home' });
+  const farms = between(plan.farmCount);
+  // Room for the farms and at least one storefront.
+  const fewestBuildings = Math.max(rules.minBuildings, farms + 1);
 
   // Suburbs keep their fields few, but always have at least one.
   if (plan.fieldPlotPercent > 0 && !plan.fieldRing) {
@@ -183,11 +195,11 @@ export function buildTown(
   }
   // Keep the number of buildings within the type's range.
   for (const spot of nearestFirst) {
-    if (count('building') >= rules.minBuildings) break;
+    if (count('building') >= fewestBuildings) break;
     if (spot.plot.kind === 'garden') spot.plot = home();
   }
   for (const spot of nearestFirst) {
-    if (count('building') >= rules.minBuildings) break;
+    if (count('building') >= fewestBuildings) break;
     if (spot.plot.kind === 'field' && (plan.fieldRing || count('field') > 1)) spot.plot = home();
   }
   for (const spot of farthestFirst) {
@@ -197,7 +209,13 @@ export function buildTown(
   // Storefronts: those nearest the road in, along the first street.
   const buildings = nearestFirst.filter((s) => s.plot.kind === 'building');
   const shops = Math.max(storefrontsRequired(buildings.length), Math.round((buildings.length * plan.shopPercent) / 100), 1);
-  buildings.slice(0, shops).forEach((s) => (s.plot = { kind: 'building', template: pick(plan.shops), storefront: true }));
+  buildings.slice(0, shops).forEach((s) => (s.plot = { kind: 'building', template: pick(plan.shops), use: 'shop' }));
+  // Farms: those farthest from the road in, out by the fields.
+  buildings
+    .slice(shops)
+    .reverse()
+    .slice(0, farms)
+    .forEach((s) => (s.plot = { kind: 'building', template: pick(plan.farms), use: 'farm' }));
 
   // Lay it out. Farm towns widen their ring of fields until there's enough farmland.
   const decorationSeed = Math.floor(roll() * 4294967296);
@@ -229,7 +247,7 @@ function layOut(
 ): Pick<Town, 'rows' | 'gates'> {
   const decoration = new SeededRandom(decorationSeed);
   const deco = () => decoration.next();
-  const templates = [...plan.homes, ...plan.shops].map((t) => BUILDING_TEMPLATES[t].rows);
+  const templates = [...plan.homes, ...plan.shops, ...plan.farms].map((t) => BUILDING_TEMPLATES[t].rows);
   // Every plot is the same size: room for the biggest building, a tile of space each side, the path to its door, and a tile behind it.
   const plotWidth = Math.max(...templates.map((t) => t[0].length)) + 2;
   const plotHeight = Math.max(...templates.map((t) => t.length)) + 2;
@@ -264,12 +282,13 @@ function layOut(
       for (let y = 1; y < plotHeight - 1; y++) for (let x = 1; x < plotWidth - 1; x++) if (deco() < 0.2) set(x0 + x, y0 + y, 'T');
     } else {
       // The building sits against the street, its door facing it, with a path to the street.
-      const rows = BUILDING_TEMPLATES[plot.template].rows.map((r) => (plot.storefront ? r.replace('h', 's') : r.replace('s', 'h')));
+      const door = { home: 'h', shop: 's', farm: 'b' }[plot.use];
+      const rows = BUILDING_TEMPLATES[plot.template].rows.map((r) => r.replace(/[hsb]/, door));
       const drawn = spot.above ? rows : [...rows].reverse();
       const bx = x0 + Math.floor((plotWidth - rows[0].length) / 2);
       const by = spot.above ? y0 + plotHeight - 1 - rows.length : y0 + 1;
       drawn.forEach((row, y) => [...row].forEach((ch, x) => set(bx + x, by + y, ch)));
-      const doorX = bx + drawn[spot.above ? drawn.length - 1 : 0].search(/[hs]/);
+      const doorX = bx + drawn[spot.above ? drawn.length - 1 : 0].search(/[hsb]/);
       set(doorX, spot.above ? by + rows.length : by - 1, '=');
     }
   }

@@ -1,7 +1,8 @@
 /**
  * Tin Street: a poor farming hamlet, ringed by fields, that grows food for
  * Crestview and the towns beyond. Marta keeps the corner shop, and the Tin
- * Street Crew works the village. The road north to Crestview leaves through
+ * Street Crew works the village. The barn out in the north-east field is
+ * the farm that works them. The road north to Crestview leaves through
  * the gap in the top edge; farm tracks run east and south through the fields.
  *
  * Each character is one tile; every row must be the same length. See
@@ -34,10 +35,10 @@ export const TIN_STREET: Town = {
     'Tfff######...TT...==...########..TTTT....fffffffffffffffff.T',
     'Tfff######........==...########........,.fffffffffffffffff.T',
     'Tfff######........==...########..........fffffffffffffffff.T',
-    'Tfff######........==...########..........fffffffffffffffff.T',
-    'Tfff##h###.....,..==...###s####..........fffffffffffffffff,T',
-    'Tfff..=.........,.==......=........,.....fffffffffffffffff.T',
-    'Tfff,.=...........==......=.........,....fffffffffffffffff.T',
+    'Tfff######........==...########..........ffffffff#######ff.T',
+    'Tfff##h###.....,..==...###s####..........ffffffff#######ff,T',
+    'Tfff..=.........,.==......=........,.....ffffffff#######ff.T',
+    'Tfff,.=...........==......=.........,....ffffffff###b###ff.T',
     'Tfff..=...........==......=................................T',
     'T========================================================..T',
     'T========================================================..T',

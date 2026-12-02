@@ -21,11 +21,11 @@ export const FARMLAND_CHAR = 'f';
 
 /** What a town of each type must look like. */
 export const TOWN_TYPE_RULES: Readonly<
-  Record<TownType, { minBuildings: number; maxBuildings: number; farmland: 'all-around' | 'some' | 'none' }>
+  Record<TownType, { minBuildings: number; maxBuildings: number; farmland: 'all-around' | 'some' | 'none'; farms: readonly [number, number] }>
 > = {
-  rural: { minBuildings: 1, maxBuildings: 9, farmland: 'all-around' },
-  suburban: { minBuildings: 10, maxBuildings: 99, farmland: 'some' },
-  urban: { minBuildings: 100, maxBuildings: Infinity, farmland: 'none' },
+  rural: { minBuildings: 1, maxBuildings: 9, farmland: 'all-around', farms: [1, 3] },
+  suburban: { minBuildings: 10, maxBuildings: 99, farmland: 'some', farms: [1, 2] },
+  urban: { minBuildings: 100, maxBuildings: Infinity, farmland: 'none', farms: [0, 0] },
 };
 
 export const FARMLAND_RULES = {
@@ -113,6 +113,14 @@ export function townTypeProblems(name: string, type: TownType, rows: readonly st
   if (count < rules.minBuildings || count > rules.maxBuildings) {
     const range = rules.maxBuildings === Infinity ? `${rules.minBuildings} or more` : `${rules.minBuildings} to ${rules.maxBuildings}`;
     problems.push(`${name} is ${type}, so it needs ${range} buildings, but has ${count} (that makes it ${typeForBuildings(count)}).`);
+  }
+
+  // Farms (barns, door 'b') work the fields: farm towns and suburbs have some, cities none.
+  const farms = buildings.filter((b) => b.kind === 'farm').length;
+  const [fewestFarms, mostFarms] = rules.farms;
+  if (farms < fewestFarms || farms > mostFarms) {
+    const range = fewestFarms === mostFarms ? `${fewestFarms}` : `${fewestFarms} to ${mostFarms}`;
+    problems.push(`${name} is ${type}, so it needs ${range} farms (buildings with a barn door, 'b'), but has ${farms}.`);
   }
 
   const fields: { x: number; y: number }[] = [];

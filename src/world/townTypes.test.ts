@@ -5,9 +5,12 @@ import { TOWNS } from './worldMap';
 /** A small home: 3 tiles wide, 2 tall, door at the bottom. */
 const HOME = ['###', '#h#'];
 
-/** A map made of `count` small homes in a row, with `around` (a row of text) above and below, and a column of it either side. */
-function village(count: number, ground: string, fieldsAround: boolean): string[] {
-  const inner = Array.from({ length: count }, () => HOME);
+/** A small farm: the same shape as a home, with a barn door. */
+const FARM = ['###', '#b#'];
+
+/** A map of `count` small buildings in a row (the last `farms` of them farms), on `ground`, with a ring of fields or of `ground` around them. */
+function village(count: number, ground: string, fieldsAround: boolean, farms = 1): string[] {
+  const inner = Array.from({ length: count }, (_, i) => (i >= count - farms ? FARM : HOME));
   const width = count * 4 + 1;
   const edge = fieldsAround ? 'f' : ground;
   const line = (cells: string) => edge + cells.padEnd(width - 2, ground) + edge;
@@ -55,6 +58,13 @@ describe('town types', () => {
     expect(townTypeProblems('Halfton', 'rural', noWest)).toEqual(["Halfton is rural, so farmland must surround it, but there's none west of its buildings."]);
   });
 
+  it('farm towns and suburbs have a farm or more, and a farm town without one is caught', () => {
+    expect(townTypeProblems('Farmless', 'rural', village(3, 'f', true, 0))).toEqual([
+      "Farmless is rural, so it needs 1 to 3 farms (buildings with a barn door, 'b'), but has 0.",
+    ]);
+    expect(townTypeProblems('Farmton', 'rural', village(3, 'f', true, 1))).toEqual([]);
+  });
+
   it('a town with too many or too few buildings for its type is caught', () => {
     expect(townTypeProblems('Bigton', 'rural', village(10, 'f', true))).toContain(
       'Bigton is rural, so it needs 1 to 9 buildings, but has 10 (that makes it suburban).',
@@ -76,6 +86,9 @@ describe('town types', () => {
   it('a city has no farmland', () => {
     // 100 small homes side by side, with one field tile in the corner.
     const city = ['f' + '.'.repeat(400), '###.'.repeat(100) + '.', '#h#.'.repeat(100) + '.'];
+    expect(townTypeProblems('Farmcity', 'urban', [city[0].replace('f', '.'), city[1], '#b#.' + city[2].slice(4)])).toEqual([
+      "Farmcity is urban, so it needs 0 farms (buildings with a barn door, 'b'), but has 1.",
+    ]);
     expect(townTypeProblems('Bigcity', 'urban', city)).toEqual(["Bigcity is urban, so it can't have farmland, but has 1 tiles of it (first at (0, 0))."]);
     expect(townTypeProblems('Bigcity', 'urban', city.map((r) => r.replace('f', '.')))).toEqual([]);
   });

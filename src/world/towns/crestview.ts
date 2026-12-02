@@ -2,7 +2,7 @@
  * Crestview: a well-off suburb north of Tin Street, and a busy market town
  * for the farms around it. A street of big homes, the High Street of six
  * shops, more homes, and gardens with two ponds and two small homestead
- * fields. The road south to Tin Street leaves through the gap in the bottom
+ * fields, with a homestead (a small farm) in the western one. The road south to Tin Street leaves through the gap in the bottom
  * edge.
  *
  * Each character is one tile; every row must be the same length. See
@@ -59,9 +59,9 @@ export const CRESTVIEW: Town = {
     'T....=........=........=....==....=........=........=....T',
     'T========================================================T',
     'T========================================================T',
-    'T..,...~~~~~..ffffffffffff..==..ffffffffff...~~~~~....,..T',
-    'T..,..~~~~~~~.ffffffffffff..==..ffffffffff..~~~~~~~...,..T',
-    'T..,...~~~~~..ffffffffffff..==..ffffffffff...~~~~~....,..T',
+    'T..,...~~~~~..##b##fffffff..==..ffffffffff...~~~~~....,..T',
+    'T..,..~~~~~~~.#####fffffff..==..ffffffffff..~~~~~~~...,..T',
+    'T..,...~~~~~..#####fffffff..==..ffffffffff...~~~~~....,..T',
     'TTTTTTTTTTTTTTTTTTTTTTTTTTTT==TTTTTTTTTTTTTTTTTTTTTTTTTTTT',
   ],
 };
