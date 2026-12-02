@@ -15,8 +15,11 @@ import type { Town } from '../worldMap';
 export const CRESTVIEW: Town = {
   id: 'crestview',
   name: 'Crestview',
-  // The road south to Tin Street, its main road.
-  gates: [{ side: 'south', x: 28, y: 31 }],
+  // The road south to Tin Street (its main road), and the road east along the High Street's back street.
+  gates: [
+    { side: 'south', x: 28, y: 31 },
+    { side: 'east', x: 57, y: 17 },
+  ],
   type: 'suburban',
   // Richer than most suburbs: dearer shops, people with savings, plenty of work, no gang yet.
   profile: townProfile('suburban', {
@@ -45,8 +48,8 @@ export const CRESTVIEW: Town = {
     'T.#######..#######..#######.==.#######..#######..#######.T',
     'T.###s###..###s###..###s###.==.###s###..###s###..###s###.T',
     'T..,.=.,....,.=.,....,.=.,..==..,.=.,....,.=.,....,.=.,..T',
-    'T========================================================T',
-    'T========================================================T',
+    'T=========================================================',
+    'T=========================================================',
     'T..,........,........,......==..,........,........,......T',
     'T.#######..#######..#######.==.#######..#######..#######.T',
     'T.#######..#######..#######.==.#######..#######..#######.T',

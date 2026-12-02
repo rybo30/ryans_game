@@ -75,12 +75,14 @@ export const WORLD_LAYOUT: readonly MapPiece[] = [
 export const WORLD_MAP_ID = 'world';
 
 /**
- * Puts the pieces together into one map. Throws if a piece has uneven
- * rows or overlaps another, so layout mistakes fail loudly.
+ * Puts the pieces together into one map, then lays the roads between them
+ * (path, with a verge of grass either side where there would be forest).
+ * Throws if a piece has uneven rows or overlaps another, or a road runs
+ * through a piece, so layout mistakes fail loudly.
  */
-export function composeWorld(pieces: readonly MapPiece[]): string[] {
-  const width = Math.max(...pieces.map((p) => p.at.x + (p.rows[0]?.length ?? 0)));
-  const height = Math.max(...pieces.map((p) => p.at.y + p.rows.length));
+export function composeWorld(pieces: readonly MapPiece[], roadTiles: readonly { x: number; y: number }[] = []): string[] {
+  const width = Math.max(...pieces.map((p) => p.at.x + (p.rows[0]?.length ?? 0)), ...roadTiles.map((t) => t.x + 2));
+  const height = Math.max(...pieces.map((p) => p.at.y + p.rows.length), ...roadTiles.map((t) => t.y + 2));
   const grid = Array.from({ length: height }, () => Array<string>(width).fill(FOREST));
   const owner = Array.from({ length: height }, () => Array<string | null>(width).fill(null));
   for (const piece of pieces) {
@@ -98,6 +100,18 @@ export function composeWorld(pieces: readonly MapPiece[]): string[] {
         grid[wy][wx] = ch;
       });
     });
+  }
+  for (const { x, y } of roadTiles) {
+    const other = owner[y]?.[x];
+    if (other) throw new Error(`A road runs through ${other} at world tile (${x}, ${y})`);
+    grid[y][x] = '=';
+  }
+  for (const { x, y } of roadTiles) {
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const vx = x + dx;
+      const vy = y + dy;
+      if (grid[vy]?.[vx] === FOREST && !owner[vy][vx]) grid[vy][vx] = '.';
+    }
   }
   return grid.map((row) => row.join(''));
 }
