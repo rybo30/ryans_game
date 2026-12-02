@@ -3,8 +3,10 @@
  * same way every time for the same seed. It's what the world generator will
  * use to make towns nobody drew by hand.
  *
- * Every town it builds has the same shape: a main avenue running down from
- * the road in (the gate, in the top edge), crossed by one or more streets.
+ * Every town it builds has the same shape: a main avenue running north to
+ * south, crossed by one or more streets. Roads out of town (gates) can leave
+ * from any side: north and south along the avenue, east and west along the
+ * middle street. The first street, the high street, has the shops.
  * Along each street, on both sides of the avenue and on both sides of the
  * street, are plots. Each plot holds a building (from the templates in
  * templates/buildingTemplates.ts, its door facing the street), a field, or
@@ -21,6 +23,7 @@ import { SeededRandom } from '../simulation/random';
 import { findBuildings, hasEnoughStorefronts, storefrontsRequired } from './buildings';
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from './templates/buildingTemplates';
 import { FARMLAND_CHAR, TOWN_TYPE_RULES, townProfile, townTypeProblems, type TownType } from './townTypes';
+import { edgeProblems, type Gate, type Side } from './gates';
 import type { Town } from './worldMap';
 
 /** How a town of one type is laid out. Ranges are inclusive. */
@@ -124,10 +127,17 @@ export function townIdFor(name: string): string {
 
 /**
  * Builds a town of a type from a seed. The same seed and type always give
- * the same town. Throws if the town breaks a rule (which the tests make
- * sure never happens).
+ * the same town. `exits` are the sides with a road out, the first being
+ * its main road (north only, if not given). Throws if the town breaks a
+ * rule (which the tests make sure never happens).
  */
-export function buildTown(seed: number, type: TownType, options: { id?: string; name?: string } = {}): Town {
+export function buildTown(
+  seed: number,
+  type: TownType,
+  options: { id?: string; name?: string; exits?: readonly Side[] } = {},
+): Town {
+  const exits = options.exits ?? ['north'];
+  if (exits.length === 0 || new Set(exits).size !== exits.length) throw new Error(`A town needs one to four roads out, each on a different side: ${exits.join(', ')}`);
   const plan = TOWN_PLANS[type];
   const rules = TOWN_TYPE_RULES[type];
   const random = randomFor(seed, type);
@@ -192,7 +202,7 @@ export function buildTown(seed: number, type: TownType, options: { id?: string; 
   // Lay it out. Farm towns widen their ring of fields until there's enough farmland.
   const decorationSeed = Math.floor(roll() * 4294967296);
   for (let ring = plan.fieldRing ? 3 : 0; ring <= 40; ring++) {
-    const town: Town = { id, name, type, profile: townProfile(type), ...layOut(plan, spots, streets, plotsPerSide, ring, decorationSeed) };
+    const town: Town = { id, name, type, profile: townProfile(type), ...layOut(plan, spots, streets, plotsPerSide, ring, decorationSeed, exits) };
     const problems = rulesBroken(town);
     if (problems.length === 0) return town;
     if (!plan.fieldRing) throw new Error(`Built a ${type} town (seed ${seed}) that breaks the rules: ${problems.join(' ')}`);
@@ -200,9 +210,9 @@ export function buildTown(seed: number, type: TownType, options: { id?: string; 
   throw new Error(`Couldn't build a ${type} town (seed ${seed}) with enough farmland.`);
 }
 
-/** Every rule a town breaks: its type's rules and the storefront rule. */
+/** Every rule a town breaks: its type's rules, its edge and gates, and the storefront rule. */
 export function rulesBroken(town: Town): string[] {
-  const problems = townTypeProblems(town.name, town.type, town.rows);
+  const problems = [...townTypeProblems(town.name, town.type, town.rows), ...edgeProblems(town)];
   if (!hasEnoughStorefronts(findBuildings(town.rows))) problems.push(`${town.name} doesn't have enough storefronts.`);
   return problems;
 }
@@ -215,7 +225,8 @@ function layOut(
   plotsPerSide: number,
   ring: number,
   decorationSeed: number,
-): Pick<Town, 'rows' | 'gate'> {
+  exits: readonly Side[],
+): Pick<Town, 'rows' | 'gates'> {
   const decoration = new SeededRandom(decorationSeed);
   const deco = () => decoration.next();
   const templates = [...plan.homes, ...plan.shops].map((t) => BUILDING_TEMPLATES[t].rows);
@@ -263,20 +274,31 @@ function layOut(
     }
   }
 
-  // Streets, then the avenue from the gate down to the last street.
-  let lastStreetY = top;
+  // Streets; the middle one runs out of town to the east and west, if there are roads that way.
+  const streetY = (s: number) => top + s * (streetHeight + 1) + plotHeight;
+  const middleY = streetY(Math.floor(streets / 2));
   for (let s = 0; s < streets; s++) {
-    const y = top + s * (streetHeight + 1) + plotHeight;
-    for (let x = left; x < left + coreWidth; x++) {
+    const y = streetY(s);
+    const from = y === middleY && exits.includes('west') ? 0 : left;
+    const to = y === middleY && exits.includes('east') ? width - 1 : left + coreWidth - 1;
+    for (let x = from; x <= to; x++) {
       set(x, y, '=');
       set(x, y + 1, '=');
     }
-    lastStreetY = y + 1;
   }
-  for (let y = 0; y <= lastStreetY; y++) for (const x of [avenueX, avenueX + 1]) set(x, y, '=');
+  // The avenue joins the streets, and runs out of town to the north and south, if there are roads that way.
+  const avenueTop = exits.includes('north') ? 0 : streetY(0);
+  const avenueBottom = exits.includes('south') ? height - 1 : streetY(streets - 1) + 1;
+  for (let y = avenueTop; y <= avenueBottom; y++) for (const x of [avenueX, avenueX + 1]) set(x, y, '=');
 
   // A few flowers on the grass.
   for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) if (grid[y][x] === '.' && deco() < 0.04) set(x, y, ',');
 
-  return { rows: grid.map((r) => r.join('')), gate: { x: avenueX, y: 0 } };
+  const gateAt: Record<Side, Gate> = {
+    north: { side: 'north', x: avenueX, y: 0 },
+    south: { side: 'south', x: avenueX, y: height - 1 },
+    west: { side: 'west', x: 0, y: middleY },
+    east: { side: 'east', x: width - 1, y: middleY },
+  };
+  return { rows: grid.map((r) => r.join('')), gates: exits.map((side) => gateAt[side]) };
 }

@@ -14,8 +14,8 @@ import type { Town } from '../worldMap';
 export const TIN_STREET: Town = {
   id: 'tin-street',
   name: 'Tin Street',
-  // The gap in the top edge, where the road north to Crestview starts.
-  gate: { x: 18, y: 0 },
+  // A farm town has one road out: north to Crestview.
+  gates: [{ side: 'north', x: 18, y: 0 }],
   type: 'rural',
   // Poorer than most farm towns: crowded homes, little money, no jobs going, and a gang already at work.
   profile: townProfile('rural', {

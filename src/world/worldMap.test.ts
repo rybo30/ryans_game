@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { NPCS } from '../npc/npcs';
 import { findBuildings, hasEnoughStorefronts } from './buildings';
 import { parseAsciiMap, SOLID_TILES, type TileId } from './tiles';
-import { composeWorld, inTown, PLAYER_SPAWN, TOWNS, WORLD_LAYOUT, WORLD_MAP } from './worldMap';
+import { composeWorld, edgeProblems, inTown, PLAYER_SPAWN, TOWNS, WORLD_LAYOUT, WORLD_MAP } from './worldMap';
 
 const isSolid = (tile: TileId) => SOLID_TILES.includes(tile);
 
@@ -37,6 +37,10 @@ describe('every town', () => {
         const buildings = findBuildings(town.rows);
         expect(buildings.length).toBeGreaterThan(0);
         expect(hasEnoughStorefronts(buildings)).toBe(true);
+      });
+
+      it('is closed by trees except at its gates, which sit in their own edges', () => {
+        expect(edgeProblems(town)).toEqual([]);
       });
 
       it('is placed in the world', () => {

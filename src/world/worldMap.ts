@@ -10,6 +10,7 @@
  */
 
 import { findBuildings, type Building } from './buildings';
+import type { Gate, Side } from './gates';
 import type { TownProfile, TownType } from './townTypes';
 import { CRESTVIEW } from './towns/crestview';
 import { TIN_STREET } from './towns/tinStreet';
@@ -23,13 +24,20 @@ export interface Town {
   type: TownType;
   /** The town's tiles as text, one character per tile. */
   rows: readonly string[];
-  /** Where the road out of town leaves it (inside the town): newcomers walk in here, and leavers walk out. */
-  gate: { x: number; y: number };
+  /**
+   * Where roads leave the town, at most one on each side: the gaps in its
+   * tree border (each 2 tiles wide; this is the top or left tile). The
+   * first is its main road: newcomers walk in there, and leavers walk out.
+   */
+  gates: readonly Gate[];
   /** How the town's people and businesses start out (see worldGenerator.ts): its type's defaults, with its own changes. */
   profile: TownProfile;
 }
 
 export type { TownProfile, TownType } from './townTypes';
+
+export type { Gate, Side } from './gates';
+export { edgeProblems, gateTiles } from './gates';
 
 /** A block of map text placed somewhere in the world. */
 export interface MapPiece {
@@ -134,11 +142,13 @@ export function buildingById(id: string): WorldBuilding {
   return building;
 }
 
-/** A town's gate in world tiles. */
-export function gateOf(townId: string): { x: number; y: number } {
+/** A town's gate in world tiles: on the given side, or its main road if no side is given. */
+export function gateOf(townId: string, side?: Side): { x: number; y: number } {
   const town = TOWNS[townId];
   if (!town) throw new Error(`Unknown town: ${townId}`);
-  return inTown(townId, town.gate.x, town.gate.y);
+  const gate = side ? town.gates.find((g) => g.side === side) : town.gates[0];
+  if (!gate) throw new Error(`${town.name} has no road out to the ${side}`);
+  return inTown(townId, gate.x, gate.y);
 }
 
 /** Where the player appears in a new game: Tin Street's main crossroads. */

@@ -3,16 +3,24 @@ import { findBuildings } from './buildings';
 import { parseAsciiMap, SOLID_TILES } from './tiles';
 import { buildTown, rulesBroken, TOWN_PLANS } from './townBuilder';
 import { DEFAULT_PROFILES, TOWN_TYPE_RULES, typeForBuildings, type TownType } from './townTypes';
-import type { Town } from './worldMap';
+import type { Side, Town } from './worldMap';
 
 const TYPES: TownType[] = ['rural', 'suburban', 'urban'];
 const SEEDS = Array.from({ length: 60 }, (_, i) => i + 1);
 
-/** Whether every door can be reached on foot from the gate. */
+/** Whether every door and every other gate can be reached on foot from each gate. */
 function doorsReachable(town: Town): boolean {
+  return town.gates.every((gate) => {
+    const seen = reachableFrom(town, gate);
+    const targets = [...findBuildings(town.rows).map((b) => b.door), ...town.gates];
+    return targets.every((t) => seen.has(`${t.x},${t.y}`));
+  });
+}
+
+function reachableFrom(town: Town, start: { x: number; y: number }): Set<string> {
   const grid = parseAsciiMap(town.rows);
-  const seen = new Set([`${town.gate.x},${town.gate.y}`]);
-  const stack = [town.gate];
+  const seen = new Set([`${start.x},${start.y}`]);
+  const stack = [{ x: start.x, y: start.y }];
   while (stack.length > 0) {
     const { x, y } = stack.pop()!;
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
@@ -24,8 +32,13 @@ function doorsReachable(town: Town): boolean {
       }
     }
   }
-  return findBuildings(town.rows).every((b) => seen.has(`${b.door.x},${b.door.y}`));
+  return seen;
 }
+
+/** Every way of choosing roads out: each non-empty set of sides, in a fixed order. */
+const EXIT_CHOICES: Side[][] = [];
+const SIDES: Side[] = ['north', 'east', 'south', 'west'];
+for (let mask = 1; mask < 16; mask++) EXIT_CHOICES.push(SIDES.filter((_, i) => mask & (1 << i)));
 
 describe('the town builder', () => {
   for (const type of TYPES) {
@@ -36,14 +49,36 @@ describe('the town builder', () => {
         expect(rulesBroken(town), what).toEqual([]);
         expect(() => parseAsciiMap(town.rows), what).not.toThrow();
         expect(doorsReachable(town), what).toBe(true);
-        // The gate is a gap in the top edge, on the road in.
-        expect(town.gate.y).toBe(0);
-        expect(town.rows[0][town.gate.x]).toBe('=');
+        // With no exits asked for, the one road out goes north.
+        expect(town.gates).toEqual([expect.objectContaining({ side: 'north', y: 0 })]);
         expect(typeForBuildings(findBuildings(town.rows).length), what).toBe(type);
         expect(town.profile).toEqual(DEFAULT_PROFILES[type]);
       }
     });
   }
+
+  it('opens roads out on whichever sides are asked for, and keeps the rest of the edge closed', () => {
+    for (const type of TYPES) {
+      EXIT_CHOICES.forEach((exits, i) => {
+        const town = buildTown(i + 1, type, { exits });
+        const what = `${type} town, exits ${exits.join(', ')}`;
+        expect(town.gates.map((g) => g.side), what).toEqual(exits);
+        expect(rulesBroken(town), what).toEqual([]);
+        expect(doorsReachable(town), what).toBe(true);
+      });
+    }
+  });
+
+  it('the first exit asked for is the main road', () => {
+    const town = buildTown(4, 'urban', { exits: ['east', 'north', 'west', 'south'] });
+    expect(town.gates[0].side).toBe('east');
+    expect(town.gates[0].x).toBe(town.rows[0].length - 1);
+  });
+
+  it('refuses no exits, or two on one side', () => {
+    expect(() => buildTown(1, 'rural', { exits: [] })).toThrow(/one to four roads out/);
+    expect(() => buildTown(1, 'rural', { exits: ['north', 'north'] })).toThrow(/each on a different side/);
+  });
 
   it('gives the same town for the same seed, and different towns for different seeds', () => {
     for (const type of TYPES) {
