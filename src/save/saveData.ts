@@ -40,6 +40,7 @@ import { SeededRandom } from '../simulation/random';
 import { WORK_RULES, type Worker } from '../simulation/workSimulation';
 import {
   createWorldState,
+  withEveryTown,
   type JobChange,
   type TurnedAwayReaction,
   type WorldEvent,
@@ -51,7 +52,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 15;
+export const SAVE_VERSION = 16;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -320,6 +321,14 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
   14: (old) => {
     const world = asObject(old.world, 'world');
     return { ...old, version: 15, world: { towns: ['crestview', 'tin-street'], ...world } };
+  },
+  // v16 is the world board: towns on the map that a world doesn't have yet
+  // are generated from its seed and added, with their people, shops,
+  // police, councils and gangs. Nobody already there changes.
+  15: (old) => {
+    const world = asObject(old.world, 'world');
+    // Checked in full once upgraded; withEveryTown only reads names, ids and the seed.
+    return { ...old, version: 16, world: withEveryTown(world as unknown as WorldState) };
   },
 };
 

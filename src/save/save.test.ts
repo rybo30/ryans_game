@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { WORLD_MAP } from '../world/worldMap';
+import { TOWNS, WORLD_MAP } from '../world/worldMap';
 import { parseAsciiMap } from '../world/tiles';
-import { endDay, type WorldEvent, type WorldState } from '../simulation/world';
+import { endDay, withEveryTown, type WorldEvent, type WorldState } from '../simulation/world';
+import { checkWorld } from '../simulation/healthChecks';
 import { POLITICS_RULES } from '../simulation/politicsSimulation';
 import { createStartingPeople, JOB_SEEKERS, TIN_STREET_CREW_MEMBERS } from '../simulation/people';
 import { WORK_RULES } from '../simulation/workSimulation';
 import { JUSTICE_RULES } from '../simulation/justiceSimulation';
 import { MIGRATED_WORLD_SEED, parseSave, SAVE_VERSION, savedGrid, type SaveData } from './saveData';
 import { BROKEN_SAVE_KEY, deleteSave, loadGame, SAVE_KEY, saveGame, type KeyValueStore } from './storage';
-import { tutorialWorld } from '../simulation/tutorialWorld';
+import { TUTORIAL_TOWNS, tutorialWorld } from '../simulation/tutorialWorld';
+
+/** Only the entries (officers, politicians) of people in the tutorial towns: an upgraded old save also gains the rest of the board. */
+function inTutorialTowns<T>(world: WorldState, record: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).filter(([id]) => TUTORIAL_TOWNS.includes(world.people[id]?.townId)));
+}
 
 /** Where the first event of this type sits in a save's history. */
 function eventIndex(save: Record<string, any>, type: string): number {
@@ -288,7 +294,7 @@ describe('parseSave', () => {
     const v5Events = v5World.events.filter((e) => e.type !== 'buyout-offer');
     const result = parseSave({ ...validSave(), version: 5, world: { ...v5World, people: v5People, events: v5Events } });
     if (!result.ok) throw new Error(result.error);
-    expect(result.save.world.politicians).toEqual({ 'councillor-voss': { id: 'councillor-voss', offers: {} } });
+    expect(inTutorialTowns(result.save.world, result.save.world.politicians)).toEqual({ 'councillor-voss': { id: 'councillor-voss', offers: {} } });
     expect(result.save.world.people.marta).toEqual({
       name: 'Marta Quill',
       role: 'shop-owner',
@@ -451,7 +457,7 @@ describe('parseSave', () => {
     const { 'officer-pike': _pike, ...v4People } = v4World.people; // Before v7, officers weren't people.
     const result = parseSave({ ...validSave(), version: 4, world: { ...v4World, people: v4People } });
     if (!result.ok) throw new Error(result.error);
-    expect(result.save.world.officers).toEqual({ 'officer-pike': { id: 'officer-pike', beats: {} } });
+    expect(inTutorialTowns(result.save.world, result.save.world.officers)).toEqual({ 'officer-pike': { id: 'officer-pike', beats: {} } });
     expect(result.save.world.people['officer-pike']).toMatchObject({ role: 'officer', bank: 0 });
   });
 
@@ -502,14 +508,30 @@ describe('parseSave', () => {
     const result = parseSave({ ...rest, version: 2, world: oldWorld });
     expect(result).toEqual({
       ok: true,
-      save: { ...rest, version: SAVE_VERSION, world: { ...tutorialWorld(555), day: 9, msIntoDay: 1234 } },
+      save: { ...rest, version: SAVE_VERSION, world: withEveryTown({ ...tutorialWorld(555), day: 9, msIntoDay: 1234 }) },
     });
   });
 
   it('upgrades a v1 save (from before the world simulation) to a fresh world', () => {
     const { world: _, ...rest } = validSave();
     const result = parseSave({ ...rest, version: 1 });
-    expect(result).toEqual({ ok: true, save: { ...rest, version: SAVE_VERSION, world: tutorialWorld(MIGRATED_WORLD_SEED) } });
+    expect(result).toEqual({ ok: true, save: { ...rest, version: SAVE_VERSION, world: withEveryTown(tutorialWorld(MIGRATED_WORLD_SEED)) } });
+  });
+
+  it('upgrades a v15 save: towns on the map that the world lacks are filled with people, and nobody already there changes', () => {
+    const v15 = { ...validSave(), version: 15 };
+    const result = parseSave(v15);
+    if (!result.ok) throw new Error(result.error);
+    const before = validSave().world;
+    const after = result.save.world;
+    expect(after.towns).toEqual(Object.keys(TOWNS).sort());
+    for (const [id, person] of Object.entries(before.people)) expect(after.people[id]).toEqual(person);
+    for (const [id, market] of Object.entries(before.markets)) expect(after.markets[id]).toEqual(market);
+    const newcomers = Object.values(after.people).filter((p) => !before.towns.includes(p.townId));
+    if (before.towns.length < Object.keys(TOWNS).length) expect(newcomers.length).toBeGreaterThan(0);
+    expect(new Set(Object.values(after.people).map((p) => p.name)).size).toBe(Object.keys(after.people).length);
+    // The upgrade adds no problems of its own (the sample save is a hand-made mix of situations).
+    expect(checkWorld(after)).toEqual(checkWorld(before));
   });
 
   it('ignores unknown extra fields', () => {

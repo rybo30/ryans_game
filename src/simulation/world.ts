@@ -823,7 +823,37 @@ function runBusinesses(
 }
 
 /** A new world's spending: a day's food money from everyone, as if they'd shopped the day before. */
-function startingSpending(people: Readonly<Record<string, PersonState>>): Record<string, number> {
+/**
+ * The world with every town on the map: any it doesn't have yet are
+ * generated from its seed and added, with their people, shops, police,
+ * councils and gangs. Nobody already there changes. (For saves from before
+ * the world board, and for worlds when towns are added to the map.)
+ */
+export function withEveryTown(world: WorldState): WorldState {
+  const missing = Object.keys(TOWNS)
+    .filter((t) => !world.towns.includes(t))
+    .sort();
+  if (missing.length === 0) return world;
+  const known = [...Object.entries(world.people), ...Object.entries(world.departed)];
+  const added = generateWorld(world.rngSeed, null, missing, {
+    names: known.map(([, p]) => p.name),
+    ids: known.map(([id]) => id),
+    gangNames: Object.values(world.gangs).map((g) => g.name),
+  });
+  return {
+    ...world,
+    towns: [...world.towns, ...missing].sort(),
+    people: { ...world.people, ...added.people },
+    markets: { ...world.markets, ...added.markets },
+    gangs: { ...world.gangs, ...added.gangs },
+    officers: { ...world.officers, ...added.officers },
+    politicians: { ...world.politicians, ...added.politicians },
+    spending: { ...world.spending, ...startingSpending(added.people) },
+  };
+}
+
+/** Each town's first day of food money: what its people will spend on food, as far as their money goes. */
+export function startingSpending(people: Readonly<Record<string, PersonState>>): Record<string, number> {
   const spending: Record<string, number> = {};
   for (const person of Object.values(people)) {
     spending[person.townId] = (spending[person.townId] ?? 0) + Math.min(foodCost(person), person.bank);

@@ -5,7 +5,9 @@ The world is one continuous map made of towns joined by roads. Each town is type
 - **`src/world/towns/tinStreet.ts`**: Tin Street, a poor farming hamlet ringed by fields, where Marta keeps the shop (where you start). Rural.
 - **`src/world/towns/crestview.ts`**: Crestview, a well-off suburb and market town to the north. Suburban.
 
-**`src/world/worldMap.ts`** says where each town and road sits in the world (`WORLD_LAYOUT`). Anything no town or road covers is forest.
+The world is laid out like a chessboard (`src/world/worldBoard.ts`): counties side by side, each a city in the middle, a suburb on each side and a farm town in each corner, joined by roads. Tin Street and Crestview sit on two of the squares (set in `src/world/worldMap.ts`, `WORLD_BOARD`), and the town builder makes every other town. Anything no town or road covers is forest. To see the board's layout, run `npm run board`.
+
+The county pattern is text at the top of `worldBoard.ts` (`COUNTY`, with `R` farm town, `S` suburb, `U` city): change it to change the mix of the whole world. How many counties the world has is `WORLD_COUNTIES` in `worldMap.ts`.
 
 Open a town file, change some characters and save. If `npm run dev` is running, the game in your browser reloads by itself.
 
@@ -81,14 +83,16 @@ Positions in error messages are (x, y) tiles, counting from 0 at the top left: o
 
 ## Moving things
 
-Positions inside a town are counted from that town's top-left corner, so moving a whole town in `WORLD_LAYOUT` takes everything in it along. Marta stands outside her shop (`src/npc/npcs.ts`, `inTown('tin-street', 27, 10)`), so move her too if you move her shop within Tin Street.
+Positions inside a town are counted from that town's top-left corner, so wherever the board puts a town, everything in it comes along. Marta stands outside her shop (`src/npc/npcs.ts`, `inTown('tin-street', 27, 10)`), so move her too if you move her shop within Tin Street.
 
 ## Adding a town
 
-1. Copy a town file (for example `crestview.ts`) to a new file in `src/world/towns/`, and give it a new `id`, `name` and `gate` (the tile where the road leaves town: newcomers walk in there, and leavers walk out). Set its `type` (rural, suburban or urban) and draw it to fit (see *Town types*). Its `profile` starts from the type's defaults; list only what's different about this town. Police officers and council seats follow from the number of buildings.
-2. Add it to `TOWNS` in `src/world/worldMap.ts`.
-3. Place it in `WORLD_LAYOUT`, and join it to another town with a road piece (see `NORTH_ROAD`), leaving a gap in each town's tree border where the road meets it.
-4. Run `npm test`: it checks the new town follows the rules and that you can walk to it.
+Most towns are made by the town builder, so you don't need to draw them. To put a hand-drawn town of your own on the board:
+
+1. Copy a town file (for example `crestview.ts`) to a new file in `src/world/towns/`, and give it a new `id` and `name`. Set its `type` (rural, suburban or urban) and draw it to fit (see *Town types*). Its `profile` starts from the type's defaults; list only what's different about this town. Police officers and council seats follow from the number of buildings.
+2. Give it `gates`: a 2-tile gap of path in its tree border for each road out (north, south, east or west, at most one per side), the first being its main road (newcomers walk in there, and leavers walk out). A farm town has exactly one.
+3. Put it on a square of the right type in `WORLD_BOARD` (`src/world/worldMap.ts`), next to towns its roads can lead to. Squares are `"column,row"`, counting from `"0,0"` at the top left; run `npm run board` to see them.
+4. Run `npm test`: it checks the town follows the rules, its roads all lead somewhere, and you can walk to it.
 
 ## Things to know
 

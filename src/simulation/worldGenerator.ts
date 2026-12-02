@@ -71,20 +71,35 @@ function townRandom(seed: number, townId: string): SeededRandom {
   return new SeededRandom(h >>> 0);
 }
 
+/** Names and ids already in use, which newly generated people and gangs must not take. */
+export interface TakenNames {
+  names?: Iterable<string>;
+  ids?: Iterable<string>;
+  gangNames?: Iterable<string>;
+}
+
 /**
  * Generates the world's towns (every town on the map, unless some are
  * named) from the seed, giving the story seed's slots their identities.
+ * `taken` lists names and ids already used (when adding towns to a world
+ * that already has people).
  */
-export function generateWorld(seed: number, story: StorySeed | null = null, towns: readonly string[] = Object.keys(TOWNS)): GeneratedWorld {
+export function generateWorld(
+  seed: number,
+  story: StorySeed | null = null,
+  towns: readonly string[] = Object.keys(TOWNS),
+  taken: TakenNames = {},
+): GeneratedWorld {
   const world: GeneratedWorld = { people: {}, markets: {}, gangs: {}, officers: {}, politicians: {} };
-  const usedNames = new Set<string>();
-  const usedIds = new Set<string>();
+  const usedNames = new Set<string>(taken.names);
+  const usedIds = new Set<string>(taken.ids);
+  const gangNames = new Set<string>(taken.gangNames);
   // Reserve the story's names and ids, so nobody generated takes them.
   for (const p of Object.values(story?.people ?? {})) {
     usedNames.add(p.name);
     usedIds.add(p.id);
   }
-  for (const townId of [...towns].sort()) generateTown(townId, world, seed, story, usedNames, usedIds);
+  for (const townId of [...towns].sort()) generateTown(townId, world, seed, story, usedNames, usedIds, gangNames);
   return world;
 }
 
@@ -95,6 +110,7 @@ function generateTown(
   story: StorySeed | null,
   usedNames: Set<string>,
   usedIds: Set<string>,
+  gangNames: Set<string>,
 ): void {
   const profile = TOWNS[townId].profile;
   const random = townRandom(seed, townId);
@@ -158,7 +174,8 @@ function generateTown(
     if (!house) break;
     reserved.add(house.id);
     const written = story?.gangs[`gang:${townId}:${g}`];
-    const name = written?.name ?? newGangName([...Object.values(world.gangs).map((x) => x.name)], roll);
+    const name = written?.name ?? newGangName([...gangNames], roll);
+    gangNames.add(name);
     const memberIds: string[] = [];
     for (let m = 0; m < profile.membersPerStartingGang; m++) {
       const id = person(`gang-member:${townId}:${g}:${m}`, 'gang-member', 0, house.id);

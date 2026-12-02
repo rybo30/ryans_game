@@ -1,18 +1,20 @@
 /**
- * The world map: one continuous map made by placing towns and roads on a
- * big grid, so the player walks from one town to the next.
+ * The world map: one continuous map, so the player walks from one town to
+ * the next.
  *
- * Each town is a block of text in `src/world/towns/`, and `WORLD_LAYOUT`
- * says where each town and road piece goes, in world tiles (x to the
- * right, y down, from the world's top-left corner). Anything no piece
- * covers is forest. To add a town: draw it in a new file, add it to
- * `TOWNS`, place it in `WORLD_LAYOUT`, and join it up with a road piece.
+ * The towns are laid out on the world board (worldBoard.ts): counties of
+ * farm towns, suburbs and a city, joined by roads. Hand-drawn towns (each a
+ * block of text in `src/world/towns/`) sit on chosen squares; the town
+ * builder makes the rest. `WORLD_LAYOUT` is where each town ended up, in
+ * world tiles (x to the right, y down, from the world's top-left corner).
+ * Anything no town or road covers is forest.
  */
 
 import { findBuildings, type Building } from './buildings';
 import type { Gate, Side } from './gates';
 import type { TownProfile, TownType } from './townTypes';
 import { CRESTVIEW } from './towns/crestview';
+import { buildBoard, type Board } from './worldBoard';
 import { TIN_STREET } from './towns/tinStreet';
 
 export interface Town {
@@ -48,28 +50,30 @@ export interface MapPiece {
   at: { x: number; y: number };
 }
 
-/** Every town in the world, by id. */
-export const TOWNS: Readonly<Record<string, Town>> = {
-  [TIN_STREET.id]: TIN_STREET,
-  [CRESTVIEW.id]: CRESTVIEW,
-};
-
 /** Fills every tile that no piece covers. */
 const FOREST = 'T';
 
-/** The road north from Tin Street to Crestview: a path with grass verges. */
-const NORTH_ROAD: readonly string[] = Array.from({ length: 24 }, (_, i) => (i % 7 === 3 ? '.,==..' : '..==..'));
+/** The seed the world board is built from. The world is generated once, the same every time. */
+export const WORLD_SEED = 1;
+
+/** How many counties the world has, across and down (see worldBoard.ts). */
+export const WORLD_COUNTIES = { across: 1, down: 1 } as const;
 
 /**
- * Where everything goes. Crestview's main avenue (its columns 28 and 29)
- * lines up with the road and with Tin Street's main road (its columns 18
- * and 19).
+ * The world board: the hand-drawn towns on their squares (Crestview a
+ * suburb on the west side of the first county, Tin Street the farm town
+ * south of it), and generated towns everywhere else.
  */
-export const WORLD_LAYOUT: readonly MapPiece[] = [
-  { id: CRESTVIEW.id, rows: CRESTVIEW.rows, at: { x: 0, y: 0 } },
-  { id: 'north-road', rows: NORTH_ROAD, at: { x: 26, y: 32 } },
-  { id: TIN_STREET.id, rows: TIN_STREET.rows, at: { x: 10, y: 56 } },
-];
+export const WORLD_BOARD: Board = buildBoard(WORLD_SEED, {
+  counties: WORLD_COUNTIES,
+  fixed: { '0,1': CRESTVIEW, '0,2': TIN_STREET },
+});
+
+/** Every town in the world, by id. */
+export const TOWNS: Readonly<Record<string, Town>> = Object.fromEntries(Object.values(WORLD_BOARD.towns).map((t) => [t.id, t]));
+
+/** Where every town goes, in world tiles. */
+export const WORLD_LAYOUT: readonly MapPiece[] = WORLD_BOARD.pieces;
 
 /** Identifies this map in save files. */
 export const WORLD_MAP_ID = 'world';
@@ -117,7 +121,7 @@ export function composeWorld(pieces: readonly MapPiece[], roadTiles: readonly { 
 }
 
 /** The whole world as text. */
-export const WORLD_MAP: readonly string[] = composeWorld(WORLD_LAYOUT);
+export const WORLD_MAP: readonly string[] = composeWorld(WORLD_LAYOUT, WORLD_BOARD.roadTiles);
 
 /** Turns a position inside a town into a world position (both in tiles). */
 export function inTown(townId: string, x: number, y: number): { x: number; y: number } {
