@@ -62,10 +62,12 @@ export const FOOD_MARKET_RULES = {
  * What a business is: a shop selling food to the town, a farm growing it
  * (see farmSimulation.ts), a distributor trucking it from the farms (see
  * distributorSimulation.ts), or a city depot taking in the trucks and
- * supplying the shops nearby (see depotSimulation.ts), or a bank, keeping the
- * town's savings and lending them out (see bankSimulation.ts).
+ * supplying the shops nearby (see depotSimulation.ts), a bank, keeping the
+ * town's savings and lending them out (see bankSimulation.ts), or a luxury
+ * store, making and selling fine things to those with money to spare (see
+ * luxurySimulation.ts).
  */
-export type BusinessKind = 'shop' | 'farm' | 'distributor' | 'depot' | 'bank';
+export type BusinessKind = 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury';
 
 export interface FoodMarketState {
   id: string;

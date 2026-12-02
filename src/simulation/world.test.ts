@@ -1,6 +1,6 @@
 import { savingsOf } from './bankSimulation';
 import { describe, expect, it } from 'vitest';
-import { allowanceIn, hasProperty, housingToday } from './housingForTests';
+import { allowanceIn, luxurySpentIn, hasProperty, housingToday } from './housingForTests';
 import {
   advanceTime,
   DAY_LENGTH_MS,
@@ -414,7 +414,8 @@ describe('the gang, the officer and the owner', () => {
   it('when a bribed officer looks the other way, the gang collects that same day and Marta trusts the officer less', () => {
     let betrayals = 0;
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
-      const events = allEvents(seed, 120);
+      // (200 days: the gangs often try the Crestview luxury store first, where Officer Hale won't be bought.)
+      const events = allEvents(seed, 200);
       events.forEach((e, i) => {
         if (e.type !== 'police-visit' || !e.lookedAway) return;
         betrayals++;
@@ -656,7 +657,7 @@ describe('jobs and living costs', () => {
           if (events.some((e) => e.ownerId === worker.personId) || hasProperty(before, worker.personId) || before.people[worker.personId].homeless) continue;
           const was = savingsOf(before, worker.personId) + worker.wage;
           const living = Math.min(foodCost(before.people[worker.personId]) + housingToday(before, worker.personId), was);
-          expect(savingsOf(days[i + 1].before, worker.personId)).toBe(was - living + allowanceIn(events, worker.personId));
+          expect(savingsOf(days[i + 1].before, worker.personId)).toBe(was - living + allowanceIn(events, worker.personId) - luxurySpentIn(events, worker.personId));
           checked++;
         }
       }

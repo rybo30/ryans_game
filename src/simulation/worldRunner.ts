@@ -47,6 +47,10 @@ export interface WorldSnapshot {
   repossessed: number;
   /** Buildings sold by one person to another since the last snapshot. */
   resales: number;
+  /** Luxury stores, their craftsmen, and the fine things sold since the last snapshot. */
+  luxuryStores: number;
+  craftsmen: number;
+  luxurySold: number;
   /** Homes owned by someone who doesn't live there (let out), and the most homes any one person owns. */
   homesLet: number;
   biggestLandlord: number;
@@ -121,6 +125,9 @@ export function snapshot(world: WorldState): WorldSnapshot {
     loansOwed: Object.values(world.property).reduce((sum, p) => sum + (p.lenderId ? p.owed : 0), 0),
     repossessed: Object.values(world.property).filter((p) => world.banks[p.ownerId]).length,
     resales: 0,
+    luxuryStores: Object.values(world.markets).filter((m) => m.kind === 'luxury').length,
+    craftsmen: Object.values(world.markets).filter((m) => m.kind === 'luxury').reduce((sum, m) => sum + m.workers.length, 0),
+    luxurySold: 0,
     ...(() => {
       const homesOf = new Map<string, number>();
       let homesLet = 0;
@@ -160,6 +167,7 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
 
   let simulating = 0;
   let resales = 0;
+  let luxurySold = 0;
   for (let i = 1; i <= days; i++) {
     const started = performance.now();
     const ended = endDay(world);
@@ -169,11 +177,13 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
       if (money) note(world.day, money);
       for (const problem of checkWorld(ended.world)) note(world.day, problem);
     }
+    for (const e of ended.events) if (e.type === 'luxury-sales') luxurySold += e.buyerIds.length;
     for (const e of ended.events) if ((e.type === 'home-bought' || e.type === 'property-bought') && e.sellerId && world.people[e.sellerId]) resales++;
     world = ended.world;
     if (i % snapshotEvery === 0 || i === days) {
-      snapshots.push({ ...snapshot(world), resales });
+      snapshots.push({ ...snapshot(world), resales, luxurySold });
       resales = 0;
+      luxurySold = 0;
     }
   }
   return { snapshots, problems, msPerDay: days > 0 ? simulating / days : 0, world };

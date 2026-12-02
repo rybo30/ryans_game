@@ -25,6 +25,7 @@ import type { OfficerState } from './policeSimulation';
 import { POLITICS_RULES, type PoliticianState } from './politicsSimulation';
 import { SeededRandom } from './random';
 import { hire, WORK_RULES } from './workSimulation';
+import { LUXURY_RULES, luxuryPrice } from './luxurySimulation';
 
 /** Rules for every town's institutions. */
 export const GENERATION_RULES = {
@@ -166,7 +167,17 @@ function generateTown(
   // Farm towns use the nearest.
   const lastOpen = storefronts.length - profile.emptyStorefronts - 1;
   const bankFront = TOWNS[townId].type !== 'rural' && lastOpen >= 1 ? storefronts[lastOpen] : null;
-  const open = storefronts.slice(0, storefronts.length - profile.emptyStorefronts).filter((s) => s !== bankFront);
+  // Luxury stores: one in every suburb and two in every city, in the
+  // storefronts farthest from the road in (the councillors take the
+  // nearest), always leaving at least one food shop.
+  const luxuryCount = Math.max(0, Math.min(LUXURY_RULES.storesPerTown[TOWNS[townId].type], lastOpen - 1));
+  const luxuryFronts = bankFront
+    ? storefronts
+        .slice(0, lastOpen)
+        .sort((a, b) => fromGate(b) - fromGate(a) || byDoor(a, b))
+        .slice(0, luxuryCount)
+    : [];
+  const open = storefronts.slice(0, storefronts.length - profile.emptyStorefronts).filter((s) => s !== bankFront && !luxuryFronts.includes(s));
   const councillorShops = new Map<string, string>();
   if (councillors.length > 0) {
     const count = Math.floor((storefronts.length * GENERATION_RULES.councillorShopsPercent) / 100);
@@ -248,6 +259,14 @@ function generateTown(
     const bank = createFoodMarket(`${townId}-bank-1`, ownerId, middlemanPrice(profile.basePrice), bankFront.id, 'bank');
     world.markets[bank.id] = { ...bank, stock: 0 };
   }
+
+  // Luxury stores: each run by someone who lives above it, with a few fine things already made.
+  luxuryFronts.forEach((front, i) => {
+    const ownerId = person(`owner:${front.id}`, 'shop-owner', between(profile.ownerSavings), front.id);
+    const foodPrice = middlemanPrice(profile.basePrice);
+    const store = createFoodMarket(`${townId}-luxury-${i + 1}`, ownerId, foodPrice, front.id, 'luxury');
+    world.markets[store.id] = { ...store, price: luxuryPrice(foodPrice), stock: Math.floor(LUXURY_RULES.maxStock / 2) };
+  });
 
   // Farms: each run by someone who lives there, with a day's harvest already in store.
   buildings

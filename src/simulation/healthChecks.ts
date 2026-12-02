@@ -75,8 +75,8 @@ export function checkWorld(world: WorldState): string[] {
     else if (m.kind === 'farm' && buildingById(m.buildingId).kind !== 'farm') problem(`${id} is a farm in a building that isn't a farm`);
     else if (m.kind === 'distributor' && buildingById(m.buildingId).kind !== 'warehouse') problem(`${id} is a distributor in a building that isn't a warehouse`);
     else if (m.kind === 'depot' && buildingById(m.buildingId).kind !== 'depot') problem(`${id} is a depot in a building that isn't a depot`);
-    else if (m.kind === 'bank' && buildingById(m.buildingId).kind !== 'storefront') problem(`${id} is a bank in a building that isn't a storefront`);
-    if (!['shop', 'farm', 'distributor', 'depot', 'bank'].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
+    else if ((m.kind === 'bank' || m.kind === 'luxury') && buildingById(m.buildingId).kind !== 'storefront') problem(`${id} is a ${m.kind} business in a building that isn't a storefront`);
+    if (!['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury'].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
     if (m.kind === 'bank' && !world.banks[id]) problem(`${id} is a bank with no vault`);
     if (storefronts.has(m.buildingId)) problem(`${id} and ${storefronts.get(m.buildingId)} share a building`);
     storefronts.set(m.buildingId, id);

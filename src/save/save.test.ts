@@ -293,6 +293,7 @@ describe('parseSave', () => {
       'allowance-paid',
       'moved',
       'came-of-age',
+      'luxury-sales',
     ].sort());
   });
 

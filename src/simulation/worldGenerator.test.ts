@@ -1,3 +1,4 @@
+import { LUXURY_RULES } from './luxurySimulation';
 import { describe, expect, it } from 'vitest';
 import { gateOf, TOWNS, WORLD_BUILDINGS } from '../world/worldMap';
 import { createStartingPeople, HOMES } from './people';
@@ -31,7 +32,11 @@ function followsTheRules(world: WorldState): void {
     const banks = Object.values(world.markets).filter((m) => m.kind === 'bank' && m.buildingId.startsWith(`${townId}/`));
     expect(banks).toHaveLength(TOWNS[townId].type === 'rural' ? 0 : 1);
     for (const bank of banks) expect(world.people[bank.ownerId]).toMatchObject({ role: 'shop-owner', homeId: bank.buildingId });
-    expect(shops).toHaveLength(storefronts.length - profile.emptyStorefronts - banks.length);
+    // Luxury stores: one in a suburb, two in a city, just before the bank, each run by someone living above it.
+    const luxury = Object.values(world.markets).filter((m) => m.kind === 'luxury' && m.buildingId.startsWith(`${townId}/`));
+    expect(luxury).toHaveLength(LUXURY_RULES.storesPerTown[TOWNS[townId].type]);
+    for (const store of luxury) expect(world.people[store.ownerId]).toMatchObject({ role: 'shop-owner', homeId: store.buildingId });
+    expect(shops).toHaveLength(storefronts.length - profile.emptyStorefronts - banks.length - luxury.length);
     for (const shop of shops) {
       const [low, high] = profile.basePrice;
       if (shop.id !== 'marta-shop') {

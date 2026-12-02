@@ -53,13 +53,13 @@ export function occupationFor(id: string, world: WorldState): string {
   const person = world.people[id];
   switch (person.role) {
     case 'shop-owner':
-      return { farm: 'Farmer', distributor: 'Distributor', depot: 'Depot keeper', bank: 'Banker', shop: 'Shop owner' }[Object.values(world.markets).find((m) => m.ownerId === id)?.kind ?? 'shop'];
+      return { farm: 'Farmer', distributor: 'Distributor', depot: 'Depot keeper', bank: 'Banker', luxury: 'Luxury store owner', shop: 'Shop owner' }[Object.values(world.markets).find((m) => m.ownerId === id)?.kind ?? 'shop'];
     case 'worker':
     {
       const workplace = Object.values(world.markets).find((m) => m.workers.some((w) => w.personId === id));
       if (workplace?.workers.find((w) => w.personId === id)?.duty === 'driver') return 'Truck driver';
       if (!workplace && Object.values(world.councils).some((c) => c.staff.some((w) => w.personId === id))) return 'Council worker';
-      return { farm: 'Farm hand', distributor: 'Truck driver', depot: 'Depot hand', bank: 'Bank teller', shop: 'Shop worker' }[workplace?.kind ?? 'shop'];
+      return { farm: 'Farm hand', distributor: 'Truck driver', depot: 'Depot hand', bank: 'Bank teller', luxury: 'Craftsman', shop: 'Shop worker' }[workplace?.kind ?? 'shop'];
     }
     case 'gang-member': {
       const gang = Object.values(world.gangs).find((g) => g.memberIds.includes(id));
