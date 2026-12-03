@@ -36,7 +36,6 @@ import {
   buyOnLoan,
   buyShare,
   wreckBusinesses,
-  loansOf,
   demandCut,
   forceSale,
   demandJob,
@@ -95,9 +94,10 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { buildingById, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readStreetId, streetTiles, WORLD_BUILDINGS, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { buildingById, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readStreetId, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { blast, blastRadius } from '../world/destruction';
-import { parseAsciiMap, SOLID_TILES, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
+import { parseAsciiMap, SOLID_TILES, TILE, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
+import { portfolioLines, portfolioOf } from '../simulation/portfolio';
 import { pickWildSpecies, WILD_SPAWNS, type WildSpawn } from '../world/wildCreatures';
 import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
@@ -130,6 +130,23 @@ const POWER_KEYS = new Set(['KeyQ']);
 
 /** Keys that open the game menu (backups, new game). */
 const MENU_KEYS = new Set(['Escape']);
+const MAP_KEYS = new Set(['KeyM']);
+const PORTFOLIO_KEYS = new Set(['KeyB']);
+
+/** The world map's colour for each kind of tile. */
+const MAP_COLORS: Record<TileId, number> = {
+  [TILE.GRASS]: 0x4f8f3a,
+  [TILE.FLOWERS]: 0x5f9c45,
+  [TILE.PATH]: 0xd8b47a,
+  [TILE.TREE]: 0x24502a,
+  [TILE.WATER]: 0x3b6fb6,
+  [TILE.WALL]: 0xb04a3c,
+  [TILE.SCORCHED]: 0x2e2620,
+  [TILE.RUBBLE]: 0x7a6a5e,
+  [TILE.FARMLAND]: 0x9c8a3e,
+  [TILE.QUARRY]: 0x8c8c8c,
+  [TILE.FENCE]: 0x9a7a4a,
+};
 
 /** Keys that open and close the town news panel. */
 const NEWS_KEYS = new Set(['KeyN']);
@@ -397,7 +414,7 @@ export class WorldScene extends Phaser.Scene {
       (tile) => tile.x === playerTile.x && tile.y === playerTile.y,
     );
 
-    if (this.conversation || this.naming || this.panicking || this.ui.isNewsOpen) {
+    if (this.conversation || this.naming || this.panicking || this.ui.isNewsOpen || this.ui.openPopup) {
       this.player.move(null);
       return;
     }
@@ -592,11 +609,10 @@ export class WorldScene extends Phaser.Scene {
     const wage = job?.workers.find((w) => w.personId === PLAYER_ID)?.wage;
     const work = occupationFor(PLAYER_ID, this.world) + (wage !== undefined ? `, ${wage} a day` : '');
     const notoriety = this.world.people[PLAYER_ID]?.notoriety ?? 0;
-    const shares = Object.values(this.world.markets).filter((m) => m.partners?.[PLAYER_ID]).length;
-    const partner = shares > 0 ? ` · ${shares === 1 ? 'a share' : `shares`} in ${shares === 1 ? '1 business' : `${shares} businesses`}` : '';
-    const owed = loansOf(this.world).reduce((sum, l) => sum + l.owed, 0);
-    const debt = owed > 0 ? ` · owes the bank ${owed}` : '';
-    this.ui.setStatus(`Day ${this.world.day} · ${savingsOf(this.world, PLAYER_ID)} coins · ${work}${partner}${debt}${notoriety > 0 ? ` · notoriety ${notoriety}` : ''}`);
+    const holdings = portfolioOf(this.world);
+    const invested = holdings.owned.length + holdings.shares.length > 0 || holdings.loans.length > 0;
+    const partner = invested ? ` · ${holdings.dailyCashFlow >= 0 ? '+' : ''}${holdings.dailyCashFlow} a day (B)` : '';
+    this.ui.setStatus(`Day ${this.world.day} · ${savingsOf(this.world, PLAYER_ID)} coins · ${work}${partner}${notoriety > 0 ? ` · notoriety ${notoriety}` : ''}`);
   }
 
   private describeEvent(event: WorldEvent): string {
@@ -620,6 +636,47 @@ export class WorldScene extends Phaser.Scene {
       this.world.day,
       recent.map((event) => `Day ${event.day} · ${this.describeEvent(event)}`),
     );
+  }
+
+  /** Draws the world as it is now (blast damage, new streets and all), one pixel a tile, and shows it with the player on it. */
+  private showWorldMap(): void {
+    const height = this.grid.length;
+    const width = this.grid[0].length;
+    const key = 'world-map';
+    if (this.textures.exists(key)) this.textures.remove(key);
+    const canvas = this.textures.createCanvas(key, width, height);
+    if (!canvas) return;
+    const image = canvas.context.createImageData(width, height);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const color = MAP_COLORS[this.grid[y][x]] ?? 0x000000;
+        const i = (y * width + x) * 4;
+        image.data[i] = (color >> 16) & 0xff;
+        image.data[i + 1] = (color >> 8) & 0xff;
+        image.data[i + 2] = color & 0xff;
+        image.data[i + 3] = 255;
+      }
+    }
+    canvas.context.putImageData(image, 0, 0);
+    canvas.refresh();
+    const here = this.playerTile();
+    const towns = WORLD_LAYOUT.filter((piece) => TOWNS[piece.id]).map((piece) => ({
+      x: piece.at.x + piece.rows[0].length / 2,
+      y: piece.at.y + piece.rows.length / 2,
+      name: TOWNS[piece.id].name,
+      inside: here.x >= piece.at.x && here.x < piece.at.x + piece.rows[0].length && here.y >= piece.at.y && here.y < piece.at.y + piece.rows.length,
+    }));
+    const where = towns.find((t) => t.inside)?.name;
+    const holdings = Object.values(this.world.markets)
+      .filter((m) => m.ownerId === PLAYER_ID || m.partners?.[PLAYER_ID])
+      .map((m) => buildingById(m.buildingId).door);
+    this.ui.showMap(key, { width, height }, `World map · ${where ? `You're in ${where}` : "You're on the road"}`, towns, here, holdings);
+  }
+
+  /** The player's businesses, shares and loans, and what needs looking at. */
+  private showPortfolio(): void {
+    const { summary, sections } = portfolioLines(portfolioOf(this.world));
+    this.ui.showPortfolio(summary, sections);
   }
 
   private toggleNews(): void {
@@ -1305,6 +1362,20 @@ export class WorldScene extends Phaser.Scene {
       // While naming a gang, every key goes into the name.
       if (this.naming) {
         this.onNamingKey(event);
+        return;
+      }
+      // While a popup is open, only its own key (or Escape) does anything: it closes it.
+      const popup = this.ui.openPopup;
+      if (popup) {
+        if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
+        return;
+      }
+      if ((MAP_KEYS.has(event.code) || PORTFOLIO_KEYS.has(event.code)) && !this.conversation && !this.ui.isNewsOpen && !this.panicking) {
+        if (event.repeat) return;
+        this.player.move(null);
+        this.ui.setPrompt(null);
+        if (MAP_KEYS.has(event.code)) this.showWorldMap();
+        else this.showPortfolio();
         return;
       }
       // While the news is open, only the keys that close it do anything.

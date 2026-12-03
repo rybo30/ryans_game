@@ -48,6 +48,8 @@ export class UIScene extends Phaser.Scene {
   private dayText?: Phaser.GameObjects.Text;
   private newsPanel?: Phaser.GameObjects.Container;
   private textEntry?: Phaser.GameObjects.Container;
+  /** A popup over the game (the world map, or the player's businesses), and which. */
+  private popup?: { kind: 'map' | 'portfolio'; container: Phaser.GameObjects.Container };
 
   constructor() {
     super('UIScene');
@@ -57,7 +59,7 @@ export class UIScene extends Phaser.Scene {
     const { width, height } = this.scale;
 
     this.add
-      .text(8, 8, 'Arrows/WASD move · Space walk up to someone · Q power · N news · Esc menu', {
+      .text(8, 8, 'Arrows/WASD move · Space walk up to someone · Q power · N news · M map · B businesses · Esc menu', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#ffffff',
@@ -114,6 +116,100 @@ export class UIScene extends Phaser.Scene {
   /** Show the status line in the corner: the day, and how the player is getting on. */
   setStatus(text: string): void {
     this.dayText?.setText(text);
+  }
+
+  /** Which popup is open, if any. */
+  get openPopup(): 'map' | 'portfolio' | null {
+    return this.popup?.kind ?? null;
+  }
+
+  hidePopup(): void {
+    this.popup?.container.destroy();
+    this.popup = undefined;
+  }
+
+  /** A popup's box, title and footer, centred; returns where its contents go. */
+  private popupFrame(width: number, height: number, title: string, footer: string): { left: number; top: number; parts: Phaser.GameObjects.GameObject[] } {
+    const left = Math.round((this.scale.width - width) / 2);
+    const top = Math.round((this.scale.height - height) / 2);
+    const bg = this.add.graphics();
+    bg.fillStyle(BOX_FILL, 0.97).fillRect(left, top, width, height);
+    bg.lineStyle(2, BOX_BORDER).strokeRect(left, top, width, height);
+    const heading = this.add.text(left + 12, top + 10, title, { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#f2e35c' });
+    const foot = this.add
+      .text(left + width - 12, top + height - 8, footer, { fontFamily: 'monospace', fontSize: '11px', color: '#9fbf8f' })
+      .setOrigin(1, 1);
+    return { left, top, parts: [bg, heading, foot] };
+  }
+
+  /**
+   * The world map: the whole world drawn small (a texture the world scene
+   * made, one pixel a tile), with the towns named, the player's
+   * businesses marked in gold and the player as a pulsing red dot.
+   */
+  showMap(
+    textureKey: string,
+    size: { width: number; height: number },
+    title: string,
+    towns: readonly { x: number; y: number; name: string }[],
+    player: { x: number; y: number },
+    holdings: readonly { x: number; y: number }[],
+  ): void {
+    this.hidePopup();
+    const scale = Math.min(1, (this.scale.height - 64) / size.height, (this.scale.width - 40) / size.width);
+    const w = Math.round(size.width * scale);
+    const h = Math.round(size.height * scale);
+    const frame = this.popupFrame(w + 16, h + 50, title, 'M close · gold: yours');
+    const ox = frame.left + 8;
+    const oy = frame.top + 30;
+    const image = this.add.image(ox, oy, textureKey).setOrigin(0, 0).setScale(scale);
+    const labels = towns.map((t) =>
+      this.add
+        .text(ox + t.x * scale, oy + t.y * scale, t.name, { fontFamily: 'monospace', fontSize: '8px', color: '#ffffff', stroke: '#000000', strokeThickness: 2 })
+        .setOrigin(0.5, 0.5),
+    );
+    const marks = holdings.map((p) => this.add.rectangle(ox + p.x * scale, oy + p.y * scale, 4, 4, 0xf2c94c).setStrokeStyle(1, 0x000000));
+    const px = ox + player.x * scale;
+    const py = oy + player.y * scale;
+    const ring = this.add.circle(px, py, 5, 0xff3b30, 0.4);
+    const dot = this.add.circle(px, py, 2.5, 0xff3b30).setStrokeStyle(1, 0xffffff);
+    const you = this.add.text(px + 5, py - 12, 'You', { fontFamily: 'monospace', fontSize: '9px', fontStyle: 'bold', color: '#ff6b60', stroke: '#000000', strokeThickness: 2 });
+    this.tweens.add({ targets: ring, scale: 2, alpha: 0, duration: 900, repeat: -1 });
+    const container = this.add.container(0, 0, [...frame.parts, image, ...labels, ...marks, ring, dot, you]).setDepth(105);
+    this.popup = { kind: 'map', container };
+  }
+
+  /** The player's businesses, shares and loans: a summary line or two, then sections. */
+  showPortfolio(summary: readonly string[], sections: readonly { title: string; lines: readonly string[] }[]): void {
+    this.hidePopup();
+    const width = this.scale.width - 24;
+    const height = this.scale.height - 24;
+    const frame = this.popupFrame(width, height, 'Your businesses', 'B close');
+    const parts: Phaser.GameObjects.GameObject[] = [];
+    const bottom = frame.top + height - 26;
+    let y = frame.top + 36;
+    const add = (text: string, style: Phaser.Types.GameObjects.Text.TextStyle): boolean => {
+      const t = this.add.text(frame.left + 14, y, text, { fontFamily: 'monospace', wordWrap: { width: width - 28 }, ...style });
+      if (y + t.height > bottom) {
+        t.destroy();
+        return false;
+      }
+      parts.push(t);
+      y += t.height + 2;
+      return true;
+    };
+    for (const line of summary) add(line, { fontSize: '11px', color: '#ffffff', fontStyle: 'bold' });
+    y += 4;
+    outer: for (const section of sections) {
+      if (!add(section.title, { fontSize: '11px', color: '#f2e35c', fontStyle: 'bold' })) break;
+      for (const line of section.lines) {
+        const color = line.includes('!!') ? '#ff8a7a' : line.includes('(weak)') ? '#f2c94c' : '#d8e8d0';
+        if (!add(`  ${line.replace('!! ', '')}`, { fontSize: '10px', color })) break outer;
+      }
+      y += 4;
+    }
+    const container = this.add.container(0, 0, [...frame.parts, ...parts]).setDepth(105);
+    this.popup = { kind: 'portfolio', container };
   }
 
   get isNewsOpen(): boolean {
