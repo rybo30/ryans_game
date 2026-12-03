@@ -7,7 +7,7 @@
  * Gangs share their takings among their members, house them for free, and
  * grow into new shops as they gain members, always going for the most
  * profitable shop no gang is squeezing yet. (See "Closing the cycle" in
- * docs/ROADMAP.md, step 1.)
+ * docs/ROADMAP_HISTORY.md.)
  */
 
 import type { FoodMarketState } from './foodMarketSimulation';
