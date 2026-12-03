@@ -15,7 +15,7 @@ import type { BusinessLoan } from './bankSimulation';
 import { businessWord } from './farmSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { damageOf } from './playerActions';
-import { buildingsOwned, buildingWord } from './landlord';
+import { buildingOffersFor, buildingsOwned, buildingWord } from './landlord';
 import { knownAs, PLAYER_ID, townOfBuilding } from './people';
 import { TOWNS } from '../world/worldMap';
 import { averageProfit } from './workSimulation';
@@ -91,6 +91,8 @@ export interface Portfolio {
   shares: Holding[];
   loans: LoanLine[];
   offers: OfferLine[];
+  /** Offers for the player's buildings, each as a line. */
+  buildingOffers: string[];
   wage: number;
   /** Owned and shares' daily income, plus rents and wage, less loan payments (businesses' and buildings'). */
   dailyCashFlow: number;
@@ -189,7 +191,12 @@ export function portfolioOf(world: WorldState, personId: string = PLAYER_ID): Po
   const income = [...owned, ...shares].reduce((sum, h) => sum + h.toPlayer, 0) + buildings.reduce((sum, b) => sum + b.rent, 0);
   const payments = loans.reduce((sum, l) => sum + l.payment, 0) + buildings.reduce((sum, b) => sum + b.payment, 0);
   const owed = loans.reduce((sum, l) => sum + l.owed, 0) + buildings.reduce((sum, b) => sum + b.owed, 0);
-  return { owned, buildings, shares, loans, offers, wage, dailyCashFlow: income + wage - payments, totalOwed: owed };
+  const buildingOffers = buildingOffersFor(world).map((o) => {
+    const word = buildingWord(world, o.buildingId);
+    const town = TOWNS[townOfBuilding(o.buildingId)]?.name ?? 'town';
+    return `${world.people[o.buyerId] ? knownAs(world.people[o.buyerId]) : 'Someone'} offers ${coins(o.price)} for the ${word}, ${town}: good until day ${o.untilDay}`;
+  });
+  return { owned, buildings, shares, loans, offers, buildingOffers, wage, dailyCashFlow: income + wage - payments, totalOwed: owed };
 }
 
 const coins = (n: number) => `${n} ${Math.abs(n) === 1 ? 'coin' : 'coins'}`;
@@ -236,6 +243,9 @@ export function portfolioLines(p: Portfolio): { summary: string[]; sections: { t
           `${l.share ? 'Share of the ' : 'The '}${l.place}, ${l.townName}: owe ${coins(l.owed)}, paying ${l.payment} a day, ${l.daysLeft} days to go${l.missed > 0 ? `  !! ${l.missed} missed` : ''}`,
       ),
     });
+  }
+  if (p.buildingOffers.length > 0) {
+    sections.push({ title: 'Offers for your buildings (L to sell)', lines: p.buildingOffers });
   }
   if (p.offers.length > 0) {
     sections.push({

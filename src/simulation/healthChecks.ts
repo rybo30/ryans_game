@@ -7,7 +7,7 @@
 
 import { BUILDING_LINE, isLuxuryLine } from '../world/industry';
 import { JUSTICE_RULES } from './justiceSimulation';
-import { ROLES } from './people';
+import { isPlayer, ROLES } from './people';
 import type { MoneyFlows, WorldState } from './world';
 import { buildingById, plotIsOpen, readPlotBuildingId, readStreetId, streetId, streetsLaidIn, TOWNS } from '../world/worldMap';
 
@@ -179,6 +179,11 @@ export function checkWorld(world: WorldState): string[] {
     if (!isPerson(offer.buyerId)) problem(`offer ${id} is from ${offer.buyerId}, who doesn't exist`);
     if (!world.markets[offer.marketId]) problem(`offer ${id} is for ${offer.marketId}, which doesn't exist`);
     if (offer.price <= 0 || offer.untilDay < offer.day) problem(`offer ${id} is for ${offer.price} coins, good until day ${offer.untilDay} from day ${offer.day}`);
+  }
+  for (const [id, offer] of Object.entries(world.buildingOffers ?? {})) {
+    if (!isPerson(offer.buyerId)) problem(`building offer ${id} is from ${offer.buyerId}, who doesn't exist`);
+    if (!isPlayer(world.property[offer.buildingId]?.ownerId ?? '')) problem(`building offer ${id} is for ${offer.buildingId}, which isn't the player's`);
+    if (offer.price <= 0 || offer.untilDay < offer.day) problem(`building offer ${id} is for ${offer.price} coins, good until day ${offer.untilDay} from day ${offer.day}`);
   }
   // Councils: one for every town, paying people who work for nobody else.
   for (const townId of world.towns) if (!world.councils[townId]) problem(`${townId} has no council`);

@@ -44,10 +44,10 @@ In order, one at a time. The user may add or reorder.
 
 1. [x] **Selling a business** (2026-12-03): to the highest bidder whenever you like, or take an NPC's offer within 2 days.
 2. [x] **Running a business by hand** (2026-12-03): from the B panel (R), set a shop's price, the wages, and hire or let people go.
-3. [ ] **Buying buildings**: homes and business buildings, on a bank loan, to live in or to be landlord to other businesses or your own.
+3. [x] **Buying buildings** (2026-12-03): homes and business buildings, on a bank loan, to live in or to be landlord to other businesses or your own.
    - [x] Buy from a list in the B panel (P), for cash or on a loan (2026-12-03).
    - [x] Raise the rent on businesses in your buildings (L in the B panel, up to triple; 2026-12-03).
-   - [ ] Sell buildings, to bidders or to an NPC's 2-day offer.
+   - [x] Sell buildings, to bidders or to an NPC's 2-day offer (L in the B panel).
 4. [ ] **Opening a new business** in an empty storefront.
 5. [ ] **A media company instead of fines** (the user's idea): notoriety stays, and fades a little each day. Anyone with a bad name (the player, gang members, anyone) can pay a media company to clean up their image, so people will work with them again. Anyone can open one: no suppliers, so a very high margin, but its customers are the notorious people nearby. No jail time for the player.
 6. [ ] **Creatures in the living world**: how they fit the economy and the player's life outside battles (to plan together).

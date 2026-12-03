@@ -55,6 +55,7 @@ import {
   type BuiltBuilding,
   type JobChange,
   type SaleOffer,
+  type BuildingOffer,
   type ThreatEvent,
   type TurnedAwayReaction,
   type WorldEvent,
@@ -833,6 +834,20 @@ function asWorldState(value: unknown): WorldState {
     if (!people[offers[id].buyerId]) throw new Error(`${what} is from ${offers[id].buyerId}, who isn't one of world.people`);
     if (!markets[offers[id].marketId]) throw new Error(`${what} is for ${offers[id].marketId}, which isn't one of world.markets`);
   }
+  // Offers for the player's buildings (none in worlds from before them).
+  const buildingOffers: Record<string, BuildingOffer> = {};
+  for (const [id, raw] of Object.entries(world.buildingOffers === undefined ? {} : asObject(world.buildingOffers, 'world.buildingOffers'))) {
+    const what = `world.buildingOffers.${id}`;
+    const offer = asObject(raw, what);
+    buildingOffers[id] = {
+      buyerId: asString(offer.buyerId, `${what}.buyerId`),
+      buildingId: asBuildingId(offer.buildingId, `${what}.buildingId`),
+      price: asWholeNumber(offer.price, `${what}.price`, 1),
+      day: asWholeNumber(offer.day, `${what}.day`, 1),
+      untilDay: asWholeNumber(offer.untilDay, `${what}.untilDay`, 1),
+    };
+    if (!people[buildingOffers[id].buyerId]) throw new Error(`${what} is from ${buildingOffers[id].buyerId}, who isn't one of world.people`);
+  }
   // Buildings put up on plots (none in worlds from before construction).
   const built: Record<string, BuiltBuilding> = {};
   for (const [id, raw] of Object.entries(world.built === undefined ? {} : asObject(world.built, 'world.built'))) {
@@ -899,6 +914,7 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(streets).length > 0 ? { streets } : {}),
     ...(Object.keys(loans).length > 0 ? { loans } : {}),
     ...(Object.keys(offers).length > 0 ? { offers } : {}),
+    ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}),
     ...(Object.keys(repairs).length > 0 ? { repairs } : {}),
     events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
@@ -908,6 +924,8 @@ function asWorldState(value: unknown): WorldState {
 function loanOf(e: Record<string, unknown>, what: string): { lenderId?: string; owed?: number; sellerId?: string | null; value?: number; toLet?: boolean } {
   return {
     ...(e.lenderId === undefined ? {} : { lenderId: asString(e.lenderId, `${what}.lenderId`), owed: asWholeNumber(e.owed, `${what}.owed`, 0) }),
+    // (Bought for cash: nothing owed, and no lender.)
+    ...(e.lenderId === undefined && e.owed === 0 ? { owed: 0 } : {}),
     ...(e.sellerId === undefined ? {} : { sellerId: e.sellerId === null ? null : asString(e.sellerId, `${what}.sellerId`), value: asWholeNumber(e.value, `${what}.value`, 0) }),
     ...(e.toLet === undefined ? {} : { toLet: asBoolean(e.toLet, `${what}.toLet`) }),
   };
@@ -942,6 +960,18 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       ownerId: asString(e.ownerId, `${what}.ownerId`),
       builderId: asString(e.builderId, `${what}.builderId`),
       price: asWholeNumber(e.price, `${what}.price`, 0),
+    };
+  }
+  if (e.type === 'building-offer') {
+    return {
+      type: 'building-offer',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      buyerId: asString(e.buyerId, `${what}.buyerId`),
+      buildingId: asBuildingId(e.buildingId, `${what}.buildingId`),
+      price: asWholeNumber(e.price, `${what}.price`, 1),
+      untilDay: asWholeNumber(e.untilDay, `${what}.untilDay`, 1),
     };
   }
   if (e.type === 'sale-offer') {

@@ -246,6 +246,8 @@ export interface WorldState {
   repairs?: Record<string, RepairJob>;
   /** Offers people have made for the player's businesses, by offerId (see SaleOffer). Missing if none. */
   offers?: Record<string, SaleOffer>;
+  /** Offers people have made for the player's buildings, by offerId (buyer@building; see BuildingOffer). Missing if none. */
+  buildingOffers?: Record<string, BuildingOffer>;
   /** What has happened, oldest first. */
   events: WorldEvent[];
 }
@@ -262,6 +264,20 @@ export interface SaleOffer {
   /** The day it was made (at that day's end). */
   day: number;
   /** The last day the player can take it. */
+  untilDay: number;
+}
+
+/**
+ * Someone's offer to buy a building the player owns (the user's choice,
+ * 2026-12-03: like a business's, good for 2 days, never taken without the
+ * player). Made where an owner who wasn't the player would have sold: an
+ * offer of at least 10% over what it's worth.
+ */
+export interface BuildingOffer {
+  buyerId: string;
+  buildingId: string;
+  price: number;
+  day: number;
   untilDay: number;
 }
 
@@ -529,6 +545,19 @@ export interface RepairedEvent {
   builderId: string;
   /** What the whole repair cost them. */
   price: number;
+}
+
+/** Someone offered to buy the player's building (see BuildingOffer). */
+export interface BuildingOfferEvent {
+  type: 'building-offer';
+  day: number;
+  marketId: null;
+  /** The owner offered to: the player. */
+  ownerId: string;
+  buyerId: string;
+  buildingId: string;
+  price: number;
+  untilDay: number;
 }
 
 /** Someone offered to buy the player's business (see SaleOffer). */
@@ -832,6 +861,7 @@ export type WorldEvent =
   | ThreatEvent
   | ShareBoughtEvent
   | SaleOfferEvent
+  | BuildingOfferEvent
   | RepairedEvent
   | BusinessLoanEvent
   | DividendEvent
@@ -2114,6 +2144,12 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   };
   /** Buildings already sold today, which nobody sells again until tomorrow. */
   const soldToday = new Set<string>();
+  // Offers for the player's buildings: lapsed ones, and those whose buyer
+  // has gone or building isn't the player's any more, are dropped.
+  const buildingOffers: Record<string, BuildingOffer> = {};
+  for (const [id, offer] of Object.entries(world.buildingOffers ?? {})) {
+    if (offer.untilDay > world.day && people[offer.buyerId] && isPlayer(property[offer.buildingId]?.ownerId ?? '')) buildingOffers[id] = offer;
+  }
   /**
    * Someone tries to buy a building: to live in, to trade from, or to let.
    * They pay the council's price or the bank's, or offer the owner around
@@ -2124,8 +2160,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const tryToBuy = (buyerId: string, buildingId: string, purpose: 'home' | 'business' | 'let'): boolean => {
     const owned = property[buildingId];
     if (owned?.ownerId === buyerId || soldToday.has(buildingId) || gangHouses.has(buildingId)) return false;
-    // The player's buildings are sold only when they choose to.
-    if (owned && isPlayer(owned.ownerId)) return false;
+    const toPlayer = owned !== undefined && isPlayer(owned.ownerId);
     const value = valueOf(buildingId);
     const sellerId = owned?.ownerId ?? null;
     const fromBank = sellerId !== null && banks[sellerId] !== undefined;
@@ -2143,6 +2178,16 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     if (fromPerson && !acceptsOffer(price, value, owned.owed)) return false;
     const lender = bankFor(buyer.townId);
     if (!lender || !canLend(banks[lender], price)) return false;
+    // The player's buildings are sold only when they choose to: the buyer
+    // makes an offer instead, good for two days, if it beats any standing.
+    if (toPlayer) {
+      const best = Math.max(0, ...Object.values(buildingOffers).filter((o) => o.buildingId === buildingId).map((o) => o.price));
+      if (price <= best) return false;
+      const untilDay = world.day + OFFER_RULES.goodForDays;
+      buildingOffers[offerId(buyerId, buildingId)] = { buyerId, buildingId, price, day: world.day, untilDay };
+      events.push({ type: 'building-offer', day: world.day, marketId: null, ownerId: owned.ownerId, buyerId, buildingId, price, untilDay });
+      return false;
+    }
 
     banks[lender] = { ...banks[lender], vault: banks[lender].vault - price };
     if (sellerId === null) councilSale(townOfBuilding(buildingId), price);
@@ -2295,7 +2340,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const id of Object.keys(people).sort()) settleAccount(id);
 
   // (Built and sites are left out when there are none, so they mustn't come over from yesterday.)
-  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, repairs: _repairs, ...yesterday } = world;
+  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, ...yesterday } = world;
   return {
     world: {
       ...yesterday,
@@ -2316,6 +2361,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       ...(Object.keys(streets).length > 0 ? { streets } : {}),
       ...(Object.keys(loans).length > 0 ? { loans } : {}),
       ...(Object.keys(offers).length > 0 ? { offers } : {}),
+      ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}),
       ...(Object.keys(repairs).length > 0 ? { repairs } : {}),
       events: [...world.events, ...events].slice(-MAX_EVENTS),
     },
@@ -3410,6 +3456,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return `${capitalise(nameOf(event.buyerId))} bought a ${event.sharePercent}% share of ${nameOf(event.ownerId)}'s ${businessWord(event.marketId)}, for ${coins(event.price)}.`;
     case 'repaired':
       return `Builders finished repairing ${nameOf(event.ownerId) === 'you' ? 'your' : `${nameOf(event.ownerId)}'s`} ${businessWord(event.marketId)}, for ${coins(event.price)}. It opens tomorrow.`;
+    case 'building-offer':
+      return `${capitalise(nameOf(event.buyerId))} offered ${coins(event.price)} for ${nameOf(event.ownerId) === 'you' ? 'your' : `${nameOf(event.ownerId)}'s`} ${buildingById(event.buildingId).kind === 'home' ? 'home' : 'building'} in ${TOWNS[townOfBuilding(event.buildingId)]?.name ?? 'town'}, good until day ${event.untilDay}.`;
     case 'sale-offer':
       return `${capitalise(nameOf(event.buyerId))} offered ${coins(event.price)} for ${nameOf(event.ownerId) === 'you' ? 'your' : `${nameOf(event.ownerId)}'s`} ${businessWord(event.marketId)}, good until day ${event.untilDay}.`;
     case 'business-loan': {
@@ -3452,7 +3500,12 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return `With no work and no money left, ${nameOf(event.ownerId)} left ${TOWNS[event.townId]?.name ?? 'town'} for good.`;
     case 'home-bought': {
       const what = event.toLet ? `a home in ${TOWNS[event.townId]?.name ?? 'town'} to let` : `a home in ${TOWNS[event.townId]?.name ?? 'town'}`;
-      const loan = event.lenderId ? `, borrowing it all from ${bankName(event.lenderId)} (${coins(event.owed ?? event.price)} to pay back)` : ', to be paid off a little each day';
+      const loan =
+        event.owed === 0
+          ? ', in cash'
+          : event.lenderId
+            ? `, borrowing from ${bankName(event.lenderId)} (${coins(event.owed ?? event.price)} to pay back)`
+            : ', to be paid off a little each day';
       return `${nameOf(event.ownerId)} bought ${what} ${sellerWord(event.sellerId, nameOf)}for ${coins(event.price)}${loan}.`;
     }
     case 'home-lost': {
@@ -3461,7 +3514,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return `${nameOf(event.ownerId)} fell ${HOME_RULES.missedPaymentsToLose} payments behind, and ${taker} took ${what} with ${coins(event.owed)} still owing.`;
     }
     case 'property-bought': {
-      const loan = event.lenderId ? `, borrowed from ${bankName(event.lenderId)} (${coins(event.owed ?? event.price)} to pay back)` : '';
+      const loan = event.owed === 0 ? ', in cash' : event.lenderId ? `, borrowed from ${bankName(event.lenderId)} (${coins(event.owed ?? event.price)} to pay back)` : '';
       return event.ownBusiness
         ? `${nameOf(event.ownerId)} bought the building their ${businessWord(event.marketId)} trades from ${sellerWord(event.sellerId, nameOf)}for ${coins(event.price)}${loan}.`
         : `${nameOf(event.ownerId)} bought a ${businessWord(event.marketId)}'s building ${sellerWord(event.sellerId, nameOf)}for ${coins(event.price)}${loan}, and its rent now goes to them.`;

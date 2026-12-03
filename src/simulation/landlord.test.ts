@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { savingsOf } from './bankSimulation';
 import { checkWorld, totalMoney } from './healthChecks';
-import { buildingInfo, buildingsForSale, buildingsOwned, buildingTerms, buyBuilding, rentOptions, setRent, tenantOf } from './landlord';
+import { buildingBids, buildingInfo, buildingOffersFor, buildingsForSale, buildingsOwned, buildingTerms, buyBuilding, rentOptions, sellBuildingTo, setRent, takeBuildingOffer, tenantOf } from './landlord';
 import { repairCost } from './foodMarketSimulation';
 import { PLAYER_ID } from './people';
 import { withPlayer } from './playerActions';
@@ -122,4 +122,52 @@ describe('raising the rent', () => {
     const owned = buyBuilding(world, home.buildingId, 100).world;
     expect(setRent(owned, home.buildingId, 200).outcome).toEqual({ done: false, reason: 'no-business' });
   });
+});
+
+/** Gives everyone in the world savings in their pocket, so there are buyers about. */
+function withInvestors(world: WorldState): WorldState {
+  const people = Object.fromEntries(Object.entries(world.people).map(([id, p]) => [id, id === PLAYER_ID ? p : { ...p, bank: p.bank + 400 }]));
+  return { ...world, people };
+}
+
+describe('selling buildings', () => {
+  it('to the best of a few bidders; the loan on it is paid off from the price; no money made or lost', () => {
+    const world = withInvestors(richPlayer());
+    const { buildingId } = councilShop(world);
+    const owned = buyBuilding(world, buildingId, 10, 60).world;
+    const bids = buildingBids(owned, buildingId);
+    expect(bids.length).toBeGreaterThan(0);
+    for (let i = 1; i < bids.length; i++) expect(bids[i].price).toBeLessThanOrEqual(bids[i - 1].price);
+    const owed = owned.property[buildingId].owed;
+    const sold = sellBuildingTo(owned, buildingId, bids[0].buyerId);
+    expect(sold.outcome).toEqual({ done: true, buyerId: bids[0].buyerId, price: bids[0].price, loanPaid: owed });
+    expect(sold.world.property[buildingId].ownerId).toBe(bids[0].buyerId);
+    expect(savingsOf(sold.world, PLAYER_ID)).toBe(savingsOf(owned, PLAYER_ID) + bids[0].price - owed);
+    expect(totalMoney(sold.world)).toBe(totalMoney(owned));
+    expect(checkWorld(sold.world)).toEqual([]);
+    expect(sellBuildingTo(sold.world, buildingId, bids[0].buyerId).outcome).toEqual({ done: false, reason: 'not-yours' });
+  });
+
+  it('NPCs who want one make an offer instead of buying it, good for two days', () => {
+    let w = withInvestors(richPlayer(200_000));
+    for (const townId of w.towns) for (const b of buildingsForSale(w, townId).slice(0, 4)) w = buyBuilding(w, b.buildingId, 100).world;
+    const mine = buildingsOwned(w).length;
+    let offered: ReturnType<typeof buildingOffersFor>[number] | undefined;
+    for (let d = 0; d < 40 && !offered; d++) {
+      w = endDay(w).world;
+      expect(checkWorld(w)).toEqual([]);
+      offered = buildingOffersFor(w)[0];
+    }
+    expect(buildingsOwned(w)).toHaveLength(mine);
+    expect(offered).toBeDefined();
+    const offer = offered!;
+    expect(offer.untilDay).toBe(offer.day + 2);
+    expect(offer.price * 100).toBeGreaterThanOrEqual(buildingInfo(w, offer.buildingId).value * 110);
+    // Taken in time, it sells (if the buyer can still pay); too late, it's gone.
+    const taken = takeBuildingOffer(w, offer.id);
+    if (taken.outcome.done) expect(taken.world.property[offer.buildingId].ownerId).toBe(offer.buyerId);
+    else expect(taken.outcome.reason).toBe('no-buyer');
+    const late = { ...w, day: offer.untilDay + 1 };
+    expect(takeBuildingOffer(late, offer.id).outcome).toEqual({ done: false, reason: 'offer-lapsed' });
+  }, 300_000);
 });

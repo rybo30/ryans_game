@@ -10,7 +10,21 @@
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { BANK_RULES, LOAN_RULES } from '../simulation/bankSimulation';
 import { usualRent } from '../simulation/foodMarketSimulation';
-import { buildingInfo, buildingsForSale, buildingsOwned, buildingTerms, buildingWord, rentOptions, tenantOf, type BuildingInfo, type BuildingOutcome, type RentRefusal } from '../simulation/landlord';
+import {
+  buildingBids,
+  buildingInfo,
+  buildingOffersFor,
+  buildingsForSale,
+  buildingsOwned,
+  buildingTerms,
+  buildingWord,
+  rentOptions,
+  tenantOf,
+  type BuildingInfo,
+  type BuildingOutcome,
+  type BuildingSaleOutcome,
+  type RentRefusal,
+} from '../simulation/landlord';
 import { knownAs } from '../simulation/people';
 import type { WorldState } from '../simulation/world';
 import { averageProfit as averageProfitOf } from '../simulation/workSimulation';
@@ -25,6 +39,9 @@ export type BuildingChoice =
   | { kind: 'mine'; page: number }
   | { kind: 'own'; buildingId: string }
   | { kind: 'rent'; buildingId: string; percent: number }
+  | { kind: 'sell-menu'; buildingId: string }
+  | { kind: 'sell'; buildingId: string; buyerId: string }
+  | { kind: 'take'; offerId: string }
   | { kind: 'done' };
 
 const PREFIX = 'prop|';
@@ -47,6 +64,12 @@ function choiceId(c: BuildingChoice): string {
       return `${PREFIX}own|${c.buildingId}`;
     case 'rent':
       return `${PREFIX}rent|${c.buildingId}|${c.percent}`;
+    case 'sell-menu':
+      return `${PREFIX}sell-menu|${c.buildingId}`;
+    case 'sell':
+      return `${PREFIX}sell|${c.buildingId}|${c.buyerId}`;
+    case 'take':
+      return `${PREFIX}take|${c.offerId}`;
     case 'done':
       return `${PREFIX}done`;
   }
@@ -62,6 +85,9 @@ export function readBuildingChoice(id: string): BuildingChoice | null {
   if (!a) return null;
   if (kind === 'own') return { kind, buildingId: a };
   if (kind === 'rent' && n(b) !== null) return { kind, buildingId: a, percent: n(b)! };
+  if (kind === 'sell-menu') return { kind, buildingId: a };
+  if (kind === 'sell' && b) return { kind, buildingId: a, buyerId: b };
+  if (kind === 'take') return { kind, offerId: a };
   if (kind === 'list' && n(b) !== null) return { kind, townId: a, page: n(b)! };
   if (kind === 'pick') return { kind, buildingId: a };
   if (kind === 'down' && n(b) !== null) return { kind, buildingId: a, downPercent: n(b)! };
@@ -193,13 +219,15 @@ export function myBuildingMenu(world: WorldState, buildingId: string): { line: s
   const b = buildingInfo(world, buildingId);
   const tenant = tenantOf(world, buildingId);
   const back = { id: choiceId({ kind: 'mine', page: 0 }), label: 'Back' };
+  const offers = buildingOffersFor(world).filter((o) => o.buildingId === buildingId).length;
+  const sell = { id: choiceId({ kind: 'sell-menu', buildingId }), label: offers > 0 ? `Sell it (${offers} ${offers === 1 ? 'offer' : 'offers'} waiting)` : 'Sell it' };
   if ('refusal' in tenant) {
     const why: Record<RentRefusal, string> = {
       'not-yours': "It isn't yours any more.",
       'no-business': `${b.living > 0 ? `${b.living} living there pay` : 'Nobody lives there yet. Tenants would pay'} the town's going rent for a roof, ${coins(b.rent)} a day in all. Home rents follow the town.`,
       'own-business': `Your own business trades from it. Raising its rent would only be paying yourself.`,
     };
-    return { line: `${capitalise(placeOf(world, buildingId))}. ${why[tenant.refusal]}`, choices: [back] };
+    return { line: `${capitalise(placeOf(world, buildingId))}. ${why[tenant.refusal]}`, choices: tenant.refusal === 'not-yours' ? [back] : [sell, back] };
   }
   const market = world.markets[tenant.marketId];
   const usual = usualRent(market);
@@ -210,7 +238,7 @@ export function myBuildingMenu(world: WorldState, buildingId: string): { line: s
   };
   return {
     line: `${capitalise(placeOf(world, buildingId))}: ${name} pays ${market.rent} a day (usual ${usual}), makes ~${averageProfitOf(market)} after it. Squeeze too hard: staff go, or they close.`,
-    choices: [...rentOptions(world, tenant.marketId).map((o) => ({ id: choiceId({ kind: 'rent', buildingId, percent: o.percent }), label: label(o) })), back],
+    choices: [...rentOptions(world, tenant.marketId).map((o) => ({ id: choiceId({ kind: 'rent', buildingId, percent: o.percent }), label: label(o) })), sell, back],
   };
 }
 
@@ -222,4 +250,41 @@ export function rentReply(world: WorldState, buildingId: string, outcome: { done
   if (outcome.rent > outcome.was) return `Rent up, ${outcome.was} to ${outcome.rent}. ${name}: "You can't be serious." You are.`;
   if (outcome.rent < outcome.was) return `Rent down from ${outcome.was} to ${outcome.rent} a day. ${name} looks for the catch.`;
   return `The rent stays at ${outcome.rent} a day.`;
+}
+
+/** Selling one of the player's buildings: offers made for it first, then the best bids. */
+export function sellBuildingMenu(world: WorldState, buildingId: string): { line: string; choices: ChoiceOption[] } {
+  const info = buildingInfo(world, buildingId);
+  const owed = world.property[buildingId]?.owed ?? 0;
+  const offers = buildingOffersFor(world).filter((o) => o.buildingId === buildingId);
+  const bids = buildingBids(world, buildingId);
+  const who = (id: string) => (world.people[id] ? knownAs(world.people[id]) : 'Someone');
+  const loan = owed > 0 ? ` You still owe ${coins(owed)} on it, paid off from the price.` : '';
+  const none = offers.length === 0 && bids.length === 0 ? ' Nobody around has the money for it right now.' : '';
+  return {
+    line: `Selling ${placeOf(world, buildingId)}, worth ${coins(info.value)}.${loan}${none}`,
+    choices: [
+      ...offers.map((o) => ({ id: choiceId({ kind: 'take', offerId: o.id }), label: `${who(o.buyerId)}'s offer: ${coins(o.price)} (until day ${o.untilDay})` })),
+      ...bids.map((b) => ({ id: choiceId({ kind: 'sell', buildingId, buyerId: b.buyerId }), label: `${who(b.buyerId)} bids ${coins(b.price)}` })),
+      { id: choiceId({ kind: 'own', buildingId }), label: 'Keep it' },
+    ],
+  };
+}
+
+/** What happened when the player tried to sell. */
+export function buildingSaleReply(world: WorldState, outcome: BuildingSaleOutcome): string {
+  if (outcome.done) {
+    const loan = outcome.loanPaid > 0 ? `, ${coins(outcome.loanPaid)} of it to clear your loan` : '';
+    return `Sold to ${knownAs(world.people[outcome.buyerId])} for ${coins(outcome.price)}${loan}. "Pleasure doing business." Their bank will be taking it from here.`;
+  }
+  switch (outcome.reason) {
+    case 'not-yours':
+      return "That building isn't yours any more.";
+    case 'no-buyer':
+      return "They can't raise the money any more. Their bank said no.";
+    case 'loan-too-big':
+      return "The price wouldn't clear what you owe on it, even with your savings.";
+    case 'offer-lapsed':
+      return 'That offer has lapsed. They bought something else, or lost interest.';
+  }
 }

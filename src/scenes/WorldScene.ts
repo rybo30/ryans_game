@@ -56,8 +56,20 @@ import {
   workplaceOf,
 } from '../simulation/playerActions';
 import { bidMenu, noBidsLine, readSellChoice, sellMenu, sellReplyLine, type SellChoice } from '../npc/sellMenu';
-import { buildingList, buildingPayMenu, buildingReply, buildingTermMenu, myBuildingMenu, myBuildingsMenu, readBuildingChoice, rentReply, type BuildingChoice } from '../npc/buildingMenu';
-import { buyBuilding, setRent } from '../simulation/landlord';
+import {
+  buildingList,
+  buildingPayMenu,
+  buildingReply,
+  buildingSaleReply,
+  buildingTermMenu,
+  myBuildingMenu,
+  myBuildingsMenu,
+  readBuildingChoice,
+  rentReply,
+  sellBuildingMenu,
+  type BuildingChoice,
+} from '../npc/buildingMenu';
+import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
 import { businessMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
 import { hireByHand, letGoByHand, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
 import {
@@ -616,7 +628,12 @@ export class WorldScene extends Phaser.Scene {
     const loanPaid = events.reduce((sum, e) => sum + (e.type === 'business-loan' && e.ownerId === PLAYER_ID && e.act === 'paid' ? e.amount : 0), 0);
     const fromCuts = (cuts > 0 ? `, ${cuts} from your shares` : '') + (loanPaid > 0 ? `, ${loanPaid} paid to the bank` : '');
     const offer = events.filter((e) => e.type === 'sale-offer' && e.ownerId === PLAYER_ID).at(-1);
-    const offerNote = offer ? ` ${this.describeEvent(offer)} (B, then S, to sell.)` : ' Press N for town news.';
+    const forBuilding = events.filter((e) => e.type === 'building-offer' && e.ownerId === PLAYER_ID).at(-1);
+    const offerNote = offer
+      ? ` ${this.describeEvent(offer)} (B, then S, to sell.)`
+      : forBuilding
+        ? ` ${this.describeEvent(forBuilding)} (B, then L, to sell.)`
+        : ' Press N for town news.';
     return `Day ${this.world.day} begins. You have ${coins} (${change >= 0 ? '+' : ''}${change}${fromCuts}).${offerNote}`;
   }
 
@@ -1304,6 +1321,29 @@ export class WorldScene extends Phaser.Scene {
       case 'own':
         this.openMyBuilding(choice.buildingId);
         return;
+      case 'sell-menu': {
+        const menu = sellBuildingMenu(this.world, choice.buildingId);
+        this.openMenu('prop', 'Sell a building', menu.line, menu.choices);
+        return;
+      }
+      case 'sell':
+      case 'take': {
+        const buildingId = choice.kind === 'sell' ? choice.buildingId : this.world.buildingOffers?.[choice.offerId]?.buildingId;
+        const result = choice.kind === 'sell' ? sellBuildingTo(this.world, choice.buildingId, choice.buyerId) : takeBuildingOffer(this.world, choice.offerId);
+        const reply = buildingSaleReply(result.world, result.outcome);
+        if (result.outcome.done) {
+          this.world = result.world;
+          this.afterPlayerAction();
+          this.ui.showNotice(reply, 6000);
+          return;
+        }
+        // Not sold: back to the sell menu, with why.
+        if (buildingId && this.world.property[buildingId]?.ownerId === PLAYER_ID) {
+          const menu = sellBuildingMenu(this.world, buildingId);
+          this.openMenu('prop', 'Sell a building', `${reply} ${menu.line}`, menu.choices);
+        } else this.ui.showNotice(reply, 5000);
+        return;
+      }
       case 'rent': {
         const result = setRent(this.world, choice.buildingId, choice.percent);
         if (result.world !== this.world) {

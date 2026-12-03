@@ -22,13 +22,13 @@
  * all happens remotely. No Phaser code. Money only changes hands.
  */
 
-import { buildingById, buildingsInWorld } from '../world/worldMap';
-import { canLend, loanTerms, LOAN_RULES, savingsOf } from './bankSimulation';
+import { buildingById, buildingsInWorld, countyOf } from '../world/worldMap';
+import { canLend, loanTerms, LOAN_RULES, newLoan, savingsOf } from './bankSimulation';
 import { usualRent } from './foodMarketSimulation';
 import { isPlayer, PLAYER_ID, townOfBuilding } from './people';
 import { intoPocket, lenderFor, playerOf } from './playerActions';
-import { councilPrice, commercialValue, homeValue, MARKET_RULES, rentLevels, roofRent, type PropertyState } from './propertySimulation';
-import { MAX_EVENTS, type WorldEvent, type WorldState } from './world';
+import { canInvest, councilPrice, commercialValue, dailyPayment, homeValue, MARKET_RULES, rentLevels, roofRent, type PropertyState } from './propertySimulation';
+import { MAX_EVENTS, type BuildingOffer, type WorldEvent, type WorldState } from './world';
 
 /** A building as the player sees it in the list: who has it, what it costs, and what it brings in. */
 export interface BuildingInfo {
@@ -194,7 +194,7 @@ export function buyBuilding(world: WorldState, buildingId: string, downPercent: 
     price: terms.price,
     value: info.value,
     sellerId,
-    ...(terms.lenderId ? { lenderId: terms.lenderId, owed: terms.owed } : {}),
+    ...(terms.lenderId ? { lenderId: terms.lenderId, owed: terms.owed } : { owed: 0 }),
   };
   const business = info.marketId ? world.markets[info.marketId] : null;
   const event: WorldEvent = business
@@ -252,4 +252,124 @@ export function setRent(world: WorldState, buildingId: string, percent: number):
   const { usualRent: _old, ...rest } = market;
   const next = rent === usual ? { ...rest, rent } : { ...rest, rent, usualRent: usual };
   return { world: { ...world, markets: { ...world.markets, [market.id]: next } }, outcome: { done: true, rent, was: market.rent } };
+}
+
+// --- selling ---
+
+/**
+ * Selling a building (the user's choice, 2026-12-03: like a business's).
+ * The player can sell to the best of a few bidders whenever they like, or
+ * take an offer someone made (good for two days). Buyers are people in the
+ * building's county who could buy it to let, as the property market has
+ * it: enough savings, and a bank that will lend them the whole price,
+ * paid off a day's rent at a time. Any loan the player has on it is paid
+ * off from the price first.
+ */
+export const BUILDING_SALE_RULES = {
+  /** Bids shown when selling. */
+  bidsShown: 3,
+  /** A bidder offers this share of what it's worth, in percent, from the least ambitious to the most. */
+  lowestBidPercent: 85,
+  highestBidPercent: 115,
+} as const;
+
+/** Someone who'd buy one of the player's buildings, and what they'd pay. */
+export interface BuildingBid {
+  buyerId: string;
+  price: number;
+}
+
+/** What someone would bid for a building worth `value`: more the more ambitious they are. */
+function bidOf(value: number, ambition: number): number {
+  const { lowestBidPercent: low, highestBidPercent: high } = BUILDING_SALE_RULES;
+  return Math.max(1, Math.round((value * (low + (high - low) * ambition)) / 100));
+}
+
+/** Whether `buyerId` could buy the building at `price`: savings enough to invest, and their bank able to lend it all. */
+function couldBuy(world: WorldState, buyerId: string, price: number, value: number): string | null {
+  const buyer = world.people[buyerId];
+  if (!buyer || isPlayer(buyerId) || buyer.role === 'officer') return null;
+  if (!canInvest(buyer, savingsOf(world, buyerId), price, dailyPayment(value))) return null;
+  const lender = lenderFor(world, buyer.townId);
+  return lender && world.banks[lender] && canLend(world.banks[lender], price) ? lender : null;
+}
+
+/** The best few bids for one of the player's buildings, highest first. */
+export function buildingBids(world: WorldState, buildingId: string): BuildingBid[] {
+  if (world.property[buildingId]?.ownerId !== PLAYER_ID) return [];
+  const { value } = buildingInfo(world, buildingId);
+  const county = countyOf(townOfBuilding(buildingId));
+  return Object.keys(world.people)
+    .sort()
+    .filter((id) => countyOf(world.people[id].townId) === county)
+    .map((id) => ({ buyerId: id, price: bidOf(value, world.people[id].traits.ambition) }))
+    .filter((b) => couldBuy(world, b.buyerId, b.price, value) !== null)
+    .sort((a, b) => b.price - a.price || a.buyerId.localeCompare(b.buyerId))
+    .slice(0, BUILDING_SALE_RULES.bidsShown);
+}
+
+/** Offers standing for the player's buildings, best first. */
+export function buildingOffersFor(world: WorldState): (BuildingOffer & { id: string })[] {
+  return Object.entries(world.buildingOffers ?? {})
+    .filter(([, o]) => o.untilDay >= world.day && world.property[o.buildingId]?.ownerId === PLAYER_ID && world.people[o.buyerId])
+    .map(([id, o]) => ({ ...o, id }))
+    .sort((a, b) => b.price - a.price || a.id.localeCompare(b.id));
+}
+
+export type BuildingSaleRefusal = 'not-yours' | 'no-buyer' | 'loan-too-big' | 'offer-lapsed';
+export type BuildingSaleOutcome = { done: true; buyerId: string; price: number; loanPaid: number } | { done: false; reason: BuildingSaleRefusal };
+
+/** The player sells a building to `buyerId` for `price`: the buyer's bank lends them it all; the player's loan on it is paid off first. */
+function sellBuilding(world: WorldState, buildingId: string, buyerId: string, price: number): { world: WorldState; outcome: BuildingSaleOutcome; events: WorldEvent[] } {
+  const no = (reason: BuildingSaleRefusal) => ({ world, outcome: { done: false as const, reason }, events: [] });
+  const owned = world.property[buildingId];
+  if (owned?.ownerId !== PLAYER_ID) return no('not-yours');
+  const info = buildingInfo(world, buildingId);
+  const lenderId = couldBuy(world, buyerId, price, info.value);
+  if (!lenderId) return no('no-buyer');
+  // The price and the player's savings must clear their loan on it.
+  if (owned.owed > price + savingsOf(world, PLAYER_ID)) return no('loan-too-big');
+
+  const banks = { ...world.banks };
+  banks[lenderId] = { ...banks[lenderId], vault: banks[lenderId].vault - price };
+  let next: WorldState = { ...world, banks, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], bank: world.people[PLAYER_ID].bank + price } } };
+  if (owned.owed > 0) {
+    next = intoPocket(next, owned.owed);
+    const loanBank = owned.lenderId && next.banks[owned.lenderId] ? owned.lenderId : null;
+    const interest = owned.interest ?? 0;
+    const people = { ...next.people, [PLAYER_ID]: { ...next.people[PLAYER_ID], bank: next.people[PLAYER_ID].bank - owned.owed } };
+    if (loanBank) {
+      const bank = next.banks[loanBank];
+      next = { ...next, people, banks: { ...next.banks, [loanBank]: { ...bank, vault: bank.vault + owned.owed - interest, income: bank.income + interest } } };
+    } else {
+      const council = next.councils[info.townId];
+      next = { ...next, people, councils: { ...next.councils, [info.townId]: { ...council, treasury: council.treasury + owned.owed } } };
+    }
+  }
+  const loan = newLoan(buyerId, price, dailyPayment(info.value), lenderId);
+  const buildingOffers = Object.fromEntries(Object.entries(next.buildingOffers ?? {}).filter(([, o]) => o.buildingId !== buildingId));
+  const { buildingOffers: _old, ...rest } = next;
+  next = { ...rest, ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}), property: { ...next.property, [buildingId]: loan } };
+
+  const sale = { day: world.day, ownerId: buyerId, townId: info.townId, buildingId, price, value: info.value, sellerId: PLAYER_ID, lenderId, owed: loan.owed };
+  const business = info.marketId ? world.markets[info.marketId] : null;
+  const event: WorldEvent = business
+    ? { type: 'property-bought', ...sale, marketId: business.id, ownBusiness: business.ownerId === buyerId }
+    : { type: 'home-bought', ...sale, marketId: null, toLet: world.people[buyerId].homeId !== buildingId };
+  return { world: record(next, [event]), outcome: { done: true, buyerId, price, loanPaid: owned.owed }, events: [event] };
+}
+
+/** The player sells a building to one of its bidders, at their bid. */
+export function sellBuildingTo(world: WorldState, buildingId: string, buyerId: string): { world: WorldState; outcome: BuildingSaleOutcome; events: WorldEvent[] } {
+  const bid = buildingBids(world, buildingId).find((b) => b.buyerId === buyerId);
+  if (world.property[buildingId]?.ownerId !== PLAYER_ID) return { world, outcome: { done: false, reason: 'not-yours' }, events: [] };
+  if (!bid) return { world, outcome: { done: false, reason: 'no-buyer' }, events: [] };
+  return sellBuilding(world, buildingId, buyerId, bid.price);
+}
+
+/** The player takes an offer someone made for one of their buildings, while it's still good. */
+export function takeBuildingOffer(world: WorldState, id: string): { world: WorldState; outcome: BuildingSaleOutcome; events: WorldEvent[] } {
+  const offer = world.buildingOffers?.[id];
+  if (!offer || offer.untilDay < world.day) return { world, outcome: { done: false, reason: 'offer-lapsed' }, events: [] };
+  return sellBuilding(world, offer.buildingId, offer.buyerId, offer.price);
 }
