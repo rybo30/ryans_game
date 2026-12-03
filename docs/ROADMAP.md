@@ -19,7 +19,7 @@ The simulation is the game. It runs by itself, outside any player involvement, a
 
 ## Where we are
 
-All phases up to and including *Closing the cycle* are complete (see *History*). Phase A steps 1 (the world runner and health checks) and 2 (everything generated, with Tin Street as a story seed) are done, and gangs work as packs. Step 3 was folded into step 4 (the user's decision, 2026-12-01). Phase A step 4 parts 1 to 3 are done: town types and farmland, the town builder, and the world board (counties as rings) in the game. Work moved on to **Phase B step 1, the supply chain**: farms, regional distributors with truck drivers, city-block depots and farm trucks are done. Then landlords (Phase B step 2), the user's choice (2026-12-02) so that rent stays in the world before passing trade is turned down: homes, mortgages and public jobs are done; commercial property is next, then **Phase B step 3, real customers** (limit money from outside the world as much as possible). Then **banks** (2026-12-02, Phase C step 1): the council stops lending, and privately owned banks lend out the towns' savings. Then **the property market** (2026-12-02): people buy and sell buildings among themselves, and rents follow each town. Then **luxury goods stores** (2026-12-02). Next, the rest of the user's plan to give people more to spend on, in this order: **mining towns**, then **manufacturing**, then **construction** (Phase C).
+All phases up to and including *Closing the cycle* are complete (see *History*). Phase A steps 1 (the world runner and health checks) and 2 (everything generated, with Tin Street as a story seed) are done, and gangs work as packs. Step 3 was folded into step 4 (the user's decision, 2026-12-01). Phase A step 4 parts 1 to 3 are done: town types and farmland, the town builder, and the world board (counties as rings) in the game. Work moved on to **Phase B step 1, the supply chain**: farms, regional distributors with truck drivers, city-block depots and farm trucks are done. Then landlords (Phase B step 2), the user's choice (2026-12-02) so that rent stays in the world before passing trade is turned down: homes, mortgages and public jobs are done; commercial property is next, then **Phase B step 3, real customers** (limit money from outside the world as much as possible). Then **banks** (2026-12-02, Phase C step 1): the council stops lending, and privately owned banks lend out the towns' savings. Then **the property market** (2026-12-02): people buy and sell buildings among themselves, and rents follow each town. Then **luxury goods stores** (2026-12-02). Next, the rest of the user's plan to give people more to spend on, in this order: **mining towns**, then **manufacturing**, then **construction** (Phase C). Construction is done (2026-12-02): developers put up buildings on empty plots, and towns grow outward by private streets. **Next: Phase D, gameplay**, then the story (Phase E), then graphics (Phase F). Hierarchies and relationships moved to Phase G (the user's decision, 2026-12-02).
 
 ## Phase A — One rulebook, any size (next)
 
@@ -112,31 +112,47 @@ The user's direction (2026-12-02): satirise capitalism, not a council-run econom
    3. [x] **Developers, builder firms and building sites** (2026-12-02, the user's design): builders buy bricks from the brickworks; a building costs a load of bricks per 5 tiles, each charged at the bricks plus a builder's day, with a 25% margin; developers build where a home or storefront is wanted and the rent it brings, over their required return, beats the cost. Sites show as a fence round dug ground. About 35 buildings go up in a county's first year, most of its 53 plots by year 5; the richest tenth hold 50% by year 5 (57% before).
    4. [x] **Towns grow outward** (2026-12-02, the user's design): each generated town keeps meadow below its last street for the streets it may grow by (a farm town 1, a suburb 2, a city 3), so the map never changes size. Once a town has no plot left and a building is wanted, a private developer pays builders to lay its next street and owns its plots; anyone else building there pays them for the land. By year 5: about 127 buildings put up (40 without growth), 191 shops, about 824 people, the richest tenth 49%, almost nobody sleeping rough.
 
-## Phase D — Hierarchies
+## The order from here (the user's decision, 2026-12-02)
+
+The economy works and the world can grow, so the next work is what the player sees and does: **gameplay, then the story, then the graphics**. Hierarchies and relationships wait until after those. They're good features, but right now they don't make the world more stable or more expandable, and they don't feed into anything the player does yet. Once there's gameplay for them to touch, they'll matter more.
+
+## Phase D — Gameplay
+
+**Goal:** The player joins the world as one more person and can do what NPCs do, inside the same rules.
+
+- [ ] The player can take any role: work, open a business, join a gang, offer protection, invest, build.
+- [ ] Consequences never mean waiting (no jail time for the player; fines and reputation instead).
+- [ ] Creatures in the living world: how they fit the economy and the player's life outside battles (to plan with the user).
+
+## Phase E — The story
+
+**Goal:** A story built on top of the world, using what the world actually does.
+
+- [ ] Marta's town as the tutorial.
+- [ ] Storylines and subplots drawn from what the world actually does.
+
+## Phase F — Graphics
+
+**Goal:** The same simple, retro, top-down 2D look, with a little more detail everywhere. It must be our own look, not a copy of any existing game. (The user, 2026-12-02.)
+
+- [ ] Plan the look with the user, then replace the code-drawn placeholder shapes one kind at a time (ground and roads, buildings, people, creatures).
+
+## Phase G — Hierarchies and relationships (after gameplay, story and graphics)
 
 **Goal:** Gangs, police and politics become organisations with ranks, territory and power over each other.
 
-1. [ ] **Relationships.** Friends, family, neighbours and loyalty: gangs recruit through friends, and betrayal hurts.
+1. [ ] **Relationships.** The user's picks (2026-12-02): grudges and revenge only, for now. People hold grudges against whoever wronged them (a boss who fired them, a gang that squeezed their shop, the officer who arrested them), and act on them (tipping off the police, steering their gang at an old boss). No family, friends or inheritance yet.
 2. [ ] **Gangs.** Leaders and lieutenants, territory across towns, and wars between rivals.
 3. [ ] **Police.** A force per town with ranks and a chief; joining the police is a career (limited badges, an entry fee or a politician's backing); corruption.
 4. [ ] **Politics.** Council seats and a mayor; seats are bought or won; politicians appoint police chiefs; gangs pay politicians, who order officers to look the other way.
 
-## Phase E — Let it run
+## Phase H — Let it run
 
 **Goal:** The full-size world runs by itself.
 
 - [ ] Generate the big world with its random people and connected towns, run it, watch it, and tune it until it stays interesting without breaking.
 
-## Phase F — The player and the story
-
-**Goal:** The player joins the world as one more person, and the story is built on top of it.
-
-- [ ] Marta's town as the tutorial.
-- [ ] The player can take any role: work, open a business, join a gang, offer protection, invest.
-- [ ] Consequences never mean waiting (no jail time for the player; fines and reputation instead).
-- [ ] Storylines and subplots drawn from what the world actually does.
-
-## Phase G — Multiplayer and community hosting (later)
+## Phase I — Multiplayer and community hosting (later)
 
 - [ ] Decide the multiplayer model and player authority rules.
 - [ ] Add a dedicated authoritative server, with the shared world state persisted on it.
