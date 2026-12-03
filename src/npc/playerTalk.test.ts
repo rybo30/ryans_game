@@ -11,6 +11,9 @@ import {
   demandReplyLines,
   forceSaleReplyLines,
   offerChoices,
+  panicLines,
+  payChoices,
+  termChoices,
   extortReplyLines,
   jobReplyLines,
   leaveReplyLines,
@@ -120,5 +123,31 @@ describe('making an offer', () => {
     expect(buyReplyLines({ done: true, price: 300 }, shopId, false)[0]).toContain('300 coins');
     expect(forceSaleReplyLines({ gaveIn: false, chance: 0.2 }, shopId).length).toBeGreaterThan(0);
     expect(forceSaleReplyLines({ gaveIn: true, price: 150 }, shopId)[0]).toContain('150 coins');
+  });
+});
+
+describe('paying for a business', () => {
+  it('offers cash or a loan with each down payment, then how long to take', () => {
+    expect(kinds(payChoices(world, shopId, false))).toEqual([
+      { kind: 'pay-cash', marketId: shopId, share: false },
+      { kind: 'loan-down', marketId: shopId, share: false, downPercent: 10 },
+      { kind: 'loan-down', marketId: shopId, share: false, downPercent: 25 },
+      { kind: 'loan-down', marketId: shopId, share: false, downPercent: 50 },
+      { kind: 'never-mind' },
+    ]);
+    expect(kinds(termChoices(world, shopId, true, 25))).toEqual([
+      { kind: 'loan', marketId: shopId, share: true, downPercent: 25, termDays: 100 },
+      { kind: 'loan', marketId: shopId, share: true, downPercent: 25, termDays: 200 },
+      { kind: 'loan', marketId: shopId, share: true, downPercent: 25, termDays: 300 },
+      { kind: 'never-mind' },
+    ]);
+    expect(termChoices(world, shopId, false, 10)[0].label).toMatch(/^Over 100 days: \d+ coins? a day/);
+  });
+});
+
+describe('a creature power near a shop', () => {
+  it('the owner hands it all over', () => {
+    expect(panicLines({ done: true, amount: 60, gangCut: 0 })[0]).toBe('FINE! FINE! Take everything!');
+    expect(panicLines({ done: true, amount: 60, gangCut: 0 }).join(' ')).toContain('60 coins');
   });
 });

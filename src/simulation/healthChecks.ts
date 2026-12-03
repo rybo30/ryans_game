@@ -163,6 +163,12 @@ export function checkWorld(world: WorldState): string[] {
       employedAt.set(w.personId, id);
     }
   }
+  for (const [id, loan] of Object.entries(world.loans ?? {})) {
+    if (!isPerson(loan.borrowerId)) problem(`loan ${id} is owed by ${loan.borrowerId}, who doesn't exist`);
+    if (!world.banks[loan.lenderId]) problem(`loan ${id} was lent by ${loan.lenderId}, which isn't a bank`);
+    if (loan.owed <= 0 || loan.payment <= 0) problem(`loan ${id} owes ${loan.owed}, paying ${loan.payment} a day`);
+    if (loan.interest < 0 || loan.interest > loan.owed) problem(`loan ${id} has ${loan.interest} interest of ${loan.owed} owed`);
+  }
   // Councils: one for every town, paying people who work for nobody else.
   for (const townId of world.towns) if (!world.councils[townId]) problem(`${townId} has no council`);
   for (const [townId, c] of Object.entries(world.councils)) {

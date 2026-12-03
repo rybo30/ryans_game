@@ -113,7 +113,7 @@ import {
   roofRent,
   type PropertyState,
 } from './propertySimulation';
-import { BANK_RULES, canLend, createVault, heldByBank, newLoan, splitPayment, type BankVault } from './bankSimulation';
+import { BANK_RULES, canLend, createVault, heldByBank, LOAN_RULES, newLoan, splitPayment, type BankVault, type BusinessLoan } from './bankSimulation';
 import { businessValue } from './politicsSimulation';
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice, nextLuxuryPrice } from './luxurySimulation';
 import {
@@ -234,6 +234,8 @@ export interface WorldState {
   sites?: Record<string, BuildingSite>;
   /** Streets towns have grown by, by id (see streetId in worldMap.ts). Missing in worlds from before: none. */
   streets?: Record<string, LaidStreet>;
+  /** Loans for buying businesses or shares, by loanId (see bankSimulation.ts). Missing if none. */
+  loans?: Record<string, BusinessLoan>;
   /** What has happened, oldest first. */
   events: WorldEvent[];
 }
@@ -478,6 +480,20 @@ export interface ShareBoughtEvent {
   buyerId: string;
   price: number;
   sharePercent: number;
+}
+
+/** Something about a loan for a business: taken out, a day's payment (or a missed one), paid off, or the bank taking the business back. */
+export interface BusinessLoanEvent {
+  type: 'business-loan';
+  day: number;
+  marketId: string;
+  /** The borrower. */
+  ownerId: string;
+  lenderId: string;
+  act: 'taken' | 'paid' | 'missed' | 'repaid' | 'repossessed';
+  /** Borrowed (taken), paid (paid, repaid), or still owing (missed, repossessed). */
+  amount: number;
+  share: boolean;
 }
 
 /** A silent partner's share of a business's profit for the day. */
@@ -754,6 +770,7 @@ export interface GangDisbandedEvent {
 export type WorldEvent =
   | ThreatEvent
   | ShareBoughtEvent
+  | BusinessLoanEvent
   | DividendEvent
   | KickedOutEvent
   | BankTakenOverEvent
@@ -1497,6 +1514,61 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   }
 
   let officers: Record<string, OfficerState> = { ...world.officers };
+
+  // Loans for businesses (see BusinessLoan): the borrower pays what's due
+  // from their savings (the day's takings have just come in), interest into
+  // the bank's till and the rest back into its vault. Too far behind, the
+  // bank takes back what the loan bought: a share is cancelled; a business
+  // goes to the bank's owner. A borrower who has left or died owes nothing.
+  const loans: Record<string, BusinessLoan> = { ...(world.loans ?? {}) };
+  for (const id of Object.keys(loans).sort()) {
+    const loan = loans[id];
+    if (!people[loan.borrowerId] || !banks[loan.lenderId]) {
+      delete loans[id];
+      continue;
+    }
+    const due = Math.min(loan.payment, loan.owed);
+    const base = { type: 'business-loan' as const, day: world.day, marketId: loan.marketId, ownerId: loan.borrowerId, lenderId: loan.lenderId, share: loan.share };
+    if (people[loan.borrowerId].bank < due) withdrawFor(loan.borrowerId, due - Math.max(0, people[loan.borrowerId].bank));
+    if (people[loan.borrowerId].bank >= due) {
+      const split = splitPayment(loan, due);
+      people[loan.borrowerId] = { ...people[loan.borrowerId], bank: people[loan.borrowerId].bank - due };
+      banks[loan.lenderId] = { ...banks[loan.lenderId], vault: banks[loan.lenderId].vault + split.principal };
+      bankIncome(loan.lenderId, split.interest);
+      const left = { ...loan, owed: loan.owed - due, interest: loan.interest - split.interest, missed: 0 };
+      if (left.owed <= 0) {
+        delete loans[id];
+        events.push({ ...base, act: 'repaid', amount: due });
+      } else {
+        loans[id] = left;
+        events.push({ ...base, act: 'paid', amount: due });
+      }
+      continue;
+    }
+    if (loan.missed + 1 < LOAN_RULES.missedPaymentsToLose) {
+      loans[id] = { ...loan, missed: loan.missed + 1 };
+      events.push({ ...base, act: 'missed', amount: loan.owed });
+      continue;
+    }
+    // The bank takes it back; what's still owed is written off.
+    delete loans[id];
+    events.push({ ...base, act: 'repossessed', amount: loan.owed });
+    const market = markets[loan.marketId];
+    if (!market) continue;
+    if (loan.share) {
+      if (market.partners?.[loan.borrowerId]) {
+        const { [loan.borrowerId]: _taken, ...others } = market.partners;
+        const { partners: _all, ...rest } = market;
+        markets[loan.marketId] = Object.keys(others).length > 0 ? { ...rest, partners: others } : rest;
+      }
+    } else if (market.ownerId === loan.borrowerId) {
+      const bankOwner = markets[loan.lenderId]?.ownerId;
+      if (bankOwner && people[bankOwner] && bankOwner !== loan.borrowerId) {
+        events.push(...handOverBusiness({ people, markets, gangs, officers }, loan.marketId, bankOwner, 0, world.day));
+      }
+    }
+  }
+
   for (const gangId of Object.keys(gangs).sort()) {
     for (const marketId of Object.keys(gangs[gangId].rackets).sort()) {
       const market = markets[marketId];
@@ -2076,7 +2148,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   for (const id of Object.keys(people).sort()) settleAccount(id);
 
   // (Built and sites are left out when there are none, so they mustn't come over from yesterday.)
-  const { built: _built, sites: _sites, streets: _streets, ...yesterday } = world;
+  const { built: _built, sites: _sites, streets: _streets, loans: _loans, ...yesterday } = world;
   return {
     world: {
       ...yesterday,
@@ -2095,6 +2167,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       ...(Object.keys(built).length > 0 ? { built } : {}),
       ...(Object.keys(sites).length > 0 ? { sites } : {}),
       ...(Object.keys(streets).length > 0 ? { streets } : {}),
+      ...(Object.keys(loans).length > 0 ? { loans } : {}),
       events: [...world.events, ...events].slice(-MAX_EVENTS),
     },
     events,
@@ -3122,6 +3195,7 @@ export function latestEventFor(world: WorldState, npcId: string): WorldEvent | n
  */
 export function isNewsworthy(event: WorldEvent): boolean {
   if (event.type === 'dividend') return false;
+  if (event.type === 'business-loan' && event.act === 'paid') return false;
   if (event.type !== 'market-day') return true;
   return event.cash < 0 || event.closed || event.action === 'repair';
 }
@@ -3176,6 +3250,24 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeThreat(event, nameOf);
     case 'share-bought':
       return `${capitalise(nameOf(event.buyerId))} bought a ${event.sharePercent}% share of ${nameOf(event.ownerId)}'s ${businessWord(event.marketId)}, for ${coins(event.price)}.`;
+    case 'business-loan': {
+      const what = `${event.share ? 'a share of ' : ''}the ${businessWord(event.marketId)}`;
+      const bank = bankName(event.lenderId);
+      const who = capitalise(nameOf(event.ownerId));
+      switch (event.act) {
+        case 'taken':
+          return `${who} borrowed ${coins(event.amount)} from ${bank} to buy ${what}.`;
+        case 'paid':
+          return `${who} paid ${coins(event.amount)} on the loan for ${what}.`;
+        case 'missed':
+          return `${who} missed a payment on the loan for ${what}.`;
+        case 'repaid':
+          return `${who} paid off the loan for ${what}.`;
+        case 'repossessed':
+          return `${who} fell ${LOAN_RULES.missedPaymentsToLose} payments behind, and ${bank} took back ${what}, with ${coins(event.amount)} still owing.`;
+      }
+      break;
+    }
     case 'dividend':
       return `${nameOf(event.ownerId)} took ${coins(event.amount)} as a partner in the ${businessWord(event.marketId)}.`;
     case 'kicked-out':

@@ -14,8 +14,13 @@
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { businessWord } from '../simulation/farmSimulation';
 import { PLAYER_ID } from '../simulation/people';
+import { BANK_RULES, LOAN_RULES } from '../simulation/bankSimulation';
 import {
   businessesOwnedBy,
+  earningsOf,
+  loanOffer,
+  type LoanOutcome,
+  type LoanRefusal,
   forcedPrice,
   PLAYER_RULES,
   priceOf,
@@ -47,7 +52,10 @@ export type PlayerTalkChoice =
   | { kind: 'buy'; marketId: string }
   | { kind: 'buy-share'; marketId: string }
   | { kind: 'demand-cut'; marketId: string }
-  | { kind: 'force-sale'; marketId: string };
+  | { kind: 'force-sale'; marketId: string }
+  | { kind: 'pay-cash'; marketId: string; share: boolean }
+  | { kind: 'loan-down'; marketId: string; share: boolean; downPercent: number }
+  | { kind: 'loan'; marketId: string; share: boolean; downPercent: number; termDays: number };
 
 const SIMPLE = ['talk', 'threaten', 'mob-up', 'offer', NEVER_MIND] as const;
 // (Longest first where one name starts another's: "buy-share" before "buy".)
@@ -57,6 +65,13 @@ const WITH_BUSINESS = ['ask-job', 'leave-job', 'demand-job', 'extort', 'buy-shar
 export function readPlayerTalkChoice(id: string): PlayerTalkChoice | null {
   if ((SIMPLE as readonly string[]).includes(id)) return { kind: id as (typeof SIMPLE)[number] };
   for (const kind of WITH_BUSINESS) if (id.startsWith(`${kind}:`)) return { kind, marketId: id.slice(kind.length + 1) };
+  // Paying for a business: "pay-cash:share:<id>", "loan-down:whole:10:<id>", "loan:share:10:300:<id>".
+  const [kind, what, ...rest] = id.split(':');
+  const share = what === 'share';
+  if (what !== 'share' && what !== 'whole') return null;
+  if (kind === 'pay-cash' && rest.length >= 1) return { kind, marketId: rest.join(':'), share };
+  if (kind === 'loan-down' && rest.length >= 2) return { kind, marketId: rest.slice(1).join(':'), share, downPercent: Number(rest[0]) };
+  if (kind === 'loan' && rest.length >= 3) return { kind, marketId: rest.slice(2).join(':'), share, downPercent: Number(rest[0]), termDays: Number(rest[1]) };
   return null;
 }
 
@@ -97,6 +112,45 @@ export function offerChoices(world: WorldState, personId: string): ChoiceOption[
       : { id: `buy-share:${id}`, label: `Buy a ${PLAYER_RULES.partnerSharePercent}% share${several ? ` of the ${place}` : ''} (${coins(sharePrice(world, id))})` },
   );
   return [...buys, ...shares, NEVER_MIND_CHOICE];
+}
+
+const which = (share: boolean) => (share ? 'share' : 'whole');
+
+/** How the player can pay for a business (or a share): cash, or a bank loan with one of the down payments. */
+export function payChoices(world: WorldState, marketId: string, share: boolean): ChoiceOption[] {
+  const price = share ? sharePrice(world, marketId) : priceOf(world, marketId);
+  return [
+    { id: `pay-cash:${which(share)}:${marketId}`, label: `Pay cash (${coins(price)})` },
+    ...LOAN_RULES.downPaymentPercents.map((down) => ({
+      id: `loan-down:${which(share)}:${down}:${marketId}`,
+      label: `Bank loan, ${down}% down (${coins(Math.ceil((price * down) / 100))})`,
+    })),
+    NEVER_MIND_CHOICE,
+  ];
+}
+
+/** The question before paying: what it costs and what it makes. */
+export function payQuestion(world: WorldState, marketId: string, share: boolean): string {
+  const what = share ? `A ${PLAYER_RULES.partnerSharePercent}% share` : `The ${businessWord(marketId)}`;
+  return `${what}, then. Cash, or the bank's money? It's been making about ${coins(earningsOf(world, marketId, share))} a day${share ? ' for a partner' : ''}.`;
+}
+
+/** How long the player can take to pay off the loan, with each term's daily payment (and a warning where it's more than the business makes). */
+export function termChoices(world: WorldState, marketId: string, share: boolean, downPercent: number): ChoiceOption[] {
+  return [
+    ...LOAN_RULES.termDays.map((days) => {
+      const offer = loanOffer(world, marketId, share, downPercent, days);
+      const short = offer.payment > offer.earns ? ', more than it makes' : '';
+      return { id: `loan:${which(share)}:${downPercent}:${days}:${marketId}`, label: `Over ${days} days: ${coins(offer.payment)} a day${short}` };
+    }),
+    NEVER_MIND_CHOICE,
+  ];
+}
+
+/** The bank's terms, before the player picks how long to take. */
+export function termQuestion(world: WorldState, marketId: string, share: boolean, downPercent: number): string {
+  const offer = loanOffer(world, marketId, share, downPercent, LOAN_RULES.termDays[0]);
+  return `The bank lends ${coins(offer.borrowed)} at ${BANK_RULES.interestPercent}%, paid back daily. It's making about ${coins(offer.earns)} a day. How long do you want?`;
 }
 
 /** What the player says when making an offer. */
@@ -275,5 +329,30 @@ export function forceSaleReplyLines(outcome: PressureOutcome, marketId: string):
   if ('refused' in outcome) return [PRESSURE_REFUSALS[outcome.reason]];
   if (!outcome.gaveIn) return ["Sell? To you? You'll have to do worse than that.", '(They held out this time. The more you lean on them, the likelier they are to crack.)'];
   return [`Fine. ${coins(outcome.price)}. Take the ${businessWord(marketId)}, and the keys, and get out of my sight.`, 'The takings come to you at closing.'];
+}
+
+/** What a business owner says, having run over after the player's creature tore up the street nearby. */
+export function panicLines(outcome: ThreatOutcome): string[] {
+  if (!outcome.done) return ["What do you want from me? I've got nothing left!"];
+  return ['FINE! FINE! Take everything!', 'Just... call that thing off. Please.', `You pocket ${coins(outcome.amount)}.${gangNote(outcome)}`];
+}
+
+const LOAN_REFUSALS: Record<Exclude<LoanRefusal, BuyRefusal>, string> = {
+  'no-bank': "There's no bank anywhere near here to lend you a coin.",
+  'bank-short': "The bank's lent out all it can spare right now. Try again in a few days.",
+  'not-covered': "The bank won't do it: what you'd make each day wouldn't cover the payments. Put more down, or take longer.",
+  'has-loan': "You're still paying the bank for your last stake in this place.",
+};
+
+/** What the owner (and the bank) say when the player buys on a loan. */
+export function loanReplyLines(outcome: LoanOutcome, marketId: string, share: boolean): string[] {
+  if (!outcome.done) return [(LOAN_REFUSALS as Record<string, string>)[outcome.reason] ?? BUY_REFUSALS[outcome.reason as BuyRefusal]];
+  const { offer } = outcome;
+  const place = businessWord(marketId);
+  return [
+    share ? `The bank's paid me. A ${PLAYER_RULES.partnerSharePercent}% share of the ${place} is yours.` : `The bank's paid me. The ${place} is yours.`,
+    `You put down ${coins(offer.down)} and owe the bank ${coins(offer.owed)}: ${coins(offer.payment)} a day for ${offer.termDays} days, taken from your savings, good days and bad.`,
+    `Miss ${LOAN_RULES.missedPaymentsToLose} payments in a row and the bank takes it back.`,
+  ];
 }
 

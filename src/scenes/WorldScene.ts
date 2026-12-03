@@ -32,7 +32,9 @@ import { isPlayer, knownAs, PLAYER_ID } from '../simulation/people';
 import {
   askForJob,
   buyBusiness,
+  buyOnLoan,
   buyShare,
+  loansOf,
   demandCut,
   forceSale,
   demandJob,
@@ -65,6 +67,12 @@ import {
   leaveReplyLines,
   mobUpReplyLines,
   notFoundedLines,
+  panicLines,
+  loanReplyLines,
+  payChoices,
+  payQuestion,
+  termChoices,
+  termQuestion,
   readPlayerTalkChoice,
   robReplyLines,
   THREAT_QUESTION,
@@ -169,6 +177,9 @@ interface ConversationState {
   then?: 'name-gang';
 }
 
+/** How far beyond a power's blast, in tiles, a business owner sees it and comes running to pay. */
+const PANIC_REACH = 6;
+
 /** Letters the player may type into a gang's name. */
 const NAME_KEY = /^[A-Za-z0-9' -]$/;
 
@@ -196,6 +207,8 @@ export class WorldScene extends Phaser.Scene {
   private ui!: UIScene;
   private directionInput = new DirectionInput();
   private conversation: ConversationState | null = null;
+  /** A business owner running over to pay up after the player's creature used its power nearby. */
+  private panicking: NpcSprite | null = null;
   /** The player is typing a name for the gang they're starting with this NPC. */
   private naming: { npc: NpcSprite; text: string; suggestion: string } | null = null;
   /** The map's tiles; the source of truth for what has been destroyed. */
@@ -378,11 +391,11 @@ export class WorldScene extends Phaser.Scene {
     this.dailyLife.update(
       this.time.now,
       Math.min(delta, MAX_FRAME_MS),
-      (npc) => this.conversation?.npc === npc || this.gangVisits.isBusy(npc),
+      (npc) => this.conversation?.npc === npc || this.gangVisits.isBusy(npc) || this.panicking === npc,
       (tile) => tile.x === playerTile.x && tile.y === playerTile.y,
     );
 
-    if (this.conversation || this.naming || this.ui.isNewsOpen) {
+    if (this.conversation || this.naming || this.panicking || this.ui.isNewsOpen) {
       this.player.move(null);
       return;
     }
@@ -553,14 +566,21 @@ export class WorldScene extends Phaser.Scene {
    */
   private dayNotice(events: readonly WorldEvent[], savingsBefore: number): string {
     const aboutYou = events
-      .filter((e) => (e.type === 'job' && e.workerId === PLAYER_ID) || (e.type === 'kicked-out' && e.ownerId === PLAYER_ID) || (e.type === 'gang-disbanded' && e.memberIds.includes(PLAYER_ID)))
+      .filter(
+        (e) =>
+          (e.type === 'job' && e.workerId === PLAYER_ID) ||
+          (e.type === 'kicked-out' && e.ownerId === PLAYER_ID) ||
+          (e.type === 'gang-disbanded' && e.memberIds.includes(PLAYER_ID)) ||
+          (e.type === 'business-loan' && e.ownerId === PLAYER_ID && e.act !== 'paid'),
+      )
       .at(-1);
     if (aboutYou) return `Day ${this.world.day} begins. ${this.describeEvent(aboutYou)}`;
     const savings = savingsOf(this.world, PLAYER_ID);
     const change = savings - savingsBefore;
     const coins = `${savings} ${savings === 1 ? 'coin' : 'coins'}`;
     const cuts = events.reduce((sum, e) => sum + (e.type === 'dividend' && e.ownerId === PLAYER_ID ? e.amount : 0), 0);
-    const fromCuts = cuts > 0 ? `, ${cuts} from your shares` : '';
+    const loanPaid = events.reduce((sum, e) => sum + (e.type === 'business-loan' && e.ownerId === PLAYER_ID && e.act === 'paid' ? e.amount : 0), 0);
+    const fromCuts = (cuts > 0 ? `, ${cuts} from your shares` : '') + (loanPaid > 0 ? `, ${loanPaid} paid to the bank` : '');
     return `Day ${this.world.day} begins. You have ${coins} (${change >= 0 ? '+' : ''}${change}${fromCuts}). Press N for town news.`;
   }
 
@@ -572,7 +592,9 @@ export class WorldScene extends Phaser.Scene {
     const notoriety = this.world.people[PLAYER_ID]?.notoriety ?? 0;
     const shares = Object.values(this.world.markets).filter((m) => m.partners?.[PLAYER_ID]).length;
     const partner = shares > 0 ? ` · ${shares === 1 ? 'a share' : `shares`} in ${shares === 1 ? '1 business' : `${shares} businesses`}` : '';
-    this.ui.setStatus(`Day ${this.world.day} · ${savingsOf(this.world, PLAYER_ID)} coins · ${work}${partner}${notoriety > 0 ? ` · notoriety ${notoriety}` : ''}`);
+    const owed = loansOf(this.world).reduce((sum, l) => sum + l.owed, 0);
+    const debt = owed > 0 ? ` · owes the bank ${owed}` : '';
+    this.ui.setStatus(`Day ${this.world.day} · ${savingsOf(this.world, PLAYER_ID)} coins · ${work}${partner}${debt}${notoriety > 0 ? ` · notoriety ${notoriety}` : ''}`);
   }
 
   private describeEvent(event: WorldEvent): string {
@@ -798,16 +820,31 @@ export class WorldScene extends Phaser.Scene {
         this.ui.hideChoices();
         this.showCurrentLine();
         return;
-      case 'buy': {
-        const result = buyBusiness(this.world, choice.marketId);
+      case 'buy':
+      case 'buy-share': {
+        const share = choice.kind === 'buy-share';
+        this.conversation = { ...conversation, dialogue: new Conversation([payQuestion(this.world, choice.marketId, share)], payChoices(this.world, choice.marketId, share)) };
+        this.ui.hideChoices();
+        this.showCurrentLine();
+        return;
+      }
+      case 'pay-cash': {
+        const result = choice.share ? buyShare(this.world, choice.marketId) : buyBusiness(this.world, choice.marketId);
         this.world = result.world;
-        reply(buyReplyLines(result.outcome, choice.marketId, false));
+        reply(buyReplyLines(result.outcome, choice.marketId, choice.share));
         break;
       }
-      case 'buy-share': {
-        const result = buyShare(this.world, choice.marketId);
+      case 'loan-down': {
+        const { marketId, share, downPercent } = choice;
+        this.conversation = { ...conversation, dialogue: new Conversation([termQuestion(this.world, marketId, share, downPercent)], termChoices(this.world, marketId, share, downPercent)) };
+        this.ui.hideChoices();
+        this.showCurrentLine();
+        return;
+      }
+      case 'loan': {
+        const result = buyOnLoan(this.world, choice.marketId, choice.share, choice.downPercent, choice.termDays);
         this.world = result.world;
-        reply(buyReplyLines(result.outcome, choice.marketId, true));
+        reply(loanReplyLines(result.outcome, choice.marketId, choice.share));
         break;
       }
       case 'demand-cut': {
@@ -1012,6 +1049,78 @@ export class WorldScene extends Phaser.Scene {
         : `${name} used ${move.name}... but nothing nearby was weak enough to break.`,
     );
     this.saveNow();
+    if (count > 0) this.panicNearby(blastRadius(creature));
+  }
+
+  /**
+   * After the player's creature has torn up the street, the owner of the
+   * nearest business (within `PANIC_REACH` tiles beyond the blast) comes
+   * running, super fast, and pays up as if extorted (the user's idea,
+   * 2026-12-03). Only someone who would pay: not the player's own, not
+   * their gang's, not someone squeezed in the last few days.
+   */
+  private panicNearby(radius: number): void {
+    if (this.panicking || this.conversation) return;
+    const here = this.playerTile();
+    const reach = radius + PANIC_REACH;
+    let best: { npc: NpcSprite; marketId: string; distance: number } | null = null;
+    for (const market of Object.values(this.world.markets)) {
+      if (market.ownerId === PLAYER_ID) continue;
+      const npc = this.npcs.find((n) => n.definition.id === market.ownerId);
+      if (!npc || this.gangVisits.isBusy(npc)) continue;
+      const door = buildingById(market.buildingId).door;
+      const distance = Math.max(Math.abs(door.x - here.x), Math.abs(door.y - here.y));
+      if (distance > reach || (best && distance >= best.distance)) continue;
+      // Would they pay? (Try it on a copy of the world: nothing is kept.)
+      if (!extort(this.world, market.id).outcome.done) continue;
+      best = { npc, marketId: market.id, distance };
+    }
+    if (!best) return;
+    const { npc, marketId } = best;
+    this.panicking = npc;
+    this.player.move(null);
+    if (npc.isIndoors) {
+      // Out through their door.
+      const door = buildingById(this.world.markets[marketId].buildingId).door;
+      npc.comeOutdoors();
+      (npc.body as Phaser.Physics.Arcade.Body).reset((door.x + 0.5) * TILE_SIZE, (door.y + 1.5) * TILE_SIZE);
+    }
+    npc.halt();
+    // Right up to the player, as fast as their legs will go (straight there: it's an emergency).
+    const from = { x: npc.x, y: npc.y };
+    const to = { x: this.player.x, y: this.player.y + TILE_SIZE };
+    npc.face(directionToward(from, to));
+    this.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration: Math.min(900, 120 + Math.hypot(to.x - from.x, to.y - from.y) * 2),
+      ease: 'Quad.in',
+      onUpdate: (tween) => {
+        const t = tween.getValue() ?? 0;
+        (npc.body as Phaser.Physics.Arcade.Body).reset(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
+        npc.setDepth(npc.y);
+      },
+      onComplete: () => this.panicPays(npc, marketId),
+    });
+  }
+
+  /** The panicked owner pays up and says so. */
+  private panicPays(npc: NpcSprite, marketId: string): void {
+    this.panicking = null;
+    npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
+    const result = extort(this.world, marketId);
+    this.world = result.world;
+    this.conversation = {
+      kind: 'talk',
+      npc,
+      speaker: npc.definition.name,
+      subtitle: this.subtitleFor(npc),
+      dialogue: new Conversation(panicLines(result.outcome)),
+      heals: false,
+    };
+    this.ui.setPrompt(null);
+    this.showCurrentLine();
+    if (result.outcome.done) this.afterPlayerAction();
   }
 
   /** A shockwave ring in the move's colour, plus a flash and a shake. */

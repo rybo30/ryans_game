@@ -121,6 +121,7 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
     case 'kicked-out':
     case 'dividend':
     case 'share-bought':
+    case 'business-loan':
       return null;
     case 'market-day':
       if (event.cash < 0) return 'in-debt';

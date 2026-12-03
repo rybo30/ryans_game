@@ -18,13 +18,13 @@ import { FARM_RULES, farmHandRoom, sellingOut } from './farmSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { FACTORY_RULES, wantsMaker, workerEarns } from './industrySimulation';
 import { addNotoriety, isHireable, isJailed } from './justiceSimulation';
-import { savingsOf, withdraw } from './bankSimulation';
+import { canLend, LOAN_RULES, loanId, loanTerms, savingsOf, withdraw, type BusinessLoan } from './bankSimulation';
 import { askingPrice, hasTrackRecord, marketRisk } from './investmentSimulation';
 import { SeededRandom } from './random';
 import { formGang, gangIdFor, isStruggling, joinGang, newGangName } from './careerSimulation';
 import { bearable, GANG_RULES, type GangState } from './gangSimulation';
-import { homeWithRoom } from './migrationSimulation';
-import { AVERAGE_TRAITS, createPerson, isPlayer, PLAYER_ID, type PersonState } from './people';
+import { homeWithRoom, nearestTowns } from './migrationSimulation';
+import { AVERAGE_TRAITS, createPerson, isPlayer, PLAYER_ID, townOfBuilding, type PersonState } from './people';
 import { averageProfit, hire, hiringLine, letGo, staffRoom, wageToOffer, WORK_RULES } from './workSimulation';
 import { handOverBusiness, MAX_EVENTS, type JobEvent, type WorldEvent, type WorldState } from './world';
 import { buildingById } from '../world/worldMap';
@@ -720,4 +720,126 @@ export function forceSale(world: WorldState, marketId: string): { world: WorldSt
   const done = pressure(world, marketId, 'forced-sale', PLAYER_RULES.notorietyForForcingSale, price, (w) => takeOver(w, marketId, price));
   return { world: done.world, outcome: done.gaveIn ? { gaveIn: true, price } : { gaveIn: false, chance: done.chance }, events: done.events };
 }
+
+// --- buying on a loan ---
+
+/** The bank that lends to people in a town: the one in town, or else the nearest by road (as in endDay). */
+export function lenderFor(world: WorldState, townId: string): string | null {
+  const bankIn = (town: string) =>
+    Object.keys(world.markets)
+      .sort()
+      .find((id) => world.markets[id].kind === 'bank' && townOfBuilding(world.markets[id].buildingId) === town) ?? null;
+  const here = bankIn(townId);
+  if (here) return here;
+  for (const town of nearestTowns(townId, world.towns)) {
+    const bank = bankIn(town);
+    if (bank) return bank;
+  }
+  return null;
+}
+
+/**
+ * Why the bank won't lend (on top of the reasons a business can't be
+ * bought at all):
+ * - `no-bank`: there's no bank within reach.
+ * - `bank-short`: the bank hasn't that much to lend.
+ * - `not-covered`: what the player would earn from it each day (its
+ *   profit, or their share of it) wouldn't cover the daily payment: the
+ *   business isn't "cash flowing" enough.
+ * - `has-loan`: the player already has a loan on this business.
+ */
+export type LoanRefusal = BuyRefusal | 'no-bank' | 'bank-short' | 'not-covered' | 'has-loan';
+
+/** A loan the bank would offer: the price, the down payment, what's borrowed, and the daily payment against what the player would earn a day. */
+export interface LoanOffer {
+  price: number;
+  down: number;
+  borrowed: number;
+  /** Paid back in all, interest included. */
+  owed: number;
+  payment: number;
+  termDays: number;
+  /** What the business (or the share) earns a day, on its average over the last week. */
+  earns: number;
+  lenderId: string | null;
+}
+
+/** What the business, or a share of it, earns a day on its recent average. */
+export function earningsOf(world: WorldState, marketId: string, share: boolean): number {
+  const profit = Math.max(0, averageProfit(world.markets[marketId]));
+  return Math.floor(share ? (profit * PLAYER_RULES.partnerSharePercent) / 100 : profit);
+}
+
+/** The terms of buying a business (or a share) with `downPercent` down, over `termDays`. */
+export function loanOffer(world: WorldState, marketId: string, share: boolean, downPercent: number, termDays: number): LoanOffer {
+  const price = share ? sharePrice(world, marketId) : priceOf(world, marketId);
+  const down = Math.ceil((price * downPercent) / 100);
+  const borrowed = price - down;
+  const terms = loanTerms(borrowed, termDays);
+  return { price, down, borrowed, owed: terms.owed, payment: terms.payment, termDays, earns: earningsOf(world, marketId, share), lenderId: lenderFor(world, playerOf(world).townId) };
+}
+
+/** Why the bank won't lend on these terms, or null if it will. */
+export function loanRefusal(world: WorldState, marketId: string, share: boolean, offer: LoanOffer): LoanRefusal | null {
+  const refusal = share ? noShare(world, marketId) : unsellable(world, marketId);
+  if (refusal) return refusal;
+  if (world.loans?.[loanId(PLAYER_ID, marketId)]) return 'has-loan';
+  if (!offer.lenderId || !world.banks[offer.lenderId]) return 'no-bank';
+  if (savingsOf(world, PLAYER_ID) < offer.down) return 'cannot-afford';
+  if (offer.earns < offer.payment) return 'not-covered';
+  if (!canLend(world.banks[offer.lenderId], offer.borrowed)) return 'bank-short';
+  return null;
+}
+
+export type LoanOutcome = { done: true; offer: LoanOffer } | { done: false; reason: LoanRefusal };
+
+/**
+ * The player buys a business, or a share of one, putting `downPercent` of
+ * the price down and borrowing the rest from the bank, to pay back with
+ * interest over `termDays` (see BusinessLoan). The bank pays the owner at
+ * once; from tomorrow the payment comes out of the player's savings each
+ * day, whatever the business makes.
+ */
+export function buyOnLoan(
+  world: WorldState,
+  marketId: string,
+  share: boolean,
+  downPercent: number,
+  termDays: number,
+): { world: WorldState; outcome: LoanOutcome; events: WorldEvent[] } {
+  const offer = loanOffer(world, marketId, share, downPercent, termDays);
+  const refusal = loanRefusal(world, marketId, share, offer);
+  if (refusal) return { world, outcome: { done: false, reason: refusal }, events: [] };
+  const lenderId = offer.lenderId!;
+  // The bank's money goes into the player's pocket, and on to the owner with the down payment.
+  const bank = world.banks[lenderId];
+  const lent: WorldState = {
+    ...world,
+    banks: { ...world.banks, [lenderId]: { ...bank, vault: bank.vault - offer.borrowed } },
+    people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], bank: world.people[PLAYER_ID].bank + offer.borrowed } },
+  };
+  const terms = loanTerms(offer.borrowed, termDays);
+  const loan: BusinessLoan = { borrowerId: PLAYER_ID, marketId, share, lenderId, owed: terms.owed, interest: terms.interest, payment: terms.payment, missed: 0 };
+  const taken: WorldEvent = { type: 'business-loan', day: world.day, marketId, ownerId: PLAYER_ID, lenderId, act: 'taken', amount: offer.borrowed, share };
+  const ownerId = world.markets[marketId].ownerId;
+  let events: WorldEvent[];
+  let next: WorldState;
+  if (share) {
+    events = [taken, { type: 'share-bought', day: world.day, marketId, ownerId, buyerId: PLAYER_ID, price: offer.price, sharePercent: PLAYER_RULES.partnerSharePercent }];
+    next = addPartner(payFromSavings(lent, ownerId, offer.price), marketId);
+  } else {
+    const bought = takeOver(lent, marketId, offer.price);
+    events = [taken, ...bought.events];
+    next = bought.world;
+  }
+  next = { ...next, loans: { ...next.loans, [loanId(PLAYER_ID, marketId)]: loan } };
+  return { world: record(next, events), outcome: { done: true, offer }, events };
+}
+
+/** The player's loans, with what they still owe. */
+export function loansOf(world: WorldState, personId: string = PLAYER_ID): BusinessLoan[] {
+  return Object.values(world.loans ?? {}).filter((l) => l.borrowerId === personId);
+}
+
+export { LOAN_RULES };
 

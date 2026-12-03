@@ -81,10 +81,58 @@ export function newLoan(ownerId: string, price: number, payment: number, lenderI
  * and principal (back into its vault): in proportion to what's still owed
  * of each, so the last payment clears both.
  */
-export function splitPayment(owned: PropertyState, paid: number): { interest: number; principal: number } {
+export function splitPayment(owned: Pick<PropertyState, 'owed' | 'interest'>, paid: number): { interest: number; principal: number } {
   const interestLeft = owned.interest ?? 0;
   const interest = owned.owed > 0 ? Math.min(interestLeft, Math.round((paid * interestLeft) / owned.owed)) : 0;
   return { interest, principal: paid - interest };
+}
+
+/**
+ * A loan to buy a business, or a share of one (the user's design,
+ * 2026-12-03: "the SBA program allows loans with 10% down payment as long
+ * as the business is cash flowing"). Like a building's loan: the amount
+ * borrowed plus `interestPercent` on top, paid off `payment` a day, split
+ * between the bank's till and its vault. The business (or the share) is
+ * the bank's security: miss too many payments in a row and the bank takes
+ * it. Kept in `WorldState.loans`, by `loanId`.
+ */
+export interface BusinessLoan {
+  borrowerId: string;
+  /** The business bought, or bought a share of. */
+  marketId: string;
+  /** Whether it paid for a share of the business (true) or all of it. */
+  share: boolean;
+  /** The bank that lent it. */
+  lenderId: string;
+  /** Still owed, interest included. */
+  owed: number;
+  /** Of what's still owed, the interest. */
+  interest: number;
+  /** Due each day. */
+  payment: number;
+  /** Payments missed in a row. */
+  missed: number;
+}
+
+/** The loan rules for buying into a business. */
+export const LOAN_RULES = {
+  /** The down payments the player can choose, in percent of the price (the user: 10% down, like the SBA). */
+  downPaymentPercents: [10, 25, 50],
+  /** How long the player can take to pay it off, in days. */
+  termDays: [100, 200, 300],
+  /** Missed payments in a row before the bank takes the business (or share) back. */
+  missedPaymentsToLose: 7,
+} as const;
+
+/** A loan's id: one borrower's loan for one business. */
+export function loanId(borrowerId: string, marketId: string): string {
+  return `${borrowerId}@${marketId}`;
+}
+
+/** The terms of borrowing `amount` over `termDays`: what's owed in all (with interest) and what's due each day. */
+export function loanTerms(amount: number, termDays: number): { owed: number; interest: number; payment: number } {
+  const interest = loanInterest(amount);
+  return { owed: amount + interest, interest, payment: Math.ceil((amount + interest) / termDays) };
 }
 
 /** A building the bank has taken back: it owns it outright, and lets it. */

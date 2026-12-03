@@ -45,6 +45,7 @@ import {
 } from '../simulation/people';
 import { SeededRandom } from '../simulation/random';
 import { WORK_RULES, type Worker } from '../simulation/workSimulation';
+import type { BusinessLoan } from '../simulation/bankSimulation';
 import {
   createWorldState,
   withBanks,
@@ -777,6 +778,23 @@ function asWorldState(value: unknown): WorldState {
       landPrice: asWholeNumber(street.landPrice, `${what}.landPrice`, 0),
     };
   }
+  // Loans for businesses (none in worlds from before them).
+  const loans: Record<string, BusinessLoan> = {};
+  for (const [id, raw] of Object.entries(world.loans === undefined ? {} : asObject(world.loans, 'world.loans'))) {
+    const what = `world.loans.${id}`;
+    const loan = asObject(raw, what);
+    loans[id] = {
+      borrowerId: asString(loan.borrowerId, `${what}.borrowerId`),
+      marketId: asString(loan.marketId, `${what}.marketId`),
+      share: asBoolean(loan.share, `${what}.share`),
+      lenderId: asString(loan.lenderId, `${what}.lenderId`),
+      owed: asWholeNumber(loan.owed, `${what}.owed`, 1),
+      interest: asWholeNumber(loan.interest, `${what}.interest`, 0),
+      payment: asWholeNumber(loan.payment, `${what}.payment`, 1),
+      missed: asWholeNumber(loan.missed, `${what}.missed`, 0),
+    };
+    if (!banks[loans[id].lenderId]) throw new Error(`${what} was lent by ${loans[id].lenderId}, which isn't a bank`);
+  }
   // Buildings put up on plots (none in worlds from before construction).
   const built: Record<string, BuiltBuilding> = {};
   for (const [id, raw] of Object.entries(world.built === undefined ? {} : asObject(world.built, 'world.built'))) {
@@ -841,6 +859,7 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(built).length > 0 ? { built } : {}),
     ...(Object.keys(sites).length > 0 ? { sites } : {}),
     ...(Object.keys(streets).length > 0 ? { streets } : {}),
+    ...(Object.keys(loans).length > 0 ? { loans } : {}),
     events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
 }
@@ -872,6 +891,18 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       buyerId: asString(e.buyerId, `${what}.buyerId`),
       price: asWholeNumber(e.price, `${what}.price`, 0),
       sharePercent: asWholeNumber(e.sharePercent, `${what}.sharePercent`, 1),
+    };
+  }
+  if (e.type === 'business-loan') {
+    return {
+      type: 'business-loan',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      lenderId: asString(e.lenderId, `${what}.lenderId`),
+      act: asOneOf(e.act, ['taken', 'paid', 'missed', 'repaid', 'repossessed'], `${what}.act`) as 'taken' | 'paid' | 'missed' | 'repaid' | 'repossessed',
+      amount: asWholeNumber(e.amount, `${what}.amount`, 0),
+      share: asBoolean(e.share, `${what}.share`),
     };
   }
   if (e.type === 'dividend') {

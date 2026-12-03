@@ -8,7 +8,10 @@ import {
   askForJob,
   businessesOwnedBy,
   buyBusiness,
+  buyOnLoan,
   buyShare,
+  loanOffer,
+  loansOf,
   demandCut,
   forcedPrice,
   forceSale,
@@ -594,4 +597,77 @@ describe('leaning on an owner for a share or a sale', () => {
     const { world, id } = goingConcern(0);
     expect(forceSale(world, id).outcome).toEqual({ refused: true, reason: 'cannot-afford' });
   });
+});
+
+describe('buying on a bank loan', () => {
+  /** A shop in a world that has run for a while (real prices and profits), and the player with `coins`. */
+  const settled = (() => {
+    let w = newGame();
+    for (let day = 0; day < 12; day++) w = endDay(w).world;
+    return w;
+  })();
+  const rich = (coins: number) => {
+    const world = carrying(settled, PLAYER_ID, coins);
+    const id = Object.keys(world.markets)
+      .sort()
+      .find((m) => world.markets[m].kind === 'shop' && loanOffer(world, m, false, 10, 300).earns > loanOffer(world, m, false, 10, 300).payment)!;
+    return { world, id };
+  };
+
+  it('the player puts down part of the price, the bank lends the rest and pays the owner; no money is made or lost', () => {
+    const { world, id } = rich(100_000);
+    const sellerId = world.markets[id].ownerId;
+    const offer = loanOffer(world, id, false, 10, 300);
+    expect(offer.down).toBe(Math.ceil(offer.price / 10));
+    const result = buyOnLoan(world, id, false, 10, 300);
+    expect(result.outcome).toEqual({ done: true, offer });
+    expect(result.world.markets[id].ownerId).toBe(PLAYER_ID);
+    expect(savingsOf(result.world, PLAYER_ID)).toBe(100_000 - offer.down);
+    expect(savingsOf(result.world, sellerId)).toBe(savingsOf(world, sellerId) + offer.price);
+    expect(loansOf(result.world)).toEqual([expect.objectContaining({ marketId: id, share: false, owed: offer.owed, payment: offer.payment, missed: 0 })]);
+    expect(totalMoney(result.world)).toBe(totalMoney(world));
+    expect(checkWorld(result.world)).toEqual([]);
+  });
+
+  it("won't lend if the business wouldn't cover the payments", () => {
+    const { world, id } = rich(100_000);
+    const offer = loanOffer(world, id, false, 10, 100);
+    expect(offer.earns).toBeLessThan(offer.payment);
+    expect(buyOnLoan(world, id, false, 10, 100).outcome).toEqual({ done: false, reason: 'not-covered' });
+  });
+
+  it('needs the down payment', () => {
+    const { world, id } = rich(0);
+    expect(buyOnLoan(world, id, true, 10, 300).outcome).toEqual({ done: false, reason: 'cannot-afford' });
+  });
+
+  it('is paid off a little each day, with every check passing', () => {
+    const { world, id } = rich(100_000);
+    let w = buyOnLoan(world, id, true, 10, 300).world;
+    const owed = loansOf(w)[0].owed;
+    for (let day = 0; day < 5; day++) {
+      w = endDay(w).world;
+      expect(checkWorld(w)).toEqual([]);
+    }
+    expect(loansOf(w)[0].owed).toBe(owed - 5 * loansOf(w)[0].payment);
+  }, 30_000);
+
+  it('a borrower who misses 7 payments in a row loses what the loan bought', () => {
+    const { world, id } = rich(100_000);
+    const offer = loanOffer(world, id, false, 10, 300);
+    // Just enough for the down payment, and then a payment more than the business could ever make.
+    const bought = buyOnLoan(carrying(world, PLAYER_ID, offer.down), id, false, 10, 300).world;
+    const key = Object.keys(bought.loans!)[0];
+    let w: WorldState = { ...bought, loans: { [key]: { ...bought.loans![key], payment: 1_000_000 } } };
+    let gone = false;
+    for (let day = 0; day < 8 && !gone; day++) {
+      const ended = endDay(w);
+      w = ended.world;
+      expect(checkWorld(w)).toEqual([]);
+      gone = ended.events.some((e) => e.type === 'business-loan' && e.act === 'repossessed');
+    }
+    expect(gone).toBe(true);
+    expect(loansOf(w)).toEqual([]);
+    expect(w.markets[id]?.ownerId).not.toBe(PLAYER_ID);
+  }, 30_000);
 });
