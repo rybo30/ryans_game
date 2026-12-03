@@ -42,7 +42,7 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { buildingById, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, WORLD_BUILDINGS, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { buildingById, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readStreetId, streetTiles, WORLD_BUILDINGS, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { pickWildSpecies, WILD_SPAWNS, type WildSpawn } from '../world/wildCreatures';
@@ -176,8 +176,9 @@ export class WorldScene extends Phaser.Scene {
     this.world = save?.world ?? createWorldState(newSeed());
     // A fresh copy of the map doesn't have the buildings put up since, or the sites; the saved one already does.
     if (!savedTiles) {
-      for (const id of Object.keys(this.world.built ?? {})) this.drawOnGrid(plotBuildingTiles(id));
-      for (const id of Object.keys(this.world.sites ?? {})) this.drawOnGrid(plotSiteTiles(id));
+      for (const id of Object.keys(this.world.streets ?? {})) this.drawOnGrid(this.constructionTiles(id, 'done'));
+      for (const id of Object.keys(this.world.built ?? {})) this.drawOnGrid(this.constructionTiles(id, 'done'));
+      for (const id of Object.keys(this.world.sites ?? {})) this.drawOnGrid(this.constructionTiles(id, 'site'));
     }
     this.previousPeople = this.world.people;
 
@@ -674,25 +675,37 @@ export class WorldScene extends Phaser.Scene {
    * back where a site was given up.
    */
   private showConstruction(before: WorldState, after: WorldState): void {
-    const builtBefore = before.built ?? {};
+    const doneBefore = { ...(before.built ?? {}), ...(before.streets ?? {}) };
     const sitesBefore = before.sites ?? {};
-    const builtAfter = after.built ?? {};
+    const doneAfter = { ...(after.built ?? {}), ...(after.streets ?? {}) };
     const sitesAfter = after.sites ?? {};
-    for (const id of Object.keys(builtAfter)) if (!builtBefore[id]) this.drawOnMap(plotBuildingTiles(id));
-    for (const id of Object.keys(sitesAfter)) if (!sitesBefore[id]) this.drawOnMap(plotSiteTiles(id));
-    for (const id of Object.keys(sitesBefore)) if (!sitesAfter[id] && !builtAfter[id]) this.drawOnMap(emptyPlotTiles(id));
+    for (const id of Object.keys(doneAfter)) if (!doneBefore[id]) this.drawOnMap(this.constructionTiles(id, 'done'));
+    for (const id of Object.keys(sitesAfter)) if (!sitesBefore[id]) this.drawOnMap(this.constructionTiles(id, 'site'));
+    for (const id of Object.keys(sitesBefore)) if (!sitesAfter[id] && !doneAfter[id]) this.drawOnMap(this.constructionTiles(id, 'empty'));
   }
 
-  /** Puts a plot's tiles into the tile grid. */
-  private drawOnGrid({ x, y, rows }: { x: number; y: number; rows: string[] }): void {
-    parseAsciiMap(rows).forEach((row, dy) => row.forEach((tile, dx) => (this.grid[y + dy][x + dx] = tile)));
+  /**
+   * The tiles of a building on a plot or a street a town grows by, as world
+   * tiles and map characters: finished, going up (a fenced site; a street's
+   * line dug out), or not there (as the map first had it).
+   */
+  private constructionTiles(id: string, state: 'done' | 'site' | 'empty'): { x: number; y: number; ch: string }[] {
+    if (readStreetId(id)) {
+      return streetTiles(id).map(({ x, y }) => ({ x, y, ch: state === 'done' ? '=' : state === 'site' ? 'q' : WORLD_MAP[y][x] }));
+    }
+    const { x, y, rows } = state === 'done' ? plotBuildingTiles(id) : state === 'site' ? plotSiteTiles(id) : emptyPlotTiles(id);
+    return rows.flatMap((row, dy) => [...row].map((ch, dx) => ({ x: x + dx, y: y + dy, ch })));
   }
 
-  /** Puts a plot's tiles into the grid and on the map, moving the player out of anything solid that went up around them. */
-  private drawOnMap(tiles: { x: number; y: number; rows: string[] }): void {
+  /** Puts tiles into the tile grid. */
+  private drawOnGrid(tiles: readonly { x: number; y: number; ch: string }[]): void {
+    for (const { x, y, ch } of tiles) this.grid[y][x] = parseAsciiMap([ch])[0][0];
+  }
+
+  /** Puts tiles into the grid and on the map, moving the player out of anything solid that went up around them. */
+  private drawOnMap(tiles: readonly { x: number; y: number; ch: string }[]): void {
     this.drawOnGrid(tiles);
-    const { x, y, rows } = tiles;
-    rows.forEach((row, dy) => [...row].forEach((_, dx) => this.ground.putTileAt(this.grid[y + dy][x + dx], x + dx, y + dy)));
+    for (const { x, y } of tiles) this.ground.putTileAt(this.grid[y][x], x, y);
     const here = this.playerTile();
     const solid = (tx: number, ty: number) => this.grid[ty]?.[tx] === undefined || SOLID_TILES.includes(this.grid[ty][tx]);
     if (!solid(here.x, here.y)) return;

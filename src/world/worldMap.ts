@@ -39,8 +39,14 @@ export interface Town {
   profile: TownProfile;
   /** The material its mines dig (a mining town) or its factory works (a factory suburb), if either. */
   industry?: Material;
-  /** Its empty plots (gardens), where buildings can go up (generated towns only). */
+  /**
+   * Its empty plots (gardens), where buildings can go up, then the plots
+   * along the streets it may grow by (`growth`), once they're laid
+   * (generated towns only).
+   */
   plots?: readonly BuildPlot[];
+  /** The tiles of road each street it may grow by needs (its first first), in town tiles. */
+  growthRoads?: readonly (readonly { x: number; y: number }[])[];
 }
 
 export type { TownProfile, TownType } from './townTypes';
@@ -277,6 +283,52 @@ export function emptyPlotTiles(id: string): { x: number; y: number; rows: string
   const tiles = plotBuildingTiles(id);
   const rows = tiles.rows.map((row, dy) => WORLD_MAP[tiles.y + dy].slice(tiles.x, tiles.x + row.length));
   return { ...tiles, rows };
+}
+
+// --- streets towns grow by ---
+
+/** The id of a street a town grows by, e.g. "ashford/street-1" for its first. */
+export function streetId(townId: string, n: number): string {
+  return `${townId}/street-${n}`;
+}
+
+/** The town and number a street id names, or null if it isn't one (or names a street the town can't grow by). */
+export function readStreetId(id: string): { townId: string; n: number } | null {
+  const match = /^([^/]+)\/street-(\d+)$/.exec(id);
+  if (!match) return null;
+  const n = Number(match[2]);
+  if (n < 1 || n > (TOWNS[match[1]]?.growthRoads?.length ?? 0)) return null;
+  return { townId: match[1], n };
+}
+
+/** How many streets a town may grow by. */
+export function growthStreetsOf(townId: string): number {
+  return TOWNS[townId]?.growthRoads?.length ?? 0;
+}
+
+/** How many streets a town has grown by, from the streets laid (by id). */
+export function streetsLaidIn(townId: string, laid: Readonly<Record<string, unknown>>): number {
+  let n = 0;
+  while (laid[streetId(townId, n + 1)] !== undefined) n++;
+  return n;
+}
+
+/** Whether a plot is open to build on: one of the town's own, or on a street it has grown by. */
+export function plotIsOpen(townId: string, plotIndex: number, laid: Readonly<Record<string, unknown>>): boolean {
+  const plot = plotsIn(townId)[plotIndex];
+  return plot !== undefined && (plot.growth === undefined || plot.growth <= streetsLaidIn(townId, laid));
+}
+
+/** The plots along a street a town may grow by, by index. */
+export function plotsOnStreet(townId: string, n: number): number[] {
+  return plotsIn(townId).flatMap((p, i) => (p.growth === n ? [i] : []));
+}
+
+/** The road tiles a street a town grows by needs, in world tiles. */
+export function streetTiles(id: string): { x: number; y: number }[] {
+  const where = readStreetId(id);
+  if (!where) throw new Error(`Not a street a town grows by: ${id}`);
+  return TOWNS[where.townId].growthRoads![where.n - 1].map((t) => inTown(where.townId, t.x, t.y));
 }
 
 const PLOT_BUILDINGS = new Map<string, WorldBuilding>();

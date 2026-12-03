@@ -12,8 +12,8 @@ import type { BankVault } from '../simulation/bankSimulation';
 import type { BuildingKind } from '../world/buildings';
 import { populateTowns } from '../simulation/population';
 import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
-import type { BuildingSite } from '../simulation/constructionSimulation';
-import { buildingById, readPlotBuildingId, TOWNS } from '../world/worldMap';
+import type { BuildingSite, LaidStreet } from '../simulation/constructionSimulation';
+import { buildingById, readPlotBuildingId, readStreetId, TOWNS } from '../world/worldMap';
 import {
   createTinStreetCrew,
   GANG_RULES,
@@ -62,7 +62,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 27;
+export const SAVE_VERSION = 28;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -441,6 +441,14 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     const world = asObject(old.world, 'world') as unknown as WorldState;
     return { ...old, version: 27, world: withEveryTown(withoutTowns(world, townsWithMovedBuildings(world))) };
   },
+  // v28 kept meadow round each generated town for the streets it may grow
+  // by, which made farm towns' rings of fields come out differently. As for
+  // v19, a town where someone lived in, or ran a business from, a building
+  // that changed is generated afresh.
+  27: (old) => {
+    const world = asObject(old.world, 'world') as unknown as WorldState;
+    return { ...old, version: 28, world: withEveryTown(withoutTowns(world, townsWithMovedBuildings(world))) };
+  },
 };
 
 /**
@@ -745,6 +753,20 @@ function asWorldState(value: unknown): WorldState {
     banks[id] = { vault: asWholeNumber(bank.vault, `${what}.vault`, 0), accounts, income: asWholeNumber(bank.income, `${what}.income`, 0) };
   }
   for (const [id, m] of Object.entries(markets)) if (m.kind === 'bank' && !banks[id]) throw new Error(`world.markets.${id} is a bank with no vault in world.banks`);
+  // Streets towns have grown by (none in worlds from before).
+  const streets: Record<string, LaidStreet> = {};
+  for (const [id, raw] of Object.entries(world.streets === undefined ? {} : asObject(world.streets, 'world.streets'))) {
+    const what = `world.streets.${id}`;
+    const where = readStreetId(id);
+    if (!where) throw new Error(`${what} is not a street a town can grow by`);
+    if (!towns.includes(where.townId)) throw new Error(`${what} is in ${where.townId}, which isn't one of world.towns`);
+    const street = asObject(raw, what);
+    streets[id] = {
+      ownerId: asString(street.ownerId, `${what}.ownerId`),
+      day: asWholeNumber(street.day, `${what}.day`, 0),
+      landPrice: asWholeNumber(street.landPrice, `${what}.landPrice`, 0),
+    };
+  }
   // Buildings put up on plots (none in worlds from before construction).
   const built: Record<string, BuiltBuilding> = {};
   for (const [id, raw] of Object.entries(world.built === undefined ? {} : asObject(world.built, 'world.built'))) {
@@ -762,12 +784,16 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(world.sites === undefined ? {} : asObject(world.sites, 'world.sites'))) {
     const what = `world.sites.${id}`;
     const where = readPlotBuildingId(id);
-    if (!where) throw new Error(`${what} is not on one of a town's plots`);
-    if (!towns.includes(where.townId)) throw new Error(`${what} is in ${where.townId}, which isn't one of world.towns`);
-    const taken = [...Object.keys(built), ...Object.keys(sites)].some((other) => {
-      const there = readPlotBuildingId(other)!;
-      return there.townId === where.townId && there.plotIndex === where.plotIndex;
-    });
+    const street = readStreetId(id);
+    if (!where && !street) throw new Error(`${what} is not on one of a town's plots, or a street it can grow by`);
+    const townId = where?.townId ?? street!.townId;
+    if (!towns.includes(townId)) throw new Error(`${what} is in ${townId}, which isn't one of world.towns`);
+    const taken =
+      where !== null &&
+      [...Object.keys(built), ...Object.keys(sites)].some((other) => {
+        const there = readPlotBuildingId(other);
+        return there !== null && there.townId === where.townId && there.plotIndex === where.plotIndex;
+      });
     if (taken) throw new Error(`${what} is on a plot that already has a building or a site`);
     const site = asObject(raw, what);
     const developerId = asString(site.developerId, `${what}.developerId`);
@@ -804,6 +830,7 @@ function asWorldState(value: unknown): WorldState {
     politicians,
     ...(Object.keys(built).length > 0 ? { built } : {}),
     ...(Object.keys(sites).length > 0 ? { sites } : {}),
+    ...(Object.keys(streets).length > 0 ? { streets } : {}),
     events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
 }
@@ -952,7 +979,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
   }
   if (e.type === 'building-started' || e.type === 'building-finished' || e.type === 'building-abandoned') {
     const buildingId = asString(e.buildingId, `${what}.buildingId`);
-    if (!readPlotBuildingId(buildingId)) throw new Error(`${what}.buildingId is not a building on one of a town's plots`);
+    if (!readPlotBuildingId(buildingId) && !readStreetId(buildingId)) throw new Error(`${what}.buildingId is not a building on one of a town's plots, or a street`);
     const common = {
       day: asWholeNumber(e.day, `${what}.day`, 1),
       ownerId: asString(e.ownerId, `${what}.ownerId`),
@@ -970,6 +997,9 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       marketId: e.marketId === null ? null : asString(e.marketId, `${what}.marketId`),
       price: asWholeNumber(e.price, `${what}.price`, 1),
       ...(e.builderOwnerId !== undefined ? { builderOwnerId: asString(e.builderOwnerId, `${what}.builderOwnerId`) } : {}),
+      ...(e.landSellerId !== undefined
+        ? { landSellerId: asString(e.landSellerId, `${what}.landSellerId`), landPrice: asWholeNumber(e.landPrice, `${what}.landPrice`, 0) }
+        : {}),
     };
   }
   const base = {

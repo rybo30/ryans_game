@@ -23,6 +23,15 @@
  * - **Builder firms** are businesses (kind 'builder') in storefronts. An
  *   empty storefront in a suburb or city opens as one when its county has
  *   none, or every one it has is booked up.
+ * - **Towns grow outward** (the user's design, 2026-12-02): once a town has
+ *   no empty plot left and a building is still wanted, a developer may buy
+ *   the meadow kept for its next street and pay builders to lay the road
+ *   (a load of paving for every `roadTilesPerLoad` tiles). Its plots are
+ *   then theirs: anyone else who builds on one pays them its land price
+ *   (the road's cost spread over its plots, with `landMarginPercent` on
+ *   top). They lay it when the building they want, plus selling the other
+ *   plots, pays for the road. A farm town grows by 1 street at most, a
+ *   suburb 2, a city 3.
  */
 
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from '../world/templates/buildingTemplates';
@@ -50,7 +59,28 @@ export const BUILD_RULES = {
   bookedUpDays: 10,
   /** A developer keeps at least this much after paying for the whole building. */
   keepAfterBuilding: 200,
+  /** A new street takes a load of paving for every this many tiles of road. */
+  roadTilesPerLoad: 10,
+  /** What a street's owner asks for a plot on it: its share of the road's cost, plus this much. */
+  landMarginPercent: 50,
 } as const;
+
+/** A street a town has grown by: who laid it (and owns its plots), when, and what they ask for a plot. */
+export interface LaidStreet {
+  ownerId: string;
+  day: number;
+  landPrice: number;
+}
+
+/** Loads of paving a new street takes. */
+export function streetLoads(roadTiles: number): number {
+  return Math.ceil(roadTiles / BUILD_RULES.roadTilesPerLoad);
+}
+
+/** What a street's owner asks for each of its plots: the road's cost shared out, with their margin. */
+export function landPrice(roadCost: number, plots: number): number {
+  return Math.ceil((roadCost * (100 + BUILD_RULES.landMarginPercent)) / 100 / Math.max(1, plots));
+}
 
 /** How a builder firm takes on and lets go its builders (see workSimulation.ts). */
 export const BUILDER_STAFF: MovingStaff = {

@@ -52,6 +52,12 @@ export interface TownPlan {
   gardenPercent: number;
   /** Whether fields surround the whole town (farm towns). */
   fieldRing: boolean;
+  /**
+   * Streets it may grow by (the user's call, 2026-12-02: a farm town 1, a
+   * suburb 2, a city 3). Their land is left as meadow below its last
+   * street, until a developer lays one (see constructionSimulation.ts).
+   */
+  growthStreets: number;
 }
 
 export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
@@ -68,6 +74,7 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
     depots: [],
     shopPercent: 25,
     fieldPlotPercent: 20,
+    growthStreets: 1,
     gardenPercent: 10,
     fieldRing: true,
   },
@@ -86,6 +93,7 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
     fieldPlotPercent: 8,
     gardenPercent: 12,
     fieldRing: false,
+    growthStreets: 2,
   },
   // A city: street after street of tenements and houses, shops and market halls, hardly a garden.
   urban: {
@@ -102,6 +110,7 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
     fieldPlotPercent: 0,
     gardenPercent: 4,
     fieldRing: false,
+    growthStreets: 3,
   },
 };
 
@@ -131,6 +140,8 @@ export interface BuildPlot {
   width: number;
   height: number;
   above: boolean;
+  /** On a street the town may grow by (1 for its first), not yet laid; missing on its own streets. */
+  growth?: number;
 }
 
 /**
@@ -169,7 +180,9 @@ function drawBuilding(
 type Plot =
   | { kind: 'building'; template: BuildingTemplateName; use: PlotUse }
   | { kind: 'field' }
-  | { kind: 'garden' };
+  | { kind: 'garden' }
+  /** Meadow along a street the town may grow by (1 for its first). */
+  | { kind: 'reserved'; growth: number };
 
 interface PlotSpot {
   street: number;
@@ -318,6 +331,16 @@ export function buildTown(
     }
   }
 
+  // Room to grow: meadow for its growth streets below its last street, and
+  // their plots (no rolls, so the town is otherwise exactly as without).
+  for (let g = 1; g <= plan.growthStreets; g++) {
+    for (const above of [true, false]) {
+      for (const side of [-1, 1] as const) {
+        for (let index = 0; index < plotsPerSide; index++) spots.push({ street: streets + g - 1, side, above, index, plot: { kind: 'reserved', growth: g } });
+      }
+    }
+  }
+
   // Lay it out. Farm towns widen their ring of fields until there's enough farmland.
   const decorationSeed = Math.floor(roll() * 4294967296);
   for (let ring = plan.fieldRing ? 3 : 0; ring <= 40; ring++) {
@@ -348,7 +371,7 @@ function layOut(
   decorationSeed: number,
   exits: readonly Side[],
   fieldChar: string,
-): Pick<Town, 'rows' | 'gates' | 'plots'> {
+): Pick<Town, 'rows' | 'gates' | 'plots' | 'growthRoads'> {
   const decoration = new SeededRandom(decorationSeed);
   const deco = () => decoration.next();
   const templates = [...plan.homes, ...plan.shops, ...plan.farms, ...plan.warehouses, ...plan.depots].map((t) => BUILDING_TEMPLATES[t].rows);
@@ -357,7 +380,9 @@ function layOut(
   const plotHeight = Math.max(...templates.map((t) => t.length)) + 2;
   const streetHeight = plotHeight * 2 + 2;
   const coreWidth = plotsPerSide * plotWidth * 2 + 2;
-  const coreHeight = streets * streetHeight + (streets - 1);
+  // Room for its growth streets too (laid later; meadow for now).
+  const allStreets = streets + plan.growthStreets;
+  const coreHeight = allStreets * streetHeight + (allStreets - 1);
   const pad = 1;
   const width = 2 + 2 * ring + 2 * pad + coreWidth;
   const height = 2 + 2 * ring + 2 * pad + coreHeight;
@@ -376,6 +401,7 @@ function layOut(
 
   // Plots.
   const plots: BuildPlot[] = [];
+  const reserved: BuildPlot[] = [];
   for (const spot of spots) {
     const streetTop = top + spot.street * (streetHeight + 1);
     const x0 = spot.side < 0 ? avenueX - (spot.index + 1) * plotWidth : avenueX + 2 + spot.index * plotWidth;
@@ -386,6 +412,9 @@ function layOut(
     } else if (plot.kind === 'garden') {
       for (let y = 1; y < plotHeight - 1; y++) for (let x = 1; x < plotWidth - 1; x++) if (deco() < 0.2) set(x0 + x, y0 + y, 'T');
       plots.push({ x: x0, y: y0, width: plotWidth, height: plotHeight, above: spot.above });
+    } else if (plot.kind === 'reserved') {
+      // Meadow until its street is laid. (Listed after the town's own plots, which keep their numbers.)
+      reserved.push({ x: x0, y: y0, width: plotWidth, height: plotHeight, above: spot.above, growth: plot.growth });
     } else {
       drawBuilding(set, x0, y0, plotWidth, plotHeight, spot.above, plot.template, plot.use);
     }
@@ -408,6 +437,19 @@ function layOut(
   const avenueBottom = exits.includes('south') ? height - 1 : streetY(streets - 1) + 1;
   for (let y = avenueTop; y <= avenueBottom; y++) for (const x of [avenueX, avenueX + 1]) set(x, y, '=');
 
+  // The growth streets' roads, laid later: each street, and (if the avenue
+  // doesn't already run on south out of town) the avenue down to it.
+  const growthRoads: { x: number; y: number }[][] = [];
+  for (let g = 1; g <= plan.growthStreets; g++) {
+    const road: { x: number; y: number }[] = [];
+    const y = streetY(streets + g - 1);
+    for (let x = left; x < left + coreWidth; x++) road.push({ x, y }, { x, y: y + 1 });
+    if (!exits.includes('south')) {
+      for (let ay = streetY(streets + g - 2) + 2; ay < y; ay++) road.push({ x: avenueX, y: ay }, { x: avenueX + 1, y: ay });
+    }
+    growthRoads.push(road);
+  }
+
   // A few flowers on the grass.
   for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) if (grid[y][x] === '.' && deco() < 0.04) set(x, y, ',');
 
@@ -418,5 +460,5 @@ function layOut(
     east: { side: 'east', x: width - 1, y: middleY },
   };
   // (A flower may have been dropped on a garden since; building there clears it.)
-  return { rows: grid.map((r) => r.join('')), gates: exits.map((side) => gateAt[side]), plots };
+  return { rows: grid.map((r) => r.join('')), gates: exits.map((side) => gateAt[side]), plots: [...plots, ...reserved], growthRoads };
 }

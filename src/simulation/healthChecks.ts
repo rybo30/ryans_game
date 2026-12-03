@@ -9,7 +9,7 @@ import { BUILDING_LINE, isLuxuryLine } from '../world/industry';
 import { JUSTICE_RULES } from './justiceSimulation';
 import { ROLES } from './people';
 import type { MoneyFlows, WorldState } from './world';
-import { buildingById, readPlotBuildingId, TOWNS } from '../world/worldMap';
+import { buildingById, plotIsOpen, readPlotBuildingId, readStreetId, streetId, streetsLaidIn, TOWNS } from '../world/worldMap';
 
 /** All the money in the world: everyone's cash, the businesses' tills, the gangs' funds, the towns' food money, the councils' treasuries, and the banks' vaults and income not yet settled. (Accounts are what the banks owe their depositors, not more money.) */
 export function totalMoney(world: WorldState): number {
@@ -58,7 +58,20 @@ export function checkWorld(world: WorldState): string[] {
   for (const town of world.towns) if (!TOWNS[town]) problem(`the world includes ${town}, which isn't a town on the map`);
   if (world.towns.length === 0) problem('the world has no towns');
 
-  // Buildings put up on plots: real plots in the world's towns, one to a plot, built on a day that has been.
+  // Streets towns have grown by: real growth streets of the world's towns, laid in order.
+  const streets = world.streets ?? {};
+  for (const [id, street] of Object.entries(streets)) {
+    const where = readStreetId(id);
+    if (!where) {
+      problem(`${id} was laid, but isn't a street any town can grow by`);
+      continue;
+    }
+    if (!inWorld.has(where.townId)) problem(`${id} was laid in ${where.townId}, which isn't in the world`);
+    if (where.n > 1 && !streets[streetId(where.townId, where.n - 1)]) problem(`${id} was laid before the street before it`);
+    if (!Number.isInteger(street.landPrice) || street.landPrice < 0) problem(`${id} sells its plots for ${street.landPrice}`);
+  }
+
+  // Buildings put up on plots: real plots in the world's towns, one to a plot, on a street that's there, built on a day that has been.
   const plotsTaken = new Set<string>();
   for (const [id, b] of Object.entries(built)) {
     const where = readPlotBuildingId(id);
@@ -69,20 +82,28 @@ export function checkWorld(world: WorldState): string[] {
     if (!inWorld.has(where.townId)) problem(`${id} was built in ${where.townId}, which isn't in the world`);
     const plot = `${where.townId}/${where.plotIndex}`;
     if (plotsTaken.has(plot)) problem(`${id} was built on a plot that already has a building`);
+    if (!plotIsOpen(where.townId, where.plotIndex, streets)) problem(`${id} was built on a plot along a street that hasn't been laid`);
     plotsTaken.add(plot);
     if (!Number.isInteger(b.day) || b.day < 0 || b.day > world.day) problem(`${id} was finished on day ${b.day}, which hasn't been`);
   }
   // Building sites: on a free plot in the world, one to a plot, paid for by someone here, worked by a builder (or none yet).
+  // (Or a street being laid: the town's next, one at a time.)
   for (const [id, site] of Object.entries(world.sites ?? {})) {
     const where = readPlotBuildingId(id);
-    if (!where) {
+    const street = readStreetId(id);
+    if (street) {
+      if (!inWorld.has(street.townId)) problem(`${id} is being laid in ${street.townId}, which isn't in the world`);
+      if (street.n !== streetsLaidIn(street.townId, streets) + 1) problem(`${id} is being laid, but isn't the town's next street`);
+    } else if (!where) {
       problem(`${id} is a building site, but not on any town's plot`);
       continue;
+    } else {
+      if (!inWorld.has(where.townId)) problem(`${id} is a building site in ${where.townId}, which isn't in the world`);
+      const plot = `${where.townId}/${where.plotIndex}`;
+      if (plotsTaken.has(plot)) problem(`${id} is a building site on a plot that already has a building or a site`);
+      if (!plotIsOpen(where.townId, where.plotIndex, streets)) problem(`${id} is a building site along a street that hasn't been laid`);
+      plotsTaken.add(plot);
     }
-    if (!inWorld.has(where.townId)) problem(`${id} is a building site in ${where.townId}, which isn't in the world`);
-    const plot = `${where.townId}/${where.plotIndex}`;
-    if (plotsTaken.has(plot)) problem(`${id} is a building site on a plot that already has a building or a site`);
-    plotsTaken.add(plot);
     if (!isPerson(site.developerId)) problem(`${id} is being built for ${site.developerId}, who doesn't exist`);
     if (site.builderId !== null && world.markets[site.builderId]?.kind !== 'builder') problem(`${id} is being built by ${site.builderId}, which isn't a builder`);
     if (!Number.isInteger(site.loads) || !Number.isInteger(site.laid) || site.laid < 0 || site.laid >= site.loads) problem(`${id} has ${site.laid} of ${site.loads} loads laid`);

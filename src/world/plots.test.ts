@@ -11,6 +11,13 @@ import {
   plotSiteTiles,
   emptyPlotTiles,
   readPlotBuildingId,
+  readStreetId,
+  growthStreetsOf,
+  plotIsOpen,
+  plotsOnStreet,
+  streetsLaidIn,
+  streetId,
+  streetTiles,
   TOWNS,
   WORLD_MAP,
 } from './worldMap';
@@ -22,7 +29,7 @@ import { parseSave, SAVE_VERSION } from '../save/saveData';
 const townsWithPlots = Object.values(TOWNS).filter((t) => plotsIn(t.id).length > 0);
 
 describe('empty plots', () => {
-  it('generated towns have empty plots: gardens of grass, flowers and trees, beside a street', () => {
+  it('generated towns have empty plots: gardens of grass, flowers and trees, beside a street (or where one may be laid)', () => {
     expect(townsWithPlots.length).toBeGreaterThan(0);
     for (const town of townsWithPlots) {
       for (const plot of plotsIn(town.id)) {
@@ -30,9 +37,14 @@ describe('empty plots', () => {
         for (let y = 0; y < plot.height; y++) {
           expect(WORLD_MAP[corner.y + y].slice(corner.x, corner.x + plot.width)).toMatch(/^[.,T]+$/);
         }
-        // The street runs along the plot's door side.
+        // The street runs along the plot's door side: one of the town's own, or (on land kept for
+        // a street it may grow by) that street's road, once it's laid.
         const streetY = plot.above ? corner.y + plot.height : corner.y - 1;
-        expect(WORLD_MAP[streetY].slice(corner.x, corner.x + plot.width)).toMatch(/^=+$/);
+        if (plot.growth === undefined) expect(WORLD_MAP[streetY].slice(corner.x, corner.x + plot.width)).toMatch(/^=+$/);
+        else {
+          const road = new Set(streetTiles(streetId(town.id, plot.growth)).map((t) => `${t.x},${t.y}`));
+          for (let x = corner.x; x < corner.x + plot.width; x++) expect(road.has(`${x},${streetY}`)).toBe(true);
+        }
       }
     }
   });
@@ -79,6 +91,27 @@ describe('empty plots', () => {
     empty.rows.forEach((row, y) => expect(row).toBe(WORLD_MAP[empty.y + y].slice(empty.x, empty.x + row.length)));
   });
 
+  it('every generated town keeps meadow for the streets it may grow by: a farm town 1, a suburb 2, a city 3', () => {
+    const most = { rural: 1, suburban: 2, urban: 3 } as const;
+    for (const town of townsWithPlots) {
+      expect(growthStreetsOf(town.id)).toBe(most[town.type]);
+      for (let n = 1; n <= growthStreetsOf(town.id); n++) {
+        expect(plotsOnStreet(town.id, n).length).toBeGreaterThan(0);
+        // Its road isn't laid yet: meadow, except where the avenue already runs on south out of town.
+        for (const { x, y } of streetTiles(streetId(town.id, n))) expect(['.', ',', '=']).toContain(WORLD_MAP[y][x]);
+        expect(streetTiles(streetId(town.id, n)).some(({ x, y }) => WORLD_MAP[y][x] !== '=')).toBe(true);
+      }
+      expect(readStreetId(streetId(town.id, growthStreetsOf(town.id) + 1))).toBeNull();
+      // Its plots open street by street.
+      const laid = { [streetId(town.id, 1)]: {} };
+      const first = plotsOnStreet(town.id, 1)[0];
+      expect(plotIsOpen(town.id, first, {})).toBe(false);
+      expect(plotIsOpen(town.id, first, laid)).toBe(true);
+      expect(streetsLaidIn(town.id, laid)).toBe(1);
+    }
+    expect(readStreetId('tin-street/street-1')).toBeNull();
+  });
+
   it('a plot building id says where and what it is; anything else is not one', () => {
     const town = townsWithPlots[0].id;
     expect(readPlotBuildingId(plotBuildingId(town, 0, 'home', 'house'))).toEqual({ townId: town, plotIndex: 0, use: 'home', template: 'house' });
@@ -92,7 +125,8 @@ describe('empty plots', () => {
 
 describe('buildings put up on plots, in a world', () => {
   const base = createWorldState(1);
-  const town = base.towns.find((t) => plotsIn(t).length > 1)!;
+  // (A town with two plots of its own, not on a street it may grow by.)
+  const town = base.towns.find((t) => plotsIn(t).filter((p) => p.growth === undefined).length > 1)!;
   const home = plotBuildingId(town, 0, 'home', 'house');
   const withHome = (): WorldState => ({ ...base, built: { [home]: { day: 0 } } });
 
@@ -153,6 +187,17 @@ describe('buildings put up on plots, in a world', () => {
     expect(parseSave(JSON.parse(JSON.stringify(save({ ...withHome(), sites: { [shopSite]: { ...site, developerId: 'nobody' } } })))).ok).toBe(false);
     expect(checkWorld({ ...withHome(), sites: { [shopSite]: site } })).toEqual([]);
     expect(checkWorld({ ...withHome(), sites: { [shopSite]: { ...site, laid: 6 } } })).toEqual([expect.stringMatching(/6 of 6 loads/)]);
+    // Streets: kept; a building on a street not yet laid, or a street laid before the one before it, is a problem.
+    const growing = base.towns.find((t) => growthStreetsOf(t) >= 2)!;
+    const onStreet = plotBuildingId(growing, plotsOnStreet(growing, 1)[0], 'home', 'house');
+    const first = { ownerId: developerId, day: 0, landPrice: 90 };
+    const grown = parseSave(JSON.parse(JSON.stringify(save({ ...base, streets: { [streetId(growing, 1)]: first }, built: { [onStreet]: { day: 0 } } }))));
+    expect(grown.ok && grown.save.world.streets).toEqual({ [streetId(growing, 1)]: first });
+    expect(checkWorld({ ...base, streets: { [streetId(growing, 1)]: first }, built: { [onStreet]: { day: 0 } } })).toEqual([]);
+    expect(checkWorld({ ...base, built: { [onStreet]: { day: 0 } } })).toEqual([expect.stringMatching(/street that hasn't been laid/)]);
+    expect(checkWorld({ ...base, streets: { [streetId(growing, 2)]: first } })).toEqual([expect.stringMatching(/before the street before it/)]);
+    expect(checkWorld({ ...base, sites: { [streetId(growing, 2)]: site } })).toEqual([expect.stringMatching(/isn't the town's next street/)]);
+    expect(checkWorld({ ...base, sites: { [streetId(growing, 1)]: site } })).toEqual([]);
     // And the news of it.
     const news = [
       { type: 'building-started', day: 1, marketId: null, ownerId: developerId, townId: town, buildingId: shopSite, price: 420 },
