@@ -595,12 +595,14 @@ describe('the politician', () => {
     expect(moneyChecked).toBeGreaterThan(0);
   });
 
-  it('after the sale, Voss runs the shop, the gang and police deal with him, and he never makes another offer for it', () => {
+  it('after the sale, Voss runs the shop, the gang and police deal with him, and he never makes another offer for it while he has it', () => {
     for (const seed of SELLING_SEEDS) {
       const events = history(seed, 200).flatMap(({ events }) => events);
       const sale = events.findIndex((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop');
+      // (Until he sells it on to an investor, if he does.)
+      const soldOn = events.findIndex((e, i) => i > sale && e.type === 'business-bought' && e.marketId === 'marta-shop');
       // (Anyone may buy the building it trades from; that news names the buyer.)
-      const later = events.slice(sale + 1).filter((e) => e.marketId === 'marta-shop' && e.type !== 'property-bought');
+      const later = events.slice(sale + 1, soldOn < 0 ? undefined : soldOn).filter((e) => e.marketId === 'marta-shop' && e.type !== 'property-bought');
       expect(later.length).toBeGreaterThan(0);
       expect(later.some((e) => e.type === 'buyout-offer')).toBe(false);
       for (const e of later) expect(e.ownerId).toBe('councillor-voss');

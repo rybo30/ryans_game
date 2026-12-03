@@ -114,8 +114,9 @@ describe('investors in a running world', () => {
       expect(before.markets[sale.marketId].ownerId).toBe(sale.ownerId);
       expect(sale.buyerId).not.toBe(sale.ownerId);
       if (after.markets[sale.marketId]) expect([sale.buyerId]).toContain(after.markets[sale.marketId].ownerId);
-      // (Kept back against their savings at the time, which include what their businesses made earlier that day.)
-      expect(savingsOf(before, sale.buyerId)).toBeGreaterThanOrEqual(sale.price);
+      // They could pay: never in the red after (what they keep back is reckoned against their savings at
+      // the time, which include what they took in earlier that day; see the unit tests above).
+      if (after.people[sale.buyerId]) expect(savingsOf(after, sale.buyerId)).toBeGreaterThanOrEqual(0);
       if (sale.lostHome && after.people[sale.ownerId]) expect(after.people[sale.ownerId].homeId).not.toBe(before.markets[sale.marketId].buildingId);
     }
     expect(checkWorld(world)).toEqual([]);

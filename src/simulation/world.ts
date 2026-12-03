@@ -10,6 +10,22 @@ import {
   type FoodMarketState,
   type MarketActionKind,
 } from './foodMarketSimulation';
+import {
+  BUILD_RULES,
+  BUILDER_STAFF,
+  buildingWorth,
+  createBuilder,
+  crewPace,
+  homeRent,
+  leastBusy,
+  loadsFor,
+  pricePerLoad,
+  storefrontRent,
+  templateFor,
+  wantsAnotherBuilder,
+  workWaiting,
+  type BuildingSite,
+} from './constructionSimulation';
 import { isLuxuryLine } from '../world/industry';
 import {
   collect,
@@ -48,7 +64,7 @@ import {
   type BadNews,
   type PoliticianState,
 } from './politicsSimulation';
-import { buildingById, buildingsIn, buildingsInWorld, TOWNS } from '../world/worldMap';
+import { buildingById, buildingsIn, buildingsInWorld, TOWNS, plotBuildingId, plotsIn, readPlotBuildingId, type PlotBuildingUse } from '../world/worldMap';
 import {
   CAREER_RULES,
   claimShop,
@@ -71,7 +87,7 @@ import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice,
 import { arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
 import { homeWithRoom, MIGRATION_RULES, nearestTowns, rememberDeparture, townToMoveTo, type DepartedPerson } from './migrationSimulation';
 import { countyOf } from '../world/worldMap';
-import { bestBuy, lookChance, marketRisk } from './investmentSimulation';
+import { bestBuy, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
 import { inventPerson } from './population';
 import { allowanceEach, allowanceLine, COUNCIL_RULES, councilJobs, createCouncil, getsAllowance, runCouncil, type CouncilState } from './councilSimulation';
 import {
@@ -91,6 +107,7 @@ import {
   offerFor,
   payMortgage,
   rentLevels,
+  roofRent,
   type PropertyState,
 } from './propertySimulation';
 import { BANK_RULES, canLend, createVault, heldByBank, newLoan, splitPayment, type BankVault } from './bankSimulation';
@@ -210,6 +227,8 @@ export interface WorldState {
    * construction: nothing built yet.
    */
   built?: Record<string, BuiltBuilding>;
+  /** Buildings going up on plots, by the id they'll have (see constructionSimulation.ts). Missing in worlds from before: none. */
+  sites?: Record<string, BuildingSite>;
   /** What has happened, oldest first. */
   events: WorldEvent[];
 }
@@ -325,6 +344,51 @@ export interface BusinessBoughtEvent {
   price: number;
   /** Whether the seller lived above it, and so lost their home. */
   lostHome: boolean;
+}
+
+/** A developer agreed with a builder (or, with none in the county yet, will) to put up a building on a plot. */
+export interface BuildingStartedEvent {
+  type: 'building-started';
+  day: number;
+  /** The builder firm, or null while the county has none. */
+  marketId: string | null;
+  /** The developer. */
+  ownerId: string;
+  townId: string;
+  /** The building it will be (see plotBuildingId). */
+  buildingId: string;
+  /** What the whole building will cost them. */
+  price: number;
+  /** Who owns the builder firm, if there is one. */
+  builderOwnerId?: string;
+}
+
+/** A building on a plot was finished: its developer owns it. */
+export interface BuildingFinishedEvent {
+  type: 'building-finished';
+  day: number;
+  /** The builder firm that finished it. */
+  marketId: string;
+  /** The developer, who owns it now. */
+  ownerId: string;
+  townId: string;
+  buildingId: string;
+}
+
+/** A building site was given up: its developer is gone. The plot is empty again. */
+export interface BuildingAbandonedEvent {
+  type: 'building-abandoned';
+  day: number;
+  marketId: null;
+  /** The developer who was paying for it. */
+  ownerId: string;
+  townId: string;
+  buildingId: string;
+}
+
+/** What a building on a plot is, for news: "cottage", "shop", "tenement". */
+function plotBuildingWord(buildingId: string): string {
+  return readPlotBuildingId(buildingId)?.template ?? 'building';
 }
 
 /** A politician offered to buy a market from its owner after some bad news. */
@@ -647,6 +711,9 @@ export type WorldEvent =
   | PoliceVisitEvent
   | BuyoutOfferEvent
   | BusinessBoughtEvent
+  | BuildingStartedEvent
+  | BuildingFinishedEvent
+  | BuildingAbandonedEvent
   | JobEvent
   | JoinedGangEvent
   | GangFormedEvent
@@ -757,8 +824,11 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   // Buildings people own; everything else is the council's. A business pays
   // its rent to whoever owns its building: a person, or the council.
   const property: Record<string, PropertyState> = { ...world.property };
+  /** Buildings put up on plots, and those going up (construction). */
+  const built: Record<string, BuiltBuilding> = { ...(world.built ?? {}) };
+  const sites: Record<string, BuildingSite> = { ...(world.sites ?? {}) };
   /** Each town's rent level today (percent of the usual), from how things stood this morning. */
-  const rents = rentLevels(world.towns, world.people, world.markets, world.gangs, world.built);
+  const rents = rentLevels(world.towns, world.people, world.markets, world.gangs, built);
   /** Coins from a building's council sale: into the treasury, but not counted as income (so the council doesn't hire on a one-off). */
   const councilSale = (townId: string, coins: number) => {
     councils[townId] = { ...council(townId), treasury: council(townId).treasury + coins };
@@ -1180,6 +1250,59 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     settleAndStaff(store, profit);
   }
 
+  // Builder firms (see constructionSimulation.ts): the owner and builders lay
+  // bricks at the firm's sites, oldest first, the developer paying for each
+  // load as it goes in. A building with every load in is finished, and its
+  // developer owns it. Then the firm pays its rent and wages, buys tomorrow's
+  // bricks from the brickworks, and takes on or lets go a builder.
+  for (const id of Object.keys(world.markets).sort()) {
+    if (world.markets[id].kind !== 'builder') continue;
+    let firm: FoodMarketState = world.markets[id];
+    let hands = crewPace(firm);
+    let bricks = firm.stock;
+    let laid = 0;
+    let takings = 0;
+    const jobs = Object.keys(sites)
+      .filter((s) => sites[s].builderId === id)
+      .sort((a, b) => sites[a].startedDay - sites[b].startedDay || a.localeCompare(b));
+    for (const siteId of jobs) {
+      const site = sites[siteId];
+      const developerId = site.developerId;
+      let loads = Math.min(hands, bricks, site.loads - site.laid);
+      if (loads <= 0 || !people[developerId]) continue;
+      const due = loads * site.pricePerLoad;
+      if (people[developerId].bank < due) withdrawFor(developerId, due - Math.max(0, people[developerId].bank));
+      loads = Math.min(loads, Math.floor(Math.max(0, people[developerId].bank) / site.pricePerLoad));
+      if (loads <= 0) continue;
+      people[developerId] = { ...people[developerId], bank: people[developerId].bank - loads * site.pricePerLoad };
+      takings += loads * site.pricePerLoad;
+      hands -= loads;
+      bricks -= loads;
+      laid += loads;
+      if (site.laid + loads < site.loads) {
+        sites[siteId] = { ...site, laid: site.laid + loads };
+        continue;
+      }
+      delete sites[siteId];
+      built[siteId] = { day: world.day };
+      property[siteId] = { ownerId: developerId, owed: 0, payment: 0, missed: 0 };
+      events.push({ type: 'building-finished', day: world.day, marketId: id, ownerId: developerId, townId: townOfBuilding(siteId), buildingId: siteId });
+    }
+    const wages = wageBill(firm);
+    firm = { ...firm, stock: bricks, cash: firm.cash + takings - firm.rent - wages, regulars: laid };
+    payRent(firm.buildingId, firm.rent);
+    payWorkers(firm);
+    firm = repairIfWrecked(firm);
+    const waiting = workWaiting(id, sites);
+    const restocked = restockStore(firm, Math.min(crewPace(firm), waiting), industry, personOf(people, firm.ownerId).bank);
+    industry = restocked.chain;
+    addIndustrySales(restocked.paid);
+    firm = restocked.store;
+    // The day's profit: what the developers paid, less the bricks laid, rent and wages.
+    const profit = takings - Math.ceil(laid * wholesalePrice(firm)) - firm.rent - wages;
+    settleAndStaff(firm, profit, { short: waiting > crewPace(firm), idle: Math.max(0, crewPace(firm) - laid) });
+  }
+
   // The factories settle up: what the stores paid comes in, they fill their
   // store of material from the mines, and work it into goods for tomorrow.
   for (const id of Object.keys(industry.factories).sort()) {
@@ -1316,11 +1439,17 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   const risk = marketRisk(Object.values(markets));
   const changedHands = new Set(events.filter((e) => e.type === 'buyout-offer' && e.accepted).map((e) => e.marketId));
   const investorRoles = new Set(['unemployed', 'worker']);
+  /** Each county's businesses, by id (their owners change as they're bought). */
+  const businessesIn = new Map<string, string[]>();
+  for (const id of Object.keys(markets)) {
+    const county = countyOf(townOfBuilding(markets[id].buildingId));
+    businessesIn.set(county, [...(businessesIn.get(county) ?? []), id]);
+  }
   for (const buyerId of Object.keys(people).sort()) {
     const chance = lookChance(people[buyerId], people[buyerId].bank + inTheBank(buyerId));
     if (chance <= 0 || roll() >= chance) continue;
     const county = countyOf(people[buyerId].townId);
-    const near = Object.values(markets).filter((m) => !changedHands.has(m.id) && countyOf(townOfBuilding(m.buildingId)) === county);
+    const near = (businessesIn.get(county) ?? []).filter((id) => !changedHands.has(id)).map((id) => markets[id]);
     const deal = bestBuy(buyerId, people[buyerId], people[buyerId].bank + inTheBank(buyerId), near, (m) => people[m.ownerId], risk);
     if (!deal) continue;
     if (people[buyerId].bank < deal.price) withdrawFor(buyerId, deal.price - people[buyerId].bank);
@@ -1368,7 +1497,82 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     }
   }
 
-  const business = runBusinesses({ people, markets, gangs, officers }, world.day, roll, money, world.towns, { inTheBank, takeOut }, world.built ?? {});
+  // Developers (see constructionSimulation.ts): people with savings to
+  // spare look over their county's empty plots, and put up the home or
+  // storefront worth most to them above what it costs, where one is wanted.
+  // (At the end of the day, sites whose developer is gone are given up, and
+  // sites with no builder, or whose builder closed, find another.)
+  const buildersIn = new Map<string, FoodMarketState[]>();
+  for (const m of Object.values(markets)) {
+    if (m.kind !== 'builder') continue;
+    const county = countyOf(townOfBuilding(m.buildingId));
+    buildersIn.set(county, [...(buildersIn.get(county) ?? []), m]);
+  }
+  const plotKey = (id: string) => {
+    const where = readPlotBuildingId(id)!;
+    return `${where.townId}/${where.plotIndex}`;
+  };
+  const plotTaken = new Set([...Object.keys(built), ...Object.keys(sites)].map(plotKey));
+  const fronted = new Set(Object.values(markets).map((m) => m.buildingId));
+  /** What's going up already, by town and use. */
+  const goingUp = new Set(Object.keys(sites).map((id) => `${townOfBuilding(id)}:${readPlotBuildingId(id)!.use}`));
+  /** The rent a new building of this use would bring in a town each day, if one is wanted there (0 if not). Worked out once a day. */
+  const wantedRent = new Map<string, number>();
+  const rentIfWanted = (townId: string, use: PlotBuildingUse): number => {
+    const key = `${townId}:${use}`;
+    if (goingUp.has(key)) return 0;
+    if (!wantedRent.has(key)) wantedRent.set(key, rentWanted(townId, use));
+    return wantedRent.get(key)!;
+  };
+  const rentWanted = (townId: string, use: PlotBuildingUse): number => {
+    if (use === 'home') return homeWithRoom(townId, people, built) === null ? homeRent(townId, rents.get(townId) ?? 100) : 0;
+    const shops = Object.values(markets).filter((m) => m.kind === 'shop' && townOfBuilding(m.buildingId) === townId);
+    if (shops.length === 0 || buildingsInWorld(townId, built).some((b) => b.kind === 'storefront' && !fronted.has(b.id))) return 0;
+    if (shops.reduce((sum, m) => sum + averageProfit(m), 0) / shops.length < hiringLine()) return 0;
+    return storefrontRent(Math.round(shops.reduce((sum, m) => sum + m.basePrice, 0) / shops.length));
+  };
+  for (const developerId of Object.keys(people).sort()) {
+    const savings = people[developerId].bank + inTheBank(developerId);
+    const chance = lookChance(people[developerId], savings);
+    if (chance <= 0 || roll() >= chance) continue;
+    const county = countyOf(people[developerId].townId);
+    const firm = leastBusy(buildersIn.get(county) ?? [], sites);
+    const required = requiredReturnPercent(people[developerId].traits, risk);
+    let best: { siteId: string; townId: string; loads: number; perLoad: number; gain: number } | null = null;
+    for (const townId of world.towns) {
+      if (countyOf(townId) !== county) continue;
+      const free = plotsIn(townId).findIndex((_, i) => !plotTaken.has(`${townId}/${i}`));
+      if (free < 0) continue;
+      // (With no builder in the county yet, what one would charge there.)
+      const perLoad = pricePerLoad(firm ?? createBuilder('', '', newShopPrices(townId)[0], ''));
+      for (const use of ['home', 'shop'] as const) {
+        const rent = rentIfWanted(townId, use);
+        if (rent <= 0) continue;
+        const template = templateFor(townId, use);
+        const loads = loadsFor(template);
+        const price = loads * perLoad;
+        const gain = buildingWorth(rent, required) - price;
+        if (gain <= 0 || savings < price + BUILD_RULES.keepAfterBuilding || (best && gain <= best.gain)) continue;
+        best = { siteId: plotBuildingId(townId, free, use, template), townId, loads, perLoad, gain };
+      }
+    }
+    if (!best) continue;
+    sites[best.siteId] = { developerId, builderId: firm?.id ?? null, loads: best.loads, laid: 0, pricePerLoad: best.perLoad, startedDay: world.day };
+    plotTaken.add(plotKey(best.siteId));
+    goingUp.add(`${best.townId}:${readPlotBuildingId(best.siteId)!.use}`);
+    events.push({
+      type: 'building-started',
+      day: world.day,
+      marketId: firm?.id ?? null,
+      ownerId: developerId,
+      townId: best.townId,
+      buildingId: best.siteId,
+      price: best.loads * best.perLoad,
+      ...(firm ? { builderOwnerId: firm.ownerId } : {}),
+    });
+  }
+
+  const business = runBusinesses({ people, markets, gangs, officers }, world.day, roll, money, world.towns, { inTheBank, takeOut }, built, sites);
   ({ people, gangs, officers } = business);
   for (const id of Object.keys(markets)) delete markets[id];
   Object.assign(markets, business.markets);
@@ -1421,18 +1625,27 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   };
   for (const id of careers.leaving) {
     if (homeOwners.has(id)) continue;
-    const to = townToMoveTo(people[id].townId, world.towns, townsNeedingWorkers, people);
+    const to = townToMoveTo(people[id].townId, world.towns, townsNeedingWorkers, people, built);
     if (to) move(id, to, townsNeedingWorkers.has(to.townId) ? 'work' : 'fresh-start');
   }
+  // Someone sleeping rough who can pay a few days' rent takes a room in a home with room in their town.
+  const full = new Set<string>();
+  for (const id of Object.keys(people).sort()) {
+    const p = people[id];
+    if (!p.homeless || p.jailedUntil !== null || p.role === 'gang-member' || full.has(p.townId)) continue;
+    if (p.bank + inTheBank(id) < roofRent(rents.get(p.townId) ?? 100) * HOME_RULES.paymentsToBuy) continue;
+    const homeId = homeWithRoom(p.townId, people, built);
+    if (homeId) people[id] = { ...p, homeId, homeless: false };
+    else full.add(p.townId);
+  }
+  const everyone = Object.keys(people).sort();
   for (const townId of world.towns) {
     if (!townsNeedingWorkers.has(townId) || roll() * 100 >= MIGRATION_RULES.arrivalChancePercent) continue;
-    const homeId = homeWithRoom(townId, people, world.built);
+    const homeId = homeWithRoom(townId, people, built);
     if (!homeId) continue;
     const mover = nearestTowns(townId, world.towns)
       .map((t) =>
-        Object.keys(people)
-          .sort()
-          .find((id) => people[id].townId === t && people[id].role === 'unemployed' && isHireable(people[id]) && !homeOwners.has(id)),
+        everyone.find((id) => people[id].townId === t && people[id].role === 'unemployed' && isHireable(people[id]) && !homeOwners.has(id)),
       )
       .find((id) => id !== undefined);
     if (mover) move(mover, { townId, homeId }, 'work');
@@ -1442,11 +1655,11 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     const counties = new Map<string, string[]>();
     for (const t of world.towns) counties.set(countyOf(t), [...(counties.get(countyOf(t)) ?? []), t]);
     for (const towns of [...counties.values()]) {
-      const townId = towns.find((t) => townsNeedingWorkers.has(t) && homeWithRoom(t, people, world.built)) ?? towns.find((t) => homeWithRoom(t, people, world.built));
+      const townId = towns.find((t) => townsNeedingWorkers.has(t) && homeWithRoom(t, people, built)) ?? towns.find((t) => homeWithRoom(t, people, built));
       if (!townId) continue;
       const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
       const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
-      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', 0, homeWithRoom(townId, people, world.built), townId);
+      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', 0, homeWithRoom(townId, people, built), townId);
       people[id] = person;
       events.push({ type: 'came-of-age', day: world.day, marketId: null, ownerId: id, townId });
     }
@@ -1589,7 +1802,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   for (const townId of world.towns) {
     lettable.set(
       townId,
-      buildingsInWorld(townId, world.built ?? {})
+      buildingsInWorld(townId, built)
         .filter((b) => (b.kind === 'home' && !gangHouses.has(b.id)) || businessIn.has(b.id))
         .map((b) => b.id),
     );
@@ -1602,7 +1815,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     // A home of their own (not for gang members: the pack houses its own).
     const livesInOwnHome = person.homeId !== null && property[person.homeId]?.ownerId === id;
     if (!livesInOwnHome && roll() < buyChance(person)) {
-      const home = homeToBuy(person, (b) => property[b]?.ownerId !== id && !gangHouses.has(b), occupied, buildingsInWorld(person.townId, world.built ?? {}));
+      const home = homeToBuy(person, (b) => property[b]?.ownerId !== id && !gangHouses.has(b), occupied, buildingsInWorld(person.townId, built));
       if (home && tryToBuy(id, home, 'home')) {
         occupied.add(home);
         if (person.homeId !== home) people[id] = { ...people[id], homeId: home, homeless: false };
@@ -1672,13 +1885,35 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     events.push({ type: 'allowance-paid', day: world.day, marketId: null, ownerId: null, townId, each, recipientIds: poor });
   }
 
+  // A building site whose developer is gone (killed, or left the county) is given up: the plot is empty again.
+  for (const siteId of Object.keys(sites).sort()) {
+    if (people[sites[siteId].developerId]) continue;
+    events.push({ type: 'building-abandoned', day: world.day, marketId: null, ownerId: sites[siteId].developerId, townId: townOfBuilding(siteId), buildingId: siteId });
+    delete sites[siteId];
+  }
+  // A site with no builder, or whose builder has closed, goes to the county's least busy firm (if it has one).
+  const firmsIn = new Map<string, FoodMarketState[]>();
+  for (const m of Object.values(markets)) {
+    if (m.kind !== 'builder') continue;
+    const county = countyOf(townOfBuilding(m.buildingId));
+    firmsIn.set(county, [...(firmsIn.get(county) ?? []), m]);
+  }
+  for (const siteId of Object.keys(sites).sort()) {
+    const site = sites[siteId];
+    if (site.builderId && markets[site.builderId]?.kind === 'builder') continue;
+    const firm = leastBusy(firmsIn.get(countyOf(townOfBuilding(siteId))) ?? [], sites);
+    sites[siteId] = { ...site, builderId: firm?.id ?? null };
+  }
+
   // Last thing: everyone puts what they have beyond their cash in hand into
   // the bank, or tops their cash back up from it.
   for (const id of Object.keys(people).sort()) settleAccount(id);
 
+  // (Built and sites are left out when there are none, so they mustn't come over from yesterday.)
+  const { built: _built, sites: _sites, ...yesterday } = world;
   return {
     world: {
-      ...world,
+      ...yesterday,
       day: world.day + 1,
       rngSeed: random.seed,
       people,
@@ -1691,6 +1926,8 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       banks,
       spending,
       departed,
+      ...(Object.keys(built).length > 0 ? { built } : {}),
+      ...(Object.keys(sites).length > 0 ? { sites } : {}),
       events: [...world.events, ...events].slice(-MAX_EVENTS),
     },
     events,
@@ -1720,6 +1957,8 @@ function runBusinesses(
   bank: { inTheBank: (personId: string) => number; takeOut: (personId: string, want: number) => number },
   /** Buildings put up on plots, which can be taken on like any other. */
   built: Readonly<Record<string, BuiltBuilding>>,
+  /** Buildings going up, which tell whether a county wants another builder. */
+  sites: Readonly<Record<string, BuildingSite>>,
 ): {
   people: Record<string, PersonState>;
   markets: Record<string, FoodMarketState>;
@@ -1848,8 +2087,14 @@ function runBusinesses(
     if (!ownerId || !raise(ownerId, cost)) continue;
 
     const before = people[ownerId];
-    const luxuryStore = storefront.kind === 'storefront' && wantsLuxury(storefront.townId);
-    const word = luxuryStore ? 'luxury' : storefront.kind === 'storefront' ? 'shop' : storefront.kind;
+    // A builder firm, in a suburb or city of a county with none, or whose every firm is booked up.
+    const county = countyOf(storefront.townId);
+    const builderFirm =
+      storefront.kind === 'storefront' &&
+      TOWNS[storefront.townId].type !== 'rural' &&
+      wantsAnotherBuilder(Object.values(markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county), sites);
+    const luxuryStore = !builderFirm && storefront.kind === 'storefront' && wantsLuxury(storefront.townId);
+    const word = builderFirm ? 'builder' : luxuryStore ? 'luxury' : storefront.kind === 'storefront' ? 'shop' : storefront.kind;
     const material = industryOf(storefront.townId);
     let marketId = `${storefront.townId}-${word}-1`;
     for (let n = 2; markets[marketId]; n++) marketId = `${storefront.townId}-${word}-${n}`;
@@ -1865,7 +2110,9 @@ function runBusinesses(
               ? { ...createMine(marketId, ownerId, basePrice, storefront.id, material), cash: cost }
               : storefront.kind === 'factory' && material
                 ? { ...createFactory(marketId, ownerId, basePrice, storefront.id, material), cash: cost }
-                : luxuryStore
+                : builderFirm
+                  ? { ...createBuilder(marketId, ownerId, basePrice, storefront.id), cash: cost }
+                  : luxuryStore
                   ? {
                       ...createFoodMarket(marketId, ownerId, basePrice, storefront.id, 'luxury'),
                       price: luxuryPrice(basePrice),
@@ -2031,6 +2278,9 @@ export function withoutTowns(world: WorldState, gone: readonly string[]): WorldS
     spending: Object.fromEntries(Object.entries(world.spending).filter(([t]) => !goneTowns.has(t))),
     departed: Object.fromEntries(Object.entries(world.departed).filter(([, d]) => !goneTowns.has(d.townId))),
     ...(world.built ? { built: Object.fromEntries(Object.entries(world.built).filter(([b]) => !goneTowns.has(townOfId(b)))) } : {}),
+    ...(world.sites
+      ? { sites: Object.fromEntries(Object.entries(world.sites).filter(([b, site]) => !goneTowns.has(townOfId(b)) && people[site.developerId])) }
+      : {}),
     events: world.events.filter((e) => !mentionsGone(e)),
   };
 }
@@ -2379,7 +2629,7 @@ function runStaffing(
   const farm = market.kind === 'farm' || market.kind === 'mine';
   const factory = market.kind === 'factory';
   const farmDrivers = farm || factory ? driversOf(market).length : 0;
-  const moving = market.kind === 'distributor' ? WAREHOUSE_STAFF : market.kind === 'depot' ? DEPOT_STAFF : null;
+  const moving = market.kind === 'distributor' ? WAREHOUSE_STAFF : market.kind === 'depot' ? DEPOT_STAFF : market.kind === 'builder' ? BUILDER_STAFF : null;
 
   // Money running out: the newest worker goes. A farm with more in store
   // than it sells grows too much: it lets a hand go. A farm whose truck, a
@@ -2718,6 +2968,16 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describePoliceVisit(event, nameOf);
     case 'buyout-offer':
       return describeBuyoutOffer(event, nameOf);
+    case 'building-started': {
+      const what = `a new ${plotBuildingWord(event.buildingId)} in ${TOWNS[event.townId]?.name ?? event.townId}`;
+      return event.marketId
+        ? `${nameOf(event.ownerId)} hired ${nameOf(event.builderOwnerId ?? '')}'s builders to put up ${what}, for ${coins(event.price)}.`
+        : `${nameOf(event.ownerId)} wants to put up ${what}, for ${coins(event.price)}, once there's a builder in the county to do it.`;
+    }
+    case 'building-finished':
+      return `The new ${plotBuildingWord(event.buildingId)} in ${TOWNS[event.townId]?.name ?? event.townId} is finished. ${nameOf(event.ownerId)} owns it.`;
+    case 'building-abandoned':
+      return `Work on the new ${plotBuildingWord(event.buildingId)} in ${TOWNS[event.townId]?.name ?? event.townId} stopped for good: ${nameOf(event.ownerId)}, who was paying for it, is gone.`;
     case 'business-bought': {
       const seller = nameOf(event.ownerId);
       const sold = `${nameOf(event.buyerId)} bought ${seller}'s ${businessWord(event.marketId)} as a going concern, for ${coins(event.price)}.`;
@@ -2790,7 +3050,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         worker: `${who} gave up a job on the till and put`,
         unemployed: `${who} put`,
       };
-      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', shop: 'opening a shop' }[businessWord(event.marketId)];
+      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', builder: 'setting up as a builder', shop: 'opening a shop' }[businessWord(event.marketId)];
       return `${before[event.formerRole] ?? `${who} put`} ${coins(event.cost)} of savings into ${what}.`;
     }
     case 'released':
@@ -2839,6 +3099,7 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
           event.duty === 'driver'
             ? `${boss} took on ${worker} to drive the factory's truck for ${coins(event.wage)} a day.`
             : `${boss} took on ${worker} at the factory bench for ${coins(event.wage)} a day.`,
+        builder: `${boss} took on ${worker} as a builder for ${coins(event.wage)} a day.`,
         shop: `${boss} took on ${worker} at the shop for ${coins(event.wage)} a day.`,
       }[place];
     case 'fired':
@@ -2859,6 +3120,7 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
           event.duty === 'driver'
             ? `With little for the truck to carry, or money running short, ${boss} let ${worker} go from driving the factory's truck.`
             : `With goods piling up or nothing to work, or money running short, ${boss} let ${worker} go from the factory bench.`,
+        builder: `With too little building work, or money running short, ${boss} let ${worker} go from the building gang.`,
         shop: `The shop kept losing money, and ${boss} had to let ${worker} go.`,
       }[place];
     case 'fired-by-new-owner':

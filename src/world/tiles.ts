@@ -17,8 +17,10 @@ export const TILE = {
   RUBBLE: 7,
   /** Fields of crops: farmland, worked by farm hands. */
   FARMLAND: 8,
-  /** Broken rock and spoil heaps around a mining town's mines. */
+  /** Broken rock and spoil heaps around a mining town's mines; also the dug ground of a building site. */
   QUARRY: 9,
+  /** A wooden hoarding round a building site. */
+  FENCE: 10,
 } as const;
 
 export type TileId = (typeof TILE)[keyof typeof TILE];
@@ -30,7 +32,7 @@ export const TILE_COUNT = Object.keys(TILE).length;
 export const TILE_SIZE = 16;
 
 /** Tiles the player cannot walk through. */
-export const SOLID_TILES: readonly TileId[] = [TILE.TREE, TILE.WATER, TILE.WALL];
+export const SOLID_TILES: readonly TileId[] = [TILE.TREE, TILE.WATER, TILE.WALL, TILE.FENCE];
 
 const CHAR_TO_TILE: Record<string, TileId> = {
   '.': TILE.GRASS,
@@ -43,6 +45,7 @@ const CHAR_TO_TILE: Record<string, TileId> = {
   '%': TILE.RUBBLE,
   f: TILE.FARMLAND,
   q: TILE.QUARRY,
+  F: TILE.FENCE,
 };
 
 /**

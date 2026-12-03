@@ -8,6 +8,8 @@ import {
   plotBuildingId,
   plotBuildingTiles,
   plotsIn,
+  plotSiteTiles,
+  emptyPlotTiles,
   readPlotBuildingId,
   TOWNS,
   WORLD_MAP,
@@ -54,6 +56,29 @@ describe('empty plots', () => {
     }
   });
 
+  it('a building site is a fence round dug ground where the building will stand, its path laid; given up, the garden is back', () => {
+    const town = townsWithPlots[0];
+    const id = plotBuildingId(town.id, 0, 'shop', 'shop');
+    const building = plotBuildingTiles(id);
+    const site = plotSiteTiles(id);
+    expect(site.x).toBe(building.x);
+    expect(site.rows).toHaveLength(building.rows.length);
+    const all = site.rows.join('');
+    expect(all).toContain('F');
+    expect(all).toContain('q');
+    expect(all).not.toMatch(/[#hsbwdmk]/);
+    // Fence and dug ground exactly where the building's walls and door will be; the path to the street already there.
+    site.rows.forEach((row, y) =>
+      [...row].forEach((ch, x) => {
+        const will = building.rows[y][x];
+        if (/[#s]/.test(will)) expect(['F', 'q']).toContain(ch);
+        else expect(ch).toBe(will);
+      }),
+    );
+    const empty = emptyPlotTiles(id);
+    empty.rows.forEach((row, y) => expect(row).toBe(WORLD_MAP[empty.y + y].slice(empty.x, empty.x + row.length)));
+  });
+
   it('a plot building id says where and what it is; anything else is not one', () => {
     const town = townsWithPlots[0].id;
     expect(readPlotBuildingId(plotBuildingId(town, 0, 'home', 'house'))).toEqual({ townId: town, plotIndex: 0, use: 'home', template: 'house' });
@@ -67,7 +92,7 @@ describe('empty plots', () => {
 
 describe('buildings put up on plots, in a world', () => {
   const base = createWorldState(1);
-  const town = base.towns.find((t) => plotsIn(t).length > 0)!;
+  const town = base.towns.find((t) => plotsIn(t).length > 1)!;
   const home = plotBuildingId(town, 0, 'home', 'house');
   const withHome = (): WorldState => ({ ...base, built: { [home]: { day: 0 } } });
 
@@ -118,5 +143,26 @@ describe('buildings put up on plots, in a world', () => {
     expect(
       parseSave(JSON.parse(JSON.stringify(save({ ...base, built: { [home]: { day: 0 }, [plotBuildingId(town, 0, 'shop', 'stall')]: { day: 0 } } })))).ok,
     ).toBe(false);
+    // Sites: kept, and refused on a plot that's taken, or for someone who isn't here.
+    const developerId = Object.keys(base.people)[0];
+    const site = { developerId, builderId: null, loads: 6, laid: 2, pricePerLoad: 70, startedDay: 0 };
+    const shopSite = plotBuildingId(town, 1, 'shop', 'stall');
+    const withSite = parseSave(JSON.parse(JSON.stringify(save({ ...withHome(), sites: { [shopSite]: site } }))));
+    expect(withSite.ok && withSite.save.world.sites).toEqual({ [shopSite]: site });
+    expect(parseSave(JSON.parse(JSON.stringify(save({ ...withHome(), sites: { [plotBuildingId(town, 0, 'shop', 'stall')]: site } })))).ok).toBe(false);
+    expect(parseSave(JSON.parse(JSON.stringify(save({ ...withHome(), sites: { [shopSite]: { ...site, developerId: 'nobody' } } })))).ok).toBe(false);
+    expect(checkWorld({ ...withHome(), sites: { [shopSite]: site } })).toEqual([]);
+    expect(checkWorld({ ...withHome(), sites: { [shopSite]: { ...site, laid: 6 } } })).toEqual([expect.stringMatching(/6 of 6 loads/)]);
+    // And the news of it.
+    const news = [
+      { type: 'building-started', day: 1, marketId: null, ownerId: developerId, townId: town, buildingId: shopSite, price: 420 },
+      { type: 'building-started', day: 1, marketId: 'x-builder-1', ownerId: developerId, townId: town, buildingId: shopSite, price: 420, builderOwnerId: 'someone' },
+      { type: 'building-finished', day: 2, marketId: 'x-builder-1', ownerId: developerId, townId: town, buildingId: home },
+      { type: 'building-abandoned', day: 3, marketId: null, ownerId: developerId, townId: town, buildingId: shopSite },
+    ];
+    const withNews = parseSave(JSON.parse(JSON.stringify(save({ ...withHome(), events: news } as WorldState))));
+    expect(withNews.ok && withNews.save.world.events).toEqual(news);
+    const badNews = { ...news[2], buildingId: 'tin-street/building-26-8' };
+    expect(parseSave(JSON.parse(JSON.stringify(save({ ...withHome(), events: [badNews] } as WorldState)))).ok).toBe(false);
   });
 });

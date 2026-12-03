@@ -5,7 +5,7 @@
  * means a bug in the rules, never "bad luck".
  */
 
-import { isLuxuryLine } from '../world/industry';
+import { BUILDING_LINE, isLuxuryLine } from '../world/industry';
 import { JUSTICE_RULES } from './justiceSimulation';
 import { ROLES } from './people';
 import type { MoneyFlows, WorldState } from './world';
@@ -72,6 +72,22 @@ export function checkWorld(world: WorldState): string[] {
     plotsTaken.add(plot);
     if (!Number.isInteger(b.day) || b.day < 0 || b.day > world.day) problem(`${id} was finished on day ${b.day}, which hasn't been`);
   }
+  // Building sites: on a free plot in the world, one to a plot, paid for by someone here, worked by a builder (or none yet).
+  for (const [id, site] of Object.entries(world.sites ?? {})) {
+    const where = readPlotBuildingId(id);
+    if (!where) {
+      problem(`${id} is a building site, but not on any town's plot`);
+      continue;
+    }
+    if (!inWorld.has(where.townId)) problem(`${id} is a building site in ${where.townId}, which isn't in the world`);
+    const plot = `${where.townId}/${where.plotIndex}`;
+    if (plotsTaken.has(plot)) problem(`${id} is a building site on a plot that already has a building or a site`);
+    plotsTaken.add(plot);
+    if (!isPerson(site.developerId)) problem(`${id} is being built for ${site.developerId}, who doesn't exist`);
+    if (site.builderId !== null && world.markets[site.builderId]?.kind !== 'builder') problem(`${id} is being built by ${site.builderId}, which isn't a builder`);
+    if (!Number.isInteger(site.loads) || !Number.isInteger(site.laid) || site.laid < 0 || site.laid >= site.loads) problem(`${id} has ${site.laid} of ${site.loads} loads laid`);
+    if (!Number.isInteger(site.pricePerLoad) || site.pricePerLoad <= 0) problem(`${id} costs ${site.pricePerLoad} a load`);
+  }
 
   // People.
   for (const [id, p] of Object.entries(world.people)) {
@@ -94,11 +110,12 @@ export function checkWorld(world: WorldState): string[] {
     else if (m.kind === 'farm' && buildingById(m.buildingId).kind !== 'farm') problem(`${id} is a farm in a building that isn't a farm`);
     else if (m.kind === 'distributor' && buildingById(m.buildingId).kind !== 'warehouse') problem(`${id} is a distributor in a building that isn't a warehouse`);
     else if (m.kind === 'depot' && buildingById(m.buildingId).kind !== 'depot') problem(`${id} is a depot in a building that isn't a depot`);
-    else if ((m.kind === 'bank' || m.kind === 'luxury') && buildingById(m.buildingId).kind !== 'storefront') problem(`${id} is a ${m.kind} business in a building that isn't a storefront`);
+    else if ((m.kind === 'bank' || m.kind === 'luxury' || m.kind === 'builder') && buildingById(m.buildingId).kind !== 'storefront') problem(`${id} is a ${m.kind} business in a building that isn't a storefront`);
     else if ((m.kind === 'mine' || m.kind === 'factory') && buildingById(m.buildingId).kind !== m.kind) problem(`${id} is a ${m.kind} in a building that isn't one`);
-    if (!['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory'].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
+    if (!['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder'].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
     // Lines: every mine, factory and luxury store has one; a mine's or factory's is its town's.
-    const lined = m.kind === 'mine' || m.kind === 'factory' || m.kind === 'luxury';
+    const lined = m.kind === 'mine' || m.kind === 'factory' || m.kind === 'luxury' || m.kind === 'builder';
+    if (m.kind === 'builder' && m.material !== BUILDING_LINE) problem(`${id} is a builder buying ${m.material}, not ${BUILDING_LINE}`);
     if (lined && !m.material) problem(`${id} is a ${m.kind} with no line`);
     if (!lined && m.material !== undefined) problem(`${id} is a ${m.kind} with a line, "${m.material}"`);
     if (m.kind === 'luxury' && m.material && !isLuxuryLine(m.material)) problem(`${id} is a luxury store selling ${m.material}, which isn't a luxury line`);

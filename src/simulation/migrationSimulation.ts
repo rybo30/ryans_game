@@ -74,13 +74,15 @@ export function townToMoveTo(
   towns: readonly string[],
   needingWorkers: ReadonlySet<string>,
   people: Readonly<Record<string, PersonState>>,
+  /** Buildings put up on plots (homes among them). */
+  built: Readonly<Record<string, unknown>> = {},
 ): { townId: string; homeId: string } | null {
   const choices = towns
     .filter((t) => t !== fromTown)
     .map((t) => ({ t, needs: needingWorkers.has(t) ? 0 : 1, far: runLength(fromTown, t) }))
     .sort((a, b) => a.needs - b.needs || a.far - b.far || a.t.localeCompare(b.t));
   for (const { t } of choices) {
-    const homeId = homeWithRoom(t, people);
+    const homeId = homeWithRoom(t, people, built);
     if (homeId) return { townId: t, homeId };
   }
   return null;

@@ -12,6 +12,7 @@ import type { BankVault } from '../simulation/bankSimulation';
 import type { BuildingKind } from '../world/buildings';
 import { populateTowns } from '../simulation/population';
 import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
+import type { BuildingSite } from '../simulation/constructionSimulation';
 import { buildingById, readPlotBuildingId, TOWNS } from '../world/worldMap';
 import {
   createTinStreetCrew,
@@ -464,7 +465,7 @@ function townsWithMovedBuildings(world: WorldState): string[] {
   const livable = (id: string | null) => id === null || businesses.has(id) || ['home', 'storefront', 'farm'].includes(kindOf(id) ?? 'gone');
   for (const p of Object.values(world.people)) check(p.homeId, () => livable(p.homeId));
   for (const g of Object.values(world.gangs)) check(g.homeId, () => livable(g.homeId));
-  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory' } as const;
+  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront' } as const;
   for (const m of Object.values(world.markets)) check(m.buildingId, (kind) => kind === buildingFor[m.kind ?? 'shop']);
   return [...towns].sort();
 }
@@ -572,12 +573,12 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
     const market = asObject(raw, `world.markets.${id}`);
     const what = `world.markets.${id}`;
-    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory'], `${what}.kind`) as BusinessKind;
+    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder'], `${what}.kind`) as BusinessKind;
     markets[id] = {
       id,
       kind,
       ownerId: asString(market.ownerId, `${what}.ownerId`),
-      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory' } as const)[kind]),
+      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront' } as const)[kind]),
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
@@ -593,7 +594,7 @@ function asWorldState(value: unknown): WorldState {
       ...(market.materials === undefined ? {} : { materials: asWholeNumber(market.materials, `${what}.materials`, 0) }),
       ...(market.wageOffer === undefined ? {} : { wageOffer: asWholeNumber(market.wageOffer, `${what}.wageOffer`, 0) }),
     };
-    if (['mine', 'factory', 'luxury'].includes(kind) && markets[id].material === undefined) throw new Error(`${what} has no line (material)`);
+    if (['mine', 'factory', 'luxury', 'builder'].includes(kind) && markets[id].material === undefined) throw new Error(`${what} has no line (material)`);
     if (Object.values(markets).some((m) => m.id !== id && m.buildingId === markets[id].buildingId)) {
       throw new Error(`${what} shares its building with another market`);
     }
@@ -756,6 +757,35 @@ function asWorldState(value: unknown): WorldState {
     }
     built[id] = { day: asWholeNumber(asObject(raw, what).day, `${what}.day`, 0) };
   }
+  // Buildings going up (none in worlds from before construction).
+  const sites: Record<string, BuildingSite> = {};
+  for (const [id, raw] of Object.entries(world.sites === undefined ? {} : asObject(world.sites, 'world.sites'))) {
+    const what = `world.sites.${id}`;
+    const where = readPlotBuildingId(id);
+    if (!where) throw new Error(`${what} is not on one of a town's plots`);
+    if (!towns.includes(where.townId)) throw new Error(`${what} is in ${where.townId}, which isn't one of world.towns`);
+    const taken = [...Object.keys(built), ...Object.keys(sites)].some((other) => {
+      const there = readPlotBuildingId(other)!;
+      return there.townId === where.townId && there.plotIndex === where.plotIndex;
+    });
+    if (taken) throw new Error(`${what} is on a plot that already has a building or a site`);
+    const site = asObject(raw, what);
+    const developerId = asString(site.developerId, `${what}.developerId`);
+    if (!people[developerId]) throw new Error(`${what} is being built for ${developerId}, who isn't one of world.people`);
+    const builderId = site.builderId === null ? null : asString(site.builderId, `${what}.builderId`);
+    if (builderId !== null && markets[builderId]?.kind !== 'builder') throw new Error(`${what} is being built by ${builderId}, which isn't a builder`);
+    const loads = asWholeNumber(site.loads, `${what}.loads`, 1);
+    const laid = asWholeNumber(site.laid, `${what}.laid`, 0);
+    if (laid >= loads) throw new Error(`${what} has every load laid, so it should be built`);
+    sites[id] = {
+      developerId,
+      builderId,
+      loads,
+      laid,
+      pricePerLoad: asWholeNumber(site.pricePerLoad, `${what}.pricePerLoad`, 1),
+      startedDay: asWholeNumber(site.startedDay, `${what}.startedDay`, 0),
+    };
+  }
 
   return {
     day: asWholeNumber(world.day, 'world.day', 1),
@@ -773,6 +803,7 @@ function asWorldState(value: unknown): WorldState {
     officers,
     politicians,
     ...(Object.keys(built).length > 0 ? { built } : {}),
+    ...(Object.keys(sites).length > 0 ? { sites } : {}),
     events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
 }
@@ -918,6 +949,28 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     if (e.type === 'joined-gang') return { type: 'joined-gang', ...common };
     const memberIds = asArray(e.memberIds, `${what}.memberIds`).map((m, i) => asString(m, `${what}.memberIds[${i}]`));
     return { type: 'gang-formed', ...common, memberIds };
+  }
+  if (e.type === 'building-started' || e.type === 'building-finished' || e.type === 'building-abandoned') {
+    const buildingId = asString(e.buildingId, `${what}.buildingId`);
+    if (!readPlotBuildingId(buildingId)) throw new Error(`${what}.buildingId is not a building on one of a town's plots`);
+    const common = {
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      townId: asTown(e.townId, `${what}.townId`),
+      buildingId,
+    };
+    if (e.type === 'building-finished') return { type: 'building-finished', ...common, marketId: asString(e.marketId, `${what}.marketId`) };
+    if (e.type === 'building-abandoned') {
+      if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
+      return { type: 'building-abandoned', ...common, marketId: null };
+    }
+    return {
+      type: 'building-started',
+      ...common,
+      marketId: e.marketId === null ? null : asString(e.marketId, `${what}.marketId`),
+      price: asWholeNumber(e.price, `${what}.price`, 1),
+      ...(e.builderOwnerId !== undefined ? { builderOwnerId: asString(e.builderOwnerId, `${what}.builderOwnerId`) } : {}),
+    };
   }
   const base = {
     day: asWholeNumber(e.day, `${what}.day`, 1),

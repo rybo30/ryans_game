@@ -64,13 +64,14 @@ export function isFarmId(marketId: string): boolean {
 }
 
 /** "farm", "warehouse", "depot" or "shop", for news about a business. */
-export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'shop' {
+export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'builder' | 'shop' {
   if (isFarmId(marketId)) return 'farm';
   if (isMineId(marketId)) return 'mine';
   if (isFactoryId(marketId)) return 'factory';
   if (isWarehouseId(marketId)) return 'warehouse';
   if (isDepotId(marketId)) return 'depot';
   if (/-bank-\d+$/.test(marketId)) return 'bank';
+  if (/-builder-\d+$/.test(marketId)) return 'builder';
   return /-luxury-\d+$/.test(marketId) ? 'luxury store' : 'shop';
 }
 

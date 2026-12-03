@@ -83,6 +83,10 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
       return event.lookedAway ? 'police-betrayed' : 'police-protected';
     case 'business-bought':
       return 'sold-shop';
+    case 'building-started':
+    case 'building-finished':
+    case 'building-abandoned':
+      return null;
     case 'buyout-offer':
       return event.accepted ? 'sold-shop' : 'buyout-refused';
     case 'job':

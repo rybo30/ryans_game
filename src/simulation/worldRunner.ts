@@ -57,6 +57,11 @@ export interface WorldSnapshot {
   miners: number;
   makers: number;
   industryDrivers: number;
+  /** Builder firms and their builders; buildings put up on plots so far, and going up. */
+  builderFirms: number;
+  builders: number;
+  built: number;
+  sites: number;
   /** Homes owned by someone who doesn't live there (let out), and the most homes any one person owns. */
   homesLet: number;
   biggestLandlord: number;
@@ -141,6 +146,10 @@ export function snapshot(world: WorldState): WorldSnapshot {
     industryDrivers: Object.values(world.markets)
       .filter((m) => m.kind === 'mine' || m.kind === 'factory')
       .reduce((sum, m) => sum + m.workers.filter((w) => w.duty === 'driver').length, 0),
+    builderFirms: Object.values(world.markets).filter((m) => m.kind === 'builder').length,
+    builders: Object.values(world.markets).filter((m) => m.kind === 'builder').reduce((sum, m) => sum + m.workers.length, 0),
+    built: Object.keys(world.built ?? {}).length,
+    sites: Object.keys(world.sites ?? {}).length,
     ...(() => {
       const homesOf = new Map<string, number>();
       let homesLet = 0;

@@ -252,6 +252,33 @@ export function plotBuildingTiles(id: string): { x: number; y: number; rows: str
   return { ...inTown(where.townId, plot.x, plot.y), rows: plotWithBuilding(plot, where.template, where.use) };
 }
 
+/**
+ * The tiles of a building site on a plot: where the building will stand,
+ * a fence round dug ground; the path to the street already laid. Same
+ * shape as plotBuildingTiles.
+ */
+export function plotSiteTiles(id: string): { x: number; y: number; rows: string[] } {
+  const tiles = plotBuildingTiles(id);
+  const isPart = (x: number, y: number) => /[#hsbwdmk]/.test(tiles.rows[y]?.[x] ?? '');
+  const rows = tiles.rows.map((row, y) =>
+    [...row]
+      .map((ch, x) => {
+        if (!isPart(x, y)) return ch;
+        const edge = !isPart(x - 1, y) || !isPart(x + 1, y) || !isPart(x, y - 1) || !isPart(x, y + 1);
+        return edge ? 'F' : 'q';
+      })
+      .join(''),
+  );
+  return { ...tiles, rows };
+}
+
+/** The tiles of an empty plot as the map first had it (for a site abandoned before it was built). */
+export function emptyPlotTiles(id: string): { x: number; y: number; rows: string[] } {
+  const tiles = plotBuildingTiles(id);
+  const rows = tiles.rows.map((row, dy) => WORLD_MAP[tiles.y + dy].slice(tiles.x, tiles.x + row.length));
+  return { ...tiles, rows };
+}
+
 const PLOT_BUILDINGS = new Map<string, WorldBuilding>();
 
 /** A building put up on a plot, from its id. */

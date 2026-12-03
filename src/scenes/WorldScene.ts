@@ -42,7 +42,7 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { buildingById, gateOf, PLAYER_SPAWN, plotBuildingTiles, WORLD_BUILDINGS, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { buildingById, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, WORLD_BUILDINGS, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { pickWildSpecies, WILD_SPAWNS, type WildSpawn } from '../world/wildCreatures';
@@ -174,8 +174,11 @@ export class WorldScene extends Phaser.Scene {
     this.grid = savedTiles ?? freshGrid;
     if (save) this.playerState = save.playerState;
     this.world = save?.world ?? createWorldState(newSeed());
-    // A fresh copy of the map doesn't have the buildings put up since; the saved one already does.
-    if (!savedTiles) for (const id of Object.keys(this.world.built ?? {})) this.drawOnGrid(id);
+    // A fresh copy of the map doesn't have the buildings put up since, or the sites; the saved one already does.
+    if (!savedTiles) {
+      for (const id of Object.keys(this.world.built ?? {})) this.drawOnGrid(plotBuildingTiles(id));
+      for (const id of Object.keys(this.world.sites ?? {})) this.drawOnGrid(plotSiteTiles(id));
+    }
     this.previousPeople = this.world.people;
 
     const map = this.make.tilemap({
@@ -414,13 +417,9 @@ export class WorldScene extends Phaser.Scene {
   /** Advances the world simulation, reporting any days that ended. */
   private passTime(ms: number): void {
     const { world, events } = advanceTime(this.world, ms);
-    const builtBefore = this.world.built ?? {};
+    const before = this.world;
     this.world = world;
-    for (const id of Object.keys(world.built ?? {})) {
-      if (builtBefore[id]) continue;
-      this.drawOnGrid(id);
-      this.drawOnMap(id);
-    }
+    this.showConstruction(before, world);
     if (events.length > 0) this.onDaysEnded(events);
   }
 
@@ -669,16 +668,43 @@ export class WorldScene extends Phaser.Scene {
     this.showCurrentLine();
   }
 
-  /** Puts a building put up on a plot into the tile grid. */
-  private drawOnGrid(id: string): void {
-    const { x, y, rows } = plotBuildingTiles(id);
+  /**
+   * Shows what changed on the plots between two days: a fenced site where
+   * work was agreed, the building where it was finished, and the garden
+   * back where a site was given up.
+   */
+  private showConstruction(before: WorldState, after: WorldState): void {
+    const builtBefore = before.built ?? {};
+    const sitesBefore = before.sites ?? {};
+    const builtAfter = after.built ?? {};
+    const sitesAfter = after.sites ?? {};
+    for (const id of Object.keys(builtAfter)) if (!builtBefore[id]) this.drawOnMap(plotBuildingTiles(id));
+    for (const id of Object.keys(sitesAfter)) if (!sitesBefore[id]) this.drawOnMap(plotSiteTiles(id));
+    for (const id of Object.keys(sitesBefore)) if (!sitesAfter[id] && !builtAfter[id]) this.drawOnMap(emptyPlotTiles(id));
+  }
+
+  /** Puts a plot's tiles into the tile grid. */
+  private drawOnGrid({ x, y, rows }: { x: number; y: number; rows: string[] }): void {
     parseAsciiMap(rows).forEach((row, dy) => row.forEach((tile, dx) => (this.grid[y + dy][x + dx] = tile)));
   }
 
-  /** Shows a building put up on a plot on the map (after drawOnGrid). */
-  private drawOnMap(id: string): void {
-    const { x, y, rows } = plotBuildingTiles(id);
+  /** Puts a plot's tiles into the grid and on the map, moving the player out of anything solid that went up around them. */
+  private drawOnMap(tiles: { x: number; y: number; rows: string[] }): void {
+    this.drawOnGrid(tiles);
+    const { x, y, rows } = tiles;
     rows.forEach((row, dy) => [...row].forEach((_, dx) => this.ground.putTileAt(this.grid[y + dy][x + dx], x + dx, y + dy)));
+    const here = this.playerTile();
+    const solid = (tx: number, ty: number) => this.grid[ty]?.[tx] === undefined || SOLID_TILES.includes(this.grid[ty][tx]);
+    if (!solid(here.x, here.y)) return;
+    for (let r = 1; r <= 20; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || solid(here.x + dx, here.y + dy)) continue;
+          this.player.setPosition((here.x + dx + 0.5) * TILE_SIZE, (here.y + dy + 0.5) * TILE_SIZE);
+          return;
+        }
+      }
+    }
   }
 
   /** The party creature at `index` unleashes its big move around the player. */

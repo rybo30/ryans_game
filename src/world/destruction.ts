@@ -12,6 +12,7 @@ export const TILE_TOUGHNESS: Readonly<Partial<Record<TileId, number>>> = {
   [TILE.FARMLAND]: 1,
   [TILE.TREE]: 2,
   [TILE.QUARRY]: 2,
+  [TILE.FENCE]: 2,
   [TILE.PATH]: 3,
   [TILE.WALL]: 5,
 };
@@ -23,6 +24,7 @@ export const DESTROYED_TILE: Readonly<Partial<Record<TileId, TileId>>> = {
   [TILE.FARMLAND]: TILE.SCORCHED,
   [TILE.TREE]: TILE.SCORCHED,
   [TILE.QUARRY]: TILE.SCORCHED,
+  [TILE.FENCE]: TILE.SCORCHED,
   [TILE.PATH]: TILE.SCORCHED,
   [TILE.WALL]: TILE.RUBBLE,
 };

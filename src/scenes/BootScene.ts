@@ -92,6 +92,12 @@ export class BootScene extends Phaser.Scene {
     g.fillStyle(0xb5b2aa);
     for (const [px, py] of [[2, 1], [12, 5], [5, 7], [1, 13], [14, 14]]) g.fillRect(at(TILE.QUARRY) + px, py, 2, 2);
 
+    // Fence: a building site's hoarding, grass behind upright planks on two rails.
+    grass(at(TILE.FENCE));
+    g.fillStyle(0x8a6238);
+    for (const px of [1, 5, 9, 13]) g.fillRect(at(TILE.FENCE) + px, 2, 2, 13);
+    g.fillStyle(0x6b4a2b).fillRect(at(TILE.FENCE), 5, S, 2).fillRect(at(TILE.FENCE), 11, S, 2);
+
     g.generateTexture(TILESET_KEY, S * TILE_COUNT, S);
     g.destroy();
   }
