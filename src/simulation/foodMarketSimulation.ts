@@ -101,6 +101,12 @@ export interface FoodMarketState {
   material?: Material;
   /** The material a factory holds, waiting to be made into goods (only a factory). */
   materials?: number;
+  /**
+   * What the owner has had to bid to take someone on, when nobody was
+   * looking for work (see WORK_RULES.bidStepCoins). Missing while the usual
+   * offer is enough.
+   */
+  wageOffer?: number;
 }
 
 export function createFoodMarket(id: string, ownerId: string, basePrice: number, buildingId: string, kind: BusinessKind = 'shop'): FoodMarketState {

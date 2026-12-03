@@ -568,8 +568,8 @@ describe('the politician', () => {
         .reduce((sum, e) => sum + (e.type === 'protection' && e.paid ? e.demand : e.type === 'police-visit' ? e.fee : 0), 0);
       const livingCosts = foodCost(before.people['councillor-voss']) + housingToday(before, 'councillor-voss');
       const expected = savingsOf(before, 'councillor-voss') + fromHisShops - sale.price - livingCosts - luxurySpentIn(days[saleDay].events, 'councillor-voss');
-      // (Only when all he owns is shops: a farm, warehouse or depot settles up with him without news of it.)
-      if (!Object.values(before.markets).some((m) => m.ownerId === 'councillor-voss' && m.kind !== 'shop')) {
+      // (Only when all he owns is shops: a farm, warehouse or depot settles up with him without news of it, as does rent on a building of his.)
+      if (!Object.values(before.markets).some((m) => m.ownerId === 'councillor-voss' && m.kind !== 'shop') && !hasProperty(before, 'councillor-voss')) {
         expect(savingsOf(after, 'councillor-voss')).toBeLessThanOrEqual(expected);
         expect(savingsOf(after, 'councillor-voss')).toBeGreaterThanOrEqual(expected - protectionHePaid);
         moneyChecked++;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createMartasMarket, type FoodMarketState } from './foodMarketSimulation';
 import {
+  bearable,
   collect,
   createTinStreetCrew,
   demandBurden,
@@ -117,6 +118,26 @@ describe('demandBurden', () => {
   it('is the demand as a share of recent profit, never dividing by zero', () => {
     expect(demandBurden(50, 200)).toBe(0.25);
     expect(demandBurden(50, -40)).toBe(50);
+  });
+});
+
+describe('rich owners', () => {
+  it('can bear the business\'s income since the last visit plus a share of their savings', () => {
+    expect(bearable(200, 0)).toBe(200);
+    expect(bearable(200, 100_000)).toBe(200 + (100_000 * GANG_RULES.savingsSharePercent) / 100);
+    expect(bearable(200, -50)).toBe(200);
+  });
+
+  it('are pressed harder: a demand that is too much for a poor owner\'s till is one a rich owner pays and the gang raises', () => {
+    const heavy = gang({ demand: 150, incomeSeen: 100 });
+    const poor = scoreOwnerResponse(heavy.rackets[MARKET], 5000, bearable(100, 0));
+    const rich = scoreOwnerResponse(heavy.rackets[MARKET], 5000, bearable(100, 1_000_000));
+    expect(rich.pay / rich.refuse).toBeGreaterThan(poor.pay / poor.refuse);
+    // Paid by someone with a fortune, the gang sees room for more.
+    const paidRich = collect(heavy, market(), 5000, 3, rolls(0, 0), 'pay', 1_000_000);
+    expect(paidRich.collection.response).toBe('raise');
+    const paidPoor = collect(heavy, market(), 5000, 3, rolls(0, 0), 'pay', 0);
+    expect(paidPoor.collection.response).not.toBe('raise');
   });
 });
 

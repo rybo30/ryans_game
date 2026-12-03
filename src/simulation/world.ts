@@ -12,6 +12,7 @@ import {
 } from './foodMarketSimulation';
 import {
   collect,
+  bearable,
   chooseCollectors,
   creditCollectors,
   isCollectionDue,
@@ -120,7 +121,10 @@ import {
   hire,
   letGo,
   mustLetSomeoneGo,
-  offeredWage,
+  easeOffer,
+  mostToBid,
+  raiseOffer,
+  wageToOffer,
   foodCost,
   rememberProfit,
   reviewStaffForNewOwner,
@@ -1186,6 +1190,13 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       // Nobody free to go (all in the cells, say): no collection.
       const collectorIds = chooseCollectors(gangs[gangId], people, roll);
       if (collectorIds.length === 0) continue;
+      // Owners pay out of their savings too: they bring enough from the bank to cover the demand and any police fee.
+      // The gangs weigh their demands against the owner's savings shared out over every business of theirs being squeezed.
+      const squeezedOfOwner = Object.values(gangs).reduce((n, g) => n + Object.keys(g.rackets).filter((r) => markets[r]?.ownerId === market.ownerId).length, 0);
+      const ownerSavings = (personOf(people, market.ownerId).bank + inTheBank(market.ownerId)) / Math.max(1, squeezedOfOwner);
+      const fee = officers[officerFor(market, officers, people) ?? '']?.beats[marketId]?.fee ?? 0;
+      const need = gangs[gangId].rackets[marketId].demand + fee;
+      if (personOf(people, market.ownerId).bank < need) withdrawFor(market.ownerId, need - personOf(people, market.ownerId).bank);
       const owner = personOf(people, market.ownerId);
       const officerId = officerFor(market, officers, people);
       const officerPerson = officerId ? personOf(people, officerId) : null;
@@ -1194,6 +1205,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
           gang: gangs[gangId],
           market,
           ownerBank: owner.bank,
+          ownerSavings,
           officer: officerId ? officers[officerId] : null,
           officerName: officerPerson ? knownAs(officerPerson) : '',
           officerBank: officerPerson?.bank ?? 0,
@@ -2310,29 +2322,32 @@ function runStaffing(
   // couldn't get to everything today.
   let duty: 'driver' | undefined;
   let wants: boolean;
+  // What a hand's day brings a mine or factory (others go by their profit).
+  const worth = market.kind === 'mine' || factory ? workerEarns(market) : undefined;
   if (moving !== null) wants = workload !== undefined && wantsHelp(market, workload, day, moving);
   else if (farm && workload !== undefined && wantsHelp(market, workload, day, FARM_DRIVER_STAFF, farmDrivers)) {
     wants = true;
     duty = 'driver';
   } else if (farm) {
-    const earns = market.kind === 'mine' ? workerEarns(market) : undefined;
-    wants = sellingOut(market) && wantsToHire(market, day, farmHandRoom(market) + farmDrivers, FARM_RULES.daysBetweenChanges, earns);
+    wants = sellingOut(market) && wantsToHire(market, day, farmHandRoom(market) + farmDrivers, FARM_RULES.daysBetweenChanges, worth);
   }
   else if (factory && workload !== undefined && wantsHelp(market, workload, day, FACTORY_DRIVER_STAFF, farmDrivers)) {
     wants = true;
     duty = 'driver';
-  } else if (factory) wants = wantsMaker(market) && wantsToHire(market, day, FACTORY_RULES.maxMakers + farmDrivers, FACTORY_RULES.daysBetweenChanges, workerEarns(market));
+  } else if (factory) wants = wantsMaker(market) && wantsToHire(market, day, FACTORY_RULES.maxMakers + farmDrivers, FACTORY_RULES.daysBetweenChanges, worth);
   else wants = wantsToHire(market, day, staffRoom(buildingById(market.buildingId)), WORK_RULES.daysBetweenHires);
   if (!wants) return { market, people, events: [] };
   // Nobody hires someone in the cells, or with a name for crime.
   const seekers = Object.keys(people)
     .sort()
     .filter((id) => people[id].role === 'unemployed' && isHireable(people[id]));
-  if (seekers.length === 0) return { market, people, events: [], unfilled: true };
+  // Nobody looking for work: the owner will have to offer more to tempt someone. Plenty looking: they can offer less.
+  if (seekers.length === 0) return { market: raiseOffer(market, mostToBid(market, worth)), people, events: [], unfilled: true };
   const chosen = seekers[Math.min(seekers.length - 1, Math.floor(roll() * seekers.length))];
-  const wage = offeredWage(averageProfit(market));
+  const wage = wageToOffer(market);
+  const hired = hire(market, chosen, wage, day, duty);
   return {
-    market: hire(market, chosen, wage, day, duty),
+    market: seekers.length >= WORK_RULES.plentyOfSeekers ? easeOffer(hired) : hired,
     people: { ...people, [chosen]: { ...personOf(people, chosen), role: 'worker' } },
     events: [job(chosen, 'hired', wage, duty)],
   };
@@ -2434,6 +2449,8 @@ interface CollectionParties {
   gang: GangState;
   market: FoodMarketState;
   ownerBank: number;
+  /** The owner's savings (cash and bank) that this business's demand is weighed against: their share for this business. */
+  ownerSavings: number;
   /** The police officer who could protect this market, if there is one. */
   officer: OfficerState | null;
   /** What the news calls the officer. */
@@ -2457,8 +2474,8 @@ interface CollectionParties {
  */
 function runCollection(parties: CollectionParties, day: number, roll: () => number): CollectionParties & { events: WorldEvent[] } {
   let { gang, market, ownerBank, officer, officerBank } = parties;
-  const { officerName, officerRuthlessness, collectorIds } = parties;
-  const done = () => ({ gang, market, ownerBank, officer, officerName, officerBank, officerRuthlessness, collectorIds, events });
+  const { officerName, officerRuthlessness, collectorIds, ownerSavings } = parties;
+  const done = () => ({ gang, market, ownerBank, ownerSavings, officer, officerName, officerBank, officerRuthlessness, collectorIds, events });
   const events: WorldEvent[] = [];
   const marketId = market.id;
   const racket = gang.rackets[marketId];
@@ -2466,7 +2483,7 @@ function runCollection(parties: CollectionParties, day: number, roll: () => numb
 
   /** The gang collects from the owner (who has either already chosen, or chooses now). */
   const gangCollects = (ownerChoice?: OwnerResponse) => {
-    const result = collect(gang, market, ownerBank, day, roll, ownerChoice);
+    const result = collect(gang, market, ownerBank, day, roll, ownerChoice, ownerSavings);
     ({ gang, market, ownerBank } = result);
     const c = result.collection;
     // Collecting the money, or punishing a refusal, is doing the pack's work.
@@ -2508,7 +2525,7 @@ function runCollection(parties: CollectionParties, day: number, roll: () => numb
   }
 
   const ownerMoney = ownerBank + Math.max(0, market.cash);
-  const choice = pickByScore(scoreOwnerChoice(racket, beat, ownerMoney, racket.incomeSeen), roll) ?? 'refuse';
+  const choice = pickByScore(scoreOwnerChoice(racket, beat, ownerMoney, bearable(racket.incomeSeen, ownerSavings)), roll) ?? 'refuse';
   if (choice !== 'pay-police') {
     // Not paying the officer, so there's no protection for the gang to buy off.
     officer = updateBeat(officer, marketId, { ...regainTrust(beat), bribe: null });

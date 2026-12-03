@@ -3,6 +3,10 @@ import { createMartasMarket, expectedCustomers, type FoodMarketState } from './f
 import { createPerson } from './people';
 import {
   averageProfit,
+  easeOffer,
+  mostToBid,
+  raiseOffer,
+  wageToOffer,
   hire,
   hiringLine,
   letGo,
@@ -123,6 +127,37 @@ describe('hiring', () => {
   it('adds up the wage bill', () => {
     const market = hire(hire(createMartasMarket(), 'a', 8, 1), 'b', 9, 1);
     expect(wageBill(market)).toBe(17);
+  });
+});
+
+describe('bidding for workers', () => {
+  it('an owner who finds nobody to take on offers a coin more next time, up to what a hand is worth to them', () => {
+    const shop = shopMaking(30);
+    const usual = offeredWage(30);
+    expect(wageToOffer(shop)).toBe(usual);
+    const most = mostToBid(shop);
+    expect(most).toBe(usual + 30);
+    let bidding = shop;
+    for (let i = 0; i < 100; i++) bidding = raiseOffer(bidding, most);
+    expect(wageToOffer(raiseOffer(shop, most))).toBe(usual + WORK_RULES.bidStepCoins);
+    expect(wageToOffer(bidding)).toBe(most);
+    // A hand whose day brings in 20 is never offered more than 19.
+    expect(mostToBid(shop, 20)).toBe(19);
+    expect(mostToBid(shop, 2)).toBe(usual);
+  });
+
+  it('with plenty looking for work, the offer comes back down to the usual', () => {
+    const shop = shopMaking(30);
+    const bidding = raiseOffer(raiseOffer(shop, 99), 99);
+    expect(wageToOffer(easeOffer(bidding))).toBe(offeredWage(30) + WORK_RULES.bidStepCoins);
+    expect(easeOffer(easeOffer(bidding)).wageOffer).toBeUndefined();
+    expect(easeOffer(shop)).toBe(shop);
+  });
+
+  it('a mine or factory bidding high still hires only while a hand earns more than the offer', () => {
+    const shop = { ...shopMaking(30), wageOffer: 19 };
+    expect(wantsToHire(shop, 100, 5, 1, 20)).toBe(true);
+    expect(wantsToHire({ ...shop, wageOffer: 20 }, 100, 5, 1, 20)).toBe(false);
   });
 });
 

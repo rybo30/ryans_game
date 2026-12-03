@@ -582,6 +582,7 @@ function asWorldState(value: unknown): WorldState {
       regulars: asWholeNumber(market.regulars, `${what}.regulars`, 0),
       ...(market.material === undefined ? {} : { material: asOneOf(market.material, MATERIALS, `${what}.material`) as Material }),
       ...(market.materials === undefined ? {} : { materials: asWholeNumber(market.materials, `${what}.materials`, 0) }),
+      ...(market.wageOffer === undefined ? {} : { wageOffer: asWholeNumber(market.wageOffer, `${what}.wageOffer`, 0) }),
     };
     if (['mine', 'factory', 'luxury'].includes(kind) && markets[id].material === undefined) throw new Error(`${what} has no line (material)`);
     if (Object.values(markets).some((m) => m.id !== id && m.buildingId === markets[id].buildingId)) {

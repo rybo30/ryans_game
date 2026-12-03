@@ -29,6 +29,13 @@ export const GANG_RULES = {
   collectorsPerVisit: 2,
   /** A member who hasn't done the pack's work (collected, or punished a refusal) for this many days is killed by the gang. */
   provideWithinDays: 30,
+  /**
+   * Gangs know who's rich (the user, 2026-12-02): on each visit they reckon
+   * an owner can bear what the business made since the last visit plus
+   * this share of the owner's savings, in percent (shared out over every
+   * business of theirs being squeezed).
+   */
+  savingsSharePercent: 0.1,
 } as const;
 
 /** One gang. Its takings go into its own bank, kept apart from its members' personal money. */
@@ -143,6 +150,16 @@ export function demandBurden(demand: number, recentIncome: number): number {
   return demand / Math.max(1, recentIncome);
 }
 
+/**
+ * What the gang, and the owner, reckon the owner can bear at a visit: the
+ * business's income since the last one, plus a share of the owner's
+ * savings (cash and bank). A rich owner's demand keeps rising until it
+ * bites into their fortune, not just their till.
+ */
+export function bearable(recentIncome: number, ownerSavings: number): number {
+  return recentIncome + (Math.max(0, ownerSavings) * GANG_RULES.savingsSharePercent) / 100;
+}
+
 // --- the owner's decision ---
 
 export type OwnerResponse = 'pay' | 'refuse';
@@ -244,8 +261,10 @@ export function turnAway(gang: GangState, marketId: string, day: number): GangSt
 
 /**
  * The gang visits a market: the owner pays or refuses, and the gang
- * responds, both judging the demand against the income seen since the
- * last visit. Returns everyone's new state plus what happened.
+ * responds, both judging the demand against what the owner can bear (the
+ * income seen since the last visit, and a share of `ownerSavings`, which
+ * defaults to the money they have to hand). Returns everyone's new state
+ * plus what happened.
  *
  * Pass `ownerChoice` when the owner has already decided (for example,
  * while weighing the gang against a police officer); otherwise the owner
@@ -258,12 +277,14 @@ export function collect(
   day: number,
   random: () => number,
   ownerChoice?: OwnerResponse,
+  ownerSavings: number = ownerBank,
 ): { gang: GangState; market: FoodMarketState; ownerBank: number; collection: Collection } {
   const racket = gang.rackets[market.id];
   const recentIncome = racket.incomeSeen;
+  const canBear = bearable(recentIncome, ownerSavings);
   const ownerMoney = ownerBank + Math.max(0, market.cash);
-  const outcome = ownerChoice ?? pickByScore(scoreOwnerResponse(racket, ownerMoney, recentIncome), random) ?? 'refuse';
-  const response = pickByScore(scoreGangResponse(outcome, racket, recentIncome), random) ?? 'keep';
+  const outcome = ownerChoice ?? pickByScore(scoreOwnerResponse(racket, ownerMoney, canBear), random) ?? 'refuse';
+  const response = pickByScore(scoreGangResponse(outcome, racket, canBear), random) ?? 'keep';
 
   let nextGang = gang;
   let nextMarket = market;

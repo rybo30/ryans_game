@@ -36,6 +36,14 @@ export const WORK_RULES = {
   daysBetweenHires: 7,
   /** Of the average profit above the hiring line, the share an owner adds to a new worker's wage. */
   wageShareOfExtraProfitPercent: 10,
+  /**
+   * Bidding for workers (the user's choice, 2026-12-02): an owner who wants
+   * a hand when nobody is looking for work raises the offer by this much,
+   * up to what the hand would be worth to them...
+   */
+  bidStepCoins: 1,
+  /** ...and lowers it again by the same step when hiring with at least this many looking for work. */
+  plentyOfSeekers: 3,
   /** An owner lets someone go after this many losing days in a row... */
   fireAfterLosingDays: 3,
   /** ...if the business and the owner's savings together would cover the wages for fewer than this many days. */
@@ -117,6 +125,41 @@ export function offeredWage(averageDailyProfit: number): number {
   return Math.min(maxWage(), wage);
 }
 
+// --- bidding for workers ---
+
+/** The wage an owner offers a new hand today: the usual offer, or more if they've had to bid for workers. */
+export function wageToOffer(market: FoodMarketState): number {
+  return Math.max(offeredWage(averageProfit(market)), market.wageOffer ?? 0);
+}
+
+/**
+ * The most an owner will bid for a hand: a coin less than a day of their
+ * work brings in (`workerEarns`, where each hand's output has a price), or
+ * else as much as the business makes a day on average over the usual
+ * offer, so taking them on doesn't put it in the red. Never below the
+ * usual offer.
+ */
+export function mostToBid(market: FoodMarketState, workerEarns?: number): number {
+  const usual = offeredWage(averageProfit(market));
+  const most = workerEarns !== undefined ? Math.floor(workerEarns) - 1 : usual + Math.max(0, Math.floor(averageProfit(market)));
+  return Math.max(usual, most);
+}
+
+/** Nobody came for the job: the owner offers a step more next time, up to `most`. */
+export function raiseOffer(market: FoodMarketState, most: number): FoodMarketState {
+  const next = Math.min(most, wageToOffer(market) + WORK_RULES.bidStepCoins);
+  return next > offeredWage(averageProfit(market)) ? { ...market, wageOffer: next } : market;
+}
+
+/** Plenty came for the job: the owner offers a step less next time, back down to the usual offer. */
+export function easeOffer(market: FoodMarketState): FoodMarketState {
+  if (market.wageOffer === undefined) return market;
+  const next = market.wageOffer - WORK_RULES.bidStepCoins;
+  if (next > offeredWage(averageProfit(market))) return { ...market, wageOffer: next };
+  const { wageOffer: _done, ...usual } = market;
+  return usual;
+}
+
 /** How many workers a shop has room for, from the size of its building: bigger shops hire more people. */
 export function staffRoom(building: { width: number; height: number }): number {
   const room = Math.floor((building.width * building.height) / WORK_RULES.floorTilesPerWorker);
@@ -136,7 +179,7 @@ export function staffRoom(building: { width: number; height: number }): number {
 export function wantsToHire(market: FoodMarketState, day: number, room = 1, daysBetweenHires: number = WORK_RULES.daysBetweenHires, workerEarns?: number): boolean {
   if (market.wrecked || market.workers.length >= room) return false;
   if (market.profitHistory.length < WORK_RULES.profitDaysRemembered) return false;
-  if (workerEarns !== undefined ? workerEarns <= offeredWage(averageProfit(market)) : averageProfit(market) < hiringLine()) return false;
+  if (workerEarns !== undefined ? workerEarns <= wageToOffer(market) : averageProfit(market) < hiringLine()) return false;
   const lastHire = Math.max(-Infinity, ...market.workers.map((w) => w.hiredDay));
   return day - lastHire >= daysBetweenHires;
 }
