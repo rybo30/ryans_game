@@ -10,6 +10,7 @@ import {
   type FoodMarketState,
   type MarketActionKind,
 } from './foodMarketSimulation';
+import { isLuxuryLine } from '../world/industry';
 import {
   collect,
   bearable,
@@ -1127,7 +1128,8 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       if (roll() >= buyLuxuryChance(people[id].bank + inTheBank(id), price, people[id].traits)) continue;
       if (people[id].bank < price) withdrawFor(id, price - people[id].bank);
       if (people[id].bank < price) continue;
-      const goods = GOODS[luxury[storeId].material ?? 'gold'];
+      const line = luxury[storeId].material;
+      const goods = GOODS[line && isLuxuryLine(line) ? line : 'gold'];
       const item = goods[Math.min(goods.length - 1, Math.floor(roll() * goods.length))];
       people[id] = { ...people[id], bank: people[id].bank - price };
       luxury[storeId] = { ...luxury[storeId], stock: luxury[storeId].stock - 1, cash: luxury[storeId].cash + price };

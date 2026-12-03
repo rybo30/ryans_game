@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MATERIALS } from '../world/industry';
+import { isLuxuryLine, LUXURY_LINES, MATERIALS } from '../world/industry';
 import { buildingById, buildingsIn, countyOf, quarryIn, TOWNS } from '../world/worldMap';
 import { startTruckDay } from './distributorSimulation';
 import { dailyHarvest, fieldHands } from './farmSimulation';
@@ -130,6 +130,8 @@ describe('luxury stores', () => {
     expect(lineFor(front.townId, [store('a', 'gold'), store('b', 'silver')])).toBe('gems');
     const lined = withLines({ a: store('a'), b: store('b'), c: store('c'), d: store('d') });
     expect(['a', 'b', 'c', 'd'].map((id) => lined[id].material)).toEqual(['gold', 'silver', 'gems', 'gold']);
+    // Never stone: bricks are for the builders, not the luxury stores.
+    expect(lineFor(front.townId, [store('a', 'gold'), store('b', 'silver'), store('c', 'gems')])).toBe('gold');
   });
 });
 
@@ -147,7 +149,7 @@ describe('the chain in a running world', () => {
     const kinds = (k: string) => Object.values(start.markets).filter((m) => m.kind === k);
     expect(new Set(kinds('mine').map((m) => m.material))).toEqual(new Set(MATERIALS));
     expect(new Set(kinds('factory').map((m) => m.material))).toEqual(new Set(MATERIALS));
-    expect(new Set(kinds('luxury').map((m) => m.material))).toEqual(new Set(MATERIALS));
+    expect(new Set(kinds('luxury').map((m) => m.material))).toEqual(new Set(LUXURY_LINES));
     for (const m of [...kinds('mine'), ...kinds('factory')]) expect(m.material).toBe(TOWNS[buildingById(m.buildingId).townId].industry);
   });
 
@@ -162,7 +164,8 @@ describe('the chain in a running world', () => {
       if (sale.type !== 'luxury-sales') continue;
       const line = world.markets[sale.marketId]?.material;
       expect(sale.items).toHaveLength(sale.buyerIds.length);
-      if (line) for (const item of sale.items!) expect(GOODS[line]).toContain(item);
+      expect(line && isLuxuryLine(line)).toBe(true);
+      if (line && isLuxuryLine(line)) for (const item of sale.items!) expect(GOODS[line]).toContain(item);
     }
     expect(checkWorld(world)).toEqual([]);
   });

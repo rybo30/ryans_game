@@ -383,3 +383,11 @@ Construction's groundwork (the user's design: buildings go up on towns' empty pl
 - **On the map:** the game draws built buildings on their plots when a day ends, and on a fresh copy of the map when a game loads.
 - Nothing builds yet: that's the next part.
 
+## A stone line for the builders (Phase C, step 8, part 2, 2026-12-02)
+
+The user chose builders who buy their materials from the mines and factories, through a new line rather than the luxury ones.
+- **Stone** is a fourth material (`MATERIALS` in `world/industry.ts`). In each county one more farm town is a stone quarry (its barns mine heads, its fields quarry) and one more of its smallest suburbs has a brickworks. The three luxury lines' towns are exactly where they were.
+- Quarries and brickworks work exactly as the other mines and factories (same rules and prices: a load of bricks costs what a fine piece does). A brickworks never sells to a luxury store: those sell only `LUXURY_LINES`.
+- Until the builders come (part 3), a brickworks makes bricks nobody buys, so it runs with its owner alone.
+- Result (3 worlds, 3 years): health checks clean; 7 to 8 mines and 4 factories per county; population and the richest tenth's share much as before (about 751 people and 60% by year 3).
+

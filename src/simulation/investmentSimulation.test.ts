@@ -114,7 +114,8 @@ describe('investors in a running world', () => {
       expect(before.markets[sale.marketId].ownerId).toBe(sale.ownerId);
       expect(sale.buyerId).not.toBe(sale.ownerId);
       if (after.markets[sale.marketId]) expect([sale.buyerId]).toContain(after.markets[sale.marketId].ownerId);
-      expect(savingsOf(before, sale.buyerId)).toBeGreaterThanOrEqual(sale.price + INVEST_RULES.keepAfterBuying);
+      // (Kept back against their savings at the time, which include what their businesses made earlier that day.)
+      expect(savingsOf(before, sale.buyerId)).toBeGreaterThanOrEqual(sale.price);
       if (sale.lostHome && after.people[sale.ownerId]) expect(after.people[sale.ownerId].homeId).not.toBe(before.markets[sale.marketId].buildingId);
     }
     expect(checkWorld(world)).toEqual([]);

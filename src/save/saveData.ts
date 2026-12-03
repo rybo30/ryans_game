@@ -61,7 +61,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 26;
+export const SAVE_VERSION = 27;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -431,6 +431,14 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     const world = asObject(old.world, 'world');
     const markets = withLines(asObject(world.markets, 'world.markets') as unknown as Record<string, FoodMarketState>);
     return { ...old, version: 26, world: { ...world, markets } };
+  },
+  // v27 brought a fourth line, stone, for the builders: in each county one
+  // more farm town became a stone quarry and one more small suburb got a
+  // brickworks. As for v19, a town where someone lived in, or ran a
+  // business from, a building that changed is generated afresh.
+  26: (old) => {
+    const world = asObject(old.world, 'world') as unknown as WorldState;
+    return { ...old, version: 27, world: withEveryTown(withoutTowns(world, townsWithMovedBuildings(world))) };
   },
 };
 

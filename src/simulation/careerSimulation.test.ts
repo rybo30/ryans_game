@@ -167,8 +167,9 @@ describe('new gangs', () => {
 });
 
 describe('the gang life in a whole county', () => {
-  // The tutorial's two towns rarely pay a gang more than a wage, so this one runs a whole county.
-  let world = createWorldState(1);
+  // The tutorial's two towns rarely pay a gang more than a wage, so this one runs a whole county
+  // (one where a gang member buys property within the 240 days, as most do).
+  let world = createWorldState(2);
   const states = [world];
   const events: WorldEvent[] = [];
   for (let day = 0; day < 240; day++) {

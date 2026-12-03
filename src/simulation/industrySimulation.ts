@@ -32,7 +32,7 @@
  * `stock` its finished goods, and its `regulars` the pieces it made today.
  */
 
-import { MATERIAL_NAMES, MATERIALS, type Material } from '../world/industry';
+import { LUXURY_LINES, MATERIAL_NAMES, type LuxuryLine, type Material } from '../world/industry';
 import { countyOf, TOWNS } from '../world/worldMap';
 import { haul, payer, runLength, startTruckDay, townOf, type TruckDay } from './distributorSimulation';
 import { createFoodMarket, dailyRent, type FoodMarketState } from './foodMarketSimulation';
@@ -68,16 +68,16 @@ export const FACTORY_RULES = {
   wholesalePercent: 50,
 } as const;
 
-/** What each line's factories make (one is named in the news of each sale). */
-export const GOODS: Readonly<Record<Material, readonly string[]>> = {
+/** What each luxury line's factories make (one is named in the news of each sale). */
+export const GOODS: Readonly<Record<LuxuryLine, readonly string[]>> = {
   gold: ['a gold ring', 'a pocket watch'],
   silver: ['a set of silver cutlery', 'a silver candlestick'],
   gems: ['a gemstone necklace', 'a jewelled brooch'],
 };
 
-/** What each line's stores and factories are called. */
-export const STORE_NAMES: Readonly<Record<Material, string>> = { gold: 'jeweller', silver: 'silversmith', gems: 'gem dealer' };
-export const FACTORY_NAMES: Readonly<Record<Material, string>> = { gold: 'goldsmith works', silver: 'silver works', gems: 'gem cutters' };
+/** What each luxury line's stores, and each line's factories, are called. (A stone works makes bricks, by the load.) */
+export const STORE_NAMES: Readonly<Record<LuxuryLine, string>> = { gold: 'jeweller', silver: 'silversmith', gems: 'gem dealer' };
+export const FACTORY_NAMES: Readonly<Record<Material, string>> = { gold: 'goldsmith works', silver: 'silver works', gems: 'gem cutters', stone: 'brickworks' };
 
 /** How a factory takes on and lets go its truck drivers (see workSimulation.ts). */
 export const FACTORY_DRIVER_STAFF: MovingStaff = {
@@ -286,14 +286,14 @@ export function restockStore(
 }
 
 /**
- * The line a new luxury store in a town takes up: the one its county has
- * the fewest stores of (the first, on a tie). `stores` are the luxury
- * stores there already.
+ * The line a new luxury store in a town takes up: the luxury line its
+ * county has the fewest stores of (the first, on a tie). `stores` are the
+ * luxury stores there already.
  */
-export function lineFor(townId: string, stores: readonly FoodMarketState[]): Material {
+export function lineFor(townId: string, stores: readonly FoodMarketState[]): LuxuryLine {
   const county = countyOf(townId);
   const count = (m: Material) => stores.filter((s) => s.material === m && countyOf(townOf(s)) === county).length;
-  return [...MATERIALS].sort((a, b) => count(a) - count(b) || MATERIALS.indexOf(a) - MATERIALS.indexOf(b))[0];
+  return [...LUXURY_LINES].sort((a, b) => count(a) - count(b) || LUXURY_LINES.indexOf(a) - LUXURY_LINES.indexOf(b))[0];
 }
 
 /** Businesses with every luxury store given a line: any without one takes the line its county has fewest stores of (in id order). */

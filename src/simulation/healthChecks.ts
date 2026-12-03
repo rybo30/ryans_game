@@ -5,6 +5,7 @@
  * means a bug in the rules, never "bad luck".
  */
 
+import { isLuxuryLine } from '../world/industry';
 import { JUSTICE_RULES } from './justiceSimulation';
 import { ROLES } from './people';
 import type { MoneyFlows, WorldState } from './world';
@@ -100,6 +101,7 @@ export function checkWorld(world: WorldState): string[] {
     const lined = m.kind === 'mine' || m.kind === 'factory' || m.kind === 'luxury';
     if (lined && !m.material) problem(`${id} is a ${m.kind} with no line`);
     if (!lined && m.material !== undefined) problem(`${id} is a ${m.kind} with a line, "${m.material}"`);
+    if (m.kind === 'luxury' && m.material && !isLuxuryLine(m.material)) problem(`${id} is a luxury store selling ${m.material}, which isn't a luxury line`);
     if ((m.kind === 'mine' || m.kind === 'factory') && isBuilding(m.buildingId) && m.material !== TOWNS[buildingById(m.buildingId).townId]?.industry) {
       problem(`${id} works ${m.material}, but its town's industry is ${TOWNS[buildingById(m.buildingId).townId]?.industry ?? 'none'}`);
     }
