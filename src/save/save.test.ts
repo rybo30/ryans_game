@@ -107,6 +107,7 @@ function withGangNews(world: WorldState): WorldState {
     { type: 'allowance-paid', day, marketId: null, ownerId: null, townId: 'crestview', each: 6, recipientIds: [recruits[0], recruits[1]] },
     { type: 'moved', day, marketId: null, ownerId: recruits[1], fromTownId: 'tin-street', townId: 'crestview', reason: 'work' },
     { type: 'came-of-age', day, marketId: null, ownerId: recruits[2], townId: 'tin-street' },
+    { type: 'business-bought', day, marketId: shop.id, ownerId: shop.ownerId, buyerId: recruits[0], price: 2400, lostHome: false },
   ];
   return { ...world, people, gangs: { ...world.gangs, [gang.id]: gang }, events: [...world.events, ...events] };
 }
@@ -265,6 +266,7 @@ describe('parseSave', () => {
     ['a shop in a home', (s) => (s.world.markets['marta-shop'].buildingId = 'tin-street/building-6-8')],
     ['two shops in one building', (s) => (s.world.markets['marta-shop'].buildingId = 'crestview/building-5-15')],
     ['a shop with no building', (s) => delete s.world.markets['marta-shop'].buildingId],
+    ['a business sold to nobody', (s) => delete s.world.events[eventIndex(s, 'business-bought')].buyerId],
   ];
 
   it('has every kind of event in the test save', () => {
@@ -295,6 +297,7 @@ describe('parseSave', () => {
       'moved',
       'came-of-age',
       'luxury-sales',
+      'business-bought',
     ].sort());
   });
 

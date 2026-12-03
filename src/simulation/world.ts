@@ -70,6 +70,7 @@ import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice,
 import { arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
 import { homeWithRoom, MIGRATION_RULES, nearestTowns, rememberDeparture, townToMoveTo, type DepartedPerson } from './migrationSimulation';
 import { countyOf } from '../world/worldMap';
+import { bestBuy, lookChance, marketRisk } from './investmentSimulation';
 import { inventPerson } from './population';
 import { allowanceEach, allowanceLine, COUNCIL_RULES, councilJobs, createCouncil, getsAllowance, runCouncil, type CouncilState } from './councilSimulation';
 import {
@@ -298,6 +299,19 @@ export interface PoliceVisitEvent {
   trust: number;
   /** The gang members who came to collect. */
   collectorIds: string[];
+}
+
+/** Someone with savings to spare bought a going business from its owner, at the owner's asking price (see investmentSimulation.ts). */
+export interface BusinessBoughtEvent {
+  type: 'business-bought';
+  day: number;
+  marketId: string;
+  /** The owner who sold. */
+  ownerId: string;
+  buyerId: string;
+  price: number;
+  /** Whether the seller lived above it, and so lost their home. */
+  lostHome: boolean;
 }
 
 /** A politician offered to buy a market from its owner after some bad news. */
@@ -619,6 +633,7 @@ export type WorldEvent =
   | PoliceOfferEvent
   | PoliceVisitEvent
   | BuyoutOfferEvent
+  | BusinessBoughtEvent
   | JobEvent
   | JoinedGangEvent
   | GangFormedEvent
@@ -1278,6 +1293,64 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
         }
         break; // Sold: nobody else can buy it today.
       }
+    }
+  }
+
+  // Investors: people with savings to spare look around their county for a
+  // going business worth more to them than its owner's asking price, and
+  // buy it (see investmentSimulation.ts).
+  const risk = marketRisk(Object.values(markets));
+  const changedHands = new Set(events.filter((e) => e.type === 'buyout-offer' && e.accepted).map((e) => e.marketId));
+  const investorRoles = new Set(['unemployed', 'worker']);
+  for (const buyerId of Object.keys(people).sort()) {
+    const chance = lookChance(people[buyerId], people[buyerId].bank + inTheBank(buyerId));
+    if (chance <= 0 || roll() >= chance) continue;
+    const county = countyOf(people[buyerId].townId);
+    const near = Object.values(markets).filter((m) => !changedHands.has(m.id) && countyOf(townOfBuilding(m.buildingId)) === county);
+    const deal = bestBuy(buyerId, people[buyerId], people[buyerId].bank + inTheBank(buyerId), near, (m) => people[m.ownerId], risk);
+    if (!deal) continue;
+    if (people[buyerId].bank < deal.price) withdrawFor(buyerId, deal.price - people[buyerId].bank);
+    if (people[buyerId].bank < deal.price) continue;
+    const market = markets[deal.marketId];
+    const sellerId = market.ownerId;
+    const seller = personOf(people, sellerId);
+    const lostHome = seller.homeId === market.buildingId;
+    changedHands.add(market.id);
+    // The buyer pays; anyone in a job leaves it to run the business; a gang member's becomes a front.
+    for (const other of Object.keys(markets)) {
+      const workers = markets[other].workers.filter((w) => w.personId !== buyerId);
+      if (workers.length !== markets[other].workers.length) markets[other] = { ...markets[other], workers };
+    }
+    const buyer = people[buyerId];
+    people[buyerId] = { ...buyer, bank: buyer.bank - deal.price, ...(investorRoles.has(buyer.role) ? { role: 'shop-owner' as const } : {}) };
+    people[sellerId] = { ...seller, bank: seller.bank + deal.price, ...(lostHome ? { homeless: true, homeId: null } : {}) };
+    markets[market.id] = { ...markets[market.id], ownerId: buyerId };
+    for (const gangId of Object.keys(gangs)) {
+      gangs[gangId] = newOwner(gangs[gangId], market.id);
+      if (buyer.role === 'gang-member') {
+        const { [market.id]: _front, ...rackets } = gangs[gangId].rackets;
+        gangs[gangId] = { ...gangs[gangId], rackets };
+      }
+    }
+    for (const officerId of Object.keys(officers)) officers[officerId] = newOwnerOnBeat(officers[officerId], market.id);
+    // The seller is out of work, unless they own another business, run with a gang, or sit on the council.
+    const stillOwns = Object.values(markets).some((m) => m.ownerId === sellerId);
+    if (!stillOwns && seller.role === 'shop-owner') people[sellerId] = { ...people[sellerId], role: 'unemployed' };
+    events.push({ type: 'business-bought', day: world.day, marketId: market.id, ownerId: sellerId, buyerId, price: deal.price, lostHome });
+    // The new owner reviews the staff.
+    const reviewed = reviewStaffForNewOwner(markets[market.id]);
+    markets[market.id] = reviewed.market;
+    for (const change of reviewed.changes) {
+      if (change.change === 'fired') people[change.personId] = { ...personOf(people, change.personId), role: 'unemployed' };
+      events.push({
+        type: 'job',
+        day: world.day,
+        marketId: market.id,
+        ownerId: buyerId,
+        workerId: change.personId,
+        change: change.change === 'fired' ? 'fired-by-new-owner' : 'pay-cut',
+        wage: change.wage,
+      });
     }
   }
 
@@ -2628,6 +2701,11 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describePoliceVisit(event, nameOf);
     case 'buyout-offer':
       return describeBuyoutOffer(event, nameOf);
+    case 'business-bought': {
+      const seller = nameOf(event.ownerId);
+      const sold = `${nameOf(event.buyerId)} bought ${seller}'s ${businessWord(event.marketId)} as a going concern, for ${coins(event.price)}.`;
+      return event.lostHome ? `${sold} ${seller} lost the home above it.` : sold;
+    }
     case 'job':
       return describeJob(event, nameOf);
     case 'joined-gang':

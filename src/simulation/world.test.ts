@@ -574,6 +574,18 @@ describe('the politician', () => {
         expect(savingsOf(after, 'councillor-voss')).toBeGreaterThanOrEqual(expected - protectionHePaid);
         moneyChecked++;
       }
+      // Marta's side: she has the price, with her shop's last day settled, less her living costs and anything she paid out.
+      if (!hasProperty(before, 'marta')) {
+        const today = days[saleDay].events;
+        const fromHerShop = today.filter((e): e is MarketDayEvent => e.type === 'market-day' && e.ownerId === 'marta').reduce((sum, e) => sum + e.banked, 0);
+        const sheMayHavePaid = today
+          .filter((e) => e.ownerId === 'marta')
+          .reduce((sum, e) => sum + (e.type === 'protection' && e.paid ? e.demand : e.type === 'police-visit' ? e.fee : 0), 0);
+        const herLiving = foodCost(before.people.marta) + housingToday(before, 'marta');
+        const atLeast = savingsOf(before, 'marta') + sale.price + fromHerShop - herLiving - luxurySpentIn(today, 'marta') - sheMayHavePaid;
+        expect(savingsOf(after, 'marta')).toBeGreaterThanOrEqual(atLeast);
+        moneyChecked++;
+      }
       // A new owner: the gang hasn't punished him and the police haven't betrayed him.
       // (If the crew is still about: it may have broken up.)
       if (after.gangs['tin-street-crew']?.rackets['marta-shop']) expect(after.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ strikes: 0, timesPunished: 0 });
@@ -706,7 +718,7 @@ describe('jobs and living costs', () => {
   });
 
   it("when Voss buys the shop, he cuts the worker's pay to the minimum wage, or lets them go", () => {
-    // Every sale with a worker: one paid above the minimum keeps their job at the minimum wage, or loses it;
+    // Every worker at a sale: one paid above the minimum keeps their job at the minimum wage, or loses it;
     // one on the minimum keeps it as it is, or loses it.
     let cuts = 0;
     let firings = 0;
@@ -715,28 +727,28 @@ describe('jobs and living costs', () => {
       const i = days.findIndex(({ events }) =>
         events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'),
       );
-      const worker = days[i].before.markets['marta-shop'].workers[0];
-      if (!worker) continue;
-      const change = jobs(days[i].events).find(
-        (e) => e.ownerId === 'councillor-voss' && e.marketId === 'marta-shop' && e.workerId === worker.personId && e.change !== 'hired',
-      );
-      if (!change) {
-        // Kept on at the minimum wage, or Marta had already let them go that day, before the sale.
-        const keptAsTheyWere = worker.wage <= WORK_RULES.minimumWage;
-        const martaLetThemGo = jobs(days[i].events).some((e) => e.ownerId === 'marta' && e.workerId === worker.personId && e.change === 'fired');
-        expect(keptAsTheyWere || martaLetThemGo).toBe(true);
-        continue;
-      }
-      if (worker.wage <= WORK_RULES.minimumWage) expect(change.change).toBe('fired-by-new-owner');
-      const after = days[i + 1].before.markets['marta-shop'];
-      if (change.change === 'pay-cut') {
-        cuts++;
-        expect(change).toMatchObject({ workerId: worker.personId, wage: WORK_RULES.minimumWage });
-        expect(after.workers[0]).toMatchObject({ personId: worker.personId, wage: WORK_RULES.minimumWage });
-      } else {
-        firings++;
-        expect(change).toMatchObject({ change: 'fired-by-new-owner', workerId: worker.personId });
-        expect(after.workers).toEqual([]);
+      for (const worker of days[i].before.markets['marta-shop'].workers) {
+        const change = jobs(days[i].events).find(
+          (e) => e.ownerId === 'councillor-voss' && e.marketId === 'marta-shop' && e.workerId === worker.personId && e.change !== 'hired',
+        );
+        if (!change) {
+          // Kept on at the minimum wage, or Marta had already let them go that day, before the sale.
+          const keptAsTheyWere = worker.wage <= WORK_RULES.minimumWage;
+          const martaLetThemGo = jobs(days[i].events).some((e) => e.ownerId === 'marta' && e.workerId === worker.personId && e.change === 'fired');
+          expect(keptAsTheyWere || martaLetThemGo).toBe(true);
+          continue;
+        }
+        if (worker.wage <= WORK_RULES.minimumWage) expect(change.change).toBe('fired-by-new-owner');
+        const after = days[i + 1].before.markets['marta-shop'];
+        if (change.change === 'pay-cut') {
+          cuts++;
+          expect(change).toMatchObject({ workerId: worker.personId, wage: WORK_RULES.minimumWage });
+          expect(after.workers.find((w) => w.personId === worker.personId)).toMatchObject({ wage: WORK_RULES.minimumWage });
+        } else {
+          firings++;
+          expect(change).toMatchObject({ change: 'fired-by-new-owner', workerId: worker.personId });
+          expect(after.workers.map((w) => w.personId)).not.toContain(worker.personId);
+        }
       }
     }
     expect(cuts + firings).toBeGreaterThan(0);

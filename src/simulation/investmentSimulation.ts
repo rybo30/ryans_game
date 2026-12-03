@@ -1,0 +1,119 @@
+/**
+ * Investing: the rich buy going businesses (the user's design, 2026-12-02).
+ * "Rich people should really be trying to buy existing businesses ... they
+ * should be willing to pay a premium as long as it's still a profitable
+ * transaction."
+ *
+ * - **What a business is worth** to someone is its average daily profit
+ *   over the last week, divided by the daily return they require
+ *   (`requiredReturnPercent`): the till comes with it, debts and all.
+ * - **The required return** is the market's interest rate plus a risk
+ *   premium. The interest rate is what the banks charge, spread over a
+ *   loan's days (`BANK_RULES.interestPercent` over
+ *   `MARKET_RULES.valueDaysOfRent`). The premium moves with the market:
+ *   it's the share of businesses losing money on average this week
+ *   (`marketRisk`), times `riskPremiumPercent`, and each person weighs it
+ *   by their nerve (the bold half as much, the timid half as much again).
+ * - **Asking price:** an owner won't sell for less than their own value
+ *   of it plus `attachmentPercent` (their livelihood), and more again if
+ *   they live above it.
+ * - **Buying:** each day someone with spare savings
+ *   (`minInvestorSavings`) looks around their county with a chance that
+ *   grows with ambition, and buys the business that's the best bargain to
+ *   them: one they value above its owner's asking price and can pay for
+ *   with `keepAfterBuying` left over. They pay the asking price: a premium
+ *   to the owner, but still worth it to them.
+ */
+
+import { BANK_RULES } from './bankSimulation';
+import type { FoodMarketState } from './foodMarketSimulation';
+import type { PersonState, Traits } from './people';
+import { MARKET_RULES } from './propertySimulation';
+import { averageProfit, WORK_RULES } from './workSimulation';
+
+export const INVEST_RULES = {
+  /** At most (every business losing money), the risk premium is this many percent a day, before nerve. */
+  riskPremiumPercent: 2,
+  /** An owner asks this much over their own value of the business, in percent... */
+  attachmentPercent: 25,
+  /** ...and this much more again if they live above it. */
+  homeAttachmentPercent: 25,
+  /** Only people with at least this much saved look at buying a business. */
+  minInvestorSavings: 1000,
+  /** The chance, in percent, that someone with the savings looks around on a given day (times 0.5 + ambition). */
+  lookChancePercent: 5,
+  /** They keep at least this much after paying. */
+  keepAfterBuying: 200,
+} as const;
+
+/** The market's interest rate, in percent a day: the banks' charge on a loan, spread over its days. */
+export function interestPercentPerDay(): number {
+  return BANK_RULES.interestPercent / MARKET_RULES.valueDaysOfRent;
+}
+
+/** Whether a business has a full week of profits to judge it by (banks aren't for sale). */
+export function hasTrackRecord(market: FoodMarketState): boolean {
+  return market.kind !== 'bank' && market.profitHistory.length >= WORK_RULES.profitDaysRemembered;
+}
+
+/** How risky business looks right now: the share of businesses with a track record losing money on average (0 to 1). */
+export function marketRisk(markets: readonly FoodMarketState[]): number {
+  const judged = markets.filter(hasTrackRecord);
+  if (judged.length === 0) return 0;
+  return judged.filter((m) => averageProfit(m) < 0).length / judged.length;
+}
+
+/** The daily return, in percent, someone with this nerve requires of a business, given the market's risk. */
+export function requiredReturnPercent(traits: Traits, risk: number): number {
+  return interestPercentPerDay() + risk * INVEST_RULES.riskPremiumPercent * (1.5 - traits.nerve);
+}
+
+/** What a business is worth to someone who requires this return: its average daily profit over that return, plus its till. Nothing if it isn't making money. */
+export function businessWorth(market: FoodMarketState, returnPercent: number): number {
+  const profit = averageProfit(market);
+  if (profit <= 0 || returnPercent <= 0) return 0;
+  return Math.round((profit * 100) / returnPercent + market.cash);
+}
+
+/** What its owner would sell it for: their own value of it, plus their attachment to it (more if they live above it). */
+export function askingPrice(market: FoodMarketState, owner: PersonState, risk: number): number {
+  const attachment = INVEST_RULES.attachmentPercent + (owner.homeId === market.buildingId ? INVEST_RULES.homeAttachmentPercent : 0);
+  const own = businessWorth(market, requiredReturnPercent(owner.traits, risk));
+  return own <= 0 ? 0 : Math.round((own * (100 + attachment)) / 100);
+}
+
+/** The chance today that someone with these savings looks around for a business to buy. */
+export function lookChance(person: PersonState, savings: number): number {
+  if (savings < INVEST_RULES.minInvestorSavings || person.jailedUntil !== null || person.role === 'officer') return 0;
+  return (INVEST_RULES.lookChancePercent / 100) * (0.5 + person.traits.ambition);
+}
+
+/**
+ * The best buy for someone among `markets`: the business they value most
+ * above its asking price, that they can pay for and keep
+ * `keepAfterBuying`. Their own businesses, wrecked ones, ones without a
+ * track record and ones not making money are passed over. Null if nothing
+ * is worth it.
+ */
+export function bestBuy(
+  buyerId: string,
+  buyer: PersonState,
+  savings: number,
+  markets: readonly FoodMarketState[],
+  ownerOf: (market: FoodMarketState) => PersonState | undefined,
+  risk: number,
+): { marketId: string; price: number } | null {
+  const mine = requiredReturnPercent(buyer.traits, risk);
+  let best: { marketId: string; price: number; gain: number } | null = null;
+  for (const market of markets) {
+    if (market.ownerId === buyerId || market.wrecked || !hasTrackRecord(market)) continue;
+    const owner = ownerOf(market);
+    if (!owner) continue;
+    const price = askingPrice(market, owner, risk);
+    if (price <= 0 || savings - price < INVEST_RULES.keepAfterBuying) continue;
+    const gain = businessWorth(market, mine) - price;
+    if (gain <= 0) continue;
+    if (!best || gain > best.gain || (gain === best.gain && market.id < best.marketId)) best = { marketId: market.id, price, gain };
+  }
+  return best ? { marketId: best.marketId, price: best.price } : null;
+}

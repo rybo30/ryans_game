@@ -963,6 +963,17 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       collectorIds: asStringList(e.collectorIds, `${what}.collectorIds`),
     };
   }
+  if (e.type === 'business-bought') {
+    return {
+      type: 'business-bought',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      buyerId: asString(e.buyerId, `${what}.buyerId`),
+      price: asWholeNumber(e.price, `${what}.price`, 0),
+      lostHome: asBoolean(e.lostHome, `${what}.lostHome`),
+    };
+  }
   if (e.type === 'buyout-offer') {
     return {
       type: 'buyout-offer',

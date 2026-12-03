@@ -81,6 +81,8 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
     case 'police-visit':
       // The owner doesn't know about a bribe until the officer actually looks away.
       return event.lookedAway ? 'police-betrayed' : 'police-protected';
+    case 'business-bought':
+      return 'sold-shop';
     case 'buyout-offer':
       return event.accepted ? 'sold-shop' : 'buyout-refused';
     case 'job':
