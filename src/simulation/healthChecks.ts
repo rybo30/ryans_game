@@ -170,6 +170,11 @@ export function checkWorld(world: WorldState): string[] {
     if (loan.owed <= 0 || loan.payment <= 0) problem(`loan ${id} owes ${loan.owed}, paying ${loan.payment} a day`);
     if (loan.interest < 0 || loan.interest > loan.owed) problem(`loan ${id} has ${loan.interest} interest of ${loan.owed} owed`);
   }
+  for (const [id, job] of Object.entries(world.repairs ?? {})) {
+    if (!world.markets[id]?.wrecked) problem(`${id} is being repaired but isn't a wrecked business`);
+    if (job.builderId !== null && world.markets[job.builderId]?.kind !== 'builder') problem(`${id} is being repaired by ${job.builderId}, which isn't a builder firm`);
+    if (job.laid < 0 || job.laid > job.loads || job.pricePerLoad <= 0) problem(`${id}'s repair has ${job.laid} of ${job.loads} loads laid at ${job.pricePerLoad} a load`);
+  }
   for (const [id, offer] of Object.entries(world.offers ?? {})) {
     if (!isPerson(offer.buyerId)) problem(`offer ${id} is from ${offer.buyerId}, who doesn't exist`);
     if (!world.markets[offer.marketId]) problem(`offer ${id} is for ${offer.marketId}, which doesn't exist`);

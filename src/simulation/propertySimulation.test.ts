@@ -206,9 +206,9 @@ describe("the council's allowance", () => {
 });
 
 describe('sales tax and repairs', () => {
-  it('an owner pays half a repair, to the council whose crews do it', () => {
+  it('a repair by a builder firm comes to three quarters of the old full cost, all paid by the owner', () => {
     const shop = createFoodMarket('s', 'o', 10, SHOP);
-    expect(repairBill(shop)).toBe(Math.ceil(repairCost(shop) / 2));
+    expect(repairBill(shop)).toBe(Math.ceil((repairCost(shop) * 3) / 4));
   });
 
   it("every item a town's shops sell pays the council a coin of sales tax", () => {

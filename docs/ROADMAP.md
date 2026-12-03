@@ -25,7 +25,8 @@ The simulation is the game. A world of towns and people runs by itself and never
 - Luxuries: mines (gold, silver, gems) → factories → luxury stores, with price competition.
 - Building: stone quarries → brickworks → builder firms; developers put up homes and shops on empty plots and lay new streets when a town fills.
 - Private banks (15% interest, nothing paid on savings, repossession after 7 missed payments), a property market, mortgages, landlords, and the rich buying going businesses.
-- Councils: sales tax, public jobs, an allowance for the poor, repair crews.
+- Councils: sales tax, public jobs, an allowance for the poor.
+- Repairs: a wrecked business's owner pays a private builder firm for the whole job, load by load (2026-12-03); with no firm in the county, someone opens one.
 
 **The player**
 - Lives by the same rules as everyone: wages, food, rent, the bank.

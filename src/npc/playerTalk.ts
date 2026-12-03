@@ -135,9 +135,10 @@ export function payChoices(world: WorldState, marketId: string, share: boolean):
 /** The question before paying: what it costs and what it makes. */
 export function payQuestion(world: WorldState, marketId: string, share: boolean): string {
   const what = share ? `A ${PLAYER_RULES.partnerSharePercent}% share` : `The ${businessWord(marketId)}`;
-  const damage = damageOf(world.markets[marketId]);
+  const damage = damageOf(world, marketId);
+  const shut = damage?.waiting ? 'shut until a builder can be found' : `shut about ${damage?.daysShut} more days`;
   const wreck = damage
-    ? ` Mind, it's wrecked: shut ${damage.daysShut} more days${damage.repairs > 0 ? `, and ${coins(damage.repairs)} to pay for repairs` : ''}.`
+    ? ` Mind, it's wrecked: ${shut}${damage.repairs > 0 ? `, and ${coins(damage.repairs)} to pay the builders` : ''}.`
     : '';
   return `${what}, then. Cash, or the bank's money? It's been making about ${coins(earningsOf(world, marketId, share))} a day${share ? ' for a partner' : ''}.${wreck}`;
 }

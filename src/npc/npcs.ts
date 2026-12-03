@@ -59,7 +59,7 @@ export const NPCS: readonly NpcDefinition[] = [
       'raise-price': "I had to put my prices up. I hate doing it, but the rent doesn't pay itself.",
       'carry-on': 'Same as ever. A few customers, a lot of waiting.',
       'in-debt': "Between you and me, I'm behind on the rent. Don't go telling anyone.",
-      repair: "I've had the shop patched up. Cost me a fortune, but I'm open again.",
+      repair: "I've got builders patching the shop up. They charge by the brick, the crooks.",
       closed: "Look at the place. I can't sell a thing until it's fixed, and I can't afford to fix it.",
       'paid-gang': 'Some men from the Tin Street Crew came by again. I paid them. What else can I do?',
       'gang-backed-off': 'I told those Tin Street thugs no. They actually backed off a little. For now.',

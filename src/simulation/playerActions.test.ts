@@ -700,17 +700,32 @@ describe("a creature's power wrecking businesses", () => {
     expect(buyShare(wrecked, id).outcome).toEqual({ done: false, reason: 'wrecked' });
   });
 
-  it('opens again once the owner has paid for repairs and the crews have finished', () => {
-    const { world, id } = goingConcern(0);
-    let w = wreckBusinesses(world, [id]).world;
+  it('opens again once a builder firm has repaired it, paid for by the owner; the builders are paid', () => {
+    // A whole county (it has a brickworks for the builders), run a while so its builder firms are going.
+    let w = withPlayer(createWorldState(1));
+    for (let day = 0; day < 20; day++) w = endDay(w).world;
+    const id = Object.keys(w.markets).sort().find((m) => w.markets[m].kind === 'shop' && !w.markets[m].wrecked && w.markets[m].ownerId !== PLAYER_ID)!;
+    w = carrying(wreckBusinesses(w, [id]).world, w.markets[id].ownerId, 5_000);
     let open = false;
-    for (let day = 0; day < 10 && !open; day++) {
-      w = endDay(w).world;
+    let repaired = 0;
+    for (let day = 0; day < 15 && !open; day++) {
+      const ended = endDay(w);
+      w = ended.world;
       expect(checkWorld(w)).toEqual([]);
+      repaired += ended.events.filter((e) => e.type === 'repaired' && e.marketId === id).length;
       open = !w.markets[id]?.wrecked;
     }
     expect(open).toBe(true);
-  }, 30_000);
+    expect(repaired).toBe(1);
+    expect(w.repairs?.[id]).toBeUndefined();
+  }, 60_000);
+
+  it('wrecking it again while the builders are at it starts the repair over', () => {
+    const { world, id } = goingConcern(0);
+    const job = { builderId: null, loads: 3, laid: 2, pricePerLoad: 40, startedDay: 1 };
+    const w = wreckBusinesses({ ...world, repairs: { [id]: job } }, [id]).world;
+    expect(w.repairs?.[id]).toEqual({ ...job, laid: 0 });
+  });
 });
 
 describe('selling a business', () => {

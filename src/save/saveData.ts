@@ -46,6 +46,7 @@ import {
 import { SeededRandom } from '../simulation/random';
 import { WORK_RULES, type Worker } from '../simulation/workSimulation';
 import type { BusinessLoan } from '../simulation/bankSimulation';
+import type { RepairJob } from '../simulation/constructionSimulation';
 import {
   createWorldState,
   withBanks,
@@ -797,6 +798,22 @@ function asWorldState(value: unknown): WorldState {
     };
     if (!banks[loans[id].lenderId]) throw new Error(`${what} was lent by ${loans[id].lenderId}, which isn't a bank`);
   }
+  // Repairs builder firms are doing (none in worlds from before they did them).
+  const repairs: Record<string, RepairJob> = {};
+  for (const [id, raw] of Object.entries(world.repairs === undefined ? {} : asObject(world.repairs, 'world.repairs'))) {
+    const what = `world.repairs.${id}`;
+    const job = asObject(raw, what);
+    const builderId = job.builderId === null ? null : asString(job.builderId, `${what}.builderId`);
+    repairs[id] = {
+      builderId,
+      loads: asWholeNumber(job.loads, `${what}.loads`, 1),
+      laid: asWholeNumber(job.laid, `${what}.laid`, 0),
+      pricePerLoad: asWholeNumber(job.pricePerLoad, `${what}.pricePerLoad`, 1),
+      startedDay: asWholeNumber(job.startedDay, `${what}.startedDay`, 0),
+    };
+    if (!markets[id]) throw new Error(`${what} is for ${id}, which isn't one of world.markets`);
+    if (repairs[id].laid > repairs[id].loads) throw new Error(`${what} has more loads laid than it takes`);
+  }
   // Offers for the player's businesses (none in worlds from before them).
   const offers: Record<string, SaleOffer> = {};
   for (const [id, raw] of Object.entries(world.offers === undefined ? {} : asObject(world.offers, 'world.offers'))) {
@@ -878,6 +895,7 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(streets).length > 0 ? { streets } : {}),
     ...(Object.keys(loans).length > 0 ? { loans } : {}),
     ...(Object.keys(offers).length > 0 ? { offers } : {}),
+    ...(Object.keys(repairs).length > 0 ? { repairs } : {}),
     events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
 }
@@ -910,6 +928,16 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       price: asWholeNumber(e.price, `${what}.price`, 0),
       sharePercent: asWholeNumber(e.sharePercent, `${what}.sharePercent`, 1),
       ...(e.sellerId !== undefined ? { sellerId: asString(e.sellerId, `${what}.sellerId`) } : {}),
+    };
+  }
+  if (e.type === 'repaired') {
+    return {
+      type: 'repaired',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      builderId: asString(e.builderId, `${what}.builderId`),
+      price: asWholeNumber(e.price, `${what}.price`, 0),
     };
   }
   if (e.type === 'sale-offer') {

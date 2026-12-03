@@ -15,7 +15,8 @@ import { BUILDER_STAFF } from './constructionSimulation';
 import { DEPOT_STAFF } from './depotSimulation';
 import { driversOf, WAREHOUSE_STAFF } from './distributorSimulation';
 import { FARM_RULES, farmHandRoom, sellingOut } from './farmSimulation';
-import { FOOD_MARKET_RULES, repairBill, underRepair, type FoodMarketState } from './foodMarketSimulation';
+import { FOOD_MARKET_RULES, repairBill, type FoodMarketState } from './foodMarketSimulation';
+import { crewPace } from './constructionSimulation';
 import { FACTORY_RULES, wantsMaker, workerEarns } from './industrySimulation';
 import { addNotoriety, isHireable, isJailed } from './justiceSimulation';
 import { canLend, LOAN_RULES, loanId, loanTerms, savingsOf, withdraw, type BusinessLoan } from './bankSimulation';
@@ -560,21 +561,33 @@ export function priceOf(world: WorldState, marketId: string): number {
   const owner = world.people[market.ownerId];
   const risk = marketRisk(Object.values(world.markets));
   if (!market.wrecked) return Math.max(Math.max(0, market.cash) + PLAYER_RULES.minBusinessPrice, askingPrice(market, owner, risk));
-  return Math.max(Math.max(0, market.cash) + PLAYER_RULES.minWreckedPrice, distressedPrice(market, owner, risk));
+  return Math.max(Math.max(0, market.cash) + PLAYER_RULES.minWreckedPrice, distressedPrice(market, owner, risk, damageOf(world, marketId)!));
 }
 
 /** What's left of a wrecked business's worth, after its repairs and the days it'll be shut, halved. */
-function distressedPrice(market: FoodMarketState, owner: PersonState, risk: number): number {
+function distressedPrice(market: FoodMarketState, owner: PersonState, risk: number, damage: { repairs: number; daysShut: number }): number {
   const worth = businessWorth(market, businessReturnPercent(owner.traits, risk));
-  const repairs = underRepair(market) ? 0 : repairBill(market);
-  const lost = Math.max(0, averageProfit(market)) * (market.repairDaysLeft ?? FOOD_MARKET_RULES.repairTakesDays);
-  return Math.round(((worth - repairs - lost) * PLAYER_RULES.wreckedPricePercent) / 100);
+  const lost = Math.max(0, averageProfit(market)) * damage.daysShut;
+  return Math.round(((worth - damage.repairs - lost) * PLAYER_RULES.wreckedPricePercent) / 100);
 }
 
-/** What still needs doing to a wrecked business: the repair bill (0 if the crews are at it already) and the days until it opens. */
-export function damageOf(market: FoodMarketState): { repairs: number; daysShut: number } | null {
-  if (!market.wrecked) return null;
-  return { repairs: underRepair(market) ? 0 : repairBill(market), daysShut: market.repairDaysLeft ?? FOOD_MARKET_RULES.repairTakesDays };
+/**
+ * What still needs doing to a wrecked business: what's left to pay the
+ * builders (all of the estimate if none are booked yet), and roughly the
+ * days until it opens (at its builder firm's pace; `waiting` when there's
+ * no firm in the county to do it yet). Null if it isn't wrecked.
+ */
+export function damageOf(world: WorldState, marketId: string): { repairs: number; daysShut: number; waiting: boolean } | null {
+  const market = world.markets[marketId];
+  if (!market?.wrecked) return null;
+  // (A repair by the council's crews, from before builder firms did them: already paid for.)
+  if (market.repairDaysLeft) return { repairs: 0, daysShut: market.repairDaysLeft, waiting: false };
+  const job = world.repairs?.[marketId];
+  if (!job) return { repairs: repairBill(market), daysShut: FOOD_MARKET_RULES.repairTakesDays, waiting: false };
+  const left = job.loads - job.laid;
+  const firm = job.builderId ? world.markets[job.builderId] : undefined;
+  const pace = firm ? crewPace(firm) : 0;
+  return { repairs: left * job.pricePerLoad, daysShut: pace > 0 ? Math.ceil(left / pace) + 1 : FOOD_MARKET_RULES.repairTakesDays, waiting: pace === 0 && left > 0 };
 }
 
 /** What a share of a business's profit costs: that share of the whole business's price. */
@@ -920,11 +933,12 @@ export function bidsFor(world: WorldState, marketId: string): Bid[] {
   if (!market || stake === 0 || market.kind === 'bank') return [];
   const county = countyOf(townOfBuilding(market.buildingId));
   const risk = marketRisk(Object.values(world.markets));
+  const damage = damageOf(world, marketId) ?? undefined;
   const bids: Bid[] = [];
   for (const id of Object.keys(world.people)) {
     const person = world.people[id];
     if (isPlayer(id) || countyOf(person.townId) !== county) continue;
-    const price = bidFor(market, person, savingsOf(world, id), risk, stake);
+    const price = bidFor(market, person, savingsOf(world, id), risk, stake, damage);
     if (price > 0) bids.push({ buyerId: id, price });
   }
   return bids.sort((a, b) => b.price - a.price || a.buyerId.localeCompare(b.buyerId)).slice(0, SELL_RULES.bidsShown);
@@ -1004,7 +1018,7 @@ export function sellTo(world: WorldState, marketId: string, buyerId: string): { 
   if (playerStake(world, marketId) === 0) return { world, outcome: { done: false, reason: 'not-yours' }, events: [] };
   const market = world.markets[marketId];
   const buyer = world.people[buyerId];
-  const price = buyer && !isPlayer(buyerId) ? bidFor(market, buyer, savingsOf(world, buyerId), marketRisk(Object.values(world.markets)), playerStake(world, marketId)) : 0;
+  const price = buyer && !isPlayer(buyerId) ? bidFor(market, buyer, savingsOf(world, buyerId), marketRisk(Object.values(world.markets)), playerStake(world, marketId), damageOf(world, marketId) ?? undefined) : 0;
   if (price <= 0) return { world, outcome: { done: false, reason: 'no-buyer' }, events: [] };
   return sell(world, marketId, buyerId, price);
 }
@@ -1028,13 +1042,16 @@ export function takeOffer(world: WorldState, id: string): { world: WorldState; o
 export function wreckBusinesses(world: WorldState, marketIds: readonly string[]): { world: WorldState; events: WorldEvent[] } {
   if (marketIds.length === 0) return { world, events: [] };
   const markets = { ...world.markets };
+  const repairs = { ...(world.repairs ?? {}) };
   const events: WorldEvent[] = [];
   for (const id of marketIds) {
     const { repairDaysLeft: _undone, ...market } = markets[id];
     markets[id] = { ...market, wrecked: true, stock: 0 };
+    // Any repair under way starts over: the new brickwork is rubble too (the builders get paid twice).
+    if (repairs[id]) repairs[id] = { ...repairs[id], laid: 0 };
     events.push({ type: 'threat', day: world.day, marketId: id, ownerId: market.ownerId, byId: PLAYER_ID, act: 'wrecked', amount: 0 });
   }
   const people = { ...world.people, [PLAYER_ID]: addNotoriety(world.people[PLAYER_ID], PLAYER_RULES.notorietyForWrecking) };
-  return { world: record({ ...world, markets, people }, events), events };
+  return { world: record({ ...world, markets, people, ...(Object.keys(repairs).length > 0 ? { repairs } : {}) }, events), events };
 }
 

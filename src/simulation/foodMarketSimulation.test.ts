@@ -235,14 +235,16 @@ describe('a wrecked building', () => {
     expect(scores.restock + scores['lower-price'] + scores['raise-price']).toBe(0);
   });
 
-  it('is fixed by a repair, paid from the till and topped up from savings when settling up', () => {
-    const repaired = applyMarketAction(market({ wrecked: true, cash: 10 }), { kind: 'repair', amount: 80 });
-    expect(repaired).toMatchObject({ wrecked: true, cash: -70, repairDaysLeft: FOOD_MARKET_RULES.repairTakesDays });
-    expect(settleWithOwner(repaired, 500)).toMatchObject({ ownerBank: 430, market: { cash: 0 } });
+  it('calls in the builders: nothing is paid yet, and it stays shut (the world books the job)', () => {
+    const wrecked = market({ wrecked: true, cash: 10 });
+    expect(applyMarketAction(wrecked, { kind: 'repair', amount: 80 })).toEqual(wrecked);
+    // Once they've been called in, the owner doesn't call them again.
+    expect(scoreMarketActions(wrecked, sales(), 1000, true).repair).toBe(0);
+    expect(settleWithOwner(wrecked, 500)).toMatchObject({ ownerBank: 500, market: { cash: 10 } });
   });
 
-  it('stays shut while the crews work, and opens again when they finish', () => {
-    let m = applyMarketAction(market({ wrecked: true, cash: 100 }), { kind: 'repair', amount: 10 });
+  it('a repair by the council crews, from before builder firms did them, still finishes', () => {
+    let m = market({ wrecked: true, cash: 100, repairDaysLeft: FOOD_MARKET_RULES.repairTakesDays });
     for (let day = 1; day < FOOD_MARKET_RULES.repairTakesDays; day++) {
       m = repairProgress(m);
       expect(m.wrecked).toBe(true);

@@ -13,7 +13,8 @@
 
 import type { BusinessLoan } from './bankSimulation';
 import { businessWord } from './farmSimulation';
-import { FOOD_MARKET_RULES, type FoodMarketState } from './foodMarketSimulation';
+import type { FoodMarketState } from './foodMarketSimulation';
+import { damageOf } from './playerActions';
 import { knownAs, PLAYER_ID, townOfBuilding } from './people';
 import { TOWNS } from '../world/worldMap';
 import { averageProfit } from './workSimulation';
@@ -39,7 +40,7 @@ export interface Holding {
   /** What comes to the player from it a day, on that average (after partners, for an owner). */
   toPlayer: number;
   health: Health;
-  /** For a wrecked business, the days until it opens (if repairs are under way) or null if they haven't started. */
+  /** For a wrecked business, about how many days until it opens, or null while no builder can do it. */
   shutDays: number | null;
 }
 
@@ -90,6 +91,12 @@ function healthOf(market: FoodMarketState, profit: number): Health {
   return 'good';
 }
 
+/** About how many days until a wrecked business opens, or null while it waits for a builder (or isn't wrecked). */
+function shutDays(world: WorldState, marketId: string): number | null {
+  const damage = damageOf(world, marketId);
+  return damage && !damage.waiting ? damage.daysShut : null;
+}
+
 function holding(world: WorldState, market: FoodMarketState, sharePercent: number): Holding {
   const profit = averageProfit(market);
   const partners = Object.values(market.partners ?? {}).reduce((sum, s) => sum + s, 0);
@@ -108,7 +115,7 @@ function holding(world: WorldState, market: FoodMarketState, sharePercent: numbe
       ? 0
       : sharePercent === 100 ? (profit > 0 ? Math.floor((positive * (100 - partners)) / 100) : profit) : Math.floor((positive * sharePercent) / 100),
     health: healthOf(market, profit),
-    shutDays: market.wrecked ? (market.repairDaysLeft ?? null) : null,
+    shutDays: shutDays(world, market.id),
   };
 }
 
@@ -153,7 +160,7 @@ const HEALTH_NOTE: Record<Health, string> = {
 function holdingLine(h: Holding): string {
   const place = `${h.place[0].toUpperCase()}${h.place.slice(1)}`;
   const where = h.sharePercent === 100 ? `${place}, ${h.townName}` : `${h.sharePercent}% of ${h.ownerName}'s ${h.place}, ${h.townName}`;
-  const shut = h.health === 'wrecked' ? (h.shutDays !== null ? `, shut ${h.shutDays} more days` : ', waiting on repairs') : '';
+  const shut = h.health === 'wrecked' ? (h.shutDays !== null ? `, shut about ${h.shutDays} more days` : ', waiting for a builder') : '';
   const yours = h.sharePercent === 100 ? '' : ` (it makes ${h.profit})`;
   return `${where}: ${signed(h.toPlayer)} a day${yours}${HEALTH_NOTE[h.health]}${shut}`;
 }
@@ -188,7 +195,7 @@ export function portfolioLines(p: Portfolio): { summary: string[]; sections: { t
       title: 'Needs attention',
       lines: trouble.map((h) =>
         h.health === 'wrecked'
-          ? `The ${h.place} in ${h.townName} is wrecked: it makes nothing until it's repaired (${FOOD_MARKET_RULES.repairTakesDays} days).`
+          ? `The ${h.place} in ${h.townName} is wrecked: it makes nothing until the builders have repaired it, at your cost.`
           : h.health === 'losing'
             ? `The ${h.place} in ${h.townName} is losing ${-h.profit} a day.`
             : `The ${h.place} in ${h.townName} makes only ${h.profit} a day.`,

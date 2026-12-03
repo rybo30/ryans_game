@@ -52,8 +52,8 @@ export const FOOD_MARKET_RULES = {
   reserveDaysOfRent: 2,
   /** What it costs to repair a wrecked building, in days of rent. */
   repairDaysOfRent: 10,
-  /** Of a repair, the share the owner pays (to the council, whose crews do the work and bear the rest). */
-  ownerRepairSharePercent: 50,
+  /** A repair by a builder firm comes to about this share of `repairDaysOfRent` (the user, 2026-12-03: owners pay it all, so a quarter off). */
+  repairPricePercent: 75,
   /** A repair takes this many days, counting the day it's paid for; the business stays shut until it's done. */
   repairTakesDays: 3,
   /** Each worker keeps the shop open longer, bringing in this many percent more customers. */
@@ -198,11 +198,12 @@ export function repairProgress(market: FoodMarketState): FoodMarketState {
 }
 
 /**
- * What the owner pays for a repair: their share of it, paid to the town
- * council, whose repair crews do the work and bear the rest.
+ * What a repair should come to, all paid by the owner to the builder firm
+ * that does it (see constructionSimulation.ts): the owner calls one in once
+ * they can cover this.
  */
 export function repairBill(market: FoodMarketState): number {
-  return Math.ceil((repairCost(market) * FOOD_MARKET_RULES.ownerRepairSharePercent) / 100);
+  return Math.ceil((repairCost(market) * FOOD_MARKET_RULES.repairPricePercent) / 100);
 }
 
 /** Cash the owner keeps in the till: enough for a full restock plus a couple of days' rent. */
@@ -317,10 +318,10 @@ export function affordableRestock(market: FoodMarketState): number {
  * `ownerBank` is the owner's savings, which they will dip into to repair a
  * wrecked building.
  */
-export function scoreMarketActions(market: FoodMarketState, sales: DaySales, ownerBank = 0): Record<MarketActionKind, number> {
+export function scoreMarketActions(market: FoodMarketState, sales: DaySales, ownerBank = 0, repairOrdered = false): Record<MarketActionKind, number> {
   if (market.wrecked) {
-    // Nothing to sell and nowhere to sell it: repair if the money is there (and the crews aren't at it already), otherwise wait.
-    const canRepair = !underRepair(market) && market.cash + ownerBank >= repairBill(market);
+    // Nothing to sell and nowhere to sell it: call in the builders if the money is there (and they haven't been already), otherwise wait.
+    const canRepair = !repairOrdered && !underRepair(market) && market.cash + ownerBank >= repairBill(market);
     return { restock: 0, 'lower-price': 0, 'raise-price': 0, repair: canRepair ? 6 : 0, 'carry-on': 1 };
   }
 
@@ -359,8 +360,9 @@ export function decideMarketAction(
   sales: DaySales,
   random: () => number,
   ownerBank = 0,
+  repairOrdered = false,
 ): MarketAction {
-  const scores = scoreMarketActions(market, sales, ownerBank);
+  const scores = scoreMarketActions(market, sales, ownerBank, repairOrdered);
   const kind =
     pickWeighted(
       (Object.keys(scores) as MarketActionKind[]).map((item) => ({ item, weight: scores[item] })),
@@ -388,8 +390,8 @@ export function applyMarketAction(market: FoodMarketState, action: MarketAction)
     case 'raise-price':
       return { ...market, price: action.amount };
     case 'repair':
-      // Paid from the till; settling up afterwards covers any shortfall from savings.
-      return { ...market, cash: market.cash - action.amount, repairDaysLeft: FOOD_MARKET_RULES.repairTakesDays };
+      // The owner calls in a builder firm (the world books the job); they pay as the work goes in.
+      return market;
     case 'carry-on':
       return market;
   }

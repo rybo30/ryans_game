@@ -30,7 +30,7 @@
  */
 
 import { BANK_RULES } from './bankSimulation';
-import { FOOD_MARKET_RULES, repairBill, underRepair, type FoodMarketState } from './foodMarketSimulation';
+import { FOOD_MARKET_RULES, repairBill, type FoodMarketState } from './foodMarketSimulation';
 import type { PersonState, Traits } from './people';
 import { MARKET_RULES } from './propertySimulation';
 import { averageProfit, WORK_RULES } from './workSimulation';
@@ -139,15 +139,19 @@ export function bestBuy(
  * `keepAfterBuying`. 0 if they wouldn't bid: it has no track record, isn't
  * making money, or they haven't the savings to invest (see lookChance).
  */
-export function bidFor(market: FoodMarketState, buyer: PersonState, savings: number, risk: number, sharePercent = 100): number {
+export function bidFor(
+  market: FoodMarketState,
+  buyer: PersonState,
+  savings: number,
+  risk: number,
+  sharePercent = 100,
+  /** For a wrecked one: what's still to pay for repairs, and the days until it opens (see damageOf in playerActions.ts). */
+  damage: { repairs: number; daysShut: number } = { repairs: repairBill(market), daysShut: FOOD_MARKET_RULES.repairTakesDays },
+): number {
   if (!hasTrackRecord(market) || savings < INVEST_RULES.minInvestorSavings || buyer.jailedUntil !== null || buyer.role === 'officer') return 0;
   let worth = businessWorth(market, businessReturnPercent(buyer.traits, risk));
   if (worth <= 0) return 0;
-  if (market.wrecked) {
-    const repairs = underRepair(market) ? 0 : repairBill(market);
-    const lost = Math.max(0, averageProfit(market)) * (market.repairDaysLeft ?? FOOD_MARKET_RULES.repairTakesDays);
-    worth -= repairs + lost;
-  }
+  if (market.wrecked) worth -= damage.repairs + Math.max(0, averageProfit(market)) * damage.daysShut;
   const bid = Math.floor((worth * (100 - INVEST_RULES.bidMarginPercent) * sharePercent) / 10000);
   return Math.max(0, Math.min(bid, savings - INVEST_RULES.keepAfterBuying));
 }

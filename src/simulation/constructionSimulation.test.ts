@@ -9,6 +9,8 @@ import {
   homeRent,
   landPrice,
   leastBusy,
+  repairDone,
+  repairLoads,
   loadsFor,
   pricePerLoad,
   storefrontRent,
@@ -80,6 +82,17 @@ describe('builder firms', () => {
     expect(wantsAnotherBuilder([], sites)).toBe(true);
     expect(wantsAnotherBuilder([firm('busy')], sites)).toBe(true);
     expect(wantsAnotherBuilder([firm('busy'), firm('idle')], sites)).toBe(false);
+  });
+
+  it('count repairs as work too, and a county whose only firm is wrecked wants another', () => {
+    const repairs = { shop: { builderId: 'idle', loads: 12, laid: 1, pricePerLoad: 40, startedDay: 1 } };
+    expect(workWaiting('idle', {}, repairs)).toBe(11);
+    expect(leastBusy([firm('idle'), firm('other')], {}, repairs)!.id).toBe('other');
+    expect(wantsAnotherBuilder([firm('idle')], {}, repairs)).toBe(true);
+    expect(wantsAnotherBuilder([{ ...firm('quiet'), wrecked: true }], {})).toBe(true);
+    expect(repairLoads(60, 48)).toBe(1);
+    expect(repairLoads(300, 48)).toBe(6);
+    expect(repairDone({ ...repairs.shop, laid: 12 })).toBe(true);
   });
 });
 

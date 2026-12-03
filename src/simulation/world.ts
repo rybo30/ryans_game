@@ -3,7 +3,6 @@ import {
   createFoodMarket,
   applyMarketAction,
   repairProgress,
-  startRepair,
   underRepair,
   decideMarketAction,
   repairBill,
@@ -30,6 +29,9 @@ import {
   landPrice,
   streetLoads,
   type BuildingSite,
+  type RepairJob,
+  repairDone,
+  repairLoads,
   type LaidStreet,
 } from './constructionSimulation';
 import { isLuxuryLine } from '../world/industry';
@@ -239,6 +241,8 @@ export interface WorldState {
   streets?: Record<string, LaidStreet>;
   /** Loans for buying businesses or shares, by loanId (see bankSimulation.ts). Missing if none. */
   loans?: Record<string, BusinessLoan>;
+  /** Repairs builder firms are doing, by the wrecked business's id (see RepairJob). Missing if none. */
+  repairs?: Record<string, RepairJob>;
   /** Offers people have made for the player's businesses, by offerId (see SaleOffer). Missing if none. */
   offers?: Record<string, SaleOffer>;
   /** What has happened, oldest first. */
@@ -512,6 +516,18 @@ export interface ShareBoughtEvent {
   sharePercent: number;
   /** A partner who sold their share on (missing when the owner sold it). */
   sellerId?: string;
+}
+
+/** A builder firm laid the last load of a wrecked business's repair: it opens again the next morning. */
+export interface RepairedEvent {
+  type: 'repaired';
+  day: number;
+  marketId: string;
+  /** The business's owner, who paid for it. */
+  ownerId: string;
+  builderId: string;
+  /** What the whole repair cost them. */
+  price: number;
 }
 
 /** Someone offered to buy the player's business (see SaleOffer). */
@@ -815,6 +831,7 @@ export type WorldEvent =
   | ThreatEvent
   | ShareBoughtEvent
   | SaleOfferEvent
+  | RepairedEvent
   | BusinessLoanEvent
   | DividendEvent
   | KickedOutEvent
@@ -995,8 +1012,18 @@ export function handOverBusiness(
  * moves on.
  */
 export function endDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]; money: MoneyFlows } {
-  // The repair crews get a day further on before anything else happens.
-  const world: WorldState = { ...dawn, markets: Object.fromEntries(Object.entries(dawn.markets).map(([id, m]) => [id, repairProgress(m)])) };
+  // Repairs get a day further on before anything else happens: the council
+  // crews' (from before builder firms did them), and businesses whose
+  // builders laid the last load yesterday open again.
+  const finished = Object.entries(dawn.repairs ?? {}).filter(([, job]) => repairDone(job)).map(([id]) => id);
+  const mended = (id: string, m: FoodMarketState) => (finished.includes(id) ? { ...m, wrecked: false } : repairProgress(m));
+  const stillGoing = Object.fromEntries(Object.entries(dawn.repairs ?? {}).filter(([id]) => !finished.includes(id)));
+  const { repairs: _yesterday, ...rest } = dawn;
+  const world: WorldState = {
+    ...rest,
+    markets: Object.fromEntries(Object.entries(dawn.markets).map(([id, m]) => [id, mended(id, m)])),
+    ...(Object.keys(stillGoing).length > 0 ? { repairs: stillGoing } : {}),
+  };
   const money = createMoneyFlows();
   const random = new SeededRandom(world.rngSeed);
   const roll = () => random.next();
@@ -1029,6 +1056,23 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const built: Record<string, BuiltBuilding> = { ...(world.built ?? {}) };
   const sites: Record<string, BuildingSite> = { ...(world.sites ?? {}) };
   const streets: Record<string, LaidStreet> = { ...(world.streets ?? {}) };
+  /** Repairs builder firms are doing, by the wrecked business's id (see constructionSimulation.ts). */
+  const repairs: Record<string, RepairJob> = { ...(world.repairs ?? {}) };
+  /**
+   * A wrecked business's owner calls in the county's least busy builder firm
+   * (or books the job for when there is one), once the till and their
+   * savings cover the estimate (`decided`: the owner already chose to).
+   */
+  const orderRepair = (business: FoodMarketState, decided = false) => {
+    if (!business.wrecked || underRepair(business) || repairs[business.id]) return;
+    if (!decided && business.cash + Math.max(0, personOf(people, business.ownerId).bank) + inTheBank(business.ownerId) < repairBill(business)) return;
+    const townId = townOfBuilding(business.buildingId);
+    const county = countyOf(townId);
+    const firms = Object.values(world.markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county);
+    const firm = leastBusy(firms, sites, repairs);
+    const perLoad = pricePerLoad(firm ?? createBuilder('', '', newShopPrices(townId)[0], ''));
+    repairs[business.id] = { builderId: firm?.id ?? null, loads: repairLoads(repairBill(business), perLoad), laid: 0, pricePerLoad: perLoad, startedDay: world.day };
+  };
   /** Each town's rent level today (percent of the usual), from how things stood this morning. */
   const rents = rentLevels(world.towns, world.people, world.markets, world.gangs, built);
   /** Coins from a building's council sale: into the treasury, but not counted as income (so the council doesn't hire on a one-off). */
@@ -1150,7 +1194,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
     const owner = personOf(people, paidUp.ownerId);
-    const action = decideMarketAction(paidUp, traded.sales, roll, owner.bank);
+    const action = decideMarketAction(paidUp, traded.sales, roll, owner.bank, repairs[id] !== undefined);
     const acted = applyMarketAction(paidUp, action);
     if (action.kind === 'restock') {
       // Stock comes from the town's own farms, the nearest depot, then the county's warehouses, as far as they have it; the rest from outside.
@@ -1160,7 +1204,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const inTheWorld = Object.values(bought.paid).reduce((sum, coins) => sum + coins, 0);
       addFlow(money.out, 'supplier', restockCost(paidUp, action.amount) - inTheWorld);
     }
-    if (action.kind === 'repair') payCouncil(townOfBuilding(paidUp.buildingId), action.amount);
+    if (action.kind === 'repair') orderRepair(paidUp, true);
     const settled = settleWithOwner(acted, owner.bank);
     people[acted.ownerId] = { ...owner, bank: settled.ownerBank };
     // The day's profit: sales, less what those goods cost, less rent, wages and sales tax.
@@ -1206,11 +1250,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const person = personOf(people, worker.personId);
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
-    // The council's crews repair it; the owner's share comes out of the till, and their savings make up the rest (when settling up).
-    if (depot.wrecked && !underRepair(depot) && depot.cash + Math.max(0, personOf(people, depot.ownerId).bank) >= repairBill(depot)) {
-      payCouncil(townOfBuilding(depot.buildingId), repairBill(depot));
-      depot = startRepair(depot);
-    }
+    // Wrecked: the owner calls in a builder firm once they can cover the repair.
+    orderRepair(depot);
     const owner = personOf(people, depot.ownerId);
     const settled = settleWithOwner(depot, owner.bank, depotReserve(depot));
     people[depot.ownerId] = { ...owner, bank: settled.ownerBank };
@@ -1241,11 +1282,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const person = personOf(people, worker.personId);
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
-    // The council's crews repair it; the owner's share comes out of the till, and their savings make up the rest (when settling up).
-    if (warehouse.wrecked && !underRepair(warehouse) && warehouse.cash + Math.max(0, personOf(people, warehouse.ownerId).bank) >= repairBill(warehouse)) {
-      payCouncil(townOfBuilding(warehouse.buildingId), repairBill(warehouse));
-      warehouse = startRepair(warehouse);
-    }
+    // Wrecked: the owner calls in a builder firm once they can cover the repair.
+    orderRepair(warehouse);
     const owner = personOf(people, warehouse.ownerId);
     const settled = settleWithOwner(warehouse, owner.bank, warehouseReserve(warehouse));
     people[warehouse.ownerId] = { ...owner, bank: settled.ownerBank };
@@ -1273,11 +1311,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const person = personOf(people, worker.personId);
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
-    // The council's crews repair it; the owner's share comes out of the till, and their savings make up the rest (when settling up).
-    if (farm.wrecked && !underRepair(farm) && farm.cash + Math.max(0, personOf(people, farm.ownerId).bank) >= repairBill(farm)) {
-      payCouncil(townOfBuilding(farm.buildingId), repairBill(farm));
-      farm = startRepair(farm);
-    }
+    // Wrecked: the owner calls in a builder firm once they can cover the repair.
+    orderRepair(farm);
     const owner = personOf(people, farm.ownerId);
     const settled = settleWithOwner(farm, owner.bank);
     people[farm.ownerId] = { ...owner, bank: settled.ownerBank };
@@ -1305,10 +1340,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const person = personOf(people, worker.personId);
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
-    if (bank.wrecked && !underRepair(bank) && bank.cash + Math.max(0, personOf(people, bank.ownerId).bank) >= repairBill(bank)) {
-      payCouncil(townOfBuilding(bank.buildingId), repairBill(bank));
-      bank = startRepair(bank);
-    }
+    orderRepair(bank);
     const owner = personOf(people, bank.ownerId);
     const settled = settleWithOwner(bank, owner.bank);
     people[bank.ownerId] = { ...owner, bank: settled.ownerBank };
@@ -1355,11 +1387,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
   };
-  /** The council's crews repair a wrecked business once the till and the owner's savings can pay. */
+  /** A wrecked business calls in a builder firm once the till and the owner's savings can cover it (see orderRepair). */
   const repairIfWrecked = (business: FoodMarketState): FoodMarketState => {
-    if (!business.wrecked || underRepair(business) || business.cash + Math.max(0, personOf(people, business.ownerId).bank) < repairBill(business)) return business;
-    payCouncil(townOfBuilding(business.buildingId), repairBill(business));
-    return startRepair(business);
+    orderRepair(business);
+    return business;
   };
   /** A business settles up with its owner, remembers its profit, and takes on or lets go a worker. */
   const settleAndStaff = (business: FoodMarketState, profit: number, workload?: Workload) => {
@@ -1464,6 +1495,27 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     let bricks = firm.stock;
     let laid = 0;
     let takings = 0;
+    // Repairs come first: the owner pays for each load from their own pocket.
+    const fixes = Object.keys(repairs)
+      .filter((r) => repairs[r].builderId === id && !repairDone(repairs[r]))
+      .sort((a, b) => repairs[a].startedDay - repairs[b].startedDay || a.localeCompare(b));
+    for (const marketId of fixes) {
+      const job = repairs[marketId];
+      const payerId = markets[marketId]?.ownerId ?? world.markets[marketId]?.ownerId;
+      let loads = Math.min(hands, bricks, job.loads - job.laid);
+      if (loads <= 0 || !payerId || !people[payerId]) continue;
+      const due = loads * job.pricePerLoad;
+      if (people[payerId].bank < due) withdrawFor(payerId, due - Math.max(0, people[payerId].bank));
+      loads = Math.min(loads, Math.floor(Math.max(0, people[payerId].bank) / job.pricePerLoad));
+      if (loads <= 0) continue;
+      people[payerId] = { ...people[payerId], bank: people[payerId].bank - loads * job.pricePerLoad };
+      takings += loads * job.pricePerLoad;
+      hands -= loads;
+      bricks -= loads;
+      laid += loads;
+      repairs[marketId] = { ...job, laid: job.laid + loads };
+      if (repairDone(repairs[marketId])) events.push({ type: 'repaired', day: world.day, marketId, ownerId: payerId, builderId: id, price: job.loads * job.pricePerLoad });
+    }
     const jobs = Object.keys(sites)
       .filter((s) => sites[s].builderId === id)
       .sort((a, b) => sites[a].startedDay - sites[b].startedDay || a.localeCompare(b));
@@ -1501,7 +1553,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     payRent(firm.buildingId, firm.rent);
     payWorkers(firm);
     firm = repairIfWrecked(firm);
-    const waiting = workWaiting(id, sites);
+    const waiting = workWaiting(id, sites, repairs);
     const restocked = restockStore(firm, Math.min(crewPace(firm), waiting), industry, personOf(people, firm.ownerId).bank);
     industry = restocked.chain;
     addIndustrySales(restocked.paid);
@@ -1817,7 +1869,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     const chance = lookChance(people[developerId], savings);
     if (chance <= 0 || roll() >= chance) continue;
     const county = countyOf(people[developerId].townId);
-    const firm = leastBusy(buildersIn.get(county) ?? [], sites);
+    const firm = leastBusy(buildersIn.get(county) ?? [], sites, repairs);
     const required = requiredReturnPercent(people[developerId].traits, risk);
     let best: { siteId: string; townId: string; loads: number; perLoad: number; gain: number; land: { price: number; sellerId: string | null } } | null = null;
     const noLand = { price: 0, sellerId: null };
@@ -1877,7 +1929,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     });
   }
 
-  const business = runBusinesses({ people, markets, gangs, officers }, world.day, roll, money, world.towns, { inTheBank, takeOut }, built, sites);
+  const business = runBusinesses({ people, markets, gangs, officers }, world.day, roll, money, world.towns, { inTheBank, takeOut }, built, sites, repairs);
   ({ people, gangs, officers } = business);
   for (const id of Object.keys(markets)) delete markets[id];
   Object.assign(markets, business.markets);
@@ -2215,8 +2267,21 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const siteId of Object.keys(sites).sort()) {
     const site = sites[siteId];
     if (site.builderId && markets[site.builderId]?.kind === 'builder') continue;
-    const firm = leastBusy(firmsIn.get(countyOf(townOfBuilding(siteId))) ?? [], sites);
+    const firm = leastBusy(firmsIn.get(countyOf(townOfBuilding(siteId))) ?? [], sites, repairs);
     sites[siteId] = { ...site, builderId: firm?.id ?? null };
+  }
+  // A repair of a business that's gone (or no longer wrecked) is called off;
+  // one with no builder, or whose builder has closed, goes to the county's
+  // least busy firm.
+  for (const marketId of Object.keys(repairs).sort()) {
+    const job = repairs[marketId];
+    if (!markets[marketId]?.wrecked) {
+      delete repairs[marketId];
+      continue;
+    }
+    if (repairDone(job) || (job.builderId && markets[job.builderId]?.kind === 'builder')) continue;
+    const firm = leastBusy(firmsIn.get(countyOf(townOfBuilding(markets[marketId].buildingId))) ?? [], sites, repairs);
+    repairs[marketId] = { ...job, builderId: firm?.id ?? null };
   }
 
   // Last thing: everyone puts what they have beyond their cash in hand into
@@ -2224,7 +2289,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const id of Object.keys(people).sort()) settleAccount(id);
 
   // (Built and sites are left out when there are none, so they mustn't come over from yesterday.)
-  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, ...yesterday } = world;
+  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, repairs: _repairs, ...yesterday } = world;
   return {
     world: {
       ...yesterday,
@@ -2245,6 +2310,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       ...(Object.keys(streets).length > 0 ? { streets } : {}),
       ...(Object.keys(loans).length > 0 ? { loans } : {}),
       ...(Object.keys(offers).length > 0 ? { offers } : {}),
+      ...(Object.keys(repairs).length > 0 ? { repairs } : {}),
       events: [...world.events, ...events].slice(-MAX_EVENTS),
     },
     events,
@@ -2276,6 +2342,8 @@ function runBusinesses(
   built: Readonly<Record<string, BuiltBuilding>>,
   /** Buildings going up, which tell whether a county wants another builder. */
   sites: Readonly<Record<string, BuildingSite>>,
+  /** Repairs booked, which count as builders' work too. */
+  repairs: Readonly<Record<string, RepairJob>> = {},
 ): {
   people: Record<string, PersonState>;
   markets: Record<string, FoodMarketState>;
@@ -2409,7 +2477,7 @@ function runBusinesses(
     const builderFirm =
       storefront.kind === 'storefront' &&
       TOWNS[storefront.townId].type !== 'rural' &&
-      wantsAnotherBuilder(Object.values(markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county), sites);
+      wantsAnotherBuilder(Object.values(markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county), sites, repairs);
     const luxuryStore = !builderFirm && storefront.kind === 'storefront' && wantsLuxury(storefront.townId);
     const word = builderFirm ? 'builder' : luxuryStore ? 'luxury' : storefront.kind === 'storefront' ? 'shop' : storefront.kind;
     const material = industryOf(storefront.townId);
@@ -3332,6 +3400,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         return `${capitalise(nameOf(event.buyerId))} bought ${nameOf(event.sellerId) === 'you' ? 'your' : `${nameOf(event.sellerId)}'s`} ${event.sharePercent}% share of ${nameOf(event.ownerId)}'s ${businessWord(event.marketId)}, for ${coins(event.price)}.`;
       }
       return `${capitalise(nameOf(event.buyerId))} bought a ${event.sharePercent}% share of ${nameOf(event.ownerId)}'s ${businessWord(event.marketId)}, for ${coins(event.price)}.`;
+    case 'repaired':
+      return `Builders finished repairing ${nameOf(event.ownerId) === 'you' ? 'your' : `${nameOf(event.ownerId)}'s`} ${businessWord(event.marketId)}, for ${coins(event.price)}. It opens tomorrow.`;
     case 'sale-offer':
       return `${capitalise(nameOf(event.buyerId))} offered ${coins(event.price)} for ${nameOf(event.ownerId) === 'you' ? 'your' : `${nameOf(event.ownerId)}'s`} ${businessWord(event.marketId)}, good until day ${event.untilDay}.`;
     case 'business-loan': {
@@ -3573,7 +3643,7 @@ function describeMarketDay(event: MarketDayEvent, nameOf: (npcId: string) => str
     restock: `Restocked with ${items(event.amount)}.`,
     'lower-price': `Price lowered to ${coins(event.amount)}.`,
     'raise-price': `Price raised to ${coins(event.amount)}.`,
-    repair: `Repaired the building for ${coins(event.amount)}.`,
+    repair: `Called in the builders to repair the building (about ${coins(event.amount)}).`,
     'carry-on': event.closed ? "Can't afford repairs." : 'No changes.',
   };
   const wages = event.wages > 0 ? ` Paid ${coins(event.wages)} in wages.` : '';

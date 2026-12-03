@@ -286,7 +286,7 @@ describe('describeWorldEvent', () => {
     const closed = { ...base, sold: 0, takings: 0, closed: true };
     expect(describeWorldEvent(closed, name)).toBe("Marta's shop: Closed: the building is wrecked. Can't afford repairs.");
     expect(describeWorldEvent({ ...closed, action: 'repair', amount: 160 }, name)).toBe(
-      "Marta's shop: Closed: the building is wrecked. Repaired the building for 160 coins.",
+      "Marta's shop: Closed: the building is wrecked. Called in the builders to repair the building (about 160 coins).",
     );
   });
 
@@ -551,7 +551,8 @@ describe('the politician', () => {
 
       expect(after.markets['marta-shop'].ownerId).toBe('councillor-voss');
       expect(before.people.marta).toMatchObject({ homeless: false, role: 'shop-owner' });
-      expect(after.people.marta.homeless).toBe(true);
+      // She loses the home above it (she may find a room elsewhere the same day).
+      expect(after.people.marta.homeId).not.toBe(before.markets['marta-shop'].buildingId);
       // (Out of work, unless someone, or the council, took her on that same day.)
       const takenOn = days[saleDay].events.some(
         (e) => (e.type === 'job' && e.change === 'hired' && e.workerId === 'marta') || (e.type === 'council-job' && e.change === 'hired' && e.ownerId === 'marta'),

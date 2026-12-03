@@ -23,6 +23,14 @@
  * - **Builder firms** are businesses (kind 'builder') in storefronts. An
  *   empty storefront in a suburb or city opens as one when its county has
  *   none, or every one it has is booked up.
+ * - **Repairs** (the user's design, 2026-12-03): a wrecked business's
+ *   owner calls in the county's least busy builder firm once their till and
+ *   savings cover the estimate (`repairBill`). The repair is a job of loads
+ *   like a building, enough to come to about the estimate at the firm's
+ *   price, laid by the firm's crew from its bricks, repairs first; the
+ *   owner pays for each load as it goes in, from their own pocket. The
+ *   business opens again the morning after the last load. With no firm in
+ *   the county the job waits, and the county wants a firm.
  * - **Towns grow outward** (the user's design, 2026-12-02): once a town has
  *   no empty plot left and a building is still wanted, a developer may buy
  *   the meadow kept for its next street and pay builders to lay the road
@@ -104,6 +112,28 @@ export interface BuildingSite {
   startedDay: number;
 }
 
+/** A wrecked business's repair, done by a builder firm (see the notes above), by the business's id. */
+export interface RepairJob {
+  /** The builder firm doing it; null while there's none free in the county. */
+  builderId: string | null;
+  loads: number;
+  laid: number;
+  /** What the owner pays for each load laid. */
+  pricePerLoad: number;
+  /** The day it was ordered. */
+  startedDay: number;
+}
+
+/** Loads a repair takes at this price a load: about the repair's estimate, and at least one. */
+export function repairLoads(estimate: number, perLoad: number): number {
+  return Math.max(1, Math.round(estimate / Math.max(1, perLoad)));
+}
+
+/** Whether a repair has had every load laid (the business opens again the next morning). */
+export function repairDone(job: RepairJob): boolean {
+  return job.laid >= job.loads;
+}
+
 /** Loads of bricks a building takes. */
 export function loadsFor(template: BuildingTemplateName): number {
   const tiles = BUILDING_TEMPLATES[template].rows.join('').length;
@@ -132,20 +162,21 @@ export function crewPace(firm: FoodMarketState): number {
   return firm.wrecked ? 0 : (firm.workers.length + 1) * BUILD_RULES.loadsPerBuilderPerDay;
 }
 
-/** Loads still to lay at a firm's sites. */
-export function workWaiting(firmId: string, sites: Readonly<Record<string, BuildingSite>>): number {
-  return Object.values(sites).reduce((sum, s) => sum + (s.builderId === firmId ? s.loads - s.laid : 0), 0);
+/** Loads still to lay at a firm's sites and repairs. */
+export function workWaiting(firmId: string, sites: Readonly<Record<string, BuildingSite>>, repairs: Readonly<Record<string, RepairJob>> = {}): number {
+  const building = Object.values(sites).reduce((sum, s) => sum + (s.builderId === firmId ? s.loads - s.laid : 0), 0);
+  return building + Object.values(repairs).reduce((sum, r) => sum + (r.builderId === firmId ? r.loads - r.laid : 0), 0);
 }
 
 /** The firm with least work waiting for each load it can lay (then by id), or null if there are none. */
-export function leastBusy(firms: readonly FoodMarketState[], sites: Readonly<Record<string, BuildingSite>>): FoodMarketState | null {
-  const days = (f: FoodMarketState) => workWaiting(f.id, sites) / Math.max(1, crewPace(f));
+export function leastBusy(firms: readonly FoodMarketState[], sites: Readonly<Record<string, BuildingSite>>, repairs: Readonly<Record<string, RepairJob>> = {}): FoodMarketState | null {
+  const days = (f: FoodMarketState) => workWaiting(f.id, sites, repairs) / Math.max(1, crewPace(f));
   return [...firms].filter((f) => !f.wrecked).sort((a, b) => days(a) - days(b) || a.id.localeCompare(b.id))[0] ?? null;
 }
 
-/** Whether a county's firms are all booked up (or it has none): room for another firm. */
-export function wantsAnotherBuilder(firms: readonly FoodMarketState[], sites: Readonly<Record<string, BuildingSite>>): boolean {
-  return firms.every((f) => workWaiting(f.id, sites) >= BUILD_RULES.bookedUpDays * Math.max(1, crewPace(f)));
+/** Whether a county's firms are all booked up or wrecked (or it has none): room for another firm. */
+export function wantsAnotherBuilder(firms: readonly FoodMarketState[], sites: Readonly<Record<string, BuildingSite>>, repairs: Readonly<Record<string, RepairJob>> = {}): boolean {
+  return firms.every((f) => f.wrecked || workWaiting(f.id, sites, repairs) >= BUILD_RULES.bookedUpDays * Math.max(1, crewPace(f)));
 }
 
 /** The rent a new home would bring in a day, full, at the town's rent level (percent). */
