@@ -207,6 +207,7 @@ const WORK_AT: Record<ReturnType<typeof businessWord>, string> = {
   mine: 'down the mine',
   factory: 'at the bench',
   builder: 'on the building gang',
+  'media company': 'spinning stories',
   shop: 'in the shop',
 };
 

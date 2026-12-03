@@ -19,6 +19,7 @@
  * changes hands at closing, as wages, so none of this makes or loses any.
  */
 
+import { mediaPrice } from './mediaSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { luxuryPrice } from './luxurySimulation';
 import { wholesalePrice } from './industrySimulation';
@@ -35,13 +36,14 @@ export const MANAGE_RULES = {
   wages: [WORK_RULES.minimumWage, 10, 12, 15],
 } as const;
 
-/** Whether the player can set this business's price: shops and luxury stores sell at their own; the rest follow the market. */
+/** Whether the player can set this business's price: shops, luxury stores and media companies sell at their own; the rest follow the market. */
 export function canSetPrice(market: FoodMarketState): boolean {
-  return market.kind === 'shop' || market.kind === 'luxury';
+  return market.kind === 'shop' || market.kind === 'luxury' || market.kind === 'media';
 }
 
-/** A business's usual price: a shop's base price, a luxury store's list price. */
+/** A business's usual price: a shop's base price, a luxury store's or media company's list price. */
 export function usualPrice(market: FoodMarketState): number {
+  if (market.kind === 'media') return mediaPrice(market.basePrice);
   return market.kind === 'luxury' ? luxuryPrice(market.basePrice) : market.basePrice;
 }
 

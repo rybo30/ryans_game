@@ -478,7 +478,7 @@ function townsWithMovedBuildings(world: WorldState): string[] {
   const livable = (id: string | null) => id === null || businesses.has(id) || ['home', 'storefront', 'farm'].includes(kindOf(id) ?? 'gone');
   for (const p of Object.values(world.people)) check(p.homeId, () => livable(p.homeId));
   for (const g of Object.values(world.gangs)) check(g.homeId, () => livable(g.homeId));
-  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront' } as const;
+  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront' } as const;
   for (const m of Object.values(world.markets)) check(m.buildingId, (kind) => kind === buildingFor[m.kind ?? 'shop']);
   return [...towns].sort();
 }
@@ -588,12 +588,12 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
     const market = asObject(raw, `world.markets.${id}`);
     const what = `world.markets.${id}`;
-    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder'], `${what}.kind`) as BusinessKind;
+    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media'], `${what}.kind`) as BusinessKind;
     markets[id] = {
       id,
       kind,
       ownerId: asString(market.ownerId, `${what}.ownerId`),
-      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront' } as const)[kind]),
+      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront' } as const)[kind]),
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
@@ -1080,6 +1080,16 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       price: asWholeNumber(e.price, `${what}.price`, 0),
       ownBusiness: asBoolean(e.ownBusiness, `${what}.ownBusiness`),
       ...loanOf(e, what),
+    };
+  }
+  if (e.type === 'media-sales') {
+    return {
+      type: 'media-sales',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      price: asWholeNumber(e.price, `${what}.price`, 0),
+      buyerIds: asStringList(e.buyerIds, `${what}.buyerIds`),
     };
   }
   if (e.type === 'luxury-sales') {

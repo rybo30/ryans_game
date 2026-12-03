@@ -69,6 +69,8 @@ import {
   sellBuildingMenu,
   type BuildingChoice,
 } from '../npc/buildingMenu';
+import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
+import { cleanPlayerName } from '../simulation/playerMedia';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
 import { businessMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
 import { hireByHand, letGoByHand, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
@@ -159,6 +161,8 @@ const RUN_KEYS = new Set(['KeyR']);
 const PROPERTY_KEYS = new Set(['KeyP']);
 /** In the businesses panel: the player's own buildings (rents). */
 const LANDLORD_KEYS = new Set(['KeyL']);
+/** In the businesses panel: pay a media company to clean up the player's image. */
+const IMAGE_KEYS = new Set(['KeyI']);
 
 /** The world map's colour for each kind of tile. */
 const MAP_COLORS: Record<TileId, number> = {
@@ -209,7 +213,7 @@ const NEARBY_MOVE_TILES = 6;
  * "start a new game?" confirmation.
  */
 interface ConversationState {
-  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop';
+  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop' | 'media';
   /** The NPC being talked to; null for menus. */
   npc: NpcSprite | null;
   speaker: string;
@@ -826,6 +830,13 @@ export class WorldScene extends Phaser.Scene {
       if (choice.id !== CANCEL) this.usePower(Number(choice.id));
       return;
     }
+    if (kind === 'media') {
+      const media = readMediaChoice(choice.id);
+      this.conversation = null;
+      this.ui.hideDialogue();
+      if (media?.kind === 'clean') this.cleanName(media.marketId);
+      return;
+    }
     if (kind === 'prop') {
       const prop = readBuildingChoice(choice.id);
       this.conversation = null;
@@ -1284,6 +1295,30 @@ export class WorldScene extends Phaser.Scene {
     );
   }
 
+  /** The media companies the player can pay to clean up their name, from the county they're in. */
+  private openMediaMenu(note?: string): void {
+    const menu = mediaMenu(this.world, this.townHere() ?? this.world.people[PLAYER_ID].townId);
+    if (!menu) {
+      this.ui.showNotice("There's no media company in this county yet. Someone will open one once enough people have bad names.");
+      return;
+    }
+    this.openMenu('media', 'Clean your image', note ? `${note} ${menu.line}` : menu.line, menu.choices);
+  }
+
+  /** The player pays a media company to clean up their name. */
+  private cleanName(marketId: string): void {
+    const result = cleanPlayerName(this.world, marketId);
+    const reply = mediaReply(this.world, marketId, result.outcome);
+    if (result.outcome.done) {
+      this.world = result.world;
+      this.afterPlayerAction();
+      this.ui.showNotice(reply, 6000);
+      return;
+    }
+    if (result.outcome.reason === 'clean-already') this.ui.showNotice(reply, 4000);
+    else this.openMediaMenu(reply);
+  }
+
   /** The buildings for sale in a town, a page at a time. */
   private openBuildingList(townId: string, page: number, note?: string): void {
     const menu = buildingList(this.world, townId, page);
@@ -1644,6 +1679,9 @@ export class WorldScene extends Phaser.Scene {
         } else if (popup === 'portfolio' && LANDLORD_KEYS.has(event.code) && !event.repeat) {
           this.ui.hidePopup();
           this.openMyBuildings(0);
+        } else if (popup === 'portfolio' && IMAGE_KEYS.has(event.code) && !event.repeat) {
+          this.ui.hidePopup();
+          this.openMediaMenu();
         } else if (popup === 'portfolio' && PROPERTY_KEYS.has(event.code) && !event.repeat) {
           this.ui.hidePopup();
           this.openBuildingList(this.townHere() ?? this.world.people[PLAYER_ID].townId, 0);

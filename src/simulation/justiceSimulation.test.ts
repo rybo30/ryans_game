@@ -28,20 +28,23 @@ describe('arrests', () => {
   });
 
   it('someone who can pay is fined and ruins their name', () => {
-    const { person, paid, jailed } = sentence(someone(100), 20);
-    expect(jailed).toBe(false);
+    const { person, paid } = sentence(someone(100));
     expect(paid).toBe(JUSTICE_RULES.fine);
     expect(person).toMatchObject({ bank: 100 - JUSTICE_RULES.fine, notoriety: JUSTICE_RULES.notorietyForArrest, jailedUntil: null });
   });
 
-  it("someone who can't pay hands over what they have and goes to the cells", () => {
-    const { person, paid, jailed } = sentence(someone(25), 20);
-    expect(jailed).toBe(true);
-    expect(paid).toBe(25);
-    expect(person).toMatchObject({ bank: 0, jailedUntil: 20 + JUSTICE_RULES.jailDays });
-    expect(isJailed(person)).toBe(true);
-    expect(isReleased(person, 20 + JUSTICE_RULES.jailDays - 1)).toBe(false);
-    expect(isReleased(person, 20 + JUSTICE_RULES.jailDays)).toBe(true);
+  it("someone who can't pay hands over what they have, and still never goes to the cells", () => {
+    const { person, paid } = sentence(someone(5));
+    expect(paid).toBe(5);
+    expect(person).toMatchObject({ bank: 0, jailedUntil: null, notoriety: JUSTICE_RULES.notorietyForArrest });
+    expect(sentence(someone(-3)).paid).toBe(0);
+  });
+
+  it('anyone still in the cells from an old save is let out when their time is up', () => {
+    const inside = { ...someone(0), jailedUntil: 30 };
+    expect(isJailed(inside)).toBe(true);
+    expect(isReleased(inside, 29)).toBe(false);
+    expect(isReleased(inside, 30)).toBe(true);
   });
 });
 
@@ -109,21 +112,21 @@ describe('justice across whole worlds', () => {
     expect(rate('officer-hale')).toBeGreaterThan(rate('officer-pike') * 2);
   });
 
-  it("someone jailed leaves their gang, is out of sight until released, and nobody will hire them", () => {
-    let jailings = 0;
+  it('nobody arrested goes to the cells: they pay a small fine and stay with the gang, with a name nobody will hire', () => {
+    let arrests = 0;
     for (const { states, events } of worlds) {
-      for (const jailed of events.filter((e): e is InvestigationEvent => e.type === 'investigation' && e.jailed)) {
-        jailings++;
-        const id = jailed.arrestedId!;
-        const after = states[jailed.day];
-        expect(after.gangs[jailed.gangId]?.memberIds ?? []).not.toContain(id);
-        expect(isJailed(after.people[id])).toBe(true);
-        expect(isHireable(after.people[id])).toBe(false);
-        const release = events.find((e) => e.type === 'released' && e.ownerId === id && e.day > jailed.day);
-        if (release) expect(release.day).toBe(jailed.day + JUSTICE_RULES.jailDays);
+      for (const arrest of events.filter((e): e is InvestigationEvent => e.type === 'investigation' && e.arrestedId !== null)) {
+        arrests++;
+        const id = arrest.arrestedId!;
+        const after = states[arrest.day];
+        expect(arrest.jailed).toBe(false);
+        expect(arrest.fine).toBeLessThanOrEqual(JUSTICE_RULES.fine);
+        expect(isJailed(after.people[id])).toBe(false);
+        if (after.people[id].role === 'gang-member') expect(isHireable(after.people[id])).toBe(false);
       }
+      expect(states.every((w) => Object.values(w.people).every((p) => p.jailedUntil === null))).toBe(true);
     }
-    expect(jailings).toBeGreaterThan(0);
+    expect(arrests).toBeGreaterThan(0);
   });
 
   it('nobody is ever hired with a bad name', () => {

@@ -50,9 +50,9 @@ export function hasProperty(world: WorldState, id: string): boolean {
   return Object.values(world.property).some((p) => p.ownerId === id);
 }
 
-/** What someone spent at luxury stores in a day's events. */
+/** What someone spent at luxury stores, and on cleaning their name at media companies, in a day's events. */
 export function luxurySpentIn(events: readonly WorldEvent[], id: string): number {
-  return events.reduce((sum, e) => sum + (e.type === 'luxury-sales' ? e.price * e.buyerIds.filter((b) => b === id).length : 0), 0);
+  return events.reduce((sum, e) => sum + (e.type === 'luxury-sales' || e.type === 'media-sales' ? e.price * e.buyerIds.filter((b) => b === id).length : 0), 0);
 }
 
 /** What someone got as the council's allowance in a day's events. */

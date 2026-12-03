@@ -1,3 +1,4 @@
+import { JUSTICE_RULES } from './justiceSimulation';
 /**
  * The world runner: runs a world by itself, with no game attached, for as
  * long as asked, checking its health every day (see healthChecks.ts) and
@@ -20,6 +21,12 @@ export interface WorldSnapshot {
   gangMembers: number;
   homeless: number;
   inTheCells: number;
+  /** People with names too bad to be hired. */
+  notorious: number;
+  mediaCompanies: number;
+  spinDoctors: number;
+  /** Names cleaned at media companies since the last snapshot. */
+  namesCleaned: number;
   shops: number;
   /** Farms, and the hands working on them (also counted among the workers). */
   farms: number;
@@ -110,6 +117,10 @@ export function snapshot(world: WorldState): WorldSnapshot {
     gangMembers: count((p) => p.role === 'gang-member'),
     homeless: count((p) => p.homeless),
     inTheCells: count((p) => p.jailedUntil !== null),
+    notorious: count((p) => p.notoriety >= JUSTICE_RULES.unhireableFrom),
+    mediaCompanies: Object.values(world.markets).filter((m) => m.kind === 'media').length,
+    spinDoctors: Object.values(world.markets).filter((m) => m.kind === 'media').reduce((sum, m) => sum + m.workers.length, 0),
+    namesCleaned: 0,
     shops: Object.values(world.markets).filter((m) => m.kind === 'shop').length,
     farms: Object.values(world.markets).filter((m) => m.kind === 'farm').length,
     farmHands: Object.values(world.markets)
@@ -190,6 +201,7 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
   let simulating = 0;
   let resales = 0;
   let luxurySold = 0;
+  let namesCleaned = 0;
   for (let i = 1; i <= days; i++) {
     const started = performance.now();
     const ended = endDay(world);
@@ -200,12 +212,14 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
       for (const problem of checkWorld(ended.world)) note(world.day, problem);
     }
     for (const e of ended.events) if (e.type === 'luxury-sales') luxurySold += e.buyerIds.length;
+    for (const e of ended.events) if (e.type === 'media-sales') namesCleaned += e.buyerIds.length;
     for (const e of ended.events) if ((e.type === 'home-bought' || e.type === 'property-bought') && e.sellerId && world.people[e.sellerId]) resales++;
     world = ended.world;
     if (i % snapshotEvery === 0 || i === days) {
-      snapshots.push({ ...snapshot(world), resales, luxurySold });
+      snapshots.push({ ...snapshot(world), resales, luxurySold, namesCleaned });
       resales = 0;
       luxurySold = 0;
+      namesCleaned = 0;
     }
   }
   return { snapshots, problems, msPerDay: days > 0 ? simulating / days : 0, world };

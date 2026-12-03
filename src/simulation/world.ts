@@ -121,6 +121,7 @@ import {
 } from './propertySimulation';
 import { BANK_RULES, canLend, createVault, heldByBank, LOAN_RULES, newLoan, splitPayment, type BankVault, type BusinessLoan } from './bankSimulation';
 import { businessValue } from './politicsSimulation';
+import { campaignsToday, cleaned, createMedia, MEDIA_RULES, MEDIA_STAFF, mediaPrice, nextMediaPrice, wantsCleaning } from './mediaSimulation';
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice, nextLuxuryPrice } from './luxurySimulation';
 import {
   createFactory,
@@ -646,9 +647,9 @@ export interface InvestigationEvent {
   arrestedId: string | null;
   /** True if nobody was arrested because the gang pays the officer to look away. */
   paidToLookAway: boolean;
-  /** The fine handed out (0 if nobody was arrested). */
+  /** The fine paid (0 if nobody was arrested, or they had nothing). */
   fine: number;
-  /** True if the person arrested couldn't pay, and went to the cells. */
+  /** True if the person arrested went to the cells (only in saves from before nobody went to jail, 2026-12-03). */
   jailed: boolean;
 }
 
@@ -797,6 +798,16 @@ export interface LuxurySalesEvent {
   items?: string[];
 }
 
+/** A day's trade at a media company: whose names it cleaned up, at what price each. */
+export interface MediaSalesEvent {
+  type: 'media-sales';
+  day: number;
+  marketId: string;
+  ownerId: string;
+  price: number;
+  buyerIds: string[];
+}
+
 /** A bank's owner went broke, and someone with the money took the bank on, paying its debts. */
 export interface BankTakenOverEvent {
   type: 'bank-taken-over';
@@ -868,6 +879,7 @@ export type WorldEvent =
   | KickedOutEvent
   | BankTakenOverEvent
   | LuxurySalesEvent
+  | MediaSalesEvent
   | HomeBoughtEvent
   | HomeLostEvent
   | PropertyBoughtEvent
@@ -1595,6 +1607,61 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     // The day's profit: what the developers paid, less the bricks laid, rent and wages.
     const profit = takings - Math.ceil(laid * wholesalePrice(firm)) - firm.rent - wages;
     settleAndStaff(firm, profit, { short: waiting > crewPace(firm), idle: Math.max(0, crewPace(firm) - laid) });
+  }
+
+  // Media companies (see mediaSimulation.ts): anyone whose name is too bad to
+  // be hired, and who has the price, may pay the cheapest-looking company in
+  // their county to clean it up, while it has hands free. Then each company
+  // pays its rent, wages and sales tax, sets tomorrow's price by how busy it
+  // was, and takes on or lets go someone.
+  const mediaIds = Object.keys(world.markets)
+    .sort()
+    .filter((id) => world.markets[id].kind === 'media');
+  if (mediaIds.length > 0) {
+    const mediaIn = new Map<string, string[]>();
+    for (const id of mediaIds) {
+      const county = countyOf(townOfBuilding(world.markets[id].buildingId));
+      mediaIn.set(county, [...(mediaIn.get(county) ?? []), id]);
+    }
+    const free: Record<string, number> = Object.fromEntries(mediaIds.map((id) => [id, campaignsToday(world.markets[id])]));
+    const cleanedFor: Record<string, string[]> = {};
+    const turnedAway: Record<string, number> = {};
+    for (const id of Object.keys(people).sort()) {
+      if (people[id].jailedUntil !== null || isPlayer(id) || !wantsCleaning(people[id])) continue;
+      const open = (mediaIn.get(countyOf(people[id].townId)) ?? []).filter((m) => !world.markets[m].wrecked);
+      if (open.length === 0) continue;
+      const companyId = pickWeighted(open.map((m) => ({ item: m, weight: luxuryAppeal(world.markets[m].price) })), roll)!;
+      const price = world.markets[companyId].price;
+      if (people[id].bank + inTheBank(id) < price || roll() * 100 >= MEDIA_RULES.buyChancePercent) continue;
+      if (free[companyId] <= 0) {
+        turnedAway[companyId] = (turnedAway[companyId] ?? 0) + 1;
+        continue;
+      }
+      if (people[id].bank < price) withdrawFor(id, price - people[id].bank);
+      if (people[id].bank < price) continue;
+      people[id] = cleaned({ ...people[id], bank: people[id].bank - price });
+      free[companyId]--;
+      cleanedFor[companyId] = [...(cleanedFor[companyId] ?? []), id];
+    }
+    for (const id of mediaIds) {
+      const company = world.markets[id];
+      const buyers = cleanedFor[id] ?? [];
+      const sold = buyers.length;
+      if (sold > 0) events.push({ type: 'media-sales', day: world.day, marketId: id, ownerId: company.ownerId, price: company.price, buyerIds: buyers });
+      const takings = sold * company.price;
+      const wages = wageBill(company);
+      const salesTax = sold * COUNCIL_RULES.salesTaxPerItem;
+      let firm: FoodMarketState = { ...company, cash: company.cash + takings - company.rent - wages - salesTax, regulars: sold };
+      payRent(firm.buildingId, firm.rent);
+      payCouncil(townOfBuilding(firm.buildingId), salesTax);
+      payWorkers(firm);
+      firm = repairIfWrecked(firm);
+      const price = nextMediaPrice(company.price, mediaPrice(company.basePrice), { sold, turnedAway: turnedAway[id] ?? 0 });
+      firm = { ...firm, price: firm.setPrice ?? price };
+      // The day's profit: the campaigns, less rent, wages and sales tax (it buys nothing in).
+      const profit = takings - company.rent - wages - salesTax;
+      settleAndStaff(firm, profit, { short: (turnedAway[id] ?? 0) > 0, idle: Math.max(0, campaignsToday(company) - sold) });
+    }
   }
 
   // The factories settle up: what the stores paid comes in, they fill their
@@ -2514,6 +2581,17 @@ function runBusinesses(
     if (here.length < LUXURY_RULES.storesPerTown[TOWNS[townId].type]) return true;
     return here.length > 0 && here.every((m) => averageProfit(m) >= hiringLine() * LUXURY_RULES.competitorAtProfitMultiple);
   };
+  /**
+   * Whether an empty storefront in a county opens as a media company: the
+   * county has none, and enough people with names too bad to be hired to
+   * keep one busy; or those it has are all doing very well.
+   */
+  const wantsMedia = (county: string) => {
+    const here = Object.values(markets).filter((m) => m.kind === 'media' && countyOf(townOfBuilding(m.buildingId)) === county);
+    if (here.length > 0) return here.every((m) => averageProfit(m) >= hiringLine() * MEDIA_RULES.competitorAtProfitMultiple);
+    const customers = Object.values(people).filter((p) => wantsCleaning(p) && countyOf(p.townId) === county).length;
+    return customers >= MEDIA_RULES.customersToOpen;
+  };
   for (const storefront of emptyStorefronts) {
     if (roll() * 100 >= BUSINESS_RULES.openChancePercent) continue;
     const [low, high] = newShopPrices(storefront.townId);
@@ -2530,8 +2608,9 @@ function runBusinesses(
       storefront.kind === 'storefront' &&
       TOWNS[storefront.townId].type !== 'rural' &&
       wantsAnotherBuilder(Object.values(markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county), sites, repairs);
-    const luxuryStore = !builderFirm && storefront.kind === 'storefront' && wantsLuxury(storefront.townId);
-    const word = builderFirm ? 'builder' : luxuryStore ? 'luxury' : storefront.kind === 'storefront' ? 'shop' : storefront.kind;
+    const mediaCompany = !builderFirm && storefront.kind === 'storefront' && wantsMedia(county);
+    const luxuryStore = !builderFirm && !mediaCompany && storefront.kind === 'storefront' && wantsLuxury(storefront.townId);
+    const word = builderFirm ? 'builder' : mediaCompany ? 'media' : luxuryStore ? 'luxury' : storefront.kind === 'storefront' ? 'shop' : storefront.kind;
     const material = industryOf(storefront.townId);
     let marketId = `${storefront.townId}-${word}-1`;
     for (let n = 2; markets[marketId]; n++) marketId = `${storefront.townId}-${word}-${n}`;
@@ -2549,6 +2628,8 @@ function runBusinesses(
                 ? { ...createFactory(marketId, ownerId, basePrice, storefront.id, material), cash: cost }
                 : builderFirm
                   ? { ...createBuilder(marketId, ownerId, basePrice, storefront.id), cash: cost }
+                  : mediaCompany
+                  ? { ...createMedia(marketId, ownerId, basePrice, storefront.id), cash: cost }
                   : luxuryStore
                   ? {
                       ...createFoodMarket(marketId, ownerId, basePrice, storefront.id, 'luxury'),
@@ -2772,9 +2853,9 @@ function officerFor(
 /**
  * The local officer looks into a gang's robbery or wrecking. One the gang
  * is paying to look away finds nothing; otherwise the more honest the
- * officer, the likelier an arrest. Someone from the gang (not already in
- * the cells) is arrested and fined, or, if they can't pay, jailed, and the
- * gang drops them: they lose their place, and the bed at its house.
+ * officer, the likelier an arrest. Someone from the gang (not in the cells,
+ * in a save from before nobody went there) is arrested and fined, paying
+ * what they have if it's less, and goes back to the gang with a worse name.
  */
 function investigate(
   crime: ProtectionEvent,
@@ -2811,20 +2892,10 @@ function investigate(
     return { people: world.people, gangs: world.gangs, event, finePaid: 0 };
   }
   const arrestedId = suspects[Math.min(suspects.length - 1, Math.floor(roll() * suspects.length))];
-  const sentenced = sentence(world.people[arrestedId], day);
+  const sentenced = sentence(world.people[arrestedId]);
   const people = { ...world.people, [arrestedId]: sentenced.person };
-  const gangs = { ...world.gangs };
-  if (sentenced.jailed) {
-    gangs[gang.id] = { ...gang, memberIds: gang.memberIds.filter((id) => id !== arrestedId) };
-    const lostBed = people[arrestedId].homeId !== null && people[arrestedId].homeId === gang.homeId;
-    people[arrestedId] = {
-      ...people[arrestedId],
-      role: 'unemployed',
-      ...(lostBed ? { homeId: null, homeless: true } : {}),
-    };
-  }
-  const event: InvestigationEvent = { ...base, arrestedId, paidToLookAway: false, fine: JUSTICE_RULES.fine, jailed: sentenced.jailed };
-  return { people, gangs, event, finePaid: sentenced.paid };
+  const event: InvestigationEvent = { ...base, arrestedId, paidToLookAway: false, fine: sentenced.paid, jailed: false };
+  return { people, gangs: world.gangs, event, finePaid: sentenced.paid };
 }
 
 /** The town someone belongs to (even if they've lost their home). */
@@ -3079,7 +3150,7 @@ function runStaffing(
   const farm = market.kind === 'farm' || market.kind === 'mine';
   const factory = market.kind === 'factory';
   const farmDrivers = farm || factory ? driversOf(market).length : 0;
-  const moving = market.kind === 'distributor' ? WAREHOUSE_STAFF : market.kind === 'depot' ? DEPOT_STAFF : market.kind === 'builder' ? BUILDER_STAFF : null;
+  const moving = market.kind === 'distributor' ? WAREHOUSE_STAFF : market.kind === 'depot' ? DEPOT_STAFF : market.kind === 'builder' ? BUILDER_STAFF : market.kind === 'media' ? MEDIA_STAFF : null;
 
   // Money running out: the newest worker goes. A farm with more in store
   // than it sells grows too much: it lets a hand go. A farm whose truck, a
@@ -3521,6 +3592,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     }
     case 'luxury-sales':
       return `${nameOf(event.ownerId)}'s luxury store sold ${event.buyerIds.length === 1 ? 'a fine thing' : `${event.buyerIds.length} fine things`} at ${coins(event.price)} each, to ${event.buyerIds.map(nameOf).join(', ')}.`;
+    case 'media-sales':
+      return `${nameOf(event.ownerId)}'s media company polished the reputation${event.buyerIds.length === 1 ? '' : 's'} of ${event.buyerIds.map(nameOf).join(', ')}, at ${coins(event.price)} a time. "Misunderstood local entrepreneur${event.buyerIds.length === 1 ? '' : 's'}."`;
     case 'bank-taken-over':
       return `${nameOf(event.formerOwnerId)} went broke, and ${nameOf(event.ownerId)} took over ${bankName(event.marketId)}, putting in ${coins(event.cost)}.`;
     case 'allowance-paid':
@@ -3551,7 +3624,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         worker: `${who} gave up a job on the till and put`,
         unemployed: `${who} put`,
       };
-      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', builder: 'setting up as a builder', shop: 'opening a shop' }[businessWord(event.marketId)];
+      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', builder: 'setting up as a builder', 'media company': 'opening a media company', shop: 'opening a shop' }[businessWord(event.marketId)];
       return `${before[event.formerRole] ?? `${who} put`} ${coins(event.cost)} of savings into ${what}.`;
     }
     case 'released':
@@ -3559,7 +3632,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
   }
 }
 
-/** e.g. "Officer Hale arrested Milo of the Lamplighters for the robbery at Edda's shop. Milo paid a 60-coin fine." */
+/** e.g. "Officer Hale arrested Milo of the Lamplighters for the robbery at Edda's shop. Milo paid a 15-coin fine and was back on the street by lunch." */
 function describeInvestigation(event: InvestigationEvent, nameOf: (npcId: string) => string): string {
   const at = `the ${event.crime} at ${nameOf(event.ownerId)}'s ${businessWord(event.marketId)}`;
   if (!event.arrestedId) {
@@ -3569,9 +3642,10 @@ function describeInvestigation(event: InvestigationEvent, nameOf: (npcId: string
   }
   const who = nameOf(event.arrestedId);
   const arrest = `${event.officerName} arrested ${who} of ${event.gangName} for ${at}.`;
-  return event.jailed
-    ? `${arrest} ${who} couldn't pay the ${event.fine}-coin fine, went to the cells for ${JUSTICE_RULES.jailDays} days, and was dropped by the gang.`
-    : `${arrest} ${who} paid a ${event.fine}-coin fine.`;
+  if (event.jailed) return `${arrest} ${who} couldn't pay the fine, went to the cells, and was dropped by the gang.`;
+  return event.fine > 0
+    ? `${arrest} ${who} paid a ${event.fine}-coin fine and was back on the street by lunch.`
+    : `${arrest} ${who} had nothing to pay a fine with, and walked out with a worse name.`;
 }
 
 const capitalise = (text: string) => text[0].toUpperCase() + text.slice(1);
@@ -3627,6 +3701,7 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
             ? `${boss} took on ${worker} to drive the factory's truck for ${coins(event.wage)} a day.`
             : `${boss} took on ${worker} at the factory bench for ${coins(event.wage)} a day.`,
         builder: `${boss} took on ${worker} as a builder for ${coins(event.wage)} a day.`,
+        'media company': `${boss} took on ${worker} as a spin doctor for ${coins(event.wage)} a day.`,
         shop: `${boss} took on ${worker} at the shop for ${coins(event.wage)} a day.`,
       }[place];
     case 'fired':
@@ -3648,6 +3723,7 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
             ? `With little for the truck to carry, or money running short, ${boss} let ${worker} go from driving the factory's truck.`
             : `With goods piling up or nothing to work, or money running short, ${boss} let ${worker} go from the factory bench.`,
         builder: `With too little building work, or money running short, ${boss} let ${worker} go from the building gang.`,
+        'media company': `With too few bad names to polish, or money running short, ${boss} let ${worker} go from the media company.`,
         shop: `The shop kept losing money, and ${boss} had to let ${worker} go.`,
       }[place];
     case 'fired-by-new-owner':

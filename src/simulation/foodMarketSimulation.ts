@@ -71,7 +71,7 @@ export const FOOD_MARKET_RULES = {
  * luxurySimulation.ts), a mine, digging a material, or a factory, making it
  * into fine goods for the luxury stores (see industrySimulation.ts).
  */
-export type BusinessKind = 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury' | 'mine' | 'factory' | 'builder';
+export type BusinessKind = 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury' | 'mine' | 'factory' | 'builder' | 'media';
 
 export interface FoodMarketState {
   id: string;

@@ -9,11 +9,13 @@
  * - Arrests (short-term): when a gang robs or wrecks a shop, the local
  *   officer may investigate. Honest officers often arrest someone; bent
  *   ones, and officers the gang is paying, look the other way. The person
- *   arrested pays a fine, or, if they can't, spends some days in the cells
- *   and is dropped by their gang.
+ *   arrested pays a small fine (or whatever they have, if less) and walks
+ *   out with a worse name.
  *
- * NPCs serve jail time because the simulation needs them off the streets;
- * the player, later, should get a fine and a bad name, never a wait.
+ * Nobody goes to jail (the user, 2026-12-03): fines are small so crime
+ * pays, and a bad name is the real cost, which a media company can clean
+ * up for a price (see mediaSimulation.ts). `jailedUntil` stays only so
+ * saves from before then let their prisoners out on time.
  */
 
 import type { PersonState, Traits } from './people';
@@ -21,9 +23,9 @@ import type { PersonState, Traits } from './people';
 export const JUSTICE_RULES = {
   /** The chance, in percent, that a perfectly honest officer arrests someone after a robbery or wrecking. */
   arrestChancePercent: 60,
-  /** The fine for someone arrested. Anyone who can't pay goes to the cells. */
-  fine: 60,
-  /** Days in the cells for someone who can't pay their fine. */
+  /** The fine for someone arrested (until 2026-12-03, 60, or the cells for anyone who couldn't pay). Anyone with less pays what they have. */
+  fine: 15,
+  /** How long people were kept in the cells, for saves from before nobody went to jail. */
   jailDays: 10,
   /** Notoriety from joining a gang. */
   notorietyForJoining: 20,
@@ -65,21 +67,10 @@ export function isJailed(person: PersonState): boolean {
   return person.jailedUntil !== null;
 }
 
-/**
- * Someone is arrested: their name is ruined, and they pay the fine, or, if
- * they can't, hand over what they have and go to the cells until `day` +
- * the jail term. `jailed` says which.
- */
-export function sentence(person: PersonState, day: number): { person: PersonState; paid: number; jailed: boolean } {
-  const known = addNotoriety(person, JUSTICE_RULES.notorietyForArrest);
-  if (person.bank >= JUSTICE_RULES.fine) {
-    return { person: { ...known, bank: person.bank - JUSTICE_RULES.fine }, paid: JUSTICE_RULES.fine, jailed: false };
-  }
-  return {
-    person: { ...known, bank: 0, jailedUntil: day + JUSTICE_RULES.jailDays },
-    paid: Math.max(0, person.bank),
-    jailed: true,
-  };
+/** Someone is arrested: their name is ruined, and they pay the fine, or whatever they have if that's less. Nobody goes to the cells. */
+export function sentence(person: PersonState): { person: PersonState; paid: number } {
+  const paid = Math.max(0, Math.min(person.bank, JUSTICE_RULES.fine));
+  return { person: { ...addNotoriety(person, JUSTICE_RULES.notorietyForArrest), bank: person.bank - paid }, paid };
 }
 
 /** Whether someone's time in the cells is up on `day`. */
