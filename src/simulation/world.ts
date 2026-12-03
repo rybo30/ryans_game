@@ -2123,6 +2123,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const tryToBuy = (buyerId: string, buildingId: string, purpose: 'home' | 'business' | 'let'): boolean => {
     const owned = property[buildingId];
     if (owned?.ownerId === buyerId || soldToday.has(buildingId) || gangHouses.has(buildingId)) return false;
+    // The player's buildings are sold only when they choose to.
+    if (owned && isPlayer(owned.ownerId)) return false;
     const value = valueOf(buildingId);
     const sellerId = owned?.ownerId ?? null;
     const fromBank = sellerId !== null && banks[sellerId] !== undefined;

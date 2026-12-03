@@ -29,7 +29,7 @@ import { downloadSave, pickSaveFile } from '../save/backup';
 import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveData';
 import { browserStore, deleteSave, loadGame, saveGame, type KeyValueStore } from '../save/storage';
 import { savingsOf } from '../simulation/bankSimulation';
-import { isPlayer, knownAs, PLAYER_ID } from '../simulation/people';
+import { isPlayer, knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
 import {
   askForJob,
   buyBusiness,
@@ -56,6 +56,8 @@ import {
   workplaceOf,
 } from '../simulation/playerActions';
 import { bidMenu, noBidsLine, readSellChoice, sellMenu, sellReplyLine, type SellChoice } from '../npc/sellMenu';
+import { buildingList, buildingPayMenu, buildingReply, buildingTermMenu, readBuildingChoice, type BuildingChoice } from '../npc/buildingMenu';
+import { buyBuilding } from '../simulation/landlord';
 import { businessMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
 import { hireByHand, letGoByHand, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
 import {
@@ -141,6 +143,8 @@ const PORTFOLIO_KEYS = new Set(['KeyB']);
 const SELL_KEYS = new Set(['KeyS']);
 /** In the businesses panel: run one of them (price, wages, staff). */
 const RUN_KEYS = new Set(['KeyR']);
+/** In the businesses panel: buy a building in the town the player is in. */
+const PROPERTY_KEYS = new Set(['KeyP']);
 
 /** The world map's colour for each kind of tile. */
 const MAP_COLORS: Record<TileId, number> = {
@@ -191,7 +195,7 @@ const NEARBY_MOVE_TILES = 6;
  * "start a new game?" confirmation.
  */
 interface ConversationState {
-  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run';
+  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop';
   /** The NPC being talked to; null for menus. */
   npc: NpcSprite | null;
   speaker: string;
@@ -672,6 +676,7 @@ export class WorldScene extends Phaser.Scene {
     canvas.refresh();
     const here = this.playerTile();
     const towns = WORLD_LAYOUT.filter((piece) => TOWNS[piece.id]).map((piece) => ({
+      id: piece.id,
       x: piece.at.x + piece.rows[0].length / 2,
       y: piece.at.y + piece.rows.length / 2,
       name: TOWNS[piece.id].name,
@@ -800,6 +805,13 @@ export class WorldScene extends Phaser.Scene {
       this.conversation = null;
       this.ui.hideDialogue();
       if (choice.id !== CANCEL) this.usePower(Number(choice.id));
+      return;
+    }
+    if (kind === 'prop') {
+      const prop = readBuildingChoice(choice.id);
+      this.conversation = null;
+      this.ui.hideDialogue();
+      if (prop) this.onBuildingChoice(prop);
       return;
     }
     if (kind === 'run') {
@@ -1243,6 +1255,63 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.flash(200, r, g, b).shake(300, 0.01);
   }
 
+  /** The town the player is standing in, or null on the road between towns. */
+  private townHere(): string | null {
+    const here = this.playerTile();
+    return (
+      WORLD_LAYOUT.find(
+        (piece) => TOWNS[piece.id] && here.x >= piece.at.x && here.x < piece.at.x + piece.rows[0].length && here.y >= piece.at.y && here.y < piece.at.y + piece.rows.length,
+      )?.id ?? null
+    );
+  }
+
+  /** The buildings for sale in a town, a page at a time. */
+  private openBuildingList(townId: string, page: number, note?: string): void {
+    const menu = buildingList(this.world, townId, page);
+    if (!menu) {
+      this.ui.showNotice(`Nothing's for sale in ${TOWNS[townId]?.name ?? 'this town'} right now.`);
+      return;
+    }
+    this.openMenu('prop', 'Buy a building', note ? `${note} ${menu.line}` : menu.line, menu.choices);
+  }
+
+  /** The player picked something in the building menus. */
+  private onBuildingChoice(choice: BuildingChoice): void {
+    switch (choice.kind) {
+      case 'done':
+        return;
+      case 'list':
+        this.openBuildingList(choice.townId, choice.page);
+        return;
+      case 'pick': {
+        const menu = buildingPayMenu(this.world, choice.buildingId);
+        if (menu) this.openMenu('prop', 'Buy a building', menu.line, menu.choices);
+        else this.openBuildingList(townOfBuilding(choice.buildingId), 0, "That one isn't for sale any more.");
+        return;
+      }
+      case 'down': {
+        const menu = buildingTermMenu(this.world, choice.buildingId, choice.downPercent);
+        if (menu) this.openMenu('prop', 'Buy a building', menu.line, menu.choices);
+        return;
+      }
+      case 'buy': {
+        const result = buyBuilding(this.world, choice.buildingId, choice.downPercent, choice.termDays || undefined);
+        const reply = buildingReply(this.world, choice.buildingId, result.outcome);
+        if (result.outcome.done) {
+          this.world = result.world;
+          this.afterPlayerAction();
+          this.ui.showNotice(reply, 6000);
+          return;
+        }
+        // Not this way: back to how to pay, with the reason.
+        const menu = buildingPayMenu(this.world, choice.buildingId);
+        if (menu) this.openMenu('prop', 'Buy a building', `${reply} ${menu.line}`, menu.choices);
+        else this.ui.showNotice(reply, 5000);
+        return;
+      }
+    }
+  }
+
   /** The running menu: which of the player's businesses to run. */
   private openRunMenu(): void {
     const menu = runMenu(this.world);
@@ -1499,6 +1568,9 @@ export class WorldScene extends Phaser.Scene {
         } else if (popup === 'portfolio' && RUN_KEYS.has(event.code) && !event.repeat) {
           this.ui.hidePopup();
           this.openRunMenu();
+        } else if (popup === 'portfolio' && PROPERTY_KEYS.has(event.code) && !event.repeat) {
+          this.ui.hidePopup();
+          this.openBuildingList(this.townHere() ?? this.world.people[PLAYER_ID].townId, 0);
         }
         return;
       }

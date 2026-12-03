@@ -15,6 +15,7 @@ import type { BusinessLoan } from './bankSimulation';
 import { businessWord } from './farmSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { damageOf } from './playerActions';
+import { buildingsOwned, buildingWord } from './landlord';
 import { knownAs, PLAYER_ID, townOfBuilding } from './people';
 import { TOWNS } from '../world/worldMap';
 import { averageProfit } from './workSimulation';
@@ -68,13 +69,30 @@ export interface OfferLine {
   untilDay: number;
 }
 
+/** A building the player owns: what it brings in, and what's still owed on it. */
+export interface BuildingLine {
+  buildingId: string;
+  /** "shop", "home"... */
+  word: string;
+  townName: string;
+  rent: number;
+  living: number;
+  /** The player lives there, or their own business trades from it. */
+  yours: 'home' | 'business' | null;
+  owed: number;
+  payment: number;
+  daysLeft: number;
+  missed: number;
+}
+
 export interface Portfolio {
   owned: Holding[];
+  buildings: BuildingLine[];
   shares: Holding[];
   loans: LoanLine[];
   offers: OfferLine[];
   wage: number;
-  /** Owned and shares' daily income, plus wage, less loan payments. */
+  /** Owned and shares' daily income, plus rents and wage, less loan payments (businesses' and buildings'). */
   dailyCashFlow: number;
   totalOwed: number;
 }
@@ -151,10 +169,27 @@ export function portfolioOf(world: WorldState, personId: string = PLAYER_ID): Po
     .filter(([, o]) => o.untilDay >= world.day && world.markets[o.marketId]?.ownerId === personId && world.people[o.buyerId])
     .sort(([, a], [, b]) => b.price - a.price || a.marketId.localeCompare(b.marketId))
     .map(([id, o]) => ({ id, marketId: o.marketId, place: businessWord(o.marketId), townName: townNameOf(world, o.marketId), buyerName: knownAs(world.people[o.buyerId]), price: o.price, untilDay: o.untilDay }));
+  const buildings = buildingsOwned(world, personId).map((b): BuildingLine => {
+    const owing = world.property[b.buildingId];
+    const business = b.marketId ? world.markets[b.marketId] : null;
+    return {
+      buildingId: b.buildingId,
+      word: buildingWord(world, b.buildingId),
+      townName: TOWNS[b.townId]?.name ?? b.townId,
+      rent: b.rent,
+      living: b.living,
+      yours: business?.ownerId === personId ? 'business' : world.people[personId]?.homeId === b.buildingId ? 'home' : null,
+      owed: owing.owed,
+      payment: Math.min(owing.payment, owing.owed),
+      daysLeft: owing.payment > 0 ? Math.ceil(owing.owed / owing.payment) : 0,
+      missed: owing.missed,
+    };
+  });
   const wage = markets.flatMap((m) => m.workers).find((w) => w.personId === personId)?.wage ?? 0;
-  const income = [...owned, ...shares].reduce((sum, h) => sum + h.toPlayer, 0);
-  const payments = loans.reduce((sum, l) => sum + l.payment, 0);
-  return { owned, shares, loans, offers, wage, dailyCashFlow: income + wage - payments, totalOwed: loans.reduce((sum, l) => sum + l.owed, 0) };
+  const income = [...owned, ...shares].reduce((sum, h) => sum + h.toPlayer, 0) + buildings.reduce((sum, b) => sum + b.rent, 0);
+  const payments = loans.reduce((sum, l) => sum + l.payment, 0) + buildings.reduce((sum, b) => sum + b.payment, 0);
+  const owed = loans.reduce((sum, l) => sum + l.owed, 0) + buildings.reduce((sum, b) => sum + b.owed, 0);
+  return { owned, buildings, shares, loans, offers, wage, dailyCashFlow: income + wage - payments, totalOwed: owed };
 }
 
 const coins = (n: number) => `${n} ${Math.abs(n) === 1 ? 'coin' : 'coins'}`;
@@ -176,15 +211,23 @@ function holdingLine(h: Holding): string {
   return `${where}: ${signed(h.toPlayer)} a day${yours}${mine}${HEALTH_NOTE[h.health]}${shut}`;
 }
 
+function buildingLine(b: BuildingLine): string {
+  const what = `${b.word[0].toUpperCase()}${b.word.slice(1)}, ${b.townName}`;
+  const note = b.yours === 'home' ? ' (you live here)' : b.yours === 'business' ? ' (your own business pays it)' : b.living > 0 ? ` (${b.living} living there)` : b.word === 'home' ? ' (empty)' : '';
+  const loan = b.owed > 0 ? `; owe ${coins(b.owed)}, paying ${b.payment} a day${b.missed > 0 ? `  !! ${b.missed} missed` : ''}` : '';
+  return `${what}: rent ${signed(b.rent)} a day${note}${loan}`;
+}
+
 /** The panel's text: a summary, then each holding and loan, then what needs looking at. */
 export function portfolioLines(p: Portfolio): { summary: string[]; sections: { title: string; lines: string[] }[] } {
   const summary = [
     `Cash flow: ${signed(p.dailyCashFlow)} coins a day, before food and rent`,
-    `Own ${p.owned.length} · Shares in ${p.shares.length} · Owe the bank ${coins(p.totalOwed)}${p.wage > 0 ? ` · Wage ${p.wage} a day` : ''}`,
+    `Own ${p.owned.length} · Shares in ${p.shares.length} · Buildings ${p.buildings.length} · Owe the bank ${coins(p.totalOwed)}${p.wage > 0 ? ` · Wage ${p.wage} a day` : ''}`,
   ];
   const sections: { title: string; lines: string[] }[] = [];
   if (p.owned.length > 0) sections.push({ title: 'Businesses you own', lines: p.owned.map(holdingLine) });
   if (p.shares.length > 0) sections.push({ title: 'Your shares', lines: p.shares.map(holdingLine) });
+  if (p.buildings.length > 0) sections.push({ title: 'Your buildings (P to buy more)', lines: p.buildings.map(buildingLine) });
   if (p.loans.length > 0) {
     sections.push({
       title: 'Bank loans',
@@ -213,6 +256,6 @@ export function portfolioLines(p: Portfolio): { summary: string[]; sections: { t
       ),
     });
   }
-  if (sections.length === 0) sections.push({ title: 'Nothing yet', lines: ['You own nothing and owe nothing. Walk up to a business owner and make an offer.'] });
+  if (sections.length === 0) sections.push({ title: 'Nothing yet', lines: ['You own nothing and owe nothing. Walk up to a business owner and make an offer, or press P to buy a building.'] });
   return { summary, sections };
 }

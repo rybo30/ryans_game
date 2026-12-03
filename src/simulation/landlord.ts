@@ -1,0 +1,210 @@
+/**
+ * The player as a landlord (the user's design, 2026-12-03: "buying buildings
+ * and becoming the landlord for another business or for your own business
+ * ... really stimulates the economy").
+ *
+ * The player joins the property market everyone else uses (see
+ * propertySimulation.ts), on the same terms:
+ * - the council sells what it still owns cheap (half its value), a bank
+ *   sells what it took back at its value, and anyone else sells only for at
+ *   least 10% over its value (and enough to clear their own loan);
+ * - a building is worth 30 days of the rent it brings in;
+ * - from then on the rent of everyone living or trading there (the player's
+ *   own business too) is paid to the player.
+ *
+ * Paying works like buying a business (the user's choice): cash, or 10, 25
+ * or 50% down and the bank lends the rest at its interest, paid back daily
+ * over 30, 60 or 90 days. The loan is the building's own (PropertyState):
+ * miss 7 payments in a row and the bank takes the building. The bank lends
+ * only if the rent covers the payment.
+ *
+ * Picked from a list of a town's buildings in the businesses panel, so it
+ * all happens remotely. No Phaser code. Money only changes hands.
+ */
+
+import { buildingById, buildingsInWorld } from '../world/worldMap';
+import { canLend, loanTerms, LOAN_RULES, savingsOf } from './bankSimulation';
+import { isPlayer, PLAYER_ID, townOfBuilding } from './people';
+import { intoPocket, lenderFor, playerOf } from './playerActions';
+import { councilPrice, commercialValue, homeValue, MARKET_RULES, rentLevels, roofRent, type PropertyState } from './propertySimulation';
+import { MAX_EVENTS, type WorldEvent, type WorldState } from './world';
+
+/** A building as the player sees it in the list: who has it, what it costs, and what it brings in. */
+export interface BuildingInfo {
+  buildingId: string;
+  townId: string;
+  /** The business trading from it, or null for a home. */
+  marketId: string | null;
+  /** Its owner: a person, a bank, or null for the council. */
+  ownerId: string | null;
+  /** What it's worth: 30 days of its rent. */
+  value: number;
+  /** What the player would pay for it today (null: not for sale to them). */
+  price: number | null;
+  /** The rent it brings its owner a day: a business's rent, or a home's roof rent from everyone living there but the owner. */
+  rent: number;
+  /** People living there (a home), or 0. */
+  living: number;
+}
+
+/** Each town's rent level today (percent of the usual), as the day's simulation sees it. */
+function rentLevelsOf(world: WorldState): Map<string, number> {
+  return rentLevels(world.towns, world.people, world.markets, world.gangs, world.built ?? {});
+}
+
+/** Homes the gangs live in, which aren't for sale. */
+function gangHouses(world: WorldState): Set<string> {
+  return new Set(Object.values(world.gangs).flatMap((g) => (g.homeId ? [g.homeId] : [])));
+}
+
+/** Everything about one building, as the player would see it. */
+export function buildingInfo(world: WorldState, buildingId: string, levels: Map<string, number> = rentLevelsOf(world), gangs: Set<string> = gangHouses(world)): BuildingInfo {
+  const townId = townOfBuilding(buildingId);
+  const business = Object.values(world.markets).find((m) => m.buildingId === buildingId) ?? null;
+  const owned = world.property[buildingId];
+  const ownerId = owned?.ownerId ?? null;
+  const residents = business ? [] : Object.keys(world.people).filter((id) => world.people[id].homeId === buildingId);
+  const living = residents.length;
+  // (An owner living in their own home pays no rent.)
+  const rent = business ? business.rent : residents.filter((id) => id !== ownerId).length * roofRent(levels.get(townId));
+  const value = business ? commercialValue(business.rent) : homeValue(townId, levels.get(townId));
+  let price: number | null;
+  if (ownerId === PLAYER_ID || gangs.has(buildingId)) price = null;
+  else if (ownerId === null) price = councilPrice(value);
+  else if (world.banks[ownerId]) price = value;
+  // Anyone else sells only for well over what it's worth, and enough to clear what they owe on it.
+  else price = Math.max(Math.ceil((value * (100 + MARKET_RULES.sellAbovePercent)) / 100), owned.owed);
+  return { buildingId, townId, marketId: business?.id ?? null, ownerId, value, price, rent, living };
+}
+
+/** The buildings in a town the player could buy (homes and business buildings), cheapest first. */
+export function buildingsForSale(world: WorldState, townId: string): BuildingInfo[] {
+  const levels = rentLevelsOf(world);
+  const gangs = gangHouses(world);
+  const trading = new Set(Object.values(world.markets).map((m) => m.buildingId));
+  return buildingsInWorld(townId, world.built ?? {})
+    .filter((b) => b.kind === 'home' || trading.has(b.id))
+    .map((b) => buildingInfo(world, b.id, levels, gangs))
+    .filter((b) => b.price !== null)
+    .sort((a, b) => a.price! - b.price! || a.buildingId.localeCompare(b.buildingId));
+}
+
+/** The buildings the player owns, with what each brings in. */
+export function buildingsOwned(world: WorldState, personId: string = PLAYER_ID): BuildingInfo[] {
+  const levels = rentLevelsOf(world);
+  return Object.keys(world.property)
+    .sort()
+    .filter((id) => world.property[id].ownerId === personId)
+    .map((id) => buildingInfo(world, id, levels, new Set()));
+}
+
+/** Why the player can't buy a building (or not on these terms). */
+export type BuildingRefusal = 'not-for-sale' | 'cannot-afford' | 'no-bank' | 'bank-short' | 'not-covered';
+
+/** The terms of buying a building: cash (`downPercent` 100), or a bank loan with the rest. */
+export interface BuildingTerms {
+  price: number;
+  down: number;
+  borrowed: number;
+  /** Paid back in all, interest included (0 for cash). */
+  owed: number;
+  interest: number;
+  /** Due each day (0 for cash). */
+  payment: number;
+  termDays: number;
+  /** The rent it brings in a day, which the bank wants to cover the payment. */
+  rent: number;
+  lenderId: string | null;
+}
+
+/** The terms of buying `buildingId` with `downPercent` down (100: cash) over `termDays`. Null if it isn't for sale. */
+export function buildingTerms(world: WorldState, buildingId: string, downPercent: number, termDays: number = LOAN_RULES.termDays[0]): BuildingTerms | null {
+  const info = buildingInfo(world, buildingId);
+  if (info.price === null) return null;
+  const down = Math.ceil((info.price * Math.min(100, downPercent)) / 100);
+  const borrowed = info.price - down;
+  const terms = borrowed > 0 ? loanTerms(borrowed, termDays) : { owed: 0, interest: 0, payment: 0 };
+  return { price: info.price, down, borrowed, ...terms, termDays, rent: info.rent, lenderId: borrowed > 0 ? lenderFor(world, playerOf(world).townId) : null };
+}
+
+/** Why the player can't buy on these terms, or null if they can. */
+export function buildingRefusal(world: WorldState, terms: BuildingTerms | null): BuildingRefusal | null {
+  if (!terms) return 'not-for-sale';
+  if (savingsOf(world, PLAYER_ID) < terms.down) return 'cannot-afford';
+  if (terms.borrowed === 0) return null;
+  if (!terms.lenderId || !world.banks[terms.lenderId]) return 'no-bank';
+  if (terms.rent < terms.payment) return 'not-covered';
+  if (!canLend(world.banks[terms.lenderId], terms.borrowed)) return 'bank-short';
+  return null;
+}
+
+export type BuildingOutcome = { done: true; terms: BuildingTerms } | { done: false; reason: BuildingRefusal };
+
+/** Adds events to the world's history, keeping only the most recent. */
+function record(world: WorldState, events: readonly WorldEvent[]): WorldState {
+  return events.length === 0 ? world : { ...world, events: [...world.events, ...events].slice(-MAX_EVENTS) };
+}
+
+/**
+ * The player buys a building: `downPercent` 100 pays cash; less borrows the
+ * rest from the bank, paid back daily over `termDays`. The seller is paid
+ * at once: the council into its treasury, a bank into its vault, a person
+ * into their pocket, after clearing their own loan on it.
+ */
+export function buyBuilding(world: WorldState, buildingId: string, downPercent: number, termDays: number = LOAN_RULES.termDays[0]): { world: WorldState; outcome: BuildingOutcome; events: WorldEvent[] } {
+  const terms = buildingTerms(world, buildingId, downPercent, termDays);
+  const refusal = buildingRefusal(world, terms);
+  if (refusal || !terms) return { world, outcome: { done: false, reason: refusal ?? 'not-for-sale' }, events: [] };
+  const info = buildingInfo(world, buildingId);
+  const townId = info.townId;
+
+  // The down payment from the player's savings, and the bank's loan, together pay the price.
+  let next = intoPocket(world, terms.down);
+  const banks = { ...next.banks };
+  const people: WorldState['people'] = { ...next.people, [PLAYER_ID]: { ...next.people[PLAYER_ID], bank: next.people[PLAYER_ID].bank - terms.down } };
+  const councils = { ...next.councils };
+  if (terms.lenderId) banks[terms.lenderId] = { ...banks[terms.lenderId], vault: banks[terms.lenderId].vault - terms.borrowed };
+
+  const sellerId = info.ownerId;
+  const owned = world.property[buildingId];
+  if (sellerId === null) councils[townId] = { ...councils[townId], treasury: councils[townId].treasury + terms.price };
+  else if (banks[sellerId]) banks[sellerId] = { ...banks[sellerId], vault: banks[sellerId].vault + terms.price };
+  else {
+    // The seller clears their loan in full (the bank's interest into its till, the rest into its vault) and keeps the rest.
+    const loanBank = owned.owed > 0 && owned.lenderId && banks[owned.lenderId] ? owned.lenderId : null;
+    if (loanBank) {
+      const interest = owned.interest ?? 0;
+      banks[loanBank] = { ...banks[loanBank], vault: banks[loanBank].vault + owned.owed - interest, income: banks[loanBank].income + interest };
+    } else if (owned.owed > 0) councils[townId] = { ...councils[townId], treasury: councils[townId].treasury + owned.owed };
+    people[sellerId] = { ...people[sellerId], bank: people[sellerId].bank + terms.price - owned.owed };
+  }
+
+  const property: PropertyState =
+    terms.borrowed > 0
+      ? { ownerId: PLAYER_ID, owed: terms.owed, payment: terms.payment, missed: 0, lenderId: terms.lenderId!, interest: terms.interest }
+      : { ownerId: PLAYER_ID, owed: 0, payment: 0, missed: 0 };
+  next = { ...next, banks, people, councils, property: { ...next.property, [buildingId]: property } };
+
+  const sale = {
+    day: world.day,
+    ownerId: PLAYER_ID,
+    townId,
+    buildingId,
+    price: terms.price,
+    value: info.value,
+    sellerId,
+    ...(terms.lenderId ? { lenderId: terms.lenderId, owed: terms.owed } : {}),
+  };
+  const business = info.marketId ? world.markets[info.marketId] : null;
+  const event: WorldEvent = business
+    ? { type: 'property-bought', ...sale, marketId: business.id, ownBusiness: isPlayer(business.ownerId) }
+    : { type: 'home-bought', ...sale, marketId: null, toLet: playerOf(world).homeId !== buildingId };
+  return { world: record(next, [event]), outcome: { done: true, terms }, events: [event] };
+}
+
+/** What kind of building it is, in a word or two ("home", "shop", "farm"...). */
+export function buildingWord(world: WorldState, buildingId: string): string {
+  const business = Object.values(world.markets).find((m) => m.buildingId === buildingId);
+  if (business) return business.kind === 'luxury' ? 'luxury store' : business.kind === 'distributor' ? 'warehouse' : business.kind === 'builder' ? 'builder firm' : business.kind;
+  return buildingById(buildingId).kind === 'home' ? 'home' : 'building';
+}
