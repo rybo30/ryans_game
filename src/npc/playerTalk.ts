@@ -5,9 +5,10 @@
  * themselves are in simulation/playerActions.ts. No Phaser code.
  *
  * The menus: walking up to anyone gives Talk / (Ask for work or Quit my
- * job, with a business owner) / Threaten / Mob up / Never mind. Threatening
- * a business owner asks what for: Demand a job / Extort for cash; anyone
- * else is simply robbed.
+ * job, and Make an offer, with a business owner) / Threaten / Mob up /
+ * Never mind. An offer is to buy the business, or a share of it.
+ * Threatening a business owner asks what for: Demand a job / Extort for
+ * cash / Demand a cut / Force a sale; anyone else is simply robbed.
  */
 
 import type { ChoiceOption } from '../dialogue/Conversation';
@@ -15,6 +16,13 @@ import { businessWord } from '../simulation/farmSimulation';
 import { PLAYER_ID } from '../simulation/people';
 import {
   businessesOwnedBy,
+  forcedPrice,
+  PLAYER_RULES,
+  priceOf,
+  sharePrice,
+  type BuyOutcome,
+  type BuyRefusal,
+  type PressureOutcome,
   type DemandRefusal,
   type JobAnswer,
   type JobRefusal,
@@ -34,10 +42,16 @@ export type PlayerTalkChoice =
   | { kind: 'ask-job'; marketId: string }
   | { kind: 'leave-job'; marketId: string }
   | { kind: 'demand-job'; marketId: string }
-  | { kind: 'extort'; marketId: string };
+  | { kind: 'extort'; marketId: string }
+  | { kind: 'offer' }
+  | { kind: 'buy'; marketId: string }
+  | { kind: 'buy-share'; marketId: string }
+  | { kind: 'demand-cut'; marketId: string }
+  | { kind: 'force-sale'; marketId: string };
 
-const SIMPLE = ['talk', 'threaten', 'mob-up', NEVER_MIND] as const;
-const WITH_BUSINESS = ['ask-job', 'leave-job', 'demand-job', 'extort'] as const;
+const SIMPLE = ['talk', 'threaten', 'mob-up', 'offer', NEVER_MIND] as const;
+// (Longest first where one name starts another's: "buy-share" before "buy".)
+const WITH_BUSINESS = ['ask-job', 'leave-job', 'demand-job', 'extort', 'buy-share', 'buy', 'demand-cut', 'force-sale'] as const;
 
 /** What a choice id from these menus means, or null if it isn't one of them (say, a starter creature). */
 export function readPlayerTalkChoice(id: string): PlayerTalkChoice | null {
@@ -70,8 +84,23 @@ export function approachChoices(world: WorldState, personId: string): ChoiceOpti
         return { id: `ask-job:${id}`, label: several ? `Ask for work at the ${place}` : 'Ask for work' };
       })
     : [];
-  return [{ id: 'talk', label: 'Talk' }, ...jobs, { id: 'threaten', label: 'Threaten' }, { id: 'mob-up', label: 'Mob up' }, NEVER_MIND_CHOICE];
+  const offer = businessesOwnedBy(world, personId).length > 0 ? [{ id: 'offer', label: 'Make an offer' }] : [];
+  return [{ id: 'talk', label: 'Talk' }, ...jobs, ...offer, { id: 'threaten', label: 'Threaten' }, { id: 'mob-up', label: 'Mob up' }, NEVER_MIND_CHOICE];
 }
+
+/** What the player can offer to buy from a business owner: each business outright, or a share of it, priced. */
+export function offerChoices(world: WorldState, personId: string): ChoiceOption[] {
+  const buys = perBusiness(world, personId, (id, place) => (world.markets[id].kind === 'bank' ? null : { id: `buy:${id}`, label: `Buy the ${place} (${coins(priceOf(world, id))})` }));
+  const shares = perBusiness(world, personId, (id, place, several) =>
+    world.markets[id].kind === 'bank'
+      ? null
+      : { id: `buy-share:${id}`, label: `Buy a ${PLAYER_RULES.partnerSharePercent}% share${several ? ` of the ${place}` : ''} (${coins(sharePrice(world, id))})` },
+  );
+  return [...buys, ...shares, NEVER_MIND_CHOICE];
+}
+
+/** What the player says when making an offer. */
+export const OFFER_QUESTION = 'You nod at the place. "What would you take for it?"';
 
 /**
  * What the player can threaten a business owner for: a job (if they're
@@ -86,7 +115,12 @@ export function threatChoices(world: WorldState, personId: string): ChoiceOption
     return { id: `demand-job:${id}`, label: several ? `Demand a job at the ${place}` : 'Demand a job' };
   });
   const extortions = perBusiness(world, personId, (id, place, several) => ({ id: `extort:${id}`, label: several ? `Extort the ${place}` : 'Extort for cash' }));
-  return [...demands, ...extortions, NEVER_MIND_CHOICE];
+  const forSale = (id: string) => world.markets[id].kind !== 'bank';
+  const cuts = perBusiness(world, personId, (id, place, several) => (forSale(id) ? { id: `demand-cut:${id}`, label: several ? `Demand a cut of the ${place}` : 'Demand a cut' } : null));
+  const sales = perBusiness(world, personId, (id, place, several) =>
+    forSale(id) ? { id: `force-sale:${id}`, label: `${several ? `Force a sale of the ${place}` : 'Force a sale'} (${coins(forcedPrice(world, id))})` } : null,
+  );
+  return [...demands, ...extortions, ...cuts, ...sales, NEVER_MIND_CHOICE];
 }
 
 /** What the player says when walking up, before choosing. */
@@ -202,3 +236,44 @@ export function foundedLines(gangName: string): string[] {
 export function notFoundedLines(): string[] {
   return ['Changed your mind? Suit yourself.'];
 }
+
+const BUY_REFUSALS: Record<BuyRefusal, string> = {
+  'own-business': "It's already yours.",
+  'not-for-sale': "A bank? It isn't mine to sell, friend.",
+  'too-new': "I've barely opened. I couldn't tell you what it's worth yet.",
+  wrecked: 'Look at the state of it. Nobody could put a price on that.',
+  'not-earning': "A share of what? It isn't making a coin. I wouldn't sell you a share in a sinking ship.",
+  'already-partner': 'You already take your cut. Every day, like clockwork.',
+  'shares-full': "I've sold all of it I'm going to. The rest stays mine.",
+  'cannot-afford': "Come back when you've got the money.",
+};
+
+/** What the owner says when the player offers to buy. */
+export function buyReplyLines(outcome: BuyOutcome, marketId: string, share: boolean): string[] {
+  if (!outcome.done) return [BUY_REFUSALS[outcome.reason]];
+  const place = businessWord(marketId);
+  return share
+    ? [`${coins(outcome.price)}? Done. A ${PLAYER_RULES.partnerSharePercent}% share of the ${place} is yours.`, 'Your cut of the takings comes to you at closing, every day it makes money.']
+    : [`${coins(outcome.price)}. It's a deal. The ${place} is yours.`, 'The takings come to you at closing. Look after the place.'];
+}
+
+const PRESSURE_REFUSALS: Record<BuyRefusal | 'same-gang' | 'same-day', string> = {
+  ...BUY_REFUSALS,
+  'same-gang': THREAT_REFUSALS['same-gang'],
+  'same-day': "You've leaned on me once today already. Let me think it over. Come back tomorrow.",
+};
+
+/** What the owner says when the player demands a cut of their business. */
+export function demandCutReplyLines(outcome: PressureOutcome, marketId: string): string[] {
+  if ('refused' in outcome) return [PRESSURE_REFUSALS[outcome.reason]];
+  if (!outcome.gaveIn) return ["A cut? Of my business? Over my dead body.", '(They held out this time. The more you lean on them, the likelier they are to crack.)'];
+  return [`All right! ${PLAYER_RULES.partnerSharePercent}% of the ${businessWord(marketId)}. Every day. Just leave me be.`, 'You are now a silent partner. Your cut comes to you at closing.'];
+}
+
+/** What the owner says when the player forces a sale. */
+export function forceSaleReplyLines(outcome: PressureOutcome, marketId: string): string[] {
+  if ('refused' in outcome) return [PRESSURE_REFUSALS[outcome.reason]];
+  if (!outcome.gaveIn) return ["Sell? To you? You'll have to do worse than that.", '(They held out this time. The more you lean on them, the likelier they are to crack.)'];
+  return [`Fine. ${coins(outcome.price)}. Take the ${businessWord(marketId)}, and the keys, and get out of my sight.`, 'The takings come to you at closing.'];
+}
+

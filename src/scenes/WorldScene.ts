@@ -31,6 +31,10 @@ import { savingsOf } from '../simulation/bankSimulation';
 import { isPlayer, knownAs, PLAYER_ID } from '../simulation/people';
 import {
   askForJob,
+  buyBusiness,
+  buyShare,
+  demandCut,
+  forceSale,
   demandJob,
   extort,
   foundGang,
@@ -49,6 +53,11 @@ import {
 import {
   approachChoices,
   approachLine,
+  buyReplyLines,
+  demandCutReplyLines,
+  forceSaleReplyLines,
+  OFFER_QUESTION,
+  offerChoices,
   demandReplyLines,
   extortReplyLines,
   foundedLines,
@@ -550,7 +559,9 @@ export class WorldScene extends Phaser.Scene {
     const savings = savingsOf(this.world, PLAYER_ID);
     const change = savings - savingsBefore;
     const coins = `${savings} ${savings === 1 ? 'coin' : 'coins'}`;
-    return `Day ${this.world.day} begins. You have ${coins} (${change >= 0 ? '+' : ''}${change}). Press N for town news.`;
+    const cuts = events.reduce((sum, e) => sum + (e.type === 'dividend' && e.ownerId === PLAYER_ID ? e.amount : 0), 0);
+    const fromCuts = cuts > 0 ? `, ${cuts} from your shares` : '';
+    return `Day ${this.world.day} begins. You have ${coins} (${change >= 0 ? '+' : ''}${change}${fromCuts}). Press N for town news.`;
   }
 
   /** Shows the day, the player's money and their work in the corner. */
@@ -559,7 +570,9 @@ export class WorldScene extends Phaser.Scene {
     const wage = job?.workers.find((w) => w.personId === PLAYER_ID)?.wage;
     const work = occupationFor(PLAYER_ID, this.world) + (wage !== undefined ? `, ${wage} a day` : '');
     const notoriety = this.world.people[PLAYER_ID]?.notoriety ?? 0;
-    this.ui.setStatus(`Day ${this.world.day} · ${savingsOf(this.world, PLAYER_ID)} coins · ${work}${notoriety > 0 ? ` · notoriety ${notoriety}` : ''}`);
+    const shares = Object.values(this.world.markets).filter((m) => m.partners?.[PLAYER_ID]).length;
+    const partner = shares > 0 ? ` · ${shares === 1 ? 'a share' : `shares`} in ${shares === 1 ? '1 business' : `${shares} businesses`}` : '';
+    this.ui.setStatus(`Day ${this.world.day} · ${savingsOf(this.world, PLAYER_ID)} coins · ${work}${partner}${notoriety > 0 ? ` · notoriety ${notoriety}` : ''}`);
   }
 
   private describeEvent(event: WorldEvent): string {
@@ -778,6 +791,35 @@ export class WorldScene extends Phaser.Scene {
         const result = extort(this.world, choice.marketId);
         this.world = result.world;
         reply(extortReplyLines(result.outcome));
+        break;
+      }
+      case 'offer':
+        this.conversation = { ...conversation, dialogue: new Conversation([OFFER_QUESTION], offerChoices(this.world, id)) };
+        this.ui.hideChoices();
+        this.showCurrentLine();
+        return;
+      case 'buy': {
+        const result = buyBusiness(this.world, choice.marketId);
+        this.world = result.world;
+        reply(buyReplyLines(result.outcome, choice.marketId, false));
+        break;
+      }
+      case 'buy-share': {
+        const result = buyShare(this.world, choice.marketId);
+        this.world = result.world;
+        reply(buyReplyLines(result.outcome, choice.marketId, true));
+        break;
+      }
+      case 'demand-cut': {
+        const result = demandCut(this.world, choice.marketId);
+        this.world = result.world;
+        reply(demandCutReplyLines(result.outcome, choice.marketId));
+        break;
+      }
+      case 'force-sale': {
+        const result = forceSale(this.world, choice.marketId);
+        this.world = result.world;
+        reply(forceSaleReplyLines(result.outcome, choice.marketId));
         break;
       }
       case 'mob-up': {

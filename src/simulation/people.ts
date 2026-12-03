@@ -65,6 +65,8 @@ export interface PersonState {
   jailedUntil: number | null;
   /** The day the player last threatened them (robbed them, or leaned on their business), if ever. */
   threatenedDay?: number;
+  /** How many times the player has threatened them: each time makes them more likely to give in next time. */
+  timesThreatened?: number;
 }
 
 /**

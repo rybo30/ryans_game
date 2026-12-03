@@ -52,6 +52,7 @@ import {
   withoutTowns,
   type BuiltBuilding,
   type JobChange,
+  type ThreatEvent,
   type TurnedAwayReaction,
   type WorldEvent,
   type WorldState,
@@ -571,6 +572,7 @@ function asWorldState(value: unknown): WorldState {
       notoriety: asWholeNumber(person.notoriety, `world.people.${id}.notoriety`, 0),
       jailedUntil: person.jailedUntil === null ? null : asWholeNumber(person.jailedUntil, `world.people.${id}.jailedUntil`, 1),
       ...(person.threatenedDay === undefined ? {} : { threatenedDay: asWholeNumber(person.threatenedDay, `world.people.${id}.threatenedDay`, 1) }),
+      ...(person.timesThreatened === undefined ? {} : { timesThreatened: asWholeNumber(person.timesThreatened, `world.people.${id}.timesThreatened`, 0) }),
     };
     if (people[id].notoriety > JUSTICE_RULES.maxNotoriety) throw new Error(`world.people.${id}.notoriety is above ${JUSTICE_RULES.maxNotoriety}`);
     if (people[id].homeless !== (people[id].homeId === null)) {
@@ -602,6 +604,13 @@ function asWorldState(value: unknown): WorldState {
       ...(market.material === undefined ? {} : { material: asOneOf(market.material, MATERIALS, `${what}.material`) as Material }),
       ...(market.materials === undefined ? {} : { materials: asWholeNumber(market.materials, `${what}.materials`, 0) }),
       ...(market.wageOffer === undefined ? {} : { wageOffer: asWholeNumber(market.wageOffer, `${what}.wageOffer`, 0) }),
+      ...(market.partners === undefined
+        ? {}
+        : {
+            partners: Object.fromEntries(
+              Object.entries(asObject(market.partners, `${what}.partners`)).map(([p, share]) => [p, asWholeNumber(share, `${what}.partners.${p}`, 1)]),
+            ),
+          }),
     };
     if (['mine', 'factory', 'luxury', 'builder'].includes(kind) && markets[id].material === undefined) throw new Error(`${what} has no line (material)`);
     if (Object.values(markets).some((m) => m.id !== id && m.buildingId === markets[id].buildingId)) {
@@ -854,8 +863,28 @@ const JOB_CHANGES: readonly string[] = ['hired', 'fired', 'fired-by-new-owner', 
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);
+  if (e.type === 'share-bought') {
+    return {
+      type: 'share-bought',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      buyerId: asString(e.buyerId, `${what}.buyerId`),
+      price: asWholeNumber(e.price, `${what}.price`, 0),
+      sharePercent: asWholeNumber(e.sharePercent, `${what}.sharePercent`, 1),
+    };
+  }
+  if (e.type === 'dividend') {
+    return {
+      type: 'dividend',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      amount: asWholeNumber(e.amount, `${what}.amount`, 0),
+    };
+  }
   if (e.type === 'threat') {
-    const act = asOneOf(e.act, ['robbed', 'extorted', 'demanded-job'], `${what}.act`) as 'robbed' | 'extorted' | 'demanded-job';
+    const act = asOneOf(e.act, ['robbed', 'extorted', 'demanded-job', 'demanded-cut', 'forced-sale'], `${what}.act`) as ThreatEvent['act'];
     return {
       type: 'threat',
       day: asWholeNumber(e.day, `${what}.day`, 1),
@@ -865,6 +894,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       act,
       amount: asWholeNumber(e.amount, `${what}.amount`, 0),
       ...(e.gangCut === undefined ? {} : { gangCut: asWholeNumber(e.gangCut, `${what}.gangCut`, 0) }),
+      ...(e.gaveIn === undefined ? {} : { gaveIn: asBoolean(e.gaveIn, `${what}.gaveIn`) }),
     };
   }
   if (e.type === 'killed' || e.type === 'gang-disbanded' || e.type === 'kicked-out') {

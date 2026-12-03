@@ -18,13 +18,15 @@ import { FARM_RULES, farmHandRoom, sellingOut } from './farmSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { FACTORY_RULES, wantsMaker, workerEarns } from './industrySimulation';
 import { addNotoriety, isHireable, isJailed } from './justiceSimulation';
-import { savingsOf } from './bankSimulation';
+import { savingsOf, withdraw } from './bankSimulation';
+import { askingPrice, hasTrackRecord, marketRisk } from './investmentSimulation';
+import { SeededRandom } from './random';
 import { formGang, gangIdFor, isStruggling, joinGang, newGangName } from './careerSimulation';
 import { bearable, GANG_RULES, type GangState } from './gangSimulation';
 import { homeWithRoom } from './migrationSimulation';
 import { AVERAGE_TRAITS, createPerson, isPlayer, PLAYER_ID, type PersonState } from './people';
 import { averageProfit, hire, hiringLine, letGo, staffRoom, wageToOffer, WORK_RULES } from './workSimulation';
-import { MAX_EVENTS, type JobEvent, type WorldEvent, type WorldState } from './world';
+import { handOverBusiness, MAX_EVENTS, type JobEvent, type WorldEvent, type WorldState } from './world';
 import { buildingById } from '../world/worldMap';
 
 /** The town a new player starts in: Tin Street, the tutorial's farming hamlet. */
@@ -239,6 +241,25 @@ export const PLAYER_RULES = {
   threatCooldownDays: GANG_RULES.collectEveryDays,
   /** In a gang, this share of what the player takes goes into the gang's kitty, in percent; it counts as providing. */
   gangCutPercent: 50,
+  /** Notoriety from demanding a share of a business, and from forcing its sale (whether the owner gives in or not). */
+  notorietyForDemandingCut: 10,
+  notorietyForForcingSale: 15,
+  /** The share of a business's daily profit, in percent, a silent partner gets (bought, or demanded). */
+  partnerSharePercent: 25,
+  /** Partners never hold more than this share of one business between them, in percent: the owner keeps the rest. */
+  maxPartnersPercent: 50,
+  /** The least an owner sells for, on top of the till that comes with it (for a business making little or nothing). */
+  minBusinessPrice: 100,
+  /** A forced sale pays this share of what the owner would ask, in percent. */
+  forcedSalePercent: 50,
+  /** The chance, in percent, an owner gives in to a demand for a share or a sale the first time... */
+  giveInChancePercent: 15,
+  /** ...plus this much for each time the player has threatened them before (for anything)... */
+  giveInPerThreatPercent: 20,
+  /** ...less up to this much for nerve (all of it for the boldest)... */
+  giveInNervePercent: 20,
+  /** ...and never more than this. */
+  maxGiveInChancePercent: 90,
 } as const;
 
 /** The gang someone is in, or null. */
@@ -263,6 +284,11 @@ function threatenedLately(world: WorldState, personId: string): boolean {
   return day !== undefined && world.day - day < PLAYER_RULES.threatCooldownDays;
 }
 
+/** Someone the player has just threatened: they remember the day, and they've been leaned on once more. */
+function leanedOn(person: PersonState, day: number): PersonState {
+  return { ...person, threatenedDay: day, timesThreatened: (person.timesThreatened ?? 0) + 1 };
+}
+
 /** Whether two people run with the same gang. */
 function sameGang(world: WorldState, a: string, b: string): boolean {
   const gang = gangOf(world, a);
@@ -281,7 +307,7 @@ function takeProceeds(world: WorldState, victimId: string, amount: number, notor
   const people = {
     ...world.people,
     [PLAYER_ID]: { ...addNotoriety(player, notoriety), bank: player.bank + amount - gangCut },
-    [victimId]: { ...world.people[victimId], threatenedDay: world.day },
+    [victimId]: leanedOn(world.people[victimId], world.day),
   };
   const gangs = gang && amount > 0 ? { ...world.gangs, [gang.id]: { ...gang, bank: gang.bank + gangCut, lastProvided: { ...gang.lastProvided, [PLAYER_ID]: world.day } } } : world.gangs;
   return { world: { ...world, people, gangs }, gangCut };
@@ -369,7 +395,7 @@ export function demandJob(world: WorldState, marketId: string): { world: WorldSt
     people: {
       ...left.world.people,
       [PLAYER_ID]: { ...addNotoriety(playerOf(left.world), PLAYER_RULES.notorietyForDemandingJob), role: 'worker' },
-      [market.ownerId]: { ...left.world.people[market.ownerId], threatenedDay: world.day },
+      [market.ownerId]: leanedOn(left.world.people[market.ownerId], world.day),
     },
   };
   return { world: record(next, [threat, job]), outcome: { hired: true, wage }, events: [...left.events, threat, job] };
@@ -500,3 +526,198 @@ export function foundGang(world: WorldState, personId: string, name: string): { 
   next = record({ ...next, people, gangs: { ...next.gangs, [gang.id]: gang } }, [formed]);
   return { world: next, events: [...events, formed] };
 }
+
+// --- owning businesses ---
+
+/**
+ * Why the player can't buy into a business (outright, or a share):
+ * - `own-business`: it's theirs already.
+ * - `not-for-sale`: it's a bank.
+ * - `too-new`: it hasn't a week's takings to put a price on it.
+ * - `wrecked`: it's been smashed up.
+ * - `not-earning`: (a share) it isn't making money, so nobody sells shares in it.
+ * - `already-partner`: (a share) the player has one already.
+ * - `shares-full`: (a share) its partners hold all the owner will let go.
+ * - `cannot-afford`: the player hasn't the savings.
+ */
+export type BuyRefusal = 'own-business' | 'not-for-sale' | 'too-new' | 'wrecked' | 'not-earning' | 'already-partner' | 'shares-full' | 'cannot-afford';
+
+/** What the owner of a business would sell it for today: what any buyer would pay (see investmentSimulation.ts), and never less than the till plus a little. */
+export function priceOf(world: WorldState, marketId: string): number {
+  const market = world.markets[marketId];
+  const owner = world.people[market.ownerId];
+  const floor = Math.max(0, market.cash) + PLAYER_RULES.minBusinessPrice;
+  return Math.max(floor, askingPrice(market, owner, marketRisk(Object.values(world.markets))));
+}
+
+/** What a share of a business's profit costs: that share of the whole business's price. */
+export function sharePrice(world: WorldState, marketId: string): number {
+  return Math.round((priceOf(world, marketId) * PLAYER_RULES.partnerSharePercent) / 100);
+}
+
+/** What the player pays if they force the owner to sell. */
+export function forcedPrice(world: WorldState, marketId: string): number {
+  return Math.round((priceOf(world, marketId) * PLAYER_RULES.forcedSalePercent) / 100);
+}
+
+/** Why the business can't be bought at all (by anyone), or null. */
+function unsellable(world: WorldState, marketId: string): BuyRefusal | null {
+  const market = world.markets[marketId];
+  if (!market) throw new Error(`Unknown business: ${marketId}`);
+  if (market.ownerId === PLAYER_ID) return 'own-business';
+  if (market.kind === 'bank') return 'not-for-sale';
+  if (market.wrecked) return 'wrecked';
+  if (!hasTrackRecord(market)) return 'too-new';
+  return null;
+}
+
+/** Why the player can't take a share of a business (bought or demanded), or null. */
+function noShare(world: WorldState, marketId: string): BuyRefusal | null {
+  const refusal = unsellable(world, marketId);
+  if (refusal) return refusal;
+  const market = world.markets[marketId];
+  if (averageProfit(market) <= 0) return 'not-earning';
+  const partners = market.partners ?? {};
+  if (partners[PLAYER_ID]) return 'already-partner';
+  const held = Object.values(partners).reduce((sum, share) => sum + share, 0);
+  if (held + PLAYER_RULES.partnerSharePercent > PLAYER_RULES.maxPartnersPercent) return 'shares-full';
+  return null;
+}
+
+/** The player's savings drawn from the banks into their pocket until it holds `amount` (it must, between the two). */
+function intoPocket(world: WorldState, amount: number): WorldState {
+  let pocket = world.people[PLAYER_ID].bank;
+  if (pocket >= amount) return world;
+  const banks = { ...world.banks };
+  for (const id of Object.keys(banks).sort()) {
+    if (pocket >= amount) break;
+    const taken = withdraw(banks[id], PLAYER_ID, amount - pocket);
+    banks[id] = taken.bank;
+    pocket += taken.got;
+  }
+  if (pocket < amount) throw new Error(`The player can't pay ${amount}`);
+  return { ...world, banks, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], bank: pocket } } };
+}
+
+/** The player pays `amount` out of their savings (their pocket first, then the banks) into someone else's pocket. */
+function payFromSavings(world: WorldState, toId: string, amount: number): WorldState {
+  const ready = intoPocket(world, amount);
+  const people: Record<string, PersonState> = { ...ready.people, [PLAYER_ID]: { ...ready.people[PLAYER_ID], bank: ready.people[PLAYER_ID].bank - amount } };
+  people[toId] = { ...people[toId], bank: people[toId].bank + amount };
+  return { ...ready, people };
+}
+
+/** The player becomes a silent partner in a business, with the usual share of each day's profit. */
+function addPartner(world: WorldState, marketId: string): WorldState {
+  const market = world.markets[marketId];
+  return { ...world, markets: { ...world.markets, [marketId]: { ...market, partners: { ...market.partners, [PLAYER_ID]: PLAYER_RULES.partnerSharePercent } } } };
+}
+
+/** The player takes a business over for `price`, paid from their savings to the owner. */
+function takeOver(world: WorldState, marketId: string, price: number): { world: WorldState; events: WorldEvent[] } {
+  const ready = intoPocket(world, price);
+  const records = { people: { ...ready.people }, markets: { ...ready.markets }, gangs: { ...ready.gangs }, officers: { ...ready.officers } };
+  const events = handOverBusiness(records, marketId, PLAYER_ID, price, world.day);
+  return { world: { ...ready, ...records }, events };
+}
+
+export type BuyOutcome = { done: true; price: number } | { done: false; reason: BuyRefusal };
+
+/** The player buys a business outright, at the owner's asking price. The owner always sells if the player can pay. */
+export function buyBusiness(world: WorldState, marketId: string): { world: WorldState; outcome: BuyOutcome; events: WorldEvent[] } {
+  const refusal = unsellable(world, marketId);
+  const no = (reason: BuyRefusal) => ({ world, outcome: { done: false as const, reason }, events: [] });
+  if (refusal) return no(refusal);
+  const price = priceOf(world, marketId);
+  if (savingsOf(world, PLAYER_ID) < price) return no('cannot-afford');
+  const bought = takeOver(world, marketId, price);
+  return { world: record(bought.world, bought.events), outcome: { done: true, price }, events: bought.events };
+}
+
+/** The player buys a share of a business: from then on, a part of each day's profit is theirs. The owner always sells if the player can pay. */
+export function buyShare(world: WorldState, marketId: string): { world: WorldState; outcome: BuyOutcome; events: WorldEvent[] } {
+  const refusal = noShare(world, marketId);
+  const no = (reason: BuyRefusal) => ({ world, outcome: { done: false as const, reason }, events: [] });
+  if (refusal) return no(refusal);
+  const price = sharePrice(world, marketId);
+  if (savingsOf(world, PLAYER_ID) < price) return no('cannot-afford');
+  const market = world.markets[marketId];
+  const event: WorldEvent = { type: 'share-bought', day: world.day, marketId, ownerId: market.ownerId, buyerId: PLAYER_ID, price, sharePercent: PLAYER_RULES.partnerSharePercent };
+  const next = addPartner(payFromSavings(world, market.ownerId, price), marketId);
+  return { world: record(next, [event]), outcome: { done: true, price }, events: [event] };
+}
+
+/**
+ * The chance an owner gives in when the player demands a share of their
+ * business or forces them to sell: small the first time, larger each time
+ * the player has leaned on them before (for anything), smaller for the bold.
+ */
+export function giveInChance(person: PersonState): number {
+  const R = PLAYER_RULES;
+  const percent = R.giveInChancePercent + R.giveInPerThreatPercent * (person.timesThreatened ?? 0) - R.giveInNervePercent * person.traits.nerve;
+  return Math.max(0, Math.min(R.maxGiveInChancePercent, percent)) / 100;
+}
+
+/** A roll of the world's dice, for the player's actions: the number and the world with its dice moved on. */
+function rollDice(world: WorldState): { roll: number; world: WorldState } {
+  const random = new SeededRandom(world.rngSeed);
+  const roll = random.next();
+  return { roll, world: { ...world, rngSeed: random.seed } };
+}
+
+/** `same-day`: the player already leaned on them today; they'll answer again tomorrow. */
+export type PressureRefusal = BuyRefusal | 'same-gang' | 'same-day';
+export type PressureOutcome = { gaveIn: true; price: number } | { gaveIn: false; chance: number } | { refused: true; reason: PressureRefusal };
+
+/**
+ * The player leans on an owner, who gives in (`yes`) or holds out, with
+ * the chance above. Either way the threat is remembered (next time they're
+ * likelier to give in) and the player's notoriety grows.
+ */
+function pressure(
+  world: WorldState,
+  marketId: string,
+  act: 'demanded-cut' | 'forced-sale',
+  notoriety: number,
+  amount: number,
+  yes: (world: WorldState) => { world: WorldState; events: WorldEvent[] },
+): { world: WorldState; gaveIn: boolean; chance: number; events: WorldEvent[] } {
+  const ownerId = world.markets[marketId].ownerId;
+  const chance = giveInChance(world.people[ownerId]);
+  const dice = rollDice(world);
+  const gaveIn = dice.roll < chance;
+  const leaned: WorldState = {
+    ...dice.world,
+    people: { ...dice.world.people, [PLAYER_ID]: addNotoriety(dice.world.people[PLAYER_ID], notoriety), [ownerId]: leanedOn(dice.world.people[ownerId], world.day) },
+  };
+  const threat: WorldEvent = { type: 'threat', day: world.day, marketId, ownerId, byId: PLAYER_ID, act, amount, gaveIn };
+  if (!gaveIn) return { world: record(leaned, [threat]), gaveIn, chance, events: [threat] };
+  const done = yes(leaned);
+  return { world: record(done.world, [threat, ...done.events]), gaveIn, chance, events: [threat, ...done.events] };
+}
+
+/** The player demands a silent partner's share of a business, for nothing. The owner may give in, or hold out. */
+export function demandCut(world: WorldState, marketId: string): { world: WorldState; outcome: PressureOutcome; events: WorldEvent[] } {
+  const refusal = noShare(world, marketId);
+  const no = (reason: PressureRefusal) => ({ world, outcome: { refused: true as const, reason }, events: [] });
+  if (refusal) return no(refusal);
+  if (sameGang(world, PLAYER_ID, world.markets[marketId].ownerId)) return no('same-gang');
+  if (world.people[world.markets[marketId].ownerId].threatenedDay === world.day) return no('same-day');
+  const share = PLAYER_RULES.partnerSharePercent;
+  const done = pressure(world, marketId, 'demanded-cut', PLAYER_RULES.notorietyForDemandingCut, share, (w) => ({ world: addPartner(w, marketId), events: [] }));
+  return { world: done.world, outcome: done.gaveIn ? { gaveIn: true, price: 0 } : { gaveIn: false, chance: done.chance }, events: done.events };
+}
+
+/** The player forces an owner to sell their business, cheap. The owner may give in, or hold out. */
+export function forceSale(world: WorldState, marketId: string): { world: WorldState; outcome: PressureOutcome; events: WorldEvent[] } {
+  const refusal = unsellable(world, marketId);
+  const no = (reason: PressureRefusal) => ({ world, outcome: { refused: true as const, reason }, events: [] });
+  if (refusal) return no(refusal);
+  if (sameGang(world, PLAYER_ID, world.markets[marketId].ownerId)) return no('same-gang');
+  if (world.people[world.markets[marketId].ownerId].threatenedDay === world.day) return no('same-day');
+  const price = forcedPrice(world, marketId);
+  if (savingsOf(world, PLAYER_ID) < price) return no('cannot-afford');
+  const done = pressure(world, marketId, 'forced-sale', PLAYER_RULES.notorietyForForcingSale, price, (w) => takeOver(w, marketId, price));
+  return { world: done.world, outcome: done.gaveIn ? { gaveIn: true, price } : { gaveIn: false, chance: done.chance }, events: done.events };
+}
+

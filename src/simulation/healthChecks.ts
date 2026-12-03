@@ -149,6 +149,12 @@ export function checkWorld(world: WorldState): string[] {
     if (storefronts.has(m.buildingId)) problem(`${id} and ${storefronts.get(m.buildingId)} share a building`);
     storefronts.set(m.buildingId, id);
     if (m.stock < 0) problem(`${id} has ${m.stock} items on its shelves`);
+    for (const [partnerId, share] of Object.entries(m.partners ?? {})) {
+      if (!isPerson(partnerId)) problem(`${id} has a partner ${partnerId} who doesn't exist`);
+      if (partnerId === m.ownerId) problem(`${id}'s owner ${partnerId} is also its partner`);
+      if (!Number.isInteger(share) || share < 1 || share > 100) problem(`${id} gives its partner ${partnerId} a ${share}% share`);
+    }
+    if (Object.values(m.partners ?? {}).reduce((sum, s) => sum + s, 0) > 100) problem(`${id}'s partners share more than all of it`);
     if (m.price < 1) problem(`${id} charges ${m.price} coins`);
     for (const w of m.workers) {
       if (!isPerson(w.personId)) problem(`${id} employs ${w.personId}, who doesn't exist`);

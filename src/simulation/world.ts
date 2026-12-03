@@ -459,11 +459,35 @@ export interface ThreatEvent {
   ownerId: string;
   /** Who did it. */
   byId: string;
-  act: 'robbed' | 'extorted' | 'demanded-job';
-  /** Coins taken; for a job, the daily wage. */
+  act: 'robbed' | 'extorted' | 'demanded-job' | 'demanded-cut' | 'forced-sale';
+  /** Coins taken; for a job, the daily wage; for a forced sale, the price paid; for a cut, the share in percent. */
   amount: number;
   /** Of the coins taken, what went to the threatener's gang, if they're in one. */
   gangCut?: number;
+  /** For a demanded cut or a forced sale, whether the owner gave in (missing for the others, which always work). */
+  gaveIn?: boolean;
+}
+
+/** The player bought a share of a business's profit from its owner. */
+export interface ShareBoughtEvent {
+  type: 'share-bought';
+  day: number;
+  marketId: string;
+  /** The owner who sold the share. */
+  ownerId: string;
+  buyerId: string;
+  price: number;
+  sharePercent: number;
+}
+
+/** A silent partner's share of a business's profit for the day. */
+export interface DividendEvent {
+  type: 'dividend';
+  day: number;
+  marketId: string;
+  /** The partner paid. */
+  ownerId: string;
+  amount: number;
 }
 
 /** A gang threw out a member who hadn't brought money in (the player, whom gangs never kill). */
@@ -729,6 +753,8 @@ export interface GangDisbandedEvent {
 
 export type WorldEvent =
   | ThreatEvent
+  | ShareBoughtEvent
+  | DividendEvent
   | KickedOutEvent
   | BankTakenOverEvent
   | LuxurySalesEvent
@@ -823,6 +849,75 @@ export function advanceTime(world: WorldState, ms: number): { world: WorldState;
     events.push(...ended.events);
   }
   return { world: next, events };
+}
+
+
+/**
+ * A business changes hands for `price`, paid from the buyer's pocket (which
+ * must hold it) to the seller's: the buyer leaves any job to run it (and a
+ * gang member's becomes a front), the seller loses the home above it and,
+ * owning nothing else, their living; the gangs and the police start afresh
+ * with the new owner, and the new owner reviews the staff. Partners keep
+ * their shares, except a buyer's, which their ownership replaces. Changes
+ * the records given (the caller's own copies) and returns what happened.
+ */
+export function handOverBusiness(
+  records: {
+    people: Record<string, PersonState>;
+    markets: Record<string, FoodMarketState>;
+    gangs: Record<string, GangState>;
+    officers: Record<string, OfficerState>;
+  },
+  marketId: string,
+  buyerId: string,
+  price: number,
+  day: number,
+): WorldEvent[] {
+  const { people, markets, gangs, officers } = records;
+  const investorRoles = new Set(['unemployed', 'worker']);
+  const market = markets[marketId];
+  const sellerId = market.ownerId;
+  const seller = personOf(people, sellerId);
+  const lostHome = seller.homeId === market.buildingId;
+  const events: WorldEvent[] = [];
+  for (const other of Object.keys(markets)) {
+    const workers = markets[other].workers.filter((w) => w.personId !== buyerId);
+    if (workers.length !== markets[other].workers.length) markets[other] = { ...markets[other], workers };
+  }
+  const buyer = people[buyerId];
+  people[buyerId] = { ...buyer, bank: buyer.bank - price, ...(investorRoles.has(buyer.role) ? { role: 'shop-owner' as const } : {}) };
+  people[sellerId] = { ...seller, bank: seller.bank + price, ...(lostHome ? { homeless: true, homeId: null } : {}) };
+  const { partners, ...rest } = markets[marketId];
+  const { [buyerId]: _theirs, ...others } = partners ?? {};
+  markets[marketId] = { ...rest, ownerId: buyerId, ...(Object.keys(others).length > 0 ? { partners: others } : {}) };
+  for (const gangId of Object.keys(gangs)) {
+    gangs[gangId] = newOwner(gangs[gangId], marketId);
+    if (buyer.role === 'gang-member') {
+      const { [marketId]: _front, ...rackets } = gangs[gangId].rackets;
+      gangs[gangId] = { ...gangs[gangId], rackets };
+    }
+  }
+  for (const officerId of Object.keys(officers)) officers[officerId] = newOwnerOnBeat(officers[officerId], marketId);
+  // The seller is out of work, unless they own another business, run with a gang, or sit on the council.
+  const stillOwns = Object.values(markets).some((m) => m.ownerId === sellerId);
+  if (!stillOwns && seller.role === 'shop-owner') people[sellerId] = { ...people[sellerId], role: 'unemployed' };
+  events.push({ type: 'business-bought', day, marketId, ownerId: sellerId, buyerId, price, lostHome });
+  // The new owner reviews the staff.
+  const reviewed = reviewStaffForNewOwner(markets[marketId]);
+  markets[marketId] = reviewed.market;
+  for (const change of reviewed.changes) {
+    if (change.change === 'fired') people[change.personId] = { ...personOf(people, change.personId), role: 'unemployed' };
+    events.push({
+      type: 'job',
+      day,
+      marketId,
+      ownerId: buyerId,
+      workerId: change.personId,
+      change: change.change === 'fired' ? 'fired-by-new-owner' : 'pay-cut',
+      wage: change.wage,
+    });
+  }
+  return events;
 }
 
 /**
@@ -1383,6 +1478,24 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     settleAndStaff(mine, sales - mine.rent - wages, truckWorkload(industry.trucks[id]));
   }
 
+  // Silent partners take their share of the day's profit, from the owner (who
+  // has just settled up with the business), as far as the owner can pay.
+  for (const id of Object.keys(markets).sort()) {
+    const market = markets[id];
+    const profit = market.profitHistory.at(-1) ?? 0;
+    if (!market.partners || profit <= 0) continue;
+    for (const partnerId of Object.keys(market.partners).sort()) {
+      if (!people[partnerId]) continue;
+      const due = Math.floor((profit * market.partners[partnerId]) / 100);
+      if (people[market.ownerId].bank < due) withdrawFor(market.ownerId, due - Math.max(0, people[market.ownerId].bank));
+      const paid = Math.min(due, Math.max(0, people[market.ownerId].bank));
+      if (paid <= 0) continue;
+      people[market.ownerId] = { ...people[market.ownerId], bank: people[market.ownerId].bank - paid };
+      people[partnerId] = { ...people[partnerId], bank: people[partnerId].bank + paid };
+      events.push({ type: 'dividend', day: world.day, marketId: id, ownerId: partnerId, amount: paid });
+    }
+  }
+
   let officers: Record<string, OfficerState> = { ...world.officers };
   for (const gangId of Object.keys(gangs).sort()) {
     for (const marketId of Object.keys(gangs[gangId].rackets).sort()) {
@@ -1439,8 +1552,8 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   const politicians: Record<string, PoliticianState> = { ...world.politicians };
   for (const marketId of Object.keys(markets).sort()) {
     const reason = worstNewsToday(events, markets[marketId]);
-    // Nothing wrong, or a politician owns it already.
-    if (!reason || politicians[markets[marketId].ownerId]) continue;
+    // Nothing wrong, or a politician owns it already (or the player, who sells only if they choose to).
+    if (!reason || politicians[markets[marketId].ownerId] || isPlayer(markets[marketId].ownerId)) continue;
     for (const politicianId of Object.keys(politicians).sort()) {
       // Enough out of the bank for the most they'd offer (what's left goes back in tonight).
       const most = businessValue(markets[marketId].rent);
@@ -1487,7 +1600,6 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   // buy it (see investmentSimulation.ts).
   const risk = marketRisk(Object.values(markets));
   const changedHands = new Set(events.filter((e) => e.type === 'buyout-offer' && e.accepted).map((e) => e.marketId));
-  const investorRoles = new Set(['unemployed', 'worker']);
   /** Each county's businesses, by id (their owners change as they're bought). */
   const businessesIn = new Map<string, string[]>();
   for (const id of Object.keys(markets)) {
@@ -1499,53 +1611,16 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     const chance = lookChance(people[buyerId], people[buyerId].bank + inTheBank(buyerId));
     if (chance <= 0 || roll() >= chance) continue;
     const county = countyOf(people[buyerId].townId);
-    const near = (businessesIn.get(county) ?? []).filter((id) => !changedHands.has(id)).map((id) => markets[id]);
+    // (The player's businesses are theirs to sell, never bought out from under them.)
+    const near = (businessesIn.get(county) ?? []).filter((id) => !changedHands.has(id) && !isPlayer(markets[id].ownerId)).map((id) => markets[id]);
     const deal = bestBuy(buyerId, people[buyerId], people[buyerId].bank + inTheBank(buyerId), near, (m) => people[m.ownerId], risk);
     if (!deal) continue;
     if (people[buyerId].bank < deal.price) withdrawFor(buyerId, deal.price - people[buyerId].bank);
     if (people[buyerId].bank < deal.price) continue;
-    const market = markets[deal.marketId];
-    const sellerId = market.ownerId;
-    const seller = personOf(people, sellerId);
-    const lostHome = seller.homeId === market.buildingId;
-    changedHands.add(market.id);
-    // The buyer pays; anyone in a job leaves it to run the business; a gang member's becomes a front.
-    for (const other of Object.keys(markets)) {
-      const workers = markets[other].workers.filter((w) => w.personId !== buyerId);
-      if (workers.length !== markets[other].workers.length) markets[other] = { ...markets[other], workers };
-    }
-    const buyer = people[buyerId];
-    people[buyerId] = { ...buyer, bank: buyer.bank - deal.price, ...(investorRoles.has(buyer.role) ? { role: 'shop-owner' as const } : {}) };
-    people[sellerId] = { ...seller, bank: seller.bank + deal.price, ...(lostHome ? { homeless: true, homeId: null } : {}) };
-    markets[market.id] = { ...markets[market.id], ownerId: buyerId };
-    for (const gangId of Object.keys(gangs)) {
-      gangs[gangId] = newOwner(gangs[gangId], market.id);
-      if (buyer.role === 'gang-member') {
-        const { [market.id]: _front, ...rackets } = gangs[gangId].rackets;
-        gangs[gangId] = { ...gangs[gangId], rackets };
-      }
-    }
-    for (const officerId of Object.keys(officers)) officers[officerId] = newOwnerOnBeat(officers[officerId], market.id);
-    // The seller is out of work, unless they own another business, run with a gang, or sit on the council.
-    const stillOwns = Object.values(markets).some((m) => m.ownerId === sellerId);
-    if (!stillOwns && seller.role === 'shop-owner') people[sellerId] = { ...people[sellerId], role: 'unemployed' };
-    events.push({ type: 'business-bought', day: world.day, marketId: market.id, ownerId: sellerId, buyerId, price: deal.price, lostHome });
-    // The new owner reviews the staff.
-    const reviewed = reviewStaffForNewOwner(markets[market.id]);
-    markets[market.id] = reviewed.market;
-    for (const change of reviewed.changes) {
-      if (change.change === 'fired') people[change.personId] = { ...personOf(people, change.personId), role: 'unemployed' };
-      events.push({
-        type: 'job',
-        day: world.day,
-        marketId: market.id,
-        ownerId: buyerId,
-        workerId: change.personId,
-        change: change.change === 'fired' ? 'fired-by-new-owner' : 'pay-cut',
-        wage: change.wage,
-      });
-    }
+    changedHands.add(deal.marketId);
+    events.push(...handOverBusiness({ people, markets, gangs, officers }, deal.marketId, buyerId, deal.price, world.day));
   }
+
 
   // Developers (see constructionSimulation.ts): people with savings to
   // spare look over their county's empty plots, and put up the home or
@@ -1801,6 +1876,15 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       else delete property[buildingId];
       events.push({ type: 'home-lost', day: world.day, marketId: null, ownerId: owned.ownerId, townId, buildingId, owed: owned.owed, lenderId: lender });
     }
+  }
+
+  // A partner who has left or died has no more share in anything.
+  for (const id of Object.keys(markets).sort()) {
+    const partners = markets[id].partners;
+    if (!partners || Object.keys(partners).every((p) => people[p])) continue;
+    const still = Object.fromEntries(Object.entries(partners).filter(([p]) => people[p]));
+    const { partners: _gone, ...rest } = markets[id];
+    markets[id] = Object.keys(still).length > 0 ? { ...rest, partners: still } : rest;
   }
 
   // A building whose owner has left or died goes to the bank, if they still
@@ -3037,6 +3121,7 @@ export function latestEventFor(world: WorldState, npcId: string): WorldEvent | n
  * being repaired.
  */
 export function isNewsworthy(event: WorldEvent): boolean {
+  if (event.type === 'dividend') return false;
   if (event.type !== 'market-day') return true;
   return event.cash < 0 || event.closed || event.action === 'repair';
 }
@@ -3089,6 +3174,10 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return `${nameOf(event.ownerId)} had run out of money and options, and joined ${event.gangName}.`;
     case 'threat':
       return describeThreat(event, nameOf);
+    case 'share-bought':
+      return `${capitalise(nameOf(event.buyerId))} bought a ${event.sharePercent}% share of ${nameOf(event.ownerId)}'s ${businessWord(event.marketId)}, for ${coins(event.price)}.`;
+    case 'dividend':
+      return `${nameOf(event.ownerId)} took ${coins(event.amount)} as a partner in the ${businessWord(event.marketId)}.`;
     case 'kicked-out':
       return `${capitalise(event.gangName)} threw ${nameOf(event.ownerId)} out: nothing brought in for a month.`;
     case 'gang-formed': {
@@ -3193,6 +3282,14 @@ function describeThreat(event: ThreatEvent, nameOf: (npcId: string) => string): 
       return `${who} leaned on ${victim} and walked out of the ${place} with ${coins(event.amount)}${cut}.`;
     case 'demanded-job':
       return `${who} threatened ${victim} into a job at the ${place}, for ${coins(event.amount)} a day.`;
+    case 'demanded-cut':
+      return event.gaveIn
+        ? `${who} leaned on ${victim} until they gave up a ${event.amount}% share of the ${place}.`
+        : `${who} demanded a share of ${victim}'s ${place}. ${capitalise(victim)} held out, for now.`;
+    case 'forced-sale':
+      return event.gaveIn
+        ? `${who} forced ${victim} to sell the ${place}, for ${coins(event.amount)}.`
+        : `${who} tried to force ${victim} to sell the ${place}. ${capitalise(victim)} held out, for now.`;
   }
 }
 

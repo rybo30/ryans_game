@@ -6,7 +6,11 @@ import { hiringLine, WORK_RULES } from '../simulation/workSimulation';
 import type { WorldState } from '../simulation/world';
 import {
   approachChoices,
+  buyReplyLines,
+  demandCutReplyLines,
   demandReplyLines,
+  forceSaleReplyLines,
+  offerChoices,
   extortReplyLines,
   jobReplyLines,
   leaveReplyLines,
@@ -57,6 +61,8 @@ describe('threatening someone', () => {
     expect(kinds(threatChoices(world, ownerId)!)).toEqual([
       { kind: 'demand-job', marketId: shopId },
       { kind: 'extort', marketId: shopId },
+      { kind: 'demand-cut', marketId: shopId },
+      { kind: 'force-sale', marketId: shopId },
       { kind: 'never-mind' },
     ]);
   });
@@ -95,5 +101,24 @@ describe('what people say', () => {
 
   it("says how much was taken, and the gang's cut", () => {
     expect(robReplyLines({ done: true, amount: 41, gangCut: 20 }).join(' ')).toMatch(/41 coins.*20 coins of it is the gang's/);
+  });
+});
+
+describe('making an offer', () => {
+  it('a business owner can be offered money for the business, or a share of it', () => {
+    expect(kinds(approachChoices(world, ownerId))).toContainEqual({ kind: 'offer' });
+    expect(kinds(approachChoices(world, nobody))).not.toContainEqual({ kind: 'offer' });
+    expect(kinds(offerChoices(world, ownerId))).toEqual([{ kind: 'buy', marketId: shopId }, { kind: 'buy-share', marketId: shopId }, { kind: 'never-mind' }]);
+    expect(offerChoices(world, ownerId)[0].label).toMatch(/^Buy the shop \(\d+ coins\)$/);
+  });
+
+  it('every answer has words', () => {
+    for (const reason of ['own-business', 'not-for-sale', 'too-new', 'wrecked', 'not-earning', 'already-partner', 'shares-full', 'cannot-afford'] as const) {
+      expect(buyReplyLines({ done: false, reason }, shopId, true)[0].length).toBeGreaterThan(0);
+      expect(demandCutReplyLines({ refused: true, reason }, shopId)[0].length).toBeGreaterThan(0);
+    }
+    expect(buyReplyLines({ done: true, price: 300 }, shopId, false)[0]).toContain('300 coins');
+    expect(forceSaleReplyLines({ gaveIn: false, chance: 0.2 }, shopId).length).toBeGreaterThan(0);
+    expect(forceSaleReplyLines({ gaveIn: true, price: 150 }, shopId)[0]).toContain('150 coins');
   });
 });

@@ -7,6 +7,14 @@ import { PLAYER_ID } from './people';
 import {
   askForJob,
   businessesOwnedBy,
+  buyBusiness,
+  buyShare,
+  demandCut,
+  forcedPrice,
+  forceSale,
+  giveInChance,
+  priceOf,
+  sharePrice,
   demandJob,
   extort,
   extortionDemand,
@@ -428,4 +436,162 @@ describe('a player who joins a gang and then does nothing', () => {
     expect(gangOf(report.world, PLAYER_ID)).toBeNull();
     expect(report.world.departed[PLAYER_ID]).toBeUndefined();
   }, 30_000);
+});
+
+/** A going business someone else owns (a shop doing well), and the player with `coins` in their pocket. */
+function goingConcern(coins: number, seed = 1): { world: WorldState; id: string } {
+  const { world, shop } = hiringShop(carrying(newGame(seed), PLAYER_ID, coins));
+  return { world, id: shop.id };
+}
+
+describe('buying a business', () => {
+  it('pays the asking price to the owner, who loses their living; the till comes with it; no money is made or lost', () => {
+    const { world, id } = goingConcern(100_000);
+    const sellerId = world.markets[id].ownerId;
+    const price = priceOf(world, id);
+    const result = buyBusiness(world, id);
+    expect(result.outcome).toEqual({ done: true, price });
+    expect(result.world.markets[id].ownerId).toBe(PLAYER_ID);
+    expect(playerOf(result.world)).toMatchObject({ role: 'shop-owner' });
+    expect(savingsOf(result.world, PLAYER_ID)).toBe(100_000 - price);
+    expect(savingsOf(result.world, sellerId)).toBe(savingsOf(world, sellerId) + price);
+    expect(totalMoney(result.world)).toBe(totalMoney(world));
+    expect(checkWorld(result.world)).toEqual([]);
+  });
+
+  it("can't be done without the savings, or for a bank", () => {
+    const { world, id } = goingConcern(0);
+    expect(buyBusiness(world, id).outcome).toEqual({ done: false, reason: 'cannot-afford' });
+    const bank = Object.keys(world.markets).find((m) => world.markets[m].kind === 'bank');
+    if (bank) expect(buyBusiness(carrying(world, PLAYER_ID, 1_000_000), bank).outcome).toEqual({ done: false, reason: 'not-for-sale' });
+  });
+
+  it('draws on money the player keeps in the bank', () => {
+    const { world, id } = goingConcern(0);
+    const bankId = Object.keys(world.banks).sort()[0];
+    const bank = world.banks[bankId];
+    const banked: WorldState = { ...world, banks: { ...world.banks, [bankId]: { ...bank, vault: bank.vault + 100_000, accounts: { ...bank.accounts, [PLAYER_ID]: 100_000 } } } };
+    const result = buyBusiness(banked, id);
+    expect(result.outcome.done).toBe(true);
+    expect(totalMoney(result.world)).toBe(totalMoney(banked));
+  });
+
+  it('the world never buys it back out from under the player, and it keeps paying them', () => {
+    const { world, id } = goingConcern(100_000);
+    const report = runWorld(buyBusiness(world, id).world, 30, { snapshotEvery: 30 });
+    expect(report.problems).toEqual([]);
+    const market = report.world.markets[id];
+    // Still the player's, unless it went under.
+    if (market) expect(market.ownerId).toBe(PLAYER_ID);
+  }, 30_000);
+});
+
+describe('a share of a business', () => {
+  it('costs that share of the price, paid to the owner, and makes the player a partner', () => {
+    const { world, id } = goingConcern(100_000);
+    const ownerId = world.markets[id].ownerId;
+    const price = sharePrice(world, id);
+    const result = buyShare(world, id);
+    expect(result.outcome).toEqual({ done: true, price });
+    expect(result.world.markets[id].partners).toEqual({ [PLAYER_ID]: PLAYER_RULES.partnerSharePercent });
+    expect(result.world.markets[id].ownerId).toBe(ownerId);
+    expect(savingsOf(result.world, ownerId)).toBe(savingsOf(world, ownerId) + price);
+    expect(totalMoney(result.world)).toBe(totalMoney(world));
+    expect(checkWorld(result.world)).toEqual([]);
+    expect(buyShare(result.world, id).outcome).toEqual({ done: false, reason: 'already-partner' });
+  });
+
+  it("isn't sold in a business losing money", () => {
+    const { world, id } = goingConcern(100_000);
+    const losing = { ...world, markets: { ...world.markets, [id]: { ...world.markets[id], profitHistory: world.markets[id].profitHistory.map(() => -5) } } };
+    expect(buyShare(losing, id).outcome).toEqual({ done: false, reason: 'not-earning' });
+  });
+
+  it('pays the partner their share of each profitable day, from the owner, with no money made or lost', () => {
+    const { world, id } = goingConcern(100_000);
+    let w = buyShare(world, id).world;
+    const before = savingsOf(w, PLAYER_ID);
+    let dividends = 0;
+    for (let day = 0; day < 10; day++) {
+      const ended = endDay(w);
+      w = ended.world;
+      for (const e of ended.events) if (e.type === 'dividend' && e.ownerId === PLAYER_ID) dividends += e.amount;
+      expect(checkWorld(w)).toEqual([]);
+    }
+    expect(dividends).toBeGreaterThan(0);
+    expect(savingsOf(w, PLAYER_ID)).toBeGreaterThanOrEqual(before);
+  }, 30_000);
+});
+
+describe('leaning on an owner for a share or a sale', () => {
+  const owner = (world: WorldState, id: string) => world.people[world.markets[id].ownerId];
+
+  it('is likelier to work the more the player has threatened them', () => {
+    const { world, id } = goingConcern(0);
+    const person = owner(world, id);
+    expect(giveInChance({ ...person, timesThreatened: 3 })).toBeGreaterThan(giveInChance(person));
+    expect(giveInChance({ ...person, timesThreatened: 100 })).toBe(PLAYER_RULES.maxGiveInChancePercent / 100);
+  });
+
+  it('an owner who holds out remembers it, and the player gets more notorious, but nothing is taken', () => {
+    const { world, id } = goingConcern(0);
+    const sure = { ...world, people: { ...world.people, [world.markets[id].ownerId]: { ...owner(world, id), traits: { ...owner(world, id).traits, nerve: 1 }, timesThreatened: 0 } } };
+    // With the boldest nerve and no history, the chance is 0: they always hold out.
+    const result = demandCut(sure, id);
+    expect(result.outcome).toEqual({ gaveIn: false, chance: 0 });
+    expect(result.world.markets[id].partners).toBeUndefined();
+    expect(owner(result.world, id).timesThreatened).toBe(1);
+    expect(playerOf(result.world).notoriety).toBe(PLAYER_RULES.notorietyForDemandingCut);
+    expect(totalMoney(result.world)).toBe(totalMoney(sure));
+  });
+
+  it('an owner who gives in makes the player a partner for nothing', () => {
+    const { world, id } = goingConcern(0);
+    const cowed = { ...world, people: { ...world.people, [world.markets[id].ownerId]: { ...owner(world, id), timesThreatened: 50 } } };
+    // At most a 90% chance: over a few tries with fresh dice, someone gives in.
+    let gave = false;
+    for (let seed = 1; seed <= 20 && !gave; seed++) {
+      const result = demandCut({ ...cowed, rngSeed: seed }, id);
+      if ('gaveIn' in result.outcome && result.outcome.gaveIn) {
+        gave = true;
+        expect(result.world.markets[id].partners).toEqual({ [PLAYER_ID]: PLAYER_RULES.partnerSharePercent });
+        expect(totalMoney(result.world)).toBe(totalMoney(cowed));
+        expect(checkWorld(result.world)).toEqual([]);
+      }
+    }
+    expect(gave).toBe(true);
+  });
+
+  it('a forced sale, given in to, pays the owner half their price', () => {
+    const { world, id } = goingConcern(100_000);
+    const cowed = { ...world, people: { ...world.people, [world.markets[id].ownerId]: { ...owner(world, id), timesThreatened: 50 } } };
+    const price = forcedPrice(cowed, id);
+    expect(price).toBeLessThan(priceOf(cowed, id));
+    let done = false;
+    for (let seed = 1; seed <= 20 && !done; seed++) {
+      const result = forceSale({ ...cowed, rngSeed: seed }, id);
+      if ('gaveIn' in result.outcome && result.outcome.gaveIn) {
+        done = true;
+        expect(result.world.markets[id].ownerId).toBe(PLAYER_ID);
+        expect(savingsOf(result.world, PLAYER_ID)).toBe(100_000 - price);
+        expect(totalMoney(result.world)).toBe(totalMoney(cowed));
+        expect(checkWorld(result.world)).toEqual([]);
+      }
+    }
+    expect(done).toBe(true);
+  });
+
+  it('can be tried on an owner once a day (any threat that day counts)', () => {
+    const { world, id } = goingConcern(0);
+    const first = demandCut(world, id);
+    if ('gaveIn' in first.outcome && first.outcome.gaveIn) return;
+    expect(demandCut(first.world, id).outcome).toEqual({ refused: true, reason: 'same-day' });
+    const tomorrow = { ...first.world, day: first.world.day + 1 };
+    expect('refused' in demandCut(tomorrow, id).outcome).toBe(false);
+  });
+
+  it("can't force a sale the player can't pay for", () => {
+    const { world, id } = goingConcern(0);
+    expect(forceSale(world, id).outcome).toEqual({ refused: true, reason: 'cannot-afford' });
+  });
 });

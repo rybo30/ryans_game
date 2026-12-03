@@ -107,6 +107,12 @@ export interface FoodMarketState {
    * offer is enough.
    */
   wageOffer?: number;
+  /**
+   * Silent partners: people who own a share of the business without running
+   * it, by person id, with their share of each day's profit in percent.
+   * Missing if it has none.
+   */
+  partners?: Record<string, number>;
 }
 
 export function createFoodMarket(id: string, ownerId: string, basePrice: number, buildingId: string, kind: BusinessKind = 'shop'): FoodMarketState {
