@@ -421,3 +421,18 @@ The player is one more person: `world.people.player` (`PLAYER_ID`, `isPlayer` in
 - **Leaving** (`leaveJob`): a new kind of job news, `left` ("You left Cal's farm, giving up 10 coins a day.").
 - Actions happen between days and move no money, so the daily money ledger still holds.
 - **In the game:** talking to any business owner offers *Ask for work* / *Quit my job* / *Never mind* (`npc/playerTalk.ts`); the owner answers with the reason if not. The corner shows "Day 3 · 14 coins · Farm hand, 10 a day"; the morning notice shows the change in the player's money, or news of their own job. The news calls the player "you". The player is never drawn as one of the townsfolk.
+
+## The player's threats and gangs (Phase D, slice 2, 2026-12-03)
+
+The user's design. Walking up to anyone the world knows opens *Talk / Threaten / Mob up / Never mind*; with a business owner, *Ask for work* (or *Quit my job*) sits after *Talk*. *Talk* is the person's usual conversation (Marta's starter creature and healing included). All of it is in `playerActions.ts` (`PLAYER_RULES`) and `npc/playerTalk.ts`.
+
+- **Threats always work.** Nobody resists yet, and there are no police for the player's crimes yet; the cost is notoriety (robbery and extortion +15, demanding a job +10, joining a gang +20 as for anyone). At 30 owners won't hire the player when asked nicely; it fades by 1 a day out of a gang.
+- **Demand a job** (`demandJob`): the owner always takes the player on, as one more on the staff (nobody else loses their job, even past the shop's room), at the wage they'd offer anyone. After that the usual rules apply: a business losing money still lets its newest worker go.
+- **Extort for cash** (`extort`, `extortionDemand`): what a gang would ask (what the business made over 3 days, plus a sliver of the owner's fortune, at least 20), as far as the till and then the owner's pocket go.
+- **Rob** (anyone who owns no business): every coin they have on them; what's in the bank is safe.
+- **Once every 3 days:** someone the player squeezed for money has nothing more to give until then (`threatenedDay` on the person). The player can't squeeze their own gang's members.
+- **Money only changes hands.** In a gang, half of what the player takes goes into the kitty (`gangCutPercent`), and taking anything counts as providing.
+- **Mob up** (`mobUpAnswer`): with a gang member, the player joins their gang (and moves into its house, as anyone does); with anyone else, they're asked to start a new gang with the player, or, if the player is in a gang, to join it. They say yes if they're hard or desperate enough (`willMobUp`: ruthlessness, plus 0.25 if struggling and 0.1 if out of work, at least 0.6); officers, councillors and business owners never do. A new gang is named by the player (`gangNameProblem`: 2–24 letters, numbers, spaces, hyphens and apostrophes, not taken; "the" is added), with a suggestion if left blank.
+- **Never killed:** the gang never sends the player on its collections, so providing is up to them. A player who brings nothing in for 30 days is thrown out (`kicked-out` news, and they lose the gang's free bed), never killed. If nobody in the gang provides, it falls apart as any gang does.
+- **News:** "You robbed Abel of 40 coins." "You leaned on Bea and walked out of the farm with 60 coins (30 of it to the gang)." "You threatened Edda into a job at the farm, for 8 coins a day." "You and Abel banded together as the Night Owls." "The Night Owls threw you out: nothing brought in for a month." The corner shows the player's notoriety once they have any.
+

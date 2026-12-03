@@ -58,7 +58,7 @@ import {
   updateBeat,
   type OfficerState,
 } from './policeSimulation';
-import { isPlayer, knownAs, personOf, townOfBuilding, type PersonState, type Role } from './people';
+import { isPlayer, knownAs, personOf, PLAYER_ID, townOfBuilding, type PersonState, type Role } from './people';
 import {
   offerPrice,
   readyToOffer,
@@ -442,6 +442,38 @@ export interface JoinedGangEvent {
   ownerId: string;
   gangId: string;
   gangName: string;
+  /** Who talked them into it, if anyone (the player, recruiting). */
+  invitedById?: string;
+}
+
+/**
+ * The player threatened someone: robbed them of the coins they had on
+ * them, leaned on their business for cash, or made them hand over a job.
+ */
+export interface ThreatEvent {
+  type: 'threat';
+  day: number;
+  /** The business leaned on, or null for a robbery in the street. */
+  marketId: string | null;
+  /** The person threatened. */
+  ownerId: string;
+  /** Who did it. */
+  byId: string;
+  act: 'robbed' | 'extorted' | 'demanded-job';
+  /** Coins taken; for a job, the daily wage. */
+  amount: number;
+  /** Of the coins taken, what went to the threatener's gang, if they're in one. */
+  gangCut?: number;
+}
+
+/** A gang threw out a member who hadn't brought money in (the player, whom gangs never kill). */
+export interface KickedOutEvent {
+  type: 'kicked-out';
+  day: number;
+  marketId: null;
+  ownerId: string;
+  gangId: string;
+  gangName: string;
 }
 
 /** People who turned to crime together started a gang of their own. */
@@ -696,6 +728,8 @@ export interface GangDisbandedEvent {
 }
 
 export type WorldEvent =
+  | ThreatEvent
+  | KickedOutEvent
   | BankTakenOverEvent
   | LuxurySalesEvent
   | HomeBoughtEvent
@@ -2483,7 +2517,17 @@ function runPack(
         .map(([id, provided]) => [id, holders.has(id) ? day : provided]),
     );
     gang = { ...gang, lastProvided };
-    const idle = slackers(gang, day);
+    let idle = slackers(gang, day);
+    // The player isn't killed for not providing: they're thrown out (if anyone's left who provides).
+    if (idle.some(isPlayer) && idle.length < gang.memberIds.length) {
+      const { [PLAYER_ID]: _out, ...rest } = gang.lastProvided;
+      gang = { ...gang, memberIds: gang.memberIds.filter((m) => !isPlayer(m)), lastProvided: rest };
+      const player = people[PLAYER_ID];
+      const sleptThere = gang.homeId !== null && player.homeId === gang.homeId;
+      people[PLAYER_ID] = { ...player, role: 'unemployed', ...(sleptThere ? { homeId: null, homeless: true } : {}) };
+      events.push({ type: 'kicked-out', day, marketId: null, ownerId: PLAYER_ID, gangId, gangName: gang.name });
+      idle = idle.filter((m) => !isPlayer(m));
+    }
     if (gang.memberIds.length > 0 && idle.length === gang.memberIds.length) {
       // They split what's left in the kitty; the leader keeps the odd coins.
       const each = Math.floor(gang.bank / gang.memberIds.length);
@@ -3040,9 +3084,16 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     case 'job':
       return describeJob(event, nameOf);
     case 'joined-gang':
+      if (event.invitedById) return `${nameOf(event.invitedById)} talked ${nameOf(event.ownerId)} into joining ${event.gangName}.`;
+      if (isPlayer(event.ownerId)) return `${nameOf(event.ownerId)} joined ${event.gangName}.`;
       return `${nameOf(event.ownerId)} had run out of money and options, and joined ${event.gangName}.`;
+    case 'threat':
+      return describeThreat(event, nameOf);
+    case 'kicked-out':
+      return `${capitalise(event.gangName)} threw ${nameOf(event.ownerId)} out: nothing brought in for a month.`;
     case 'gang-formed': {
-      const names = event.memberIds.map(nameOf);
+      // The player, if they're one of them, is named first ("you and Abel").
+      const names = [...event.memberIds].sort((a, b) => Number(isPlayer(b)) - Number(isPlayer(a))).map(nameOf);
       const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
       return `${list} banded together as ${event.gangName}.`;
     }
@@ -3128,6 +3179,22 @@ function describeInvestigation(event: InvestigationEvent, nameOf: (npcId: string
 }
 
 const capitalise = (text: string) => text[0].toUpperCase() + text.slice(1);
+
+/** e.g. "You robbed Wren of 12 coins." */
+function describeThreat(event: ThreatEvent, nameOf: (npcId: string) => string): string {
+  const who = nameOf(event.byId);
+  const victim = nameOf(event.ownerId);
+  const place = event.marketId ? businessWord(event.marketId) : '';
+  const cut = event.gangCut ? ` (${coins(event.gangCut)} of it to the gang)` : '';
+  switch (event.act) {
+    case 'robbed':
+      return `${who} robbed ${victim} of ${coins(event.amount)}${cut}.`;
+    case 'extorted':
+      return `${who} leaned on ${victim} and walked out of the ${place} with ${coins(event.amount)}${cut}.`;
+    case 'demanded-job':
+      return `${who} threatened ${victim} into a job at the ${place}, for ${coins(event.amount)} a day.`;
+  }
+}
 
 /** e.g. "Marta took on Wren at the shop for 8 coins a day." */
 function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string {

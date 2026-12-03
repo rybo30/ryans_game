@@ -1,5 +1,5 @@
 import type { FoodMarketState } from './foodMarketSimulation';
-import { HOMES, TIN_STREET_CREW_MEMBERS, type PersonState } from './people';
+import { HOMES, isPlayer, TIN_STREET_CREW_MEMBERS, type PersonState } from './people';
 import { pickByScore, pickWeighted } from './random';
 
 /**
@@ -109,14 +109,15 @@ export function newRacket(day: number): RacketState {
 /**
  * Who goes on a collection: members who aren't in the cells, the bolder
  * more often (like a pack's strongest doing the hunting). Up to
- * `collectorsPerVisit` of them.
+ * `collectorsPerVisit` of them. Never the player, who brings money in by
+ * their own hand (see playerActions.ts).
  */
 export function chooseCollectors(
   gang: GangState,
   people: Readonly<Record<string, PersonState>>,
   roll: () => number,
 ): string[] {
-  const free = gang.memberIds.filter((id) => people[id] && people[id].jailedUntil === null);
+  const free = gang.memberIds.filter((id) => people[id] && people[id].jailedUntil === null && !isPlayer(id));
   const chosen: string[] = [];
   while (chosen.length < GANG_RULES.collectorsPerVisit && chosen.length < free.length) {
     const left = free.filter((id) => !chosen.includes(id));

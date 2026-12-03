@@ -1,9 +1,31 @@
 import { describe, expect, it } from 'vitest';
 import { savingsOf } from './bankSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
-import { checkWorld } from './healthChecks';
+import { chooseCollectors, GANG_RULES } from './gangSimulation';
+import { checkWorld, totalMoney } from './healthChecks';
 import { PLAYER_ID } from './people';
-import { askForJob, businessesOwnedBy, jobAnswer, leaveJob, PLAYER_START_TOWN, playerOf, withPlayer, workplaceOf } from './playerActions';
+import {
+  askForJob,
+  businessesOwnedBy,
+  demandJob,
+  extort,
+  extortionDemand,
+  foundGang,
+  fullGangName,
+  gangNameProblem,
+  gangOf,
+  jobAnswer,
+  joinTheirGang,
+  leaveJob,
+  mobUpAnswer,
+  PLAYER_RULES,
+  PLAYER_START_TOWN,
+  playerOf,
+  recruit,
+  rob,
+  withPlayer,
+  workplaceOf,
+} from './playerActions';
 import { tutorialWorld } from './tutorialWorld';
 import { hiringLine, staffRoom, wageToOffer, wantsToHire, WORK_RULES } from './workSimulation';
 import { createWorldState, endDay, type MarketDayEvent, type WorldState } from './world';
@@ -195,4 +217,215 @@ describe('the world never chooses for the player', () => {
     expect(ended.events).toContainEqual(expect.objectContaining({ type: 'job', change: 'fired', workerId: PLAYER_ID }));
     expect(playerOf(ended.world).role).toBe('unemployed');
   });
+});
+
+// --- threats and gangs ---
+
+/** Someone in the world who isn't the player, a business owner, an officer, a councillor or in a gang, by the test's choice. */
+function bystander(world: WorldState, ok: (p: WorldState['people'][string]) => boolean = () => true): string {
+  const owners = new Set(Object.values(world.markets).map((m) => m.ownerId));
+  return Object.keys(world.people)
+    .sort()
+    .find((id) => id !== PLAYER_ID && !owners.has(id) && ['unemployed', 'worker'].includes(world.people[id].role) && ok(world.people[id]))!;
+}
+
+/** The world with someone carrying `coins` in their pocket (moved from nowhere: only for tests that don't check the money). */
+const carrying = (world: WorldState, id: string, coins: number): WorldState => ({ ...world, people: { ...world.people, [id]: { ...world.people[id], bank: coins } } });
+
+describe('robbing someone in the street', () => {
+  it('takes every coin they have on them, and the money only changes hands', () => {
+    const start = newGame();
+    const victim = bystander(start);
+    const world = carrying(start, victim, 40);
+    const total = totalMoney(world);
+    const result = rob(world, victim);
+    expect(result.outcome).toEqual({ done: true, amount: 40, gangCut: 0 });
+    expect(result.world.people[victim].bank).toBe(0);
+    expect(playerOf(result.world).bank).toBe(40);
+    expect(totalMoney(result.world)).toBe(total);
+    expect(playerOf(result.world).notoriety).toBe(PLAYER_RULES.notorietyForRobbery);
+    expect(result.world.events.at(-1)).toMatchObject({ type: 'threat', act: 'robbed', ownerId: victim, byId: PLAYER_ID, amount: 40 });
+    expect(checkWorld(result.world)).toEqual([]);
+  });
+
+  it("leaves what's in the bank alone, and someone with nothing on them has nothing to give", () => {
+    const start = newGame();
+    const victim = bystander(start);
+    const broke = carrying(start, victim, 0);
+    const result = rob(broke, victim);
+    expect(result.outcome).toEqual({ done: false, reason: 'nothing-to-take' });
+    expect(result.world).toBe(broke);
+  });
+
+  it("can't squeeze the same person again for a few days", () => {
+    const start = newGame();
+    const victim = bystander(start);
+    let world = rob(carrying(start, victim, 40), victim).world;
+    world = carrying(world, victim, 30);
+    expect(rob(world, victim).outcome).toEqual({ done: false, reason: 'too-soon' });
+    const later = { ...world, day: world.day + PLAYER_RULES.threatCooldownDays };
+    expect(rob(later, victim).outcome).toMatchObject({ done: true, amount: 30 });
+  });
+});
+
+describe('extorting a business', () => {
+  it("takes what a gang would ask, from the till first, and the owner always pays", () => {
+    const { world, shop } = hiringShop(newGame());
+    const rich = { ...world, markets: { ...world.markets, [shop.id]: { ...shop, cash: 1000 } } };
+    const total = totalMoney(rich);
+    const demand = extortionDemand(rich, shop.id);
+    expect(demand).toBeGreaterThanOrEqual(GANG_RULES.minDemand);
+    const result = extort(rich, shop.id);
+    expect(result.outcome).toEqual({ done: true, amount: demand, gangCut: 0 });
+    expect(result.world.markets[shop.id].cash).toBe(1000 - demand);
+    expect(playerOf(result.world).bank).toBe(demand);
+    expect(totalMoney(result.world)).toBe(total);
+    expect(checkWorld(result.world)).toEqual([]);
+  });
+
+  it("an empty till and empty pockets give nothing; it can't be the player's own", () => {
+    const { world, shop } = hiringShop(newGame());
+    const broke = {
+      ...world,
+      markets: { ...world.markets, [shop.id]: { ...shop, cash: 0 } },
+      people: { ...world.people, [shop.ownerId]: { ...world.people[shop.ownerId], bank: 0 } },
+    };
+    expect(extort(broke, shop.id).outcome).toEqual({ done: false, reason: 'nothing-to-take' });
+  });
+});
+
+describe('demanding a job', () => {
+  it('always works, adding the player to the staff without anyone losing their job', () => {
+    const { world, shop } = hiringShop(newGame());
+    const others = Object.keys(world.people).filter((id) => id !== PLAYER_ID && world.people[id].role === 'unemployed');
+    const room = staffRoom(buildingById(shop.buildingId));
+    const staff = others.slice(0, room).map((personId) => ({ personId, wage: WORK_RULES.minimumWage, hiredDay: 1 }));
+    const full: WorldState = { ...world, markets: { ...world.markets, [shop.id]: { ...shop, workers: staff, wrecked: true } } };
+    for (const w of staff) full.people[w.personId] = { ...full.people[w.personId], role: 'worker' };
+    expect(jobAnswer(full, shop.id).hired).toBe(false);
+
+    const result = demandJob(full, shop.id);
+    expect(result.outcome).toEqual({ hired: true, wage: wageToOffer(shop) });
+    expect(result.world.markets[shop.id].workers.map((w) => w.personId)).toEqual([...staff.map((w) => w.personId), PLAYER_ID]);
+    expect(playerOf(result.world)).toMatchObject({ role: 'worker', notoriety: PLAYER_RULES.notorietyForDemandingJob });
+    expect(result.events.map((e) => e.type)).toEqual(['threat', 'job']);
+    expect(checkWorld(result.world)).toEqual([]);
+  });
+});
+
+describe('mobbing up', () => {
+  /** A world where `id` is hard enough to say yes to anything. */
+  const hard = (world: WorldState, id: string): WorldState => ({
+    ...world,
+    people: { ...world.people, [id]: { ...world.people[id], traits: { ...world.people[id].traits, ruthlessness: 1 } } },
+  });
+  const soft = (world: WorldState, id: string): WorldState => ({
+    ...world,
+    people: { ...world.people, [id]: { ...world.people[id], traits: { ...world.people[id].traits, ruthlessness: 0 } } },
+  });
+
+  it('with a gang member: the player joins their gang', () => {
+    const world = newGame();
+    const gang = Object.values(world.gangs)[0];
+    const member = gang.memberIds[0];
+    expect(mobUpAnswer(world, member)).toEqual({ kind: 'join', gangId: gang.id });
+    const joined = joinTheirGang(world, member).world;
+    expect(gangOf(joined, PLAYER_ID)?.id).toBe(gang.id);
+    expect(playerOf(joined).role).toBe('gang-member');
+    expect(checkWorld(joined)).toEqual([]);
+  });
+
+  it('with someone hard enough: they start a gang with the player, under the name the player gives it', () => {
+    const start = newGame();
+    const partner = bystander(start);
+    const world = hard(start, partner);
+    expect(mobUpAnswer(world, partner)).toEqual({ kind: 'found' });
+    expect(gangNameProblem(world, 'Night Owls')).toBeNull();
+    const formed = foundGang(world, partner, 'Night Owls').world;
+    const gang = gangOf(formed, PLAYER_ID)!;
+    expect(gang.name).toBe('the Night Owls');
+    expect([...gang.memberIds].sort()).toEqual([PLAYER_ID, partner].sort());
+    expect(formed.people[partner].role).toBe('gang-member');
+    expect(checkWorld(formed)).toEqual([]);
+  });
+
+  it('someone soft, or with too much to lose, says no', () => {
+    const start = newGame();
+    const partner = bystander(start);
+    expect(mobUpAnswer(soft(start, partner), partner)).toEqual({ kind: 'no', reason: 'unwilling' });
+    const officer = Object.keys(start.officers)[0];
+    expect(mobUpAnswer(start, officer)).toEqual({ kind: 'no', reason: 'not-the-type' });
+  });
+
+  it('a player in a gang recruits others into it', () => {
+    const start = newGame();
+    const gang = Object.values(start.gangs)[0];
+    let world = joinTheirGang(start, gang.memberIds[0]).world;
+    const recruitId = bystander(world);
+    world = hard(world, recruitId);
+    expect(mobUpAnswer(world, recruitId)).toEqual({ kind: 'recruit', gangId: gang.id });
+    const after = recruit(world, recruitId);
+    expect(after.world.gangs[gang.id].memberIds).toContain(recruitId);
+    expect(after.events.at(-1)).toMatchObject({ type: 'joined-gang', invitedById: PLAYER_ID });
+    expect(checkWorld(after.world)).toEqual([]);
+  });
+
+  it('turns down names that are taken, too long, or strange', () => {
+    const world = newGame();
+    const taken = Object.values(world.gangs)[0].name;
+    expect(gangNameProblem(world, taken)).not.toBeNull();
+    expect(gangNameProblem(world, 'x')).not.toBeNull();
+    expect(gangNameProblem(world, 'a'.repeat(30))).not.toBeNull();
+    expect(gangNameProblem(world, 'Bad<Name>')).not.toBeNull();
+    expect(fullGangName('The Night Owls')).toBe('the Night Owls');
+  });
+
+  it('in a gang, half of what the player takes goes to the kitty, and counts as providing', () => {
+    const start = newGame();
+    const gang = Object.values(start.gangs)[0];
+    let world = joinTheirGang(start, gang.memberIds[0]).world;
+    world = { ...world, day: world.day + 10 };
+    const victim = bystander(world);
+    const result = rob(carrying(world, victim, 41), victim);
+    expect(result.outcome).toEqual({ done: true, amount: 41, gangCut: 20 });
+    expect(result.world.gangs[gang.id].bank).toBe(world.gangs[gang.id].bank + 20);
+    expect(result.world.gangs[gang.id].lastProvided[PLAYER_ID]).toBe(world.day);
+  });
+
+  it('a player who brings nothing in is thrown out of the gang, never killed', () => {
+    const start = newGame();
+    const gang = Object.values(start.gangs)[0];
+    let world = joinTheirGang(start, gang.memberIds[0]).world;
+    // A month and more later, everyone else still providing.
+    const later = world.day + GANG_RULES.provideWithinDays + 1;
+    const provided = Object.fromEntries(world.gangs[gang.id].memberIds.map((id) => [id, isPlayerId(id) ? world.day : later]));
+    world = { ...world, day: later, gangs: { ...world.gangs, [gang.id]: { ...world.gangs[gang.id], lastProvided: provided } } };
+    const ended = endDay(world);
+    expect(ended.world.people[PLAYER_ID]).toBeDefined();
+    expect(playerOf(ended.world).role).not.toBe('gang-member');
+    expect(gangOf(ended.world, PLAYER_ID)).toBeNull();
+    expect(ended.events).toContainEqual(expect.objectContaining({ type: 'kicked-out', ownerId: PLAYER_ID, gangId: gang.id }));
+    expect(checkWorld(ended.world)).toEqual([]);
+  });
+
+  it('the gang never sends the player on its collections', () => {
+    const start = newGame();
+    const gang = Object.values(start.gangs)[0];
+    const world = joinTheirGang(start, gang.memberIds[0]).world;
+    for (let i = 0; i < 50; i++) expect(chooseCollectors(world.gangs[gang.id], world.people, () => i / 50)).not.toContain(PLAYER_ID);
+  });
+});
+
+const isPlayerId = (id: string) => id === PLAYER_ID;
+
+describe('a player who joins a gang and then does nothing', () => {
+  it('is thrown out after a month, alive, with every health check passing every day', () => {
+    const start = newGame(2);
+    const gang = Object.values(start.gangs)[0];
+    const report = runWorld(joinTheirGang(start, gang.memberIds[0]).world, 90, { snapshotEvery: 90 });
+    expect(report.problems).toEqual([]);
+    expect(report.world.people[PLAYER_ID]).toBeDefined();
+    expect(gangOf(report.world, PLAYER_ID)).toBeNull();
+    expect(report.world.departed[PLAYER_ID]).toBeUndefined();
+  }, 30_000);
 });

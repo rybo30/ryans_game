@@ -6,8 +6,9 @@
  * takes the world and returns the world after it, with what happened
  * recorded as world events like any other. No Phaser code.
  *
- * Actions happen between the simulation's days, so they only move people
- * and jobs around, never money (the daily money ledger checks endDay).
+ * Actions happen between the simulation's days. They move people, jobs
+ * and money around, but money only ever changes hands: none is made or
+ * lost, so the world's total stays what the daily money ledger expects.
  */
 
 import { BUILDER_STAFF } from './constructionSimulation';
@@ -16,9 +17,12 @@ import { driversOf, WAREHOUSE_STAFF } from './distributorSimulation';
 import { FARM_RULES, farmHandRoom, sellingOut } from './farmSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { FACTORY_RULES, wantsMaker, workerEarns } from './industrySimulation';
-import { isHireable, isJailed } from './justiceSimulation';
+import { addNotoriety, isHireable, isJailed } from './justiceSimulation';
+import { savingsOf } from './bankSimulation';
+import { formGang, gangIdFor, isStruggling, joinGang, newGangName } from './careerSimulation';
+import { bearable, GANG_RULES, type GangState } from './gangSimulation';
 import { homeWithRoom } from './migrationSimulation';
-import { AVERAGE_TRAITS, createPerson, PLAYER_ID, type PersonState } from './people';
+import { AVERAGE_TRAITS, createPerson, isPlayer, PLAYER_ID, type PersonState } from './people';
 import { averageProfit, hire, hiringLine, letGo, staffRoom, wageToOffer, WORK_RULES } from './workSimulation';
 import { MAX_EVENTS, type JobEvent, type WorldEvent, type WorldState } from './world';
 import { buildingById } from '../world/worldMap';
@@ -153,29 +157,45 @@ function record(world: WorldState, events: readonly WorldEvent[]): WorldState {
 }
 
 /**
+ * Someone walks out of whatever job they have (a business's or the
+ * council's), recorded as `change` (`left` for the player, `quit` for
+ * someone leaving for a gang). Returns the world unchanged if they had none.
+ */
+function walkOut(world: WorldState, personId: string, change: 'left' | 'quit'): { world: WorldState; events: JobEvent[] } {
+  const person = world.people[personId];
+  const market = workplaceOf(world, personId);
+  if (market) {
+    const { market: smaller, worker } = letGo(market, (w) => w.personId === personId);
+    const event: JobEvent = { type: 'job', day: world.day, marketId: market.id, ownerId: market.ownerId, workerId: personId, change, wage: worker.wage, ...(worker.duty ? { duty: worker.duty } : {}) };
+    const next: WorldState = {
+      ...world,
+      markets: { ...world.markets, [market.id]: smaller },
+      people: { ...world.people, [personId]: { ...person, role: 'unemployed' } },
+    };
+    return { world: record(next, [event]), events: [event] };
+  }
+  const councilId = Object.keys(world.councils).find((t) => world.councils[t].staff.some((w) => w.personId === personId));
+  if (councilId) {
+    const council = world.councils[councilId];
+    return {
+      world: {
+        ...world,
+        councils: { ...world.councils, [councilId]: { ...council, staff: council.staff.filter((w) => w.personId !== personId) } },
+        people: { ...world.people, [personId]: { ...person, role: 'unemployed' } },
+      },
+      events: [],
+    };
+  }
+  return { world, events: [] };
+}
+
+/**
  * The player leaves their job, if they have one: they walk out of the
  * business and are out of work. Returns the world unchanged if they had none.
  */
 export function leaveJob(world: WorldState): { world: WorldState; events: JobEvent[] } {
-  const player = playerOf(world);
-  const market = workplaceOf(world, PLAYER_ID);
-  if (!market) return { world, events: [] };
-  const { market: smaller, worker } = letGo(market, (w) => w.personId === PLAYER_ID);
-  const event: JobEvent = {
-    type: 'job',
-    day: world.day,
-    marketId: market.id,
-    ownerId: market.ownerId,
-    workerId: PLAYER_ID,
-    change: 'left',
-    wage: worker.wage,
-  };
-  const next: WorldState = {
-    ...world,
-    markets: { ...world.markets, [market.id]: smaller },
-    people: { ...world.people, [PLAYER_ID]: { ...player, role: 'unemployed' } },
-  };
-  return { world: record(next, [event]), events: [event] };
+  playerOf(world);
+  return walkOut(world, PLAYER_ID, 'left');
 }
 
 /**
@@ -205,4 +225,278 @@ export function askForJob(world: WorldState, marketId: string): { world: WorldSt
     people: { ...left.world.people, [PLAYER_ID]: { ...playerOf(left.world), role: 'worker' } },
   };
   return { world: record(next, [event]), answer, events: [...left.events, event] };
+}
+
+// --- threats ---
+
+/** The player's rules for leaning on people. */
+export const PLAYER_RULES = {
+  /** Notoriety from robbing someone in the street, from extorting a business, and from forcing an owner to hand over a job. */
+  notorietyForRobbery: 15,
+  notorietyForExtortion: 15,
+  notorietyForDemandingJob: 10,
+  /** Someone the player has squeezed for money has nothing more to give for this many days (as long as between a gang's collections). */
+  threatCooldownDays: GANG_RULES.collectEveryDays,
+  /** In a gang, this share of what the player takes goes into the gang's kitty, in percent; it counts as providing. */
+  gangCutPercent: 50,
+} as const;
+
+/** The gang someone is in, or null. */
+export function gangOf(world: WorldState, personId: string): GangState | null {
+  return Object.values(world.gangs).find((g) => g.memberIds.includes(personId)) ?? null;
+}
+
+/**
+ * Why a threat for money gets the player nothing:
+ * - `same-gang`: they run with the player's own gang.
+ * - `own-business`: it's the player's own.
+ * - `too-soon`: the player squeezed them only lately, and they've nothing more to give yet.
+ * - `nothing-to-take`: there's nothing on them, or in the till.
+ */
+export type ThreatRefusal = 'same-gang' | 'own-business' | 'too-soon' | 'nothing-to-take';
+
+export type ThreatOutcome = { done: true; amount: number; gangCut: number } | { done: false; reason: ThreatRefusal };
+
+/** Whether the player squeezed someone too lately for them to have more to give. */
+function threatenedLately(world: WorldState, personId: string): boolean {
+  const day = world.people[personId]?.threatenedDay;
+  return day !== undefined && world.day - day < PLAYER_RULES.threatCooldownDays;
+}
+
+/** Whether two people run with the same gang. */
+function sameGang(world: WorldState, a: string, b: string): boolean {
+  const gang = gangOf(world, a);
+  return gang !== null && gang.memberIds.includes(b);
+}
+
+/**
+ * The player pockets `amount` coins they took: in a gang, its cut goes to
+ * the kitty, and bringing money in counts as providing. Their name for
+ * crime grows by `notoriety`, and the victim remembers the day.
+ */
+function takeProceeds(world: WorldState, victimId: string, amount: number, notoriety: number): { world: WorldState; gangCut: number } {
+  const gang = gangOf(world, PLAYER_ID);
+  const gangCut = gang ? Math.floor((amount * PLAYER_RULES.gangCutPercent) / 100) : 0;
+  const player = playerOf(world);
+  const people = {
+    ...world.people,
+    [PLAYER_ID]: { ...addNotoriety(player, notoriety), bank: player.bank + amount - gangCut },
+    [victimId]: { ...world.people[victimId], threatenedDay: world.day },
+  };
+  const gangs = gang && amount > 0 ? { ...world.gangs, [gang.id]: { ...gang, bank: gang.bank + gangCut, lastProvided: { ...gang.lastProvided, [PLAYER_ID]: world.day } } } : world.gangs;
+  return { world: { ...world, people, gangs }, gangCut };
+}
+
+/**
+ * The player threatens someone in the street and takes every coin they
+ * have on them (what's in the bank is safe). They always hand it over.
+ */
+export function rob(world: WorldState, victimId: string): { world: WorldState; outcome: ThreatOutcome; events: WorldEvent[] } {
+  const victim = world.people[victimId];
+  if (!victim || victimId === PLAYER_ID) throw new Error(`The player can't rob ${victimId}`);
+  const no = (reason: ThreatRefusal) => ({ world, outcome: { done: false as const, reason }, events: [] });
+  if (sameGang(world, PLAYER_ID, victimId)) return no('same-gang');
+  if (threatenedLately(world, victimId)) return no('too-soon');
+  const amount = Math.max(0, victim.bank);
+  if (amount === 0) return no('nothing-to-take');
+  const robbed: WorldState = { ...world, people: { ...world.people, [victimId]: { ...victim, bank: victim.bank - amount } } };
+  const taken = takeProceeds(robbed, victimId, amount, PLAYER_RULES.notorietyForRobbery);
+  const event: WorldEvent = { type: 'threat', day: world.day, marketId: null, ownerId: victimId, byId: PLAYER_ID, act: 'robbed', amount, ...(taken.gangCut ? { gangCut: taken.gangCut } : {}) };
+  return { world: record(taken.world, [event]), outcome: { done: true, amount, gangCut: taken.gangCut }, events: [event] };
+}
+
+/**
+ * What the player can squeeze out of a business: what a gang would ask
+ * (what it made over a collection's worth of days, plus a sliver of the
+ * owner's fortune, and never less than a gang's smallest demand), as far
+ * as the till and the owner's pocket go.
+ */
+export function extortionDemand(world: WorldState, marketId: string): number {
+  const market = world.markets[marketId];
+  const owner = world.people[market.ownerId];
+  const recent = Math.max(0, averageProfit(market)) * GANG_RULES.collectEveryDays;
+  const demand = Math.max(GANG_RULES.minDemand, Math.round(bearable(recent, savingsOf(world, market.ownerId))));
+  return Math.min(demand, Math.max(0, market.cash) + Math.max(0, owner.bank));
+}
+
+/** The player leans on a business's owner for cash, which comes out of the till first, then the owner's pocket. They always pay. */
+export function extort(world: WorldState, marketId: string): { world: WorldState; outcome: ThreatOutcome; events: WorldEvent[] } {
+  const market = world.markets[marketId];
+  if (!market) throw new Error(`Unknown business: ${marketId}`);
+  const ownerId = market.ownerId;
+  const no = (reason: ThreatRefusal) => ({ world, outcome: { done: false as const, reason }, events: [] });
+  if (ownerId === PLAYER_ID) return no('own-business');
+  if (sameGang(world, PLAYER_ID, ownerId)) return no('same-gang');
+  if (threatenedLately(world, ownerId)) return no('too-soon');
+  const amount = extortionDemand(world, marketId);
+  if (amount <= 0) return no('nothing-to-take');
+  const fromTill = Math.min(amount, Math.max(0, market.cash));
+  const owner = world.people[ownerId];
+  const paid: WorldState = {
+    ...world,
+    markets: { ...world.markets, [marketId]: { ...market, cash: market.cash - fromTill } },
+    people: { ...world.people, [ownerId]: { ...owner, bank: owner.bank - (amount - fromTill) } },
+  };
+  const taken = takeProceeds(paid, ownerId, amount, PLAYER_RULES.notorietyForExtortion);
+  const event: WorldEvent = { type: 'threat', day: world.day, marketId, ownerId, byId: PLAYER_ID, act: 'extorted', amount, ...(taken.gangCut ? { gangCut: taken.gangCut } : {}) };
+  return { world: record(taken.world, [event]), outcome: { done: true, amount, gangCut: taken.gangCut }, events: [event] };
+}
+
+/** Why the player can't force their way into a job: they're not free to work (say, they run with a gang), they work there already, or it's their own. */
+export type DemandRefusal = 'not-free' | 'works-here' | 'own-business';
+
+/**
+ * The player threatens a business's owner into giving them a job. The
+ * owner always does, as one more on the staff (nobody else loses theirs),
+ * at the wage they'd offer anyone today. Any other job is left behind.
+ */
+export function demandJob(world: WorldState, marketId: string): { world: WorldState; outcome: { hired: true; wage: number } | { hired: false; reason: DemandRefusal }; events: WorldEvent[] } {
+  const market = world.markets[marketId];
+  if (!market) throw new Error(`Unknown business: ${marketId}`);
+  const player = playerOf(world);
+  const no = (reason: DemandRefusal) => ({ world, outcome: { hired: false as const, reason }, events: [] });
+  if (market.ownerId === PLAYER_ID) return no('own-business');
+  if (market.workers.some((w) => w.personId === PLAYER_ID)) return no('works-here');
+  if (player.role !== 'unemployed' && player.role !== 'worker') return no('not-free');
+  const wage = wageToOffer(market);
+  const left = leaveJob(world);
+  const hiredAt = left.world.markets[marketId];
+  const job: JobEvent = { type: 'job', day: world.day, marketId, ownerId: market.ownerId, workerId: PLAYER_ID, change: 'hired', wage };
+  const threat: WorldEvent = { type: 'threat', day: world.day, marketId, ownerId: market.ownerId, byId: PLAYER_ID, act: 'demanded-job', amount: wage };
+  const next: WorldState = {
+    ...left.world,
+    markets: { ...left.world.markets, [marketId]: hire(hiredAt, PLAYER_ID, wage, world.day) },
+    people: {
+      ...left.world.people,
+      [PLAYER_ID]: { ...addNotoriety(playerOf(left.world), PLAYER_RULES.notorietyForDemandingJob), role: 'worker' },
+      [market.ownerId]: { ...left.world.people[market.ownerId], threatenedDay: world.day },
+    },
+  };
+  return { world: record(next, [threat, job]), outcome: { hired: true, wage }, events: [...left.events, threat, job] };
+}
+
+// --- mobbing up ---
+
+/**
+ * What happens if the player asks someone to mob up with them:
+ * - `join`: they're in a gang, and the player (in none) joins it.
+ * - `recruit`: the player is in a gang, and they'll join it.
+ * - `found`: neither is in a gang, and they'll start one with the player (who names it).
+ * - otherwise, why not: `same-gang` (they're already together), `in-a-gang`
+ *   (the player already runs with one and they with another), `not-free`
+ *   (the player owns a business or holds office), `not-the-type` (officers,
+ *   councillors and business owners have too much to lose), `unwilling`
+ *   (they're not hard or desperate enough).
+ */
+export type MobUpAnswer =
+  | { kind: 'join'; gangId: string }
+  | { kind: 'recruit'; gangId: string }
+  | { kind: 'found' }
+  | { kind: 'no'; reason: 'same-gang' | 'in-a-gang' | 'not-free' | 'not-the-type' | 'unwilling' };
+
+/**
+ * Whether someone would take up the gang life if asked: the hard (ruthless)
+ * and the desperate (out of work, nearly broke) say yes. The same person
+ * gives the same answer until their circumstances change.
+ */
+export function willMobUp(person: PersonState): boolean {
+  if (person.role !== 'unemployed' && person.role !== 'worker') return false;
+  if (isJailed(person)) return false;
+  const desperation = (isStruggling(person) ? 0.25 : 0) + (person.role === 'unemployed' ? 0.1 : 0);
+  return person.traits.ruthlessness + desperation >= 0.6;
+}
+
+export function mobUpAnswer(world: WorldState, personId: string): MobUpAnswer {
+  const person = world.people[personId];
+  if (!person || personId === PLAYER_ID) throw new Error(`The player can't mob up with ${personId}`);
+  const player = playerOf(world);
+  const mine = gangOf(world, PLAYER_ID);
+  const theirs = gangOf(world, personId);
+  const no = (reason: Extract<MobUpAnswer, { kind: 'no' }>['reason']): MobUpAnswer => ({ kind: 'no', reason });
+  if (mine && theirs) return no(mine.id === theirs.id ? 'same-gang' : 'in-a-gang');
+  if (!mine && player.role !== 'unemployed' && player.role !== 'worker') return no('not-free');
+  if (theirs) return { kind: 'join', gangId: theirs.id };
+  if (person.role !== 'unemployed' && person.role !== 'worker') return no('not-the-type');
+  // (Whether they'd have the player in their own savings counts too: what they've got in the bank keeps them honest.)
+  if (!willMobUp({ ...person, bank: savingsOf(world, personId) })) return no('unwilling');
+  return mine ? { kind: 'recruit', gangId: mine.id } : { kind: 'found' };
+}
+
+/** Someone joins a gang, walking out of any job (`invitedById`: who talked them into it). */
+function enterGang(world: WorldState, personId: string, gangId: string, invitedById?: string): { world: WorldState; events: WorldEvent[] } {
+  const left = walkOut(world, personId, isPlayer(personId) ? 'left' : 'quit');
+  const joined = joinGang(left.world.gangs[gangId], left.world.people[personId], personId, world.day);
+  const event: WorldEvent = { type: 'joined-gang', day: world.day, marketId: null, ownerId: personId, gangId, gangName: joined.gang.name, ...(invitedById ? { invitedById } : {}) };
+  const next: WorldState = {
+    ...left.world,
+    gangs: { ...left.world.gangs, [gangId]: joined.gang },
+    people: { ...left.world.people, [personId]: joined.person },
+  };
+  return { world: record(next, [event]), events: [...left.events, event] };
+}
+
+/** The player joins the gang of someone in one (see mobUpAnswer). */
+export function joinTheirGang(world: WorldState, personId: string): { world: WorldState; events: WorldEvent[] } {
+  const answer = mobUpAnswer(world, personId);
+  if (answer.kind !== 'join') throw new Error(`The player can't join ${personId}'s gang (${answer.kind})`);
+  return enterGang(world, PLAYER_ID, answer.gangId);
+}
+
+/** Someone joins the player's gang (see mobUpAnswer). */
+export function recruit(world: WorldState, personId: string): { world: WorldState; events: WorldEvent[] } {
+  const answer = mobUpAnswer(world, personId);
+  if (answer.kind !== 'recruit') throw new Error(`${personId} won't join the player's gang (${answer.kind})`);
+  return enterGang(world, personId, answer.gangId, PLAYER_ID);
+}
+
+/** The longest name the player can give a gang (not counting "the"). */
+export const GANG_NAME_MAX = 24;
+
+/** A gang's full name as the news gives it: "Night Rakes" is "the Night Rakes". */
+export function fullGangName(name: string): string {
+  const trimmed = name.trim().replace(/\s+/g, ' ');
+  return /^the\s/i.test(trimmed) ? `the ${trimmed.slice(4)}` : `the ${trimmed}`;
+}
+
+/** What's wrong with a name the player wants for a new gang, or null if it will do. */
+export function gangNameProblem(world: WorldState, name: string): string | null {
+  const bare = fullGangName(name).slice(4);
+  if (bare.length < 2) return 'The name needs at least two letters.';
+  if (bare.length > GANG_NAME_MAX) return `Keep it to ${GANG_NAME_MAX} letters or fewer.`;
+  if (!/^[A-Za-z0-9' -]+$/.test(bare)) return 'Only letters, numbers, spaces, hyphens and apostrophes.';
+  const id = gangIdFor(fullGangName(name));
+  if (!id) return 'The name needs some letters.';
+  if (world.gangs[id] || Object.values(world.gangs).some((g) => g.name.toLowerCase() === fullGangName(name).toLowerCase())) return 'There is already a gang by that name.';
+  return null;
+}
+
+/** A name the player could give a new gang, if they don't want to think of one. */
+export function suggestedGangName(world: WorldState): string {
+  return newGangName(Object.values(world.gangs).map((g) => g.name), () => (world.day * 7919) % 1000 / 1000).replace(/^the\s+/i, '');
+}
+
+/**
+ * The player and someone willing (see mobUpAnswer) start a gang of their
+ * own under the name the player gives it. Both walk out of any job; the
+ * gang makes its house where the harder of them lives.
+ */
+export function foundGang(world: WorldState, personId: string, name: string): { world: WorldState; events: WorldEvent[] } {
+  const answer = mobUpAnswer(world, personId);
+  if (answer.kind !== 'found') throw new Error(`${personId} won't start a gang with the player (${answer.kind})`);
+  const problem = gangNameProblem(world, name);
+  if (problem) throw new Error(problem);
+  let next = world;
+  const events: WorldEvent[] = [];
+  for (const id of [PLAYER_ID, personId]) {
+    const left = walkOut(next, id, isPlayer(id) ? 'left' : 'quit');
+    next = left.world;
+    events.push(...left.events);
+  }
+  const founders = [PLAYER_ID, personId].map((id) => ({ id, person: next.people[id] }));
+  const gang = formGang(fullGangName(name), founders, world.day);
+  const people = { ...next.people };
+  for (const id of gang.memberIds) people[id] = joinGang({ ...gang, memberIds: [] }, people[id], id, world.day).person;
+  const formed: WorldEvent = { type: 'gang-formed', day: world.day, marketId: null, ownerId: gang.memberIds[0], gangId: gang.id, gangName: gang.name, memberIds: gang.memberIds };
+  next = record({ ...next, people, gangs: { ...next.gangs, [gang.id]: gang } }, [formed]);
+  return { world: next, events: [...events, formed] };
 }

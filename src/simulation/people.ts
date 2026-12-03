@@ -63,6 +63,8 @@ export interface PersonState {
   notoriety: number;
   /** The day they get out of the cells, or null if they're free. */
   jailedUntil: number | null;
+  /** The day the player last threatened them (robbed them, or leaned on their business), if ever. */
+  threatenedDay?: number;
 }
 
 /**

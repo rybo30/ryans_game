@@ -1,16 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { PLAYER_ID } from '../simulation/people';
-import { askForJob, withPlayer, type JobRefusal } from '../simulation/playerActions';
+import { askForJob, joinTheirGang, withPlayer, type JobRefusal } from '../simulation/playerActions';
 import { tutorialWorld } from '../simulation/tutorialWorld';
 import { hiringLine, WORK_RULES } from '../simulation/workSimulation';
 import type { WorldState } from '../simulation/world';
-import { jobReplyLines, leaveReplyLines, NEVER_MIND, playerTalkChoices, readPlayerTalkChoice } from './playerTalk';
+import {
+  approachChoices,
+  demandReplyLines,
+  extortReplyLines,
+  jobReplyLines,
+  leaveReplyLines,
+  mobUpReplyLines,
+  NEVER_MIND,
+  readPlayerTalkChoice,
+  robReplyLines,
+  threatChoices,
+} from './playerTalk';
 
 const world = withPlayer(tutorialWorld(1));
 const shopId = Object.keys(world.markets)
   .sort()
   .find((id) => world.markets[id].kind === 'shop')!;
 const ownerId = world.markets[shopId].ownerId;
+const nobody = Object.keys(world.people).find((id) => id !== PLAYER_ID && !Object.values(world.markets).some((m) => m.ownerId === id))!;
+const kinds = (choices: { id: string }[]) => choices.map((c) => readPlayerTalkChoice(c.id));
 
 /** The world with that shop hiring, and the player working there. */
 function workingThere(): WorldState {
@@ -20,38 +33,67 @@ function workingThere(): WorldState {
   return askForJob({ ...world, people, markets: { ...world.markets, [shopId]: shop } }, shopId).world;
 }
 
-describe('what the player can do with someone', () => {
-  it('a business owner can be asked for work, or not', () => {
-    const choices = playerTalkChoices(world, ownerId);
-    expect(choices.map((c) => readPlayerTalkChoice(c.id))).toContainEqual({ kind: 'ask-job', marketId: shopId });
-    expect(choices.at(-1)).toEqual({ id: NEVER_MIND, label: 'Never mind' });
+describe('walking up to someone', () => {
+  it('offers Talk, Threaten, Mob up and Never mind to anyone', () => {
+    expect(kinds(approachChoices(world, nobody))).toEqual([{ kind: 'talk' }, { kind: 'threaten' }, { kind: 'mob-up' }, { kind: 'never-mind' }]);
   });
 
-  it("the player's boss can be told they're leaving", () => {
-    const choices = playerTalkChoices(workingThere(), ownerId);
-    expect(choices.map((c) => readPlayerTalkChoice(c.id))).toContainEqual({ kind: 'leave-job', marketId: shopId });
-    expect(choices.map((c) => readPlayerTalkChoice(c.id))).not.toContainEqual({ kind: 'ask-job', marketId: shopId });
+  it('a business owner can also be asked for work, or told the player is quitting', () => {
+    expect(kinds(approachChoices(world, ownerId))).toContainEqual({ kind: 'ask-job', marketId: shopId });
+    const working = kinds(approachChoices(workingThere(), ownerId));
+    expect(working).toContainEqual({ kind: 'leave-job', marketId: shopId });
+    expect(working).not.toContainEqual({ kind: 'ask-job', marketId: shopId });
   });
 
-  it('someone who owns nothing has nothing to offer', () => {
-    const nobody = Object.keys(world.people).find((id) => id !== PLAYER_ID && !Object.values(world.markets).some((m) => m.ownerId === id))!;
-    expect(playerTalkChoices(world, nobody)).toEqual([]);
-  });
-
-  it("other choices (a starter creature, a menu) aren't read as the player's", () => {
-    expect(readPlayerTalkChoice('fire-starter')).toBeNull();
-    expect(readPlayerTalkChoice('cancel')).toBeNull();
+  it('a player running with a gang is offered no work', () => {
+    const inGang = joinTheirGang(world, Object.values(world.gangs)[0].memberIds[0]).world;
+    expect(kinds(approachChoices(inGang, ownerId))).not.toContainEqual({ kind: 'ask-job', marketId: shopId });
+    expect(kinds(threatChoices(inGang, ownerId)!)).not.toContainEqual({ kind: 'demand-job', marketId: shopId });
   });
 });
 
-describe('what owners say', () => {
+describe('threatening someone', () => {
+  it('a business owner is asked what for: a job or cash', () => {
+    expect(kinds(threatChoices(world, ownerId)!)).toEqual([
+      { kind: 'demand-job', marketId: shopId },
+      { kind: 'extort', marketId: shopId },
+      { kind: 'never-mind' },
+    ]);
+  });
+
+  it('anyone else is simply robbed', () => {
+    expect(threatChoices(world, nobody)).toBeNull();
+  });
+});
+
+describe('reading choices', () => {
+  it("other choices (a starter creature, a menu) aren't read as the player's", () => {
+    expect(readPlayerTalkChoice('fire-starter')).toBeNull();
+    expect(readPlayerTalkChoice('cancel')).toBeNull();
+    expect(readPlayerTalkChoice(NEVER_MIND)).toEqual({ kind: 'never-mind' });
+  });
+});
+
+describe('what people say', () => {
   it('a hire names the wage', () => {
     expect(jobReplyLines({ hired: true, wage: 9 }, shopId)[0]).toContain('9 coins a day');
+    expect(demandReplyLines({ hired: true, wage: 9 }, shopId)[0]).toContain('9 coins a day');
   });
 
   it('every refusal has an answer', () => {
     const reasons: JobRefusal[] = ['works-here', 'owns-it', 'jailed', 'notorious', 'wrecked', 'no-room', 'no-work', 'too-new', 'just-hired', 'not-earning'];
     for (const reason of reasons) expect(jobReplyLines({ hired: false, reason }, shopId)[0].length).toBeGreaterThan(0);
+    for (const reason of ['same-gang', 'own-business', 'too-soon', 'nothing-to-take'] as const) {
+      expect(robReplyLines({ done: false, reason })[0].length).toBeGreaterThan(0);
+      expect(extortReplyLines({ done: false, reason })[0].length).toBeGreaterThan(0);
+    }
+    for (const reason of ['same-gang', 'in-a-gang', 'not-free', 'not-the-type', 'unwilling'] as const) {
+      expect(mobUpReplyLines({ kind: 'no', reason }, null)[0].length).toBeGreaterThan(0);
+    }
     expect(leaveReplyLines().length).toBeGreaterThan(0);
+  });
+
+  it("says how much was taken, and the gang's cut", () => {
+    expect(robReplyLines({ done: true, amount: 41, gangCut: 20 }).join(' ')).toMatch(/41 coins.*20 coins of it is the gang's/);
   });
 });

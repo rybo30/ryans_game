@@ -47,6 +47,7 @@ export class UIScene extends Phaser.Scene {
   private noticeTimer?: Phaser.Time.TimerEvent;
   private dayText?: Phaser.GameObjects.Text;
   private newsPanel?: Phaser.GameObjects.Container;
+  private textEntry?: Phaser.GameObjects.Container;
 
   constructor() {
     super('UIScene');
@@ -56,7 +57,7 @@ export class UIScene extends Phaser.Scene {
     const { width, height } = this.scale;
 
     this.add
-      .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · Esc menu', {
+      .text(8, 8, 'Arrows/WASD move · Space walk up to someone · Q power · N news · Esc menu', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#ffffff',
@@ -169,6 +170,37 @@ export class UIScene extends Phaser.Scene {
 
     // Above the party panel, which is rebuilt whenever the party changes.
     this.newsPanel = this.add.container(0, 0, [bg, title, footer, ...rows]).setDepth(100);
+  }
+
+  /**
+   * A box for typing a short name (say, a new gang's): the title, what's
+   * been typed so far with a cursor, and a hint underneath (or what's wrong
+   * with the name). The world scene sends it the keys.
+   */
+  showTextEntry(title: string, text: string, hint: string): void {
+    this.hideTextEntry();
+    const { width, height } = this.scale;
+    const boxWidth = 360;
+    const boxHeight = 104;
+    const left = (width - boxWidth) / 2;
+    const top = (height - boxHeight) / 2 - 30;
+    const bg = this.add.graphics();
+    bg.fillStyle(BOX_FILL, 0.96).fillRect(left, top, boxWidth, boxHeight);
+    bg.lineStyle(2, BOX_BORDER).strokeRect(left, top, boxWidth, boxHeight);
+    const heading = this.add.text(left + 12, top + 10, title, { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#f2e35c' });
+    const field = this.add.graphics();
+    field.fillStyle(0x000000, 0.6).fillRect(left + 12, top + 34, boxWidth - 24, 22);
+    const typed = this.add.text(left + 18, top + 38, `the ${text}_`, { fontFamily: 'monospace', fontSize: '13px', color: '#ffffff' });
+    const note = this.add.text(left + 12, top + 62, hint, { fontFamily: 'monospace', fontSize: '11px', color: '#9fbf8f', wordWrap: { width: boxWidth - 24 } });
+    const footer = this.add
+      .text(left + boxWidth - 12, top + boxHeight - 8, 'Enter done · Esc never mind', { fontFamily: 'monospace', fontSize: '11px', color: '#9fbf8f' })
+      .setOrigin(1, 1);
+    this.textEntry = this.add.container(0, 0, [bg, heading, field, typed, note, footer]).setDepth(110);
+  }
+
+  hideTextEntry(): void {
+    this.textEntry?.destroy();
+    this.textEntry = undefined;
   }
 
   hideNews(): void {

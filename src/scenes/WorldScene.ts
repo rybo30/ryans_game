@@ -29,8 +29,39 @@ import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveD
 import { browserStore, deleteSave, loadGame, saveGame, type KeyValueStore } from '../save/storage';
 import { savingsOf } from '../simulation/bankSimulation';
 import { isPlayer, knownAs, PLAYER_ID } from '../simulation/people';
-import { askForJob, leaveJob, withPlayer, workplaceOf } from '../simulation/playerActions';
-import { jobReplyLines, leaveReplyLines, playerTalkChoices, readPlayerTalkChoice, type PlayerTalkChoice } from '../npc/playerTalk';
+import {
+  askForJob,
+  demandJob,
+  extort,
+  foundGang,
+  fullGangName,
+  GANG_NAME_MAX,
+  gangNameProblem,
+  joinTheirGang,
+  leaveJob,
+  mobUpAnswer,
+  recruit,
+  rob,
+  suggestedGangName,
+  withPlayer,
+  workplaceOf,
+} from '../simulation/playerActions';
+import {
+  approachChoices,
+  approachLine,
+  demandReplyLines,
+  extortReplyLines,
+  foundedLines,
+  jobReplyLines,
+  leaveReplyLines,
+  mobUpReplyLines,
+  notFoundedLines,
+  readPlayerTalkChoice,
+  robReplyLines,
+  THREAT_QUESTION,
+  threatChoices,
+  type PlayerTalkChoice,
+} from '../npc/playerTalk';
 import { newSeed } from '../simulation/random';
 import {
   advanceTime,
@@ -123,7 +154,14 @@ interface ConversationState {
   dialogue: Conversation;
   /** Heal the party when the conversation ends. */
   heals: boolean;
+  /** Whether ending it counts as having talked to the NPC (it doesn't for menus, threats and the like). */
+  talked?: boolean;
+  /** Something to do once the last line has been read: ask the player to name a new gang. */
+  then?: 'name-gang';
 }
+
+/** Letters the player may type into a gang's name. */
+const NAME_KEY = /^[A-Za-z0-9' -]$/;
 
 /** The explorable world: tile map, player, NPCs, collision, and camera. */
 export class WorldScene extends Phaser.Scene {
@@ -149,6 +187,8 @@ export class WorldScene extends Phaser.Scene {
   private ui!: UIScene;
   private directionInput = new DirectionInput();
   private conversation: ConversationState | null = null;
+  /** The player is typing a name for the gang they're starting with this NPC. */
+  private naming: { npc: NpcSprite; text: string; suggestion: string } | null = null;
   /** The map's tiles; the source of truth for what has been destroyed. */
   private grid: TileId[][] = [];
   private ground!: Phaser.Tilemaps.TilemapLayer | Phaser.Tilemaps.TilemapGPULayer;
@@ -333,7 +373,7 @@ export class WorldScene extends Phaser.Scene {
       (tile) => tile.x === playerTile.x && tile.y === playerTile.y,
     );
 
-    if (this.conversation || this.ui.isNewsOpen) {
+    if (this.conversation || this.naming || this.ui.isNewsOpen) {
       this.player.move(null);
       return;
     }
@@ -503,7 +543,9 @@ export class WorldScene extends Phaser.Scene {
    * was any (say, they were let go), or else how their money went.
    */
   private dayNotice(events: readonly WorldEvent[], savingsBefore: number): string {
-    const aboutYou = events.filter((e) => e.type === 'job' && e.workerId === PLAYER_ID).at(-1);
+    const aboutYou = events
+      .filter((e) => (e.type === 'job' && e.workerId === PLAYER_ID) || (e.type === 'kicked-out' && e.ownerId === PLAYER_ID) || (e.type === 'gang-disbanded' && e.memberIds.includes(PLAYER_ID)))
+      .at(-1);
     if (aboutYou) return `Day ${this.world.day} begins. ${this.describeEvent(aboutYou)}`;
     const savings = savingsOf(this.world, PLAYER_ID);
     const change = savings - savingsBefore;
@@ -516,7 +558,8 @@ export class WorldScene extends Phaser.Scene {
     const job = workplaceOf(this.world, PLAYER_ID);
     const wage = job?.workers.find((w) => w.personId === PLAYER_ID)?.wage;
     const work = occupationFor(PLAYER_ID, this.world) + (wage !== undefined ? `, ${wage} a day` : '');
-    this.ui.setStatus(`Day ${this.world.day} · ${savingsOf(this.world, PLAYER_ID)} coins · ${work}`);
+    const notoriety = this.world.people[PLAYER_ID]?.notoriety ?? 0;
+    this.ui.setStatus(`Day ${this.world.day} · ${savingsOf(this.world, PLAYER_ID)} coins · ${work}${notoriety > 0 ? ` · notoriety ${notoriety}` : ''}`);
   }
 
   private describeEvent(event: WorldEvent): string {
@@ -568,7 +611,35 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const npc = this.findInteractionTarget();
-    if (npc) this.startConversation(npc);
+    if (!npc) return;
+    // Anyone the world knows can be talked to, threatened or mobbed up with; anyone else just talks.
+    if (this.world.people[npc.definition.id] && !isPlayer(npc.definition.id)) this.openApproach(npc);
+    else this.startConversation(npc);
+  }
+
+  /** What the line under an NPC's name says: what they do today, or a hand-written NPC's own job title. */
+  private subtitleFor(npc: NpcSprite): string {
+    const { id, occupation } = npc.definition;
+    if (!NPCS.some((def) => def.id === id)) return occupationFor(id, this.world);
+    const homeless = this.world.people[id]?.homeless ?? false;
+    return homeless ? `Formerly ${occupation[0].toLowerCase()}${occupation.slice(1)}` : occupation;
+  }
+
+  /** The player walks up to someone: Talk, Threaten, Mob up and the rest. */
+  private openApproach(npc: NpcSprite): void {
+    npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
+    const { id, name } = npc.definition;
+    this.conversation = {
+      kind: 'talk',
+      npc,
+      speaker: name,
+      subtitle: this.subtitleFor(npc),
+      dialogue: new Conversation([approachLine(name)], approachChoices(this.world, id)),
+      heals: false,
+    };
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.showCurrentLine();
   }
 
   private startConversation(npc: NpcSprite): void {
@@ -578,22 +649,14 @@ export class WorldScene extends Phaser.Scene {
     const shopId = npc.definition.shopId;
     const shopClosed = shopId !== undefined && !this.world.markets[shopId];
     const { lines, choices, heals } = conversationFor(npc.definition, npc.npcState, this.playerState, news, { homeless, shopClosed });
-    const { id, name, occupation } = npc.definition;
-    // Unless they're offering something already, the player can do business with them (ask an owner for work, say).
-    const offered = choices.length > 0 ? choices : playerTalkChoices(this.world, id);
-    // Hand-written NPCs have their own job title; townsfolk are described by what they do today.
-    const subtitle = !NPCS.some((def) => def.id === id)
-      ? occupationFor(id, this.world)
-      : homeless
-        ? `Formerly ${occupation[0].toLowerCase()}${occupation.slice(1)}`
-        : occupation;
     this.conversation = {
       kind: 'talk',
       npc,
-      speaker: name,
-      subtitle,
-      dialogue: new Conversation(lines, offered),
+      speaker: npc.definition.name,
+      subtitle: this.subtitleFor(npc),
+      dialogue: new Conversation(lines, choices),
       heals,
+      talked: true,
     };
     this.player.move(null);
     this.ui.setPrompt(null);
@@ -606,9 +669,9 @@ export class WorldScene extends Phaser.Scene {
       this.showCurrentLine();
       return;
     }
-    const { npc, heals } = this.conversation;
+    const { npc, heals, talked, then } = this.conversation;
     if (npc) {
-      npc.npcState = recordConversation(npc.npcState);
+      if (talked) npc.npcState = recordConversation(npc.npcState);
       npc.faceIdle();
     }
     if (heals) {
@@ -618,6 +681,7 @@ export class WorldScene extends Phaser.Scene {
     this.conversation = null;
     this.ui.hideDialogue();
     this.saveNow();
+    if (then === 'name-gang' && npc) this.openNaming(npc);
   }
 
   /** The player picked the highlighted option: a creature to use its power, or a starter. */
@@ -660,32 +724,134 @@ export class WorldScene extends Phaser.Scene {
     this.showCurrentLine();
   }
 
-  /** The player chose to do something with the person they're talking to; they reply, and the world changes. */
+  /** The player chose what to do with the person they walked up to; they reply, and the world changes. */
   private onPlayerTalkChoice(choice: PlayerTalkChoice): void {
-    if (!this.conversation) return;
-    if (choice.kind === 'never-mind') {
-      this.advanceConversation();
+    const conversation = this.conversation;
+    if (!conversation?.npc) return;
+    const npc = conversation.npc;
+    const id = npc.definition.id;
+    const before = this.world;
+    const reply = (lines: string[], then?: 'name-gang') => {
+      this.conversation = { ...conversation, dialogue: new Conversation(lines), then };
+      this.ui.hideChoices();
+      this.showCurrentLine();
+    };
+    switch (choice.kind) {
+      case 'never-mind':
+        this.advanceConversation();
+        return;
+      case 'talk':
+        this.conversation = null;
+        this.ui.hideDialogue();
+        this.startConversation(npc);
+        return;
+      case 'ask-job': {
+        const result = askForJob(this.world, choice.marketId);
+        this.world = result.world;
+        reply(jobReplyLines(result.answer, choice.marketId));
+        break;
+      }
+      case 'leave-job':
+        this.world = leaveJob(this.world).world;
+        reply(leaveReplyLines());
+        break;
+      case 'threaten': {
+        const choices = threatChoices(this.world, id);
+        if (choices) {
+          this.conversation = { ...conversation, dialogue: new Conversation([THREAT_QUESTION], choices) };
+          this.ui.hideChoices();
+          this.showCurrentLine();
+          return;
+        }
+        const result = rob(this.world, id);
+        this.world = result.world;
+        reply(robReplyLines(result.outcome));
+        break;
+      }
+      case 'demand-job': {
+        const result = demandJob(this.world, choice.marketId);
+        this.world = result.world;
+        reply(demandReplyLines(result.outcome, choice.marketId));
+        break;
+      }
+      case 'extort': {
+        const result = extort(this.world, choice.marketId);
+        this.world = result.world;
+        reply(extortReplyLines(result.outcome));
+        break;
+      }
+      case 'mob-up': {
+        const answer = mobUpAnswer(this.world, id);
+        const gangName = answer.kind === 'join' || answer.kind === 'recruit' ? this.world.gangs[answer.gangId].name : null;
+        if (answer.kind === 'join') this.world = joinTheirGang(this.world, id).world;
+        if (answer.kind === 'recruit') this.world = recruit(this.world, id).world;
+        reply(mobUpReplyLines(answer, gangName), answer.kind === 'found' ? 'name-gang' : undefined);
+        break;
+      }
+    }
+    if (this.world !== before) this.afterPlayerAction();
+  }
+
+  /** After the player changes the world: the corner, the townsfolk's clothes, today's gang visits and the save catch up. */
+  private afterPlayerAction(): void {
+    this.refreshStatus();
+    this.dressTownsfolk();
+    // Today now plays out a little differently, so the gangs' visits are planned again.
+    this.planTodaysVisits();
+    this.saveNow();
+  }
+
+  /** Asks the player to name the gang they're starting with this NPC. */
+  private openNaming(npc: NpcSprite): void {
+    const suggestion = suggestedGangName(this.world);
+    this.naming = { npc, text: '', suggestion };
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.ui.showTextEntry('Name your gang', '', `Leave it blank for "${suggestion}"`);
+  }
+
+  /** A key while naming a gang: type, rub out, confirm with Enter, or back out with Escape. */
+  private onNamingKey(event: KeyboardEvent): void {
+    const naming = this.naming;
+    if (!naming) return;
+    event.preventDefault();
+    if (event.repeat && (event.code === 'Enter' || event.code === 'Escape')) return;
+    if (event.code === 'Escape') {
+      this.naming = null;
+      this.ui.hideTextEntry();
+      this.sayAfterNaming(naming.npc, notFoundedLines());
       return;
     }
-    const before = this.world;
-    let lines: string[];
-    if (choice.kind === 'ask-job') {
-      const result = askForJob(this.world, choice.marketId);
-      this.world = result.world;
-      lines = jobReplyLines(result.answer, choice.marketId);
-    } else {
-      this.world = leaveJob(this.world).world;
-      lines = leaveReplyLines();
+    if (event.code === 'Enter') {
+      const name = naming.text.trim() || naming.suggestion;
+      const problem = gangNameProblem(this.world, name);
+      if (problem) {
+        this.ui.showTextEntry('Name your gang', naming.text, problem);
+        return;
+      }
+      this.naming = null;
+      this.ui.hideTextEntry();
+      try {
+        this.world = foundGang(this.world, naming.npc.definition.id, name).world;
+      } catch {
+        // Things changed while the player thought about it (say, the day ended and they found work).
+        this.sayAfterNaming(naming.npc, ["Actually... forget it. Things have changed."]);
+        return;
+      }
+      this.afterPlayerAction();
+      this.sayAfterNaming(naming.npc, foundedLines(fullGangName(name)));
+      return;
     }
-    this.conversation = { ...this.conversation, dialogue: new Conversation(lines) };
-    this.ui.hideChoices();
+    if (event.code === 'Backspace') naming.text = naming.text.slice(0, -1);
+    else if (NAME_KEY.test(event.key) && naming.text.length < GANG_NAME_MAX + 4) naming.text += event.key;
+    else return;
+    this.ui.showTextEntry('Name your gang', naming.text, `Leave it blank for "${naming.suggestion}"`);
+  }
+
+  /** The NPC says a last few lines once naming is done (or abandoned). */
+  private sayAfterNaming(npc: NpcSprite, lines: string[]): void {
+    this.conversation = { kind: 'talk', npc, speaker: npc.definition.name, subtitle: this.subtitleFor(npc), dialogue: new Conversation(lines), heals: false };
     this.showCurrentLine();
-    if (this.world !== before) {
-      this.refreshStatus();
-      // Today now plays out a little differently, so the gangs' visits are planned again.
-      this.planTodaysVisits();
-      this.saveNow();
-    }
   }
 
   private showCurrentLine(): void {
@@ -966,6 +1132,11 @@ export class WorldScene extends Phaser.Scene {
 
     keyboard.on('keydown', (event: KeyboardEvent) => {
       if (this.inBattle) return;
+      // While naming a gang, every key goes into the name.
+      if (this.naming) {
+        this.onNamingKey(event);
+        return;
+      }
       // While the news is open, only the keys that close it do anything.
       if (this.ui.isNewsOpen) {
         if (NEWS_KEYS.has(event.code) || MENU_KEYS.has(event.code)) this.ui.hideNews();

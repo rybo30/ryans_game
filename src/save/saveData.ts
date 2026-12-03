@@ -570,6 +570,7 @@ function asWorldState(value: unknown): WorldState {
       traits: asTraits(person.traits, `world.people.${id}.traits`),
       notoriety: asWholeNumber(person.notoriety, `world.people.${id}.notoriety`, 0),
       jailedUntil: person.jailedUntil === null ? null : asWholeNumber(person.jailedUntil, `world.people.${id}.jailedUntil`, 1),
+      ...(person.threatenedDay === undefined ? {} : { threatenedDay: asWholeNumber(person.threatenedDay, `world.people.${id}.threatenedDay`, 1) }),
     };
     if (people[id].notoriety > JUSTICE_RULES.maxNotoriety) throw new Error(`world.people.${id}.notoriety is above ${JUSTICE_RULES.maxNotoriety}`);
     if (people[id].homeless !== (people[id].homeId === null)) {
@@ -853,7 +854,20 @@ const JOB_CHANGES: readonly string[] = ['hired', 'fired', 'fired-by-new-owner', 
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);
-  if (e.type === 'killed' || e.type === 'gang-disbanded') {
+  if (e.type === 'threat') {
+    const act = asOneOf(e.act, ['robbed', 'extorted', 'demanded-job'], `${what}.act`) as 'robbed' | 'extorted' | 'demanded-job';
+    return {
+      type: 'threat',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: e.marketId === null ? null : asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      byId: asString(e.byId, `${what}.byId`),
+      act,
+      amount: asWholeNumber(e.amount, `${what}.amount`, 0),
+      ...(e.gangCut === undefined ? {} : { gangCut: asWholeNumber(e.gangCut, `${what}.gangCut`, 0) }),
+    };
+  }
+  if (e.type === 'killed' || e.type === 'gang-disbanded' || e.type === 'kicked-out') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
     const common = {
       day: asWholeNumber(e.day, `${what}.day`, 1),
@@ -863,6 +877,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       gangName: asString(e.gangName, `${what}.gangName`),
     };
     if (e.type === 'killed') return { type: 'killed', ...common };
+    if (e.type === 'kicked-out') return { type: 'kicked-out', ...common };
     return { type: 'gang-disbanded', ...common, memberIds: asStringList(e.memberIds, `${what}.memberIds`) };
   }
   if (e.type === 'moved' || e.type === 'came-of-age') {
@@ -973,7 +988,9 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       gangId: asString(e.gangId, `${what}.gangId`),
       gangName: asString(e.gangName, `${what}.gangName`),
     };
-    if (e.type === 'joined-gang') return { type: 'joined-gang', ...common };
+    if (e.type === 'joined-gang') {
+      return { type: 'joined-gang', ...common, ...(e.invitedById === undefined ? {} : { invitedById: asString(e.invitedById, `${what}.invitedById`) }) };
+    }
     const memberIds = asArray(e.memberIds, `${what}.memberIds`).map((m, i) => asString(m, `${what}.memberIds[${i}]`));
     return { type: 'gang-formed', ...common, memberIds };
   }
