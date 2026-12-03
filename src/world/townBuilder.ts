@@ -114,9 +114,60 @@ const NAME_STARTS = [
 ];
 const NAME_ENDS = ['ford', 'field', 'ton', 'ley', 'bury', 'wick', 'stead', 'by', 'dale', 'well', 'gate', 'moor'];
 
+/** What a building on a plot is used for, which sets its door. */
+export type PlotUse = 'home' | 'shop' | 'farm' | 'mine' | 'warehouse' | 'factory' | 'depot';
+
+const DOOR_FOR: Readonly<Record<PlotUse, string>> = { home: 'h', shop: 's', farm: 'b', mine: 'm', warehouse: 'w', factory: 'k', depot: 'd' };
+
+/**
+ * An empty plot in a town (a garden), where a building could go up later
+ * (the user's design, 2026-12-02: construction fills in empty plots
+ * first). In town tiles: its top-left corner and size, and whether it sits
+ * above its street (door at the bottom) or below it (door at the top).
+ */
+export interface BuildPlot {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  above: boolean;
+}
+
+/**
+ * The tiles of a plot with a building on it, as rows of map characters
+ * the size of the plot: the building against the street, its door facing
+ * it, a path from the door to the street, and grass around.
+ */
+export function plotWithBuilding(plot: Pick<BuildPlot, 'width' | 'height' | 'above'>, template: BuildingTemplateName, use: PlotUse): string[] {
+  const grid = Array.from({ length: plot.height }, () => Array.from({ length: plot.width }, () => '.'));
+  drawBuilding((x, y, ch) => (grid[y][x] = ch), 0, 0, plot.width, plot.height, plot.above, template, use);
+  return grid.map((r) => r.join(''));
+}
+
+/** Draws a building on a plot whose top-left corner is (x0, y0), with `set`. */
+function drawBuilding(
+  set: (x: number, y: number, ch: string) => void,
+  x0: number,
+  y0: number,
+  plotWidth: number,
+  plotHeight: number,
+  above: boolean,
+  template: BuildingTemplateName,
+  use: PlotUse,
+): void {
+  // The building sits against the street, its door facing it, with a path to the street.
+  const rows = BUILDING_TEMPLATES[template].rows.map((r) => r.replace(/[hsbwdmk]/, DOOR_FOR[use]));
+  const drawn = above ? rows : [...rows].reverse();
+  const bx = x0 + Math.floor((plotWidth - rows[0].length) / 2);
+  const by = above ? y0 + plotHeight - 1 - rows.length : y0 + 1;
+  drawn.forEach((row, y) => [...row].forEach((ch, x) => set(bx + x, by + y, ch)));
+  const doorX = bx + drawn[above ? drawn.length - 1 : 0].search(/[hsbwdmk]/);
+  set(doorX, above ? by + rows.length : by - 1, '=');
+}
+
 /** What goes on a plot. */
 type Plot =
-  | { kind: 'building'; template: BuildingTemplateName; use: 'home' | 'shop' | 'farm' | 'mine' | 'warehouse' | 'factory' | 'depot' }
+  | { kind: 'building'; template: BuildingTemplateName; use: PlotUse }
   | { kind: 'field' }
   | { kind: 'garden' };
 
@@ -297,7 +348,7 @@ function layOut(
   decorationSeed: number,
   exits: readonly Side[],
   fieldChar: string,
-): Pick<Town, 'rows' | 'gates'> {
+): Pick<Town, 'rows' | 'gates' | 'plots'> {
   const decoration = new SeededRandom(decorationSeed);
   const deco = () => decoration.next();
   const templates = [...plan.homes, ...plan.shops, ...plan.farms, ...plan.warehouses, ...plan.depots].map((t) => BUILDING_TEMPLATES[t].rows);
@@ -324,6 +375,7 @@ function layOut(
   const set = (x: number, y: number, ch: string) => (grid[y][x] = ch);
 
   // Plots.
+  const plots: BuildPlot[] = [];
   for (const spot of spots) {
     const streetTop = top + spot.street * (streetHeight + 1);
     const x0 = spot.side < 0 ? avenueX - (spot.index + 1) * plotWidth : avenueX + 2 + spot.index * plotWidth;
@@ -333,16 +385,9 @@ function layOut(
       for (let y = 0; y < plotHeight; y++) for (let x = 0; x < plotWidth; x++) set(x0 + x, y0 + y, fieldChar);
     } else if (plot.kind === 'garden') {
       for (let y = 1; y < plotHeight - 1; y++) for (let x = 1; x < plotWidth - 1; x++) if (deco() < 0.2) set(x0 + x, y0 + y, 'T');
+      plots.push({ x: x0, y: y0, width: plotWidth, height: plotHeight, above: spot.above });
     } else {
-      // The building sits against the street, its door facing it, with a path to the street.
-      const door = { home: 'h', shop: 's', farm: 'b', mine: 'm', warehouse: 'w', factory: 'k', depot: 'd' }[plot.use];
-      const rows = BUILDING_TEMPLATES[plot.template].rows.map((r) => r.replace(/[hsbwdmk]/, door));
-      const drawn = spot.above ? rows : [...rows].reverse();
-      const bx = x0 + Math.floor((plotWidth - rows[0].length) / 2);
-      const by = spot.above ? y0 + plotHeight - 1 - rows.length : y0 + 1;
-      drawn.forEach((row, y) => [...row].forEach((ch, x) => set(bx + x, by + y, ch)));
-      const doorX = bx + drawn[spot.above ? drawn.length - 1 : 0].search(/[hsbwdmk]/);
-      set(doorX, spot.above ? by + rows.length : by - 1, '=');
+      drawBuilding(set, x0, y0, plotWidth, plotHeight, spot.above, plot.template, plot.use);
     }
   }
 
@@ -372,5 +417,6 @@ function layOut(
     west: { side: 'west', x: 0, y: middleY },
     east: { side: 'east', x: width - 1, y: middleY },
   };
-  return { rows: grid.map((r) => r.join('')), gates: exits.map((side) => gateAt[side]) };
+  // (A flower may have been dropped on a garden since; building there clears it.)
+  return { rows: grid.map((r) => r.join('')), gates: exits.map((side) => gateAt[side]), plots };
 }

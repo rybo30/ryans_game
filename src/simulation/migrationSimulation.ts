@@ -11,7 +11,7 @@
  */
 
 import type { PersonState } from './people';
-import { buildingsIn } from '../world/worldMap';
+import { buildingsInWorld } from '../world/worldMap';
 import { runLength } from './distributorSimulation';
 
 export const MIGRATION_RULES = {
@@ -41,12 +41,12 @@ export interface DepartedPerson {
  * newcomers spread out), or null if every home is full. Shop flats are
  * for their owners.
  */
-export function homeWithRoom(townId: string, people: Readonly<Record<string, PersonState>>): string | null {
+export function homeWithRoom(townId: string, people: Readonly<Record<string, PersonState>>, built: Readonly<Record<string, unknown>> = {}): string | null {
   const counts = new Map<string, number>();
   for (const person of Object.values(people)) {
     if (person.homeId) counts.set(person.homeId, (counts.get(person.homeId) ?? 0) + 1);
   }
-  const homes = buildingsIn(townId)
+  const homes = buildingsInWorld(townId, built)
     .filter((b) => b.kind === 'home')
     .map((b) => ({ id: b.id, count: counts.get(b.id) ?? 0 }))
     .filter((h) => h.count < MIGRATION_RULES.peoplePerHome)

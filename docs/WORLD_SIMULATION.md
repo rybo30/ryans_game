@@ -372,3 +372,14 @@ The user's goals: councils spend all their earnings on their people in a way tha
 - **Coming of age every 10 days** per county (it was 20), so the population grows.
 - **Result** (one county, 3 worlds, 3 years, passing trade at 3): the population grows from 863 to about 886; about 385 people a day get the allowance; council treasuries peak at about 650,000 coins in year 2 and fall to about 320,000 by year 3; the richest tenth's share of savings falls from 62% to 45%; about 19 homeless, 34 in gangs and 170 jobless. A day takes about 12.5 ms.
 - **With passing trade off**, the allowance turns a collapse into a slow decline (503 people after 3 years instead of 133; shops stay open), and a trial of the rich spending 1% a day of their savings above 200 coins at their town's shops helps further (626 people; the richest tenth's share 57% instead of 91%). It still isn't enough: with food the only thing anyone buys, shops make too little to employ many (about 100 workers, hundreds jobless). That trial wasn't kept.
+
+## Plots, and buildings put up on them (Phase C, step 8, part 1, 2026-12-02)
+
+Construction's groundwork (the user's design: buildings go up on towns' empty plots).
+- **Plots:** the town builder records each generated town's gardens as plots (`Town.plots`, in town tiles, with which side its street is). There are 53 in the world, in 14 of the 25 towns; the hand-drawn towns have none.
+- **Built buildings:** `WorldState.built` maps a building's id to the day it was finished. The id says where and what it is (`ashford/plot-3-shop-stall`: town, plot, use, template), so the building's tiles, door and kind come from the id alone (`plotBuildingTiles`, `buildingById`), like any building on the map.
+- **They count:** `buildingsInWorld(townId, built)` lists a town's buildings with those built, and is used for homes with room, rent levels, buildings to buy or let, and empty storefronts that open as businesses.
+- **Checks:** a built building must be on a real plot in one of the world's towns, one to a plot; nobody lives or trades in one that hasn't been built. Saves keep `built` (left out when empty; older saves have nothing built).
+- **On the map:** the game draws built buildings on their plots when a day ends, and on a fresh copy of the map when a game loads.
+- Nothing builds yet: that's the next part.
+

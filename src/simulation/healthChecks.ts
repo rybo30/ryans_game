@@ -8,7 +8,7 @@
 import { JUSTICE_RULES } from './justiceSimulation';
 import { ROLES } from './people';
 import type { MoneyFlows, WorldState } from './world';
-import { buildingById, TOWNS } from '../world/worldMap';
+import { buildingById, readPlotBuildingId, TOWNS } from '../world/worldMap';
 
 /** All the money in the world: everyone's cash, the businesses' tills, the gangs' funds, the towns' food money, the councils' treasuries, and the banks' vaults and income not yet settled. (Accounts are what the banks owe their depositors, not more money.) */
 export function totalMoney(world: WorldState): number {
@@ -40,7 +40,10 @@ export function checkWorld(world: WorldState): string[] {
   const problems: string[] = [];
   const problem = (text: string) => problems.push(text);
   const isPerson = (id: string) => world.people[id] !== undefined;
+  const built = world.built ?? {};
   const isBuilding = (id: string) => {
+    // A building on a plot is only there once it's been built.
+    if (readPlotBuildingId(id)) return built[id] !== undefined;
     try {
       buildingById(id);
       return true;
@@ -53,6 +56,21 @@ export function checkWorld(world: WorldState): string[] {
   const inWorld = new Set(world.towns);
   for (const town of world.towns) if (!TOWNS[town]) problem(`the world includes ${town}, which isn't a town on the map`);
   if (world.towns.length === 0) problem('the world has no towns');
+
+  // Buildings put up on plots: real plots in the world's towns, one to a plot, built on a day that has been.
+  const plotsTaken = new Set<string>();
+  for (const [id, b] of Object.entries(built)) {
+    const where = readPlotBuildingId(id);
+    if (!where) {
+      problem(`${id} was built, but isn't a building on any town's plot`);
+      continue;
+    }
+    if (!inWorld.has(where.townId)) problem(`${id} was built in ${where.townId}, which isn't in the world`);
+    const plot = `${where.townId}/${where.plotIndex}`;
+    if (plotsTaken.has(plot)) problem(`${id} was built on a plot that already has a building`);
+    plotsTaken.add(plot);
+    if (!Number.isInteger(b.day) || b.day < 0 || b.day > world.day) problem(`${id} was finished on day ${b.day}, which hasn't been`);
+  }
 
   // People.
   for (const [id, p] of Object.entries(world.people)) {

@@ -47,7 +47,7 @@ import {
   type BadNews,
   type PoliticianState,
 } from './politicsSimulation';
-import { buildingById, buildingsIn, TOWNS } from '../world/worldMap';
+import { buildingById, buildingsIn, buildingsInWorld, TOWNS } from '../world/worldMap';
 import {
   CAREER_RULES,
   claimShop,
@@ -203,8 +203,20 @@ export interface WorldState {
   spending: Record<string, number>;
   /** People who have left town, by their old id, remembered so old news can still name them. */
   departed: Record<string, DepartedPerson>;
+  /**
+   * Buildings put up on towns' empty plots, by building id (see
+   * plotBuildingId in worldMap.ts). Missing in worlds from before
+   * construction: nothing built yet.
+   */
+  built?: Record<string, BuiltBuilding>;
   /** What has happened, oldest first. */
   events: WorldEvent[];
+}
+
+/** A building put up on an empty plot. */
+export interface BuiltBuilding {
+  /** The day it was finished. */
+  day: number;
 }
 
 
@@ -745,7 +757,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   // its rent to whoever owns its building: a person, or the council.
   const property: Record<string, PropertyState> = { ...world.property };
   /** Each town's rent level today (percent of the usual), from how things stood this morning. */
-  const rents = rentLevels(world.towns, world.people, world.markets, world.gangs);
+  const rents = rentLevels(world.towns, world.people, world.markets, world.gangs, world.built);
   /** Coins from a building's council sale: into the treasury, but not counted as income (so the council doesn't hire on a one-off). */
   const councilSale = (townId: string, coins: number) => {
     councils[townId] = { ...council(townId), treasury: council(townId).treasury + coins };
@@ -1354,7 +1366,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     }
   }
 
-  const business = runBusinesses({ people, markets, gangs, officers }, world.day, roll, money, world.towns, { inTheBank, takeOut });
+  const business = runBusinesses({ people, markets, gangs, officers }, world.day, roll, money, world.towns, { inTheBank, takeOut }, world.built ?? {});
   ({ people, gangs, officers } = business);
   for (const id of Object.keys(markets)) delete markets[id];
   Object.assign(markets, business.markets);
@@ -1412,7 +1424,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   }
   for (const townId of world.towns) {
     if (!townsNeedingWorkers.has(townId) || roll() * 100 >= MIGRATION_RULES.arrivalChancePercent) continue;
-    const homeId = homeWithRoom(townId, people);
+    const homeId = homeWithRoom(townId, people, world.built);
     if (!homeId) continue;
     const mover = nearestTowns(townId, world.towns)
       .map((t) =>
@@ -1428,11 +1440,11 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     const counties = new Map<string, string[]>();
     for (const t of world.towns) counties.set(countyOf(t), [...(counties.get(countyOf(t)) ?? []), t]);
     for (const towns of [...counties.values()]) {
-      const townId = towns.find((t) => townsNeedingWorkers.has(t) && homeWithRoom(t, people)) ?? towns.find((t) => homeWithRoom(t, people));
+      const townId = towns.find((t) => townsNeedingWorkers.has(t) && homeWithRoom(t, people, world.built)) ?? towns.find((t) => homeWithRoom(t, people, world.built));
       if (!townId) continue;
       const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
       const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
-      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', 0, homeWithRoom(townId, people), townId);
+      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', 0, homeWithRoom(townId, people, world.built), townId);
       people[id] = person;
       events.push({ type: 'came-of-age', day: world.day, marketId: null, ownerId: id, townId });
     }
@@ -1575,7 +1587,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   for (const townId of world.towns) {
     lettable.set(
       townId,
-      buildingsIn(townId)
+      buildingsInWorld(townId, world.built ?? {})
         .filter((b) => (b.kind === 'home' && !gangHouses.has(b.id)) || businessIn.has(b.id))
         .map((b) => b.id),
     );
@@ -1588,7 +1600,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     // A home of their own (not for gang members: the pack houses its own).
     const livesInOwnHome = person.homeId !== null && property[person.homeId]?.ownerId === id;
     if (!livesInOwnHome && roll() < buyChance(person)) {
-      const home = homeToBuy(person, (b) => property[b]?.ownerId !== id && !gangHouses.has(b), occupied, buildingsIn(person.townId));
+      const home = homeToBuy(person, (b) => property[b]?.ownerId !== id && !gangHouses.has(b), occupied, buildingsInWorld(person.townId, world.built ?? {}));
       if (home && tryToBuy(id, home, 'home')) {
         occupied.add(home);
         if (person.homeId !== home) people[id] = { ...people[id], homeId: home, homeless: false };
@@ -1704,6 +1716,8 @@ function runBusinesses(
   towns: readonly string[],
   /** Someone's bank accounts: what they have in them, and taking coins out (as far as the vaults allow; the caller pockets them). */
   bank: { inTheBank: (personId: string) => number; takeOut: (personId: string, want: number) => number },
+  /** Buildings put up on plots, which can be taken on like any other. */
+  built: Readonly<Record<string, BuiltBuilding>>,
 ): {
   people: Record<string, PersonState>;
   markets: Record<string, FoodMarketState>;
@@ -1811,7 +1825,7 @@ function runBusinesses(
   // A building that emptied today stands empty until tomorrow at least.
   const used = new Set([...Object.values(markets), ...Object.values(start.markets)].map((m) => m.buildingId));
   // Empty storefronts, farms and warehouses, waiting for someone to take them on.
-  const emptyStorefronts = towns.flatMap((t) => buildingsIn(t)).filter((b) => b.kind !== 'home' && !used.has(b.id));
+  const emptyStorefronts = towns.flatMap((t) => buildingsInWorld(t, built)).filter((b) => b.kind !== 'home' && !used.has(b.id));
   /**
    * Whether an empty storefront in a town opens as a luxury store: the town
    * has fewer than its kind of town should, or those it has are all doing so
@@ -2014,6 +2028,7 @@ export function withoutTowns(world: WorldState, gone: readonly string[]): WorldS
     politicians,
     spending: Object.fromEntries(Object.entries(world.spending).filter(([t]) => !goneTowns.has(t))),
     departed: Object.fromEntries(Object.entries(world.departed).filter(([, d]) => !goneTowns.has(d.townId))),
+    ...(world.built ? { built: Object.fromEntries(Object.entries(world.built).filter(([b]) => !goneTowns.has(townOfId(b)))) } : {}),
     events: world.events.filter((e) => !mentionsGone(e)),
   };
 }

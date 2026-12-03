@@ -42,7 +42,7 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { buildingById, gateOf, PLAYER_SPAWN, WORLD_BUILDINGS, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { buildingById, gateOf, PLAYER_SPAWN, plotBuildingTiles, WORLD_BUILDINGS, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { pickWildSpecies, WILD_SPAWNS, type WildSpawn } from '../world/wildCreatures';
@@ -174,6 +174,8 @@ export class WorldScene extends Phaser.Scene {
     this.grid = savedTiles ?? freshGrid;
     if (save) this.playerState = save.playerState;
     this.world = save?.world ?? createWorldState(newSeed());
+    // A fresh copy of the map doesn't have the buildings put up since; the saved one already does.
+    if (!savedTiles) for (const id of Object.keys(this.world.built ?? {})) this.drawOnGrid(id);
     this.previousPeople = this.world.people;
 
     const map = this.make.tilemap({
@@ -412,7 +414,13 @@ export class WorldScene extends Phaser.Scene {
   /** Advances the world simulation, reporting any days that ended. */
   private passTime(ms: number): void {
     const { world, events } = advanceTime(this.world, ms);
+    const builtBefore = this.world.built ?? {};
     this.world = world;
+    for (const id of Object.keys(world.built ?? {})) {
+      if (builtBefore[id]) continue;
+      this.drawOnGrid(id);
+      this.drawOnMap(id);
+    }
     if (events.length > 0) this.onDaysEnded(events);
   }
 
@@ -659,6 +667,18 @@ export class WorldScene extends Phaser.Scene {
       heals: false,
     };
     this.showCurrentLine();
+  }
+
+  /** Puts a building put up on a plot into the tile grid. */
+  private drawOnGrid(id: string): void {
+    const { x, y, rows } = plotBuildingTiles(id);
+    parseAsciiMap(rows).forEach((row, dy) => row.forEach((tile, dx) => (this.grid[y + dy][x + dx] = tile)));
+  }
+
+  /** Shows a building put up on a plot on the map (after drawOnGrid). */
+  private drawOnMap(id: string): void {
+    const { x, y, rows } = plotBuildingTiles(id);
+    rows.forEach((row, dy) => [...row].forEach((_, dx) => this.ground.putTileAt(this.grid[y + dy][x + dx], x + dx, y + dy)));
   }
 
   /** The party creature at `index` unleashes its big move around the player. */

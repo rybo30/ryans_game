@@ -25,7 +25,7 @@
  *   stays on as a renter.
  */
 
-import { buildingById, buildingsIn, TOWNS } from '../world/worldMap';
+import { buildingById, buildingsInWorld, TOWNS } from '../world/worldMap';
 import type { FoodMarketState } from './foodMarketSimulation';
 import type { GangState } from './gangSimulation';
 import { townOfBuilding, type PersonState } from './people';
@@ -104,6 +104,8 @@ export function rentLevels(
   people: Readonly<Record<string, PersonState>>,
   markets: Readonly<Record<string, FoodMarketState>>,
   gangs: Readonly<Record<string, GangState>>,
+  /** Buildings put up on plots (more homes, lower rents). */
+  built: Readonly<Record<string, unknown>> = {},
 ): Map<string, number> {
   const living = new Map<string, number>();
   for (const p of Object.values(people)) {
@@ -118,7 +120,7 @@ export function rentLevels(
   const squeezed = new Set(Object.values(gangs).flatMap((g) => Object.keys(g.rackets)));
   const levels = new Map<string, number>();
   for (const townId of towns) {
-    const homes = buildingsIn(townId).filter((b) => b.kind === 'home').length;
+    const homes = buildingsInWorld(townId, built).filter((b) => b.kind === 'home').length;
     let percent = homes === 0 ? 100 : (100 * (living.get(townId) ?? 0)) / (homes * peoplePerHome(townId));
     const inTown = shops.get(townId) ?? [];
     if (inTown.length > 0) {

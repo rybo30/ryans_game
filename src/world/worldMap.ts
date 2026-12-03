@@ -16,6 +16,8 @@ import type { TownProfile, TownType } from './townTypes';
 import type { Material } from './industry';
 import { CRESTVIEW } from './towns/crestview';
 import { buildBoard, COUNTY, type Board } from './worldBoard';
+import { plotWithBuilding, type BuildPlot, type PlotUse } from './townBuilder';
+import { BUILDING_TEMPLATES, type BuildingTemplateName } from './templates/buildingTemplates';
 import { TIN_STREET } from './towns/tinStreet';
 
 export interface Town {
@@ -37,6 +39,8 @@ export interface Town {
   profile: TownProfile;
   /** The material its mines dig (a mining town) or its factory works (a factory suburb), if either. */
   industry?: Material;
+  /** Its empty plots (gardens), where buildings can go up (generated towns only). */
+  plots?: readonly BuildPlot[];
 }
 
 export type { TownProfile, TownType } from './townTypes';
@@ -209,9 +213,79 @@ export function buildingsIn(townId: string): readonly WorldBuilding[] {
   return BUILDINGS_BY_TOWN.get(townId) ?? [];
 }
 
-/** A building by id. Throws on an unknown id. */
+// --- buildings put up on empty plots (construction) ---
+
+/** A town's empty plots, where buildings can go up (none in the hand-drawn towns). */
+export function plotsIn(townId: string): readonly BuildPlot[] {
+  return TOWNS[townId]?.plots ?? [];
+}
+
+/** What can be built on a plot: homes and storefronts, from the town's own kinds. */
+export type PlotBuildingUse = Extract<PlotUse, 'home' | 'shop'>;
+
+/**
+ * The id of a building put up on a plot, e.g.
+ * "ashford/plot-3-shop-stall". It says where it is and what it is, so the
+ * building can be worked out from its id alone, like any building on the
+ * map; and so the same plot built on differently in another world is a
+ * different building.
+ */
+export function plotBuildingId(townId: string, plotIndex: number, use: PlotBuildingUse, template: BuildingTemplateName): string {
+  return `${townId}/plot-${plotIndex}-${use}-${template}`;
+}
+
+/** Where and what a plot building id says, or null if it isn't one (or names no plot or template). */
+export function readPlotBuildingId(id: string): { townId: string; plotIndex: number; use: PlotBuildingUse; template: BuildingTemplateName } | null {
+  const match = /^([^/]+)\/plot-(\d+)-(home|shop)-([a-z]+)$/.exec(id);
+  if (!match) return null;
+  const [, townId, index, use, template] = match;
+  const plotIndex = Number(index);
+  if (!plotsIn(townId)[plotIndex] || !(template in BUILDING_TEMPLATES)) return null;
+  return { townId, plotIndex, use: use as PlotBuildingUse, template: template as BuildingTemplateName };
+}
+
+/** The tiles of a plot building: where its plot's top-left corner is in the world, and the plot's rows with it built. */
+export function plotBuildingTiles(id: string): { x: number; y: number; rows: string[] } {
+  const where = readPlotBuildingId(id);
+  if (!where) throw new Error(`Not a building on a plot: ${id}`);
+  const plot = plotsIn(where.townId)[where.plotIndex];
+  return { ...inTown(where.townId, plot.x, plot.y), rows: plotWithBuilding(plot, where.template, where.use) };
+}
+
+const PLOT_BUILDINGS = new Map<string, WorldBuilding>();
+
+/** A building put up on a plot, from its id. */
+function plotBuilding(id: string): WorldBuilding | undefined {
+  if (PLOT_BUILDINGS.has(id)) return PLOT_BUILDINGS.get(id);
+  const where = readPlotBuildingId(id);
+  if (!where) return undefined;
+  const tiles = plotBuildingTiles(id);
+  const [b] = findBuildings(tiles.rows);
+  const building: WorldBuilding = {
+    ...b,
+    id,
+    townId: where.townId,
+    x: b.x + tiles.x,
+    y: b.y + tiles.y,
+    door: { x: b.door.x + tiles.x, y: b.door.y + tiles.y },
+  };
+  PLOT_BUILDINGS.set(id, building);
+  return building;
+}
+
+/** Every building in a town, those put up on its plots (`built`, by id) included. */
+export function buildingsInWorld(townId: string, built: Readonly<Record<string, unknown>>): readonly WorldBuilding[] {
+  const extra = Object.keys(built)
+    .sort()
+    .filter((id) => id.startsWith(`${townId}/plot-`))
+    .map((id) => plotBuilding(id))
+    .filter((b): b is WorldBuilding => b !== undefined);
+  return extra.length === 0 ? buildingsIn(townId) : [...buildingsIn(townId), ...extra];
+}
+
+/** A building by id (one put up on a plot too). Throws on an unknown id. */
 export function buildingById(id: string): WorldBuilding {
-  const building = BUILDINGS_BY_ID.get(id);
+  const building = BUILDINGS_BY_ID.get(id) ?? plotBuilding(id);
   if (!building) throw new Error(`Unknown building: ${id}`);
   return building;
 }

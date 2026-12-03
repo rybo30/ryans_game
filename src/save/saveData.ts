@@ -12,7 +12,7 @@ import type { BankVault } from '../simulation/bankSimulation';
 import type { BuildingKind } from '../world/buildings';
 import { populateTowns } from '../simulation/population';
 import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
-import { buildingById, TOWNS } from '../world/worldMap';
+import { buildingById, readPlotBuildingId, TOWNS } from '../world/worldMap';
 import {
   createTinStreetCrew,
   GANG_RULES,
@@ -49,6 +49,7 @@ import {
   withBanks,
   withEveryTown,
   withoutTowns,
+  type BuiltBuilding,
   type JobChange,
   type TurnedAwayReaction,
   type WorldEvent,
@@ -735,6 +736,18 @@ function asWorldState(value: unknown): WorldState {
     banks[id] = { vault: asWholeNumber(bank.vault, `${what}.vault`, 0), accounts, income: asWholeNumber(bank.income, `${what}.income`, 0) };
   }
   for (const [id, m] of Object.entries(markets)) if (m.kind === 'bank' && !banks[id]) throw new Error(`world.markets.${id} is a bank with no vault in world.banks`);
+  // Buildings put up on plots (none in worlds from before construction).
+  const built: Record<string, BuiltBuilding> = {};
+  for (const [id, raw] of Object.entries(world.built === undefined ? {} : asObject(world.built, 'world.built'))) {
+    const what = `world.built.${id}`;
+    const where = readPlotBuildingId(id);
+    if (!where) throw new Error(`${what} is not a building on one of a town's plots`);
+    if (!towns.includes(where.townId)) throw new Error(`${what} is in ${where.townId}, which isn't one of world.towns`);
+    if (Object.keys(built).some((other) => readPlotBuildingId(other)!.townId === where.townId && readPlotBuildingId(other)!.plotIndex === where.plotIndex)) {
+      throw new Error(`${what} is on a plot that already has a building`);
+    }
+    built[id] = { day: asWholeNumber(asObject(raw, what).day, `${what}.day`, 0) };
+  }
 
   return {
     day: asWholeNumber(world.day, 'world.day', 1),
@@ -751,6 +764,7 @@ function asWorldState(value: unknown): WorldState {
     gangs,
     officers,
     politicians,
+    ...(Object.keys(built).length > 0 ? { built } : {}),
     events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
 }
