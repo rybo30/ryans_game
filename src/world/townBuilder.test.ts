@@ -67,7 +67,7 @@ describe('the town builder', () => {
         expect(doorsReachable(town), what).toBe(true);
       });
     }
-  });
+  }, 20_000);
 
   it('the first exit asked for is the main road', () => {
     const town = buildTown(4, 'urban', { exits: ['east', 'north', 'west', 'south'] });

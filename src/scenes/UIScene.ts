@@ -110,9 +110,9 @@ export class UIScene extends Phaser.Scene {
     this.noticeTimer = this.time.delayedCall(durationMs, () => this.notice?.setVisible(false));
   }
 
-  /** Show the current world day in the corner. */
-  setDay(day: number): void {
-    this.dayText?.setText(`Day ${day}`);
+  /** Show the status line in the corner: the day, and how the player is getting on. */
+  setStatus(text: string): void {
+    this.dayText?.setText(text);
   }
 
   get isNewsOpen(): boolean {

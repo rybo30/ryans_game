@@ -11,6 +11,7 @@
  * thousand towns is no slower to check than a world of one.
  */
 
+import { isPlayer } from '../simulation/people';
 import type { WorldState } from '../simulation/world';
 import { buildingById, WORLD_LAYOUT } from '../world/worldMap';
 import { dayBuildingOf, haunt } from './townsfolk';
@@ -66,7 +67,8 @@ export function peopleToShow(world: WorldState, player: Tile, shown: ReadonlySet
   return Object.keys(world.people)
     .sort()
     .filter((id) => {
-      if (shown.has(id) || authored.has(id) || !towns.has(world.people[id].townId)) return false;
+      // The player is drawn as themselves, never as one of the townsfolk.
+      if (shown.has(id) || authored.has(id) || isPlayer(id) || !towns.has(world.people[id].townId)) return false;
       const door = dayDoorOf(id, world);
       return door !== null && Math.hypot(door.x - player.x, door.y - player.y) <= NEARBY_RULES.showWithinTiles;
     });

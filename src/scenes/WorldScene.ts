@@ -27,7 +27,10 @@ import {
 import { downloadSave, pickSaveFile } from '../save/backup';
 import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveData';
 import { browserStore, deleteSave, loadGame, saveGame, type KeyValueStore } from '../save/storage';
-import { knownAs } from '../simulation/people';
+import { savingsOf } from '../simulation/bankSimulation';
+import { isPlayer, knownAs, PLAYER_ID } from '../simulation/people';
+import { askForJob, leaveJob, withPlayer, workplaceOf } from '../simulation/playerActions';
+import { jobReplyLines, leaveReplyLines, playerTalkChoices, readPlayerTalkChoice, type PlayerTalkChoice } from '../npc/playerTalk';
 import { newSeed } from '../simulation/random';
 import {
   advanceTime,
@@ -173,7 +176,8 @@ export class WorldScene extends Phaser.Scene {
     const savedTiles = save && savedGrid(save, WORLD_MAP_ID, freshGrid);
     this.grid = savedTiles ?? freshGrid;
     if (save) this.playerState = save.playerState;
-    this.world = save?.world ?? createWorldState(newSeed());
+    // The player lives in the world as one more person (added to saves from before they did).
+    this.world = withPlayer(save?.world ?? createWorldState(newSeed()));
     // A fresh copy of the map doesn't have the buildings put up since, or the sites; the saved one already does.
     if (!savedTiles) {
       for (const id of Object.keys(this.world.streets ?? {})) this.drawOnGrid(this.constructionTiles(id, 'done'));
@@ -254,7 +258,7 @@ export class WorldScene extends Phaser.Scene {
     // The UI scene finishes setting up after this one; update it once it's ready.
     this.ui.events.once(Phaser.Scenes.Events.CREATE, () => {
       this.refreshParty();
-      this.ui.setDay(this.world.day);
+      this.refreshStatus();
       if (!this.store) this.ui.showNotice("This browser is blocking storage, so the game can't be saved.", 6000);
       else if (loaded?.status === 'broken') {
         this.ui.showNotice("Your save couldn't be loaded, so a new game was started. The old save was kept aside.", 6000);
@@ -421,17 +425,17 @@ export class WorldScene extends Phaser.Scene {
     const before = this.world;
     this.world = world;
     this.showConstruction(before, world);
-    if (events.length > 0) this.onDaysEnded(events);
+    if (events.length > 0) this.onDaysEnded(events, savingsOf(before, PLAYER_ID));
   }
 
-  private onDaysEnded(events: readonly WorldEvent[]): void {
-    this.ui.setDay(this.world.day);
+  private onDaysEnded(events: readonly WorldEvent[], savingsBefore: number): void {
+    this.refreshStatus();
     this.comeAndGo();
     this.refreshNearby(true);
     this.dressTownsfolk();
     this.planTodaysVisits();
     if (this.ui.isNewsOpen) this.showNews();
-    else this.ui.showNotice(`Day ${this.world.day} begins. Press N for town news.`);
+    else this.ui.showNotice(this.dayNotice(events, savingsBefore));
     for (const event of events) console.info(`[world] Day ${event.day}:`, this.describeEvent(event), event);
     this.saveNow();
   }
@@ -494,12 +498,35 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  private describeEvent(event: WorldEvent): string {
-    return describeWorldEvent(event, (id) => this.shortNameOf(id));
+  /**
+   * What the morning notice says: news of the player's own job if there
+   * was any (say, they were let go), or else how their money went.
+   */
+  private dayNotice(events: readonly WorldEvent[], savingsBefore: number): string {
+    const aboutYou = events.filter((e) => e.type === 'job' && e.workerId === PLAYER_ID).at(-1);
+    if (aboutYou) return `Day ${this.world.day} begins. ${this.describeEvent(aboutYou)}`;
+    const savings = savingsOf(this.world, PLAYER_ID);
+    const change = savings - savingsBefore;
+    const coins = `${savings} ${savings === 1 ? 'coin' : 'coins'}`;
+    return `Day ${this.world.day} begins. You have ${coins} (${change >= 0 ? '+' : ''}${change}). Press N for town news.`;
   }
 
-  /** What the news calls a person: e.g. "Marta", or "Councillor Voss". */
+  /** Shows the day, the player's money and their work in the corner. */
+  private refreshStatus(): void {
+    const job = workplaceOf(this.world, PLAYER_ID);
+    const wage = job?.workers.find((w) => w.personId === PLAYER_ID)?.wage;
+    const work = occupationFor(PLAYER_ID, this.world) + (wage !== undefined ? `, ${wage} a day` : '');
+    this.ui.setStatus(`Day ${this.world.day} · ${savingsOf(this.world, PLAYER_ID)} coins · ${work}`);
+  }
+
+  private describeEvent(event: WorldEvent): string {
+    const text = describeWorldEvent(event, (id) => this.shortNameOf(id));
+    return text[0].toUpperCase() + text.slice(1);
+  }
+
+  /** What the news calls a person: e.g. "Marta", or "Councillor Voss" (and the player, "you"). */
   private shortNameOf(id: string): string {
+    if (isPlayer(id)) return 'you';
     const person = this.world.people[id];
     if (person) return knownAs(person);
     // Someone who has left town: the news still knows them by their first name.
@@ -552,6 +579,8 @@ export class WorldScene extends Phaser.Scene {
     const shopClosed = shopId !== undefined && !this.world.markets[shopId];
     const { lines, choices, heals } = conversationFor(npc.definition, npc.npcState, this.playerState, news, { homeless, shopClosed });
     const { id, name, occupation } = npc.definition;
+    // Unless they're offering something already, the player can do business with them (ask an owner for work, say).
+    const offered = choices.length > 0 ? choices : playerTalkChoices(this.world, id);
     // Hand-written NPCs have their own job title; townsfolk are described by what they do today.
     const subtitle = !NPCS.some((def) => def.id === id)
       ? occupationFor(id, this.world)
@@ -563,7 +592,7 @@ export class WorldScene extends Phaser.Scene {
       npc,
       speaker: name,
       subtitle,
-      dialogue: new Conversation(lines, choices),
+      dialogue: new Conversation(lines, offered),
       heals,
     };
     this.player.move(null);
@@ -611,6 +640,12 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
 
+    const talk = readPlayerTalkChoice(choice.id);
+    if (talk) {
+      this.onPlayerTalkChoice(talk);
+      return;
+    }
+
     const offer = npc?.definition.starterOffer;
     if (!npc || !offer) return;
     this.playerState = chooseStarter(this.playerState, choice.id);
@@ -623,6 +658,34 @@ export class WorldScene extends Phaser.Scene {
     };
     this.ui.hideChoices();
     this.showCurrentLine();
+  }
+
+  /** The player chose to do something with the person they're talking to; they reply, and the world changes. */
+  private onPlayerTalkChoice(choice: PlayerTalkChoice): void {
+    if (!this.conversation) return;
+    if (choice.kind === 'never-mind') {
+      this.advanceConversation();
+      return;
+    }
+    const before = this.world;
+    let lines: string[];
+    if (choice.kind === 'ask-job') {
+      const result = askForJob(this.world, choice.marketId);
+      this.world = result.world;
+      lines = jobReplyLines(result.answer, choice.marketId);
+    } else {
+      this.world = leaveJob(this.world).world;
+      lines = leaveReplyLines();
+    }
+    this.conversation = { ...this.conversation, dialogue: new Conversation(lines) };
+    this.ui.hideChoices();
+    this.showCurrentLine();
+    if (this.world !== before) {
+      this.refreshStatus();
+      // Today now plays out a little differently, so the gangs' visits are planned again.
+      this.planTodaysVisits();
+      this.saveNow();
+    }
   }
 
   private showCurrentLine(): void {

@@ -9,7 +9,7 @@
  * from their id, so the same person always looks the same.
  */
 
-import type { PersonState, Role } from '../simulation/people';
+import { isPlayer, type PersonState, type Role } from '../simulation/people';
 import type { WorldState } from '../simulation/world';
 import type { CharacterAppearance } from '../world/appearance';
 import { SOLID_TILES, TILE, type TileId } from '../world/tiles';
@@ -184,7 +184,7 @@ export function townsfolkFor(
   const used = new Set(taken.map((t) => `${t.x},${t.y}`));
   const result: NpcDefinition[] = [];
   for (const id of Object.keys(world.people).sort()) {
-    if (authoredIds.has(id)) continue;
+    if (authoredIds.has(id) || isPlayer(id)) continue;
     const buildingId = dayBuildingOf(id, world) ?? haunt(id, world.people[id].townId);
     if (!buildingId) continue;
     const spot = spotsNear(buildingById(buildingId).door, grid).find((s) => !used.has(`${s.x},${s.y}`));

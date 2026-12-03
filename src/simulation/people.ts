@@ -28,6 +28,20 @@ export interface Traits {
   nerve: number;
 }
 
+/**
+ * The player's id among the world's people. The player is one more person,
+ * living by the same rules (wages, food, rent, banks, the allowance, being
+ * let go), except that the simulation never makes their choices for them:
+ * nobody hires them, moves them, recruits them or buys for them unasked.
+ * They act through playerActions.ts instead.
+ */
+export const PLAYER_ID = 'player';
+
+/** Whether someone is the player, who makes their own choices. */
+export function isPlayer(id: string): boolean {
+  return id === PLAYER_ID;
+}
+
 /** A middling personality, for people nobody has described yet. */
 export const AVERAGE_TRAITS: Traits = { ambition: 0.5, ruthlessness: 0.5, nerve: 0.5 };
 

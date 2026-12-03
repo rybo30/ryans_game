@@ -849,7 +849,7 @@ const GANG_RESPONSES: readonly string[] = ['raise', 'keep', 'lower', 'punish'];
 const PUNISHMENTS: readonly string[] = ['stole-half', 'stole-all', 'wrecked'];
 const TURNED_AWAY_REACTIONS: readonly string[] = ['backed-off', 'bribe-refused', 'bribe-accepted'];
 const BAD_NEWS: readonly string[] = ['wrecked', 'robbed', 'betrayed', 'in-debt'];
-const JOB_CHANGES: readonly string[] = ['hired', 'fired', 'fired-by-new-owner', 'pay-cut', 'quit'];
+const JOB_CHANGES: readonly string[] = ['hired', 'fired', 'fired-by-new-owner', 'pay-cut', 'quit', 'left'];
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);

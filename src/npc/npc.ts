@@ -91,7 +91,7 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
       return event.accepted ? 'sold-shop' : 'buyout-refused';
     case 'job':
       if (event.change === 'hired') return 'hired-worker';
-      if (event.change === 'quit') return null;
+      if (event.change === 'quit' || event.change === 'left') return null;
       return event.change === 'pay-cut' ? 'cut-pay' : 'let-worker-go';
     case 'shop-claimed':
       return 'new-gang';

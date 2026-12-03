@@ -58,7 +58,7 @@ import {
   updateBeat,
   type OfficerState,
 } from './policeSimulation';
-import { knownAs, personOf, townOfBuilding, type PersonState, type Role } from './people';
+import { isPlayer, knownAs, personOf, townOfBuilding, type PersonState, type Role } from './people';
 import {
   offerPrice,
   readyToOffer,
@@ -415,8 +415,8 @@ export interface BuyoutOfferEvent {
   accepted: boolean;
 }
 
-/** What happened to someone's job. */
-export type JobChange = 'hired' | 'fired' | 'fired-by-new-owner' | 'pay-cut' | 'quit';
+/** What happened to someone's job. `quit` is walking out for a gang; `left` is leaving of one's own accord (the player). */
+export type JobChange = 'hired' | 'fired' | 'fired-by-new-owner' | 'pay-cut' | 'quit' | 'left';
 
 /** An owner took someone on, let them go, or cut their pay. */
 export interface JobEvent {
@@ -1198,7 +1198,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   const luxuryItems: Record<string, string[]> = {};
   if (Object.keys(luxury).length > 0) {
     for (const id of Object.keys(people).sort()) {
-      if (people[id].jailedUntil !== null) continue;
+      if (people[id].jailedUntil !== null || isPlayer(id)) continue;
       const open = luxuryFor(people[id].townId).filter((s) => luxury[s].stock > 0 && !luxury[s].wrecked);
       if (open.length === 0) continue;
       // The cheaper stores draw more buyers.
@@ -1461,6 +1461,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     businessesIn.set(county, [...(businessesIn.get(county) ?? []), id]);
   }
   for (const buyerId of Object.keys(people).sort()) {
+    if (isPlayer(buyerId)) continue;
     const chance = lookChance(people[buyerId], people[buyerId].bank + inTheBank(buyerId));
     if (chance <= 0 || roll() >= chance) continue;
     const county = countyOf(people[buyerId].townId);
@@ -1554,6 +1555,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     return storefrontRent(Math.round(shops.reduce((sum, m) => sum + m.basePrice, 0) / shops.length));
   };
   for (const developerId of Object.keys(people).sort()) {
+    if (isPlayer(developerId)) continue;
     const savings = people[developerId].bank + inTheBank(developerId);
     const chance = lookChance(people[developerId], savings);
     if (chance <= 0 || roll() >= chance) continue;
@@ -1691,7 +1693,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
     if (!homeId) continue;
     const mover = nearestTowns(townId, world.towns)
       .map((t) =>
-        everyone.find((id) => people[id].townId === t && people[id].role === 'unemployed' && isHireable(people[id]) && !homeOwners.has(id)),
+        everyone.find((id) => !isPlayer(id) && people[id].townId === t && people[id].role === 'unemployed' && isHireable(people[id]) && !homeOwners.has(id)),
       )
       .find((id) => id !== undefined);
     if (mover) move(mover, { townId, homeId }, 'work');
@@ -1857,7 +1859,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   for (const m of Object.values(markets).sort((a, b) => a.id.localeCompare(b.id))) businessesOf.set(m.ownerId, [...(businessesOf.get(m.ownerId) ?? []), m.buildingId]);
   for (const id of Object.keys(people).sort()) {
     const person = people[id];
-    if (person.jailedUntil !== null) continue;
+    if (person.jailedUntil !== null || isPlayer(id)) continue;
     // A home of their own (not for gang members: the pack houses its own).
     const livesInOwnHome = person.homeId !== null && property[person.homeId]?.ownerId === id;
     if (!livesInOwnHome && roll() < buyChance(person)) {
@@ -1884,7 +1886,7 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   const stillFree = (id: string) => people[id]?.role === 'worker' && !businessStaff.has(id);
   const jobless = new Map<string, string[]>();
   for (const id of Object.keys(people).sort()) {
-    if (people[id].role !== 'unemployed' || !isHireable(people[id])) continue;
+    if (people[id].role !== 'unemployed' || !isHireable(people[id]) || isPlayer(id)) continue;
     jobless.set(people[id].townId, [...(jobless.get(people[id].townId) ?? []), id]);
   }
   const residents = new Map<string, number>();
@@ -2030,7 +2032,7 @@ function runBusinesses(
     pickWeighted(
       Object.keys(people)
         .sort()
-        .filter((id) => id !== not && canOpenShop(withSavings(id), cost))
+        .filter((id) => id !== not && !isPlayer(id) && canOpenShop(withSavings(id), cost))
         .map((id) => ({ item: id, weight: keennessToOpen(withSavings(id), cost, townId) })),
       roll,
     );
@@ -2539,7 +2541,7 @@ function runCareers(
   const turning: string[] = [];
   const leaving: string[] = [];
   for (const id of Object.keys(people).sort()) {
-    if (!isStruggling(people[id]) || roll() * 100 >= CAREER_RULES.rethinkChancePercent) continue;
+    if (isPlayer(id) || !isStruggling(people[id]) || roll() * 100 >= CAREER_RULES.rethinkChancePercent) continue;
     const choice = pickByScore(scoreCareerChoice(people[id]), roll);
     if (choice === 'turn-to-crime') turning.push(id);
     if (choice === 'move-town') leaving.push(id);
@@ -2572,7 +2574,7 @@ function runCareers(
   for (const market of Object.values(markets)) for (const w of market.workers) wageOf.set(w.personId, w.wage);
   for (const id of Object.keys(people).sort()) {
     const wage = wageOf.get(id);
-    if (people[id].role !== 'worker' || wage === undefined || isJailed(people[id])) continue;
+    if (people[id].role !== 'worker' || wage === undefined || isJailed(people[id]) || isPlayer(id)) continue;
     if (roll() * 100 >= CAREER_RULES.temptedChancePercent) continue;
     const local = gangFor((g) => gangTown(g) === townOf(people[id]));
     const share = local ? shareForRecruit(local) : newGangShare(Object.values(gangs));
@@ -2602,7 +2604,7 @@ function runCareers(
     }
     const sameBoat = Object.keys(people)
       .sort()
-      .filter((id) => !leftOver.includes(id) && !leaving.includes(id) && townOf(people[id]) === town && leansToCrime(people[id]));
+      .filter((id) => !isPlayer(id) && !leftOver.includes(id) && !leaving.includes(id) && townOf(people[id]) === town && leansToCrime(people[id]));
     const founders = [...leftOver, ...sameBoat];
     if (leftOver.length > 0 && founders.length >= CAREER_RULES.foundersNeeded && unclaimed() > 0) {
       const name = newGangName(Object.values(gangs).map((g) => g.name), roll);
@@ -2728,7 +2730,7 @@ function runStaffing(
   // Nobody hires someone in the cells, or with a name for crime.
   const seekers = Object.keys(people)
     .sort()
-    .filter((id) => people[id].role === 'unemployed' && isHireable(people[id]));
+    .filter((id) => people[id].role === 'unemployed' && isHireable(people[id]) && !isPlayer(id));
   // Nobody looking for work: the owner will have to offer more to tempt someone. Plenty looking: they can offer less.
   if (seekers.length === 0) return { market: raiseOffer(market, mostToBid(market, worth)), people, events: [], unfilled: true };
   const chosen = seekers[Math.min(seekers.length - 1, Math.floor(roll() * seekers.length))];
@@ -3181,6 +3183,8 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
       return `${boss} took over the ${place} and cut ${worker}'s pay to ${coins(event.wage)} a day.`;
     case 'quit':
       return `${worker} walked out of ${boss}'s ${place}: ${coins(event.wage)} a day was never going to be enough. The gang pays better.`;
+    case 'left':
+      return `${worker} left ${boss}'s ${place}, giving up ${coins(event.wage)} a day.`;
   }
 }
 
