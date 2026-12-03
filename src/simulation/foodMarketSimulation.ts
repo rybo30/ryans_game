@@ -54,6 +54,8 @@ export const FOOD_MARKET_RULES = {
   repairDaysOfRent: 10,
   /** Of a repair, the share the owner pays (to the council, whose crews do the work and bear the rest). */
   ownerRepairSharePercent: 50,
+  /** A repair takes this many days, counting the day it's paid for; the business stays shut until it's done. */
+  repairTakesDays: 3,
   /** Each worker keeps the shop open longer, bringing in this many percent more customers. */
   extraCustomersPerWorkerPercent: 20,
 } as const;
@@ -107,6 +109,8 @@ export interface FoodMarketState {
    * offer is enough.
    */
   wageOffer?: number;
+  /** Days left until the council's crews finish repairing it (it stays wrecked until then). Missing unless under repair. */
+  repairDaysLeft?: number;
   /**
    * Silent partners: people who own a share of the business without running
    * it, by person id, with their share of each day's profit in percent.
@@ -174,6 +178,23 @@ export function creditLimit(market: FoodMarketState): number {
 /** What it costs to repair a wrecked building. */
 export function repairCost(market: FoodMarketState): number {
   return dailyRent(market) * FOOD_MARKET_RULES.repairDaysOfRent;
+}
+
+/** Whether the council's crews are already at work on it. */
+export function underRepair(market: FoodMarketState): boolean {
+  return (market.repairDaysLeft ?? 0) > 0;
+}
+
+/** The owner pays their share of the repair from the till, and the crews start: it stays shut until they finish. */
+export function startRepair(market: FoodMarketState): FoodMarketState {
+  return { ...market, cash: market.cash - repairBill(market), repairDaysLeft: FOOD_MARKET_RULES.repairTakesDays };
+}
+
+/** A day's work on a repair: one day fewer to go, and open again once it's done. */
+export function repairProgress(market: FoodMarketState): FoodMarketState {
+  if (!market.repairDaysLeft) return market;
+  const { repairDaysLeft, ...rest } = market;
+  return repairDaysLeft > 1 ? { ...rest, repairDaysLeft: repairDaysLeft - 1 } : { ...rest, wrecked: false };
 }
 
 /**
@@ -298,8 +319,8 @@ export function affordableRestock(market: FoodMarketState): number {
  */
 export function scoreMarketActions(market: FoodMarketState, sales: DaySales, ownerBank = 0): Record<MarketActionKind, number> {
   if (market.wrecked) {
-    // Nothing to sell and nowhere to sell it: repair if the money is there, otherwise wait.
-    const canRepair = market.cash + ownerBank >= repairBill(market);
+    // Nothing to sell and nowhere to sell it: repair if the money is there (and the crews aren't at it already), otherwise wait.
+    const canRepair = !underRepair(market) && market.cash + ownerBank >= repairBill(market);
     return { restock: 0, 'lower-price': 0, 'raise-price': 0, repair: canRepair ? 6 : 0, 'carry-on': 1 };
   }
 
@@ -368,7 +389,7 @@ export function applyMarketAction(market: FoodMarketState, action: MarketAction)
       return { ...market, price: action.amount };
     case 'repair':
       // Paid from the till; settling up afterwards covers any shortfall from savings.
-      return { ...market, wrecked: false, cash: market.cash - action.amount };
+      return { ...market, cash: market.cash - action.amount, repairDaysLeft: FOOD_MARKET_RULES.repairTakesDays };
     case 'carry-on':
       return market;
   }

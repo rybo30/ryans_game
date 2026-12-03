@@ -1,3 +1,4 @@
+import { businessWord } from '../simulation/farmSimulation';
 import * as Phaser from 'phaser';
 import { Conversation, type ChoiceOption } from '../dialogue/Conversation';
 import type { BattleState } from '../battle/battle';
@@ -34,6 +35,7 @@ import {
   buyBusiness,
   buyOnLoan,
   buyShare,
+  wreckBusinesses,
   loansOf,
   demandCut,
   forceSale,
@@ -1048,6 +1050,23 @@ export class WorldScene extends Phaser.Scene {
         ? `${name} used ${move.name}! ${count} ${count === 1 ? 'thing was' : 'things were'} destroyed.`
         : `${name} used ${move.name}... but nothing nearby was weak enough to break.`,
     );
+    if (count > 0) {
+      // Businesses caught in the blast are wrecked: shut until repaired.
+      const reach = blastRadius(creature) + 1;
+      const hit = Object.values(this.world.markets)
+        .filter((m) => {
+          const door = buildingById(m.buildingId).door;
+          return Math.max(Math.abs(door.x - center.x), Math.abs(door.y - center.y)) <= reach;
+        })
+        .map((m) => m.id)
+        .sort();
+      if (hit.length > 0) {
+        this.world = wreckBusinesses(this.world, hit).world;
+        const which = hit.map((id) => `${this.shortNameOf(this.world.markets[id].ownerId)}'s ${businessWord(id)}`).join(', ');
+        this.ui.showNotice(`${name} used ${move.name}! It wrecked ${which}.`);
+        this.afterPlayerAction();
+      }
+    }
     this.saveNow();
     if (count > 0) this.panicNearby(blastRadius(creature));
   }

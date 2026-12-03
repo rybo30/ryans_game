@@ -119,7 +119,7 @@ export const LOAN_RULES = {
   /** The down payments the player can choose, in percent of the price (the user: 10% down, like the SBA). */
   downPaymentPercents: [10, 25, 50],
   /** How long the player can take to pay it off, in days. */
-  termDays: [100, 200, 300],
+  termDays: [30, 60, 90],
   /** Missed payments in a row before the bank takes the business (or share) back. */
   missedPaymentsToLose: 7,
 } as const;

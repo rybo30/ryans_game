@@ -2,6 +2,9 @@ import {
   appeal,
   createFoodMarket,
   applyMarketAction,
+  repairProgress,
+  startRepair,
+  underRepair,
   decideMarketAction,
   repairBill,
   restockCost,
@@ -461,7 +464,7 @@ export interface ThreatEvent {
   ownerId: string;
   /** Who did it. */
   byId: string;
-  act: 'robbed' | 'extorted' | 'demanded-job' | 'demanded-cut' | 'forced-sale';
+  act: 'robbed' | 'extorted' | 'demanded-job' | 'demanded-cut' | 'forced-sale' | 'wrecked';
   /** Coins taken; for a job, the daily wage; for a forced sale, the price paid; for a cut, the share in percent. */
   amount: number;
   /** Of the coins taken, what went to the threatener's gang, if they're in one. */
@@ -949,7 +952,9 @@ export function handOverBusiness(
  * members living at their gang's house stay free), and the day counter
  * moves on.
  */
-export function endDay(world: WorldState): { world: WorldState; events: WorldEvent[]; money: MoneyFlows } {
+export function endDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]; money: MoneyFlows } {
+  // The repair crews get a day further on before anything else happens.
+  const world: WorldState = { ...dawn, markets: Object.fromEntries(Object.entries(dawn.markets).map(([id, m]) => [id, repairProgress(m)])) };
   const money = createMoneyFlows();
   const random = new SeededRandom(world.rngSeed);
   const roll = () => random.next();
@@ -1160,9 +1165,9 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
     // The council's crews repair it; the owner's share comes out of the till, and their savings make up the rest (when settling up).
-    if (depot.wrecked && depot.cash + Math.max(0, personOf(people, depot.ownerId).bank) >= repairBill(depot)) {
+    if (depot.wrecked && !underRepair(depot) && depot.cash + Math.max(0, personOf(people, depot.ownerId).bank) >= repairBill(depot)) {
       payCouncil(townOfBuilding(depot.buildingId), repairBill(depot));
-      depot = { ...depot, wrecked: false, cash: depot.cash - repairBill(depot) };
+      depot = startRepair(depot);
     }
     const owner = personOf(people, depot.ownerId);
     const settled = settleWithOwner(depot, owner.bank, depotReserve(depot));
@@ -1195,9 +1200,9 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
     // The council's crews repair it; the owner's share comes out of the till, and their savings make up the rest (when settling up).
-    if (warehouse.wrecked && warehouse.cash + Math.max(0, personOf(people, warehouse.ownerId).bank) >= repairBill(warehouse)) {
+    if (warehouse.wrecked && !underRepair(warehouse) && warehouse.cash + Math.max(0, personOf(people, warehouse.ownerId).bank) >= repairBill(warehouse)) {
       payCouncil(townOfBuilding(warehouse.buildingId), repairBill(warehouse));
-      warehouse = { ...warehouse, wrecked: false, cash: warehouse.cash - repairBill(warehouse) };
+      warehouse = startRepair(warehouse);
     }
     const owner = personOf(people, warehouse.ownerId);
     const settled = settleWithOwner(warehouse, owner.bank, warehouseReserve(warehouse));
@@ -1227,9 +1232,9 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
     // The council's crews repair it; the owner's share comes out of the till, and their savings make up the rest (when settling up).
-    if (farm.wrecked && farm.cash + Math.max(0, personOf(people, farm.ownerId).bank) >= repairBill(farm)) {
+    if (farm.wrecked && !underRepair(farm) && farm.cash + Math.max(0, personOf(people, farm.ownerId).bank) >= repairBill(farm)) {
       payCouncil(townOfBuilding(farm.buildingId), repairBill(farm));
-      farm = { ...farm, wrecked: false, cash: farm.cash - repairBill(farm) };
+      farm = startRepair(farm);
     }
     const owner = personOf(people, farm.ownerId);
     const settled = settleWithOwner(farm, owner.bank);
@@ -1258,9 +1263,9 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
       const person = personOf(people, worker.personId);
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
-    if (bank.wrecked && bank.cash + Math.max(0, personOf(people, bank.ownerId).bank) >= repairBill(bank)) {
+    if (bank.wrecked && !underRepair(bank) && bank.cash + Math.max(0, personOf(people, bank.ownerId).bank) >= repairBill(bank)) {
       payCouncil(townOfBuilding(bank.buildingId), repairBill(bank));
-      bank = { ...bank, wrecked: false, cash: bank.cash - repairBill(bank) };
+      bank = startRepair(bank);
     }
     const owner = personOf(people, bank.ownerId);
     const settled = settleWithOwner(bank, owner.bank);
@@ -1310,9 +1315,9 @@ export function endDay(world: WorldState): { world: WorldState; events: WorldEve
   };
   /** The council's crews repair a wrecked business once the till and the owner's savings can pay. */
   const repairIfWrecked = (business: FoodMarketState): FoodMarketState => {
-    if (!business.wrecked || business.cash + Math.max(0, personOf(people, business.ownerId).bank) < repairBill(business)) return business;
+    if (!business.wrecked || underRepair(business) || business.cash + Math.max(0, personOf(people, business.ownerId).bank) < repairBill(business)) return business;
     payCouncil(townOfBuilding(business.buildingId), repairBill(business));
-    return { ...business, wrecked: false, cash: business.cash - repairBill(business) };
+    return startRepair(business);
   };
   /** A business settles up with its owner, remembers its profit, and takes on or lets go a worker. */
   const settleAndStaff = (business: FoodMarketState, profit: number, workload?: Workload) => {
@@ -3378,6 +3383,8 @@ function describeThreat(event: ThreatEvent, nameOf: (npcId: string) => string): 
       return event.gaveIn
         ? `${who} leaned on ${victim} until they gave up a ${event.amount}% share of the ${place}.`
         : `${who} demanded a share of ${victim}'s ${place}. ${capitalise(victim)} held out, for now.`;
+    case 'wrecked':
+      return `${who} wrecked ${event.ownerId === event.byId ? 'your own' : `${victim}'s`} ${place} with a creature's power.`;
     case 'forced-sale':
       return event.gaveIn
         ? `${who} forced ${victim} to sell the ${place}, for ${coins(event.amount)}.`

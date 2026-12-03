@@ -4,6 +4,7 @@ import { createMartasMarket, type FoodMarketState } from './foodMarketSimulation
 import {
   askingPrice,
   bestBuy,
+  businessReturnPercent,
   businessWorth,
   hasTrackRecord,
   interestPercentPerDay,
@@ -54,7 +55,7 @@ describe('what a business is worth', () => {
 
   it('an owner asks their own value plus their attachment, and more if they live above it', () => {
     const shop = making('a', 10);
-    const own = businessWorth(shop, requiredReturnPercent(person(0.5).traits, 0.2));
+    const own = businessWorth(shop, businessReturnPercent(person(0.5).traits, 0.2));
     expect(askingPrice(shop, person(0.5), 0.2)).toBe(Math.round((own * (100 + INVEST_RULES.attachmentPercent)) / 100));
     expect(askingPrice(shop, person(0.5, 0, { homeId: shop.buildingId }), 0.2)).toBeGreaterThan(askingPrice(shop, person(0.5), 0.2));
   });
@@ -76,8 +77,8 @@ describe('buying', () => {
     const deal = bestBuy('bold', person(1), 100_000, shops, (m) => owners[m.ownerId], risk)!;
     expect(deal.marketId).toBe('big');
     expect(deal.price).toBe(askingPrice(shops[1], owners.timid, risk));
-    expect(businessWorth(shops[1], requiredReturnPercent(person(1).traits, risk))).toBeGreaterThan(deal.price);
-    expect(deal.price).toBeGreaterThan(businessWorth(shops[1], requiredReturnPercent(owners.timid.traits, risk)));
+    expect(businessWorth(shops[1], businessReturnPercent(person(1).traits, risk))).toBeGreaterThan(deal.price);
+    expect(deal.price).toBeGreaterThan(businessWorth(shops[1], businessReturnPercent(owners.timid.traits, risk)));
   });
 
   it('nobody pays more than a business is worth to them, buys what they own, or spends their last coins', () => {
@@ -122,3 +123,13 @@ describe('investors in a running world', () => {
     expect(checkWorld(world)).toEqual([]);
   });
 });
+
+describe('what a business costs (the user, 2026-12-03)', () => {
+  it('one making 30 coins a day goes for 800 to 1,000 coins in a calm market, till and all', () => {
+    const shop = making('a', 30, { cash: 100 });
+    const price = askingPrice(shop, person(0.5), 0.05);
+    expect(price).toBeGreaterThanOrEqual(800);
+    expect(price).toBeLessThanOrEqual(1000);
+  });
+});
+

@@ -136,12 +136,12 @@ describe('paying for a business', () => {
       { kind: 'never-mind' },
     ]);
     expect(kinds(termChoices(world, shopId, true, 25))).toEqual([
-      { kind: 'loan', marketId: shopId, share: true, downPercent: 25, termDays: 100 },
-      { kind: 'loan', marketId: shopId, share: true, downPercent: 25, termDays: 200 },
-      { kind: 'loan', marketId: shopId, share: true, downPercent: 25, termDays: 300 },
+      { kind: 'loan', marketId: shopId, share: true, downPercent: 25, termDays: 30 },
+      { kind: 'loan', marketId: shopId, share: true, downPercent: 25, termDays: 60 },
+      { kind: 'loan', marketId: shopId, share: true, downPercent: 25, termDays: 90 },
       { kind: 'never-mind' },
     ]);
-    expect(termChoices(world, shopId, false, 10)[0].label).toMatch(/^Over 100 days: \d+ coins? a day/);
+    expect(termChoices(world, shopId, false, 10)[0].label).toMatch(/^Over 30 days: \d+ coins? a day/);
   });
 });
 

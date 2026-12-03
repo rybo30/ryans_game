@@ -5,8 +5,12 @@
  * transaction."
  *
  * - **What a business is worth** to someone is its average daily profit
- *   over the last week, divided by the daily return they require
- *   (`requiredReturnPercent`): the till comes with it, debts and all.
+ *   over the last week, divided by the daily return they require of a
+ *   business (`businessReturnPercent`): the till comes with it, debts and
+ *   all. A business is far riskier than a loan (many fail), so buyers want
+ *   `businessRiskMultiple` times what they'd want of lending: a few weeks'
+ *   profit pays it back (the user, 2026-12-03: one making 30 coins a day
+ *   should go for 800 to 1,000, not 7,000).
  * - **The required return** is the market's interest rate plus a risk
  *   premium. The interest rate is what the banks charge, spread over a
  *   loan's days (`BANK_RULES.interestPercent` over
@@ -32,6 +36,8 @@ import { MARKET_RULES } from './propertySimulation';
 import { averageProfit, WORK_RULES } from './workSimulation';
 
 export const INVEST_RULES = {
+  /** Buyers want this many times the return they'd want of lending, for a business: it can fail. */
+  businessRiskMultiple: 8,
   /** At most (every business losing money), the risk premium is this many percent a day, before nerve. */
   riskPremiumPercent: 2,
   /** An owner asks this much over their own value of the business, in percent... */
@@ -68,6 +74,11 @@ export function requiredReturnPercent(traits: Traits, risk: number): number {
   return interestPercentPerDay() + risk * INVEST_RULES.riskPremiumPercent * (1.5 - traits.nerve);
 }
 
+/** The daily return, in percent, someone requires of a business (rather than a loan or a building): `businessRiskMultiple` times their usual. */
+export function businessReturnPercent(traits: Traits, risk: number): number {
+  return requiredReturnPercent(traits, risk) * INVEST_RULES.businessRiskMultiple;
+}
+
 /** What a business is worth to someone who requires this return: its average daily profit over that return, plus its till. Nothing if it isn't making money. */
 export function businessWorth(market: FoodMarketState, returnPercent: number): number {
   const profit = averageProfit(market);
@@ -78,7 +89,7 @@ export function businessWorth(market: FoodMarketState, returnPercent: number): n
 /** What its owner would sell it for: their own value of it, plus their attachment to it (more if they live above it). */
 export function askingPrice(market: FoodMarketState, owner: PersonState, risk: number): number {
   const attachment = INVEST_RULES.attachmentPercent + (owner.homeId === market.buildingId ? INVEST_RULES.homeAttachmentPercent : 0);
-  const own = businessWorth(market, requiredReturnPercent(owner.traits, risk));
+  const own = businessWorth(market, businessReturnPercent(owner.traits, risk));
   return own <= 0 ? 0 : Math.round((own * (100 + attachment)) / 100);
 }
 
@@ -103,7 +114,7 @@ export function bestBuy(
   ownerOf: (market: FoodMarketState) => PersonState | undefined,
   risk: number,
 ): { marketId: string; price: number } | null {
-  const mine = requiredReturnPercent(buyer.traits, risk);
+  const mine = businessReturnPercent(buyer.traits, risk);
   let best: { marketId: string; price: number; gain: number } | null = null;
   for (const market of markets) {
     if (market.ownerId === buyerId || market.wrecked || !hasTrackRecord(market)) continue;

@@ -9,6 +9,7 @@ import {
   decideMarketAction,
   expectedCustomers,
   FOOD_MARKET_RULES,
+  repairProgress,
   maxPrice,
   minPrice,
   repairCost,
@@ -236,7 +237,18 @@ describe('a wrecked building', () => {
 
   it('is fixed by a repair, paid from the till and topped up from savings when settling up', () => {
     const repaired = applyMarketAction(market({ wrecked: true, cash: 10 }), { kind: 'repair', amount: 80 });
-    expect(repaired).toMatchObject({ wrecked: false, cash: -70 });
+    expect(repaired).toMatchObject({ wrecked: true, cash: -70, repairDaysLeft: FOOD_MARKET_RULES.repairTakesDays });
     expect(settleWithOwner(repaired, 500)).toMatchObject({ ownerBank: 430, market: { cash: 0 } });
+  });
+
+  it('stays shut while the crews work, and opens again when they finish', () => {
+    let m = applyMarketAction(market({ wrecked: true, cash: 100 }), { kind: 'repair', amount: 10 });
+    for (let day = 1; day < FOOD_MARKET_RULES.repairTakesDays; day++) {
+      m = repairProgress(m);
+      expect(m.wrecked).toBe(true);
+    }
+    m = repairProgress(m);
+    expect(m.wrecked).toBe(false);
+    expect(m.repairDaysLeft).toBeUndefined();
   });
 });

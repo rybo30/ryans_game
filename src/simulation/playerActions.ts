@@ -15,11 +15,11 @@ import { BUILDER_STAFF } from './constructionSimulation';
 import { DEPOT_STAFF } from './depotSimulation';
 import { driversOf, WAREHOUSE_STAFF } from './distributorSimulation';
 import { FARM_RULES, farmHandRoom, sellingOut } from './farmSimulation';
-import type { FoodMarketState } from './foodMarketSimulation';
+import { FOOD_MARKET_RULES, repairBill, underRepair, type FoodMarketState } from './foodMarketSimulation';
 import { FACTORY_RULES, wantsMaker, workerEarns } from './industrySimulation';
 import { addNotoriety, isHireable, isJailed } from './justiceSimulation';
 import { canLend, LOAN_RULES, loanId, loanTerms, savingsOf, withdraw, type BusinessLoan } from './bankSimulation';
-import { askingPrice, hasTrackRecord, marketRisk } from './investmentSimulation';
+import { askingPrice, businessReturnPercent, businessWorth, hasTrackRecord, marketRisk } from './investmentSimulation';
 import { SeededRandom } from './random';
 import { formGang, gangIdFor, isStruggling, joinGang, newGangName } from './careerSimulation';
 import { bearable, GANG_RULES, type GangState } from './gangSimulation';
@@ -250,6 +250,12 @@ export const PLAYER_RULES = {
   maxPartnersPercent: 50,
   /** The least an owner sells for, on top of the till that comes with it (for a business making little or nothing). */
   minBusinessPrice: 100,
+  /** A wrecked business sells for this share of what's left of its worth after the repairs and the takings lost while it's shut, in percent: its owner is desperate. */
+  wreckedPricePercent: 50,
+  /** ...and never less than its till plus this. */
+  minWreckedPrice: 25,
+  /** Notoriety from wrecking a business with a creature's power. */
+  notorietyForWrecking: 10,
   /** A forced sale pays this share of what the owner would ask, in percent. */
   forcedSalePercent: 50,
   /** The chance, in percent, an owner gives in to a demand for a share or a sale the first time... */
@@ -542,12 +548,33 @@ export function foundGang(world: WorldState, personId: string, name: string): { 
  */
 export type BuyRefusal = 'own-business' | 'not-for-sale' | 'too-new' | 'wrecked' | 'not-earning' | 'already-partner' | 'shares-full' | 'cannot-afford';
 
-/** What the owner of a business would sell it for today: what any buyer would pay (see investmentSimulation.ts), and never less than the till plus a little. */
+/**
+ * What the owner of a business would sell it for today: what any buyer
+ * would pay (see investmentSimulation.ts), and never less than the till
+ * plus a little. A wrecked one goes cheap (the user's idea): what it's
+ * worth to its owner, less the repairs still to pay for and the takings
+ * lost while it's shut, and half that again, because they're desperate.
+ */
 export function priceOf(world: WorldState, marketId: string): number {
   const market = world.markets[marketId];
   const owner = world.people[market.ownerId];
-  const floor = Math.max(0, market.cash) + PLAYER_RULES.minBusinessPrice;
-  return Math.max(floor, askingPrice(market, owner, marketRisk(Object.values(world.markets))));
+  const risk = marketRisk(Object.values(world.markets));
+  if (!market.wrecked) return Math.max(Math.max(0, market.cash) + PLAYER_RULES.minBusinessPrice, askingPrice(market, owner, risk));
+  return Math.max(Math.max(0, market.cash) + PLAYER_RULES.minWreckedPrice, distressedPrice(market, owner, risk));
+}
+
+/** What's left of a wrecked business's worth, after its repairs and the days it'll be shut, halved. */
+function distressedPrice(market: FoodMarketState, owner: PersonState, risk: number): number {
+  const worth = businessWorth(market, businessReturnPercent(owner.traits, risk));
+  const repairs = underRepair(market) ? 0 : repairBill(market);
+  const lost = Math.max(0, averageProfit(market)) * (market.repairDaysLeft ?? FOOD_MARKET_RULES.repairTakesDays);
+  return Math.round(((worth - repairs - lost) * PLAYER_RULES.wreckedPricePercent) / 100);
+}
+
+/** What still needs doing to a wrecked business: the repair bill (0 if the crews are at it already) and the days until it opens. */
+export function damageOf(market: FoodMarketState): { repairs: number; daysShut: number } | null {
+  if (!market.wrecked) return null;
+  return { repairs: underRepair(market) ? 0 : repairBill(market), daysShut: market.repairDaysLeft ?? FOOD_MARKET_RULES.repairTakesDays };
 }
 
 /** What a share of a business's profit costs: that share of the whole business's price. */
@@ -566,7 +593,6 @@ function unsellable(world: WorldState, marketId: string): BuyRefusal | null {
   if (!market) throw new Error(`Unknown business: ${marketId}`);
   if (market.ownerId === PLAYER_ID) return 'own-business';
   if (market.kind === 'bank') return 'not-for-sale';
-  if (market.wrecked) return 'wrecked';
   if (!hasTrackRecord(market)) return 'too-new';
   return null;
 }
@@ -576,6 +602,7 @@ function noShare(world: WorldState, marketId: string): BuyRefusal | null {
   const refusal = unsellable(world, marketId);
   if (refusal) return refusal;
   const market = world.markets[marketId];
+  if (market.wrecked) return 'wrecked';
   if (averageProfit(market) <= 0) return 'not-earning';
   const partners = market.partners ?? {};
   if (partners[PLAYER_ID]) return 'already-partner';
@@ -842,4 +869,25 @@ export function loansOf(world: WorldState, personId: string = PLAYER_ID): Busine
 }
 
 export { LOAN_RULES };
+
+// --- creature powers ---
+
+/**
+ * The player's creature tore up the street around these businesses: each is
+ * wrecked (its shelves emptied, any repair already under way undone), shut
+ * until its owner pays for repairs and the crews finish. The player's name
+ * for crime grows, once.
+ */
+export function wreckBusinesses(world: WorldState, marketIds: readonly string[]): { world: WorldState; events: WorldEvent[] } {
+  if (marketIds.length === 0) return { world, events: [] };
+  const markets = { ...world.markets };
+  const events: WorldEvent[] = [];
+  for (const id of marketIds) {
+    const { repairDaysLeft: _undone, ...market } = markets[id];
+    markets[id] = { ...market, wrecked: true, stock: 0 };
+    events.push({ type: 'threat', day: world.day, marketId: id, ownerId: market.ownerId, byId: PLAYER_ID, act: 'wrecked', amount: 0 });
+  }
+  const people = { ...world.people, [PLAYER_ID]: addNotoriety(world.people[PLAYER_ID], PLAYER_RULES.notorietyForWrecking) };
+  return { world: record({ ...world, markets, people }, events), events };
+}
 

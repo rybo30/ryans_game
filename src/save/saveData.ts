@@ -605,6 +605,7 @@ function asWorldState(value: unknown): WorldState {
       ...(market.material === undefined ? {} : { material: asOneOf(market.material, MATERIALS, `${what}.material`) as Material }),
       ...(market.materials === undefined ? {} : { materials: asWholeNumber(market.materials, `${what}.materials`, 0) }),
       ...(market.wageOffer === undefined ? {} : { wageOffer: asWholeNumber(market.wageOffer, `${what}.wageOffer`, 0) }),
+      ...(market.repairDaysLeft === undefined ? {} : { repairDaysLeft: asWholeNumber(market.repairDaysLeft, `${what}.repairDaysLeft`, 1) }),
       ...(market.partners === undefined
         ? {}
         : {
@@ -915,7 +916,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     };
   }
   if (e.type === 'threat') {
-    const act = asOneOf(e.act, ['robbed', 'extorted', 'demanded-job', 'demanded-cut', 'forced-sale'], `${what}.act`) as ThreatEvent['act'];
+    const act = asOneOf(e.act, ['robbed', 'extorted', 'demanded-job', 'demanded-cut', 'forced-sale', 'wrecked'], `${what}.act`) as ThreatEvent['act'];
     return {
       type: 'threat',
       day: asWholeNumber(e.day, `${what}.day`, 1),

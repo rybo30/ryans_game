@@ -17,6 +17,7 @@ import { PLAYER_ID } from '../simulation/people';
 import { BANK_RULES, LOAN_RULES } from '../simulation/bankSimulation';
 import {
   businessesOwnedBy,
+  damageOf,
   earningsOf,
   loanOffer,
   type LoanOutcome,
@@ -105,9 +106,11 @@ export function approachChoices(world: WorldState, personId: string): ChoiceOpti
 
 /** What the player can offer to buy from a business owner: each business outright, or a share of it, priced. */
 export function offerChoices(world: WorldState, personId: string): ChoiceOption[] {
-  const buys = perBusiness(world, personId, (id, place) => (world.markets[id].kind === 'bank' ? null : { id: `buy:${id}`, label: `Buy the ${place} (${coins(priceOf(world, id))})` }));
+  const buys = perBusiness(world, personId, (id, place) =>
+    world.markets[id].kind === 'bank' ? null : { id: `buy:${id}`, label: `Buy the ${world.markets[id].wrecked ? 'wrecked ' : ''}${place} (${coins(priceOf(world, id))})` },
+  );
   const shares = perBusiness(world, personId, (id, place, several) =>
-    world.markets[id].kind === 'bank'
+    world.markets[id].kind === 'bank' || world.markets[id].wrecked
       ? null
       : { id: `buy-share:${id}`, label: `Buy a ${PLAYER_RULES.partnerSharePercent}% share${several ? ` of the ${place}` : ''} (${coins(sharePrice(world, id))})` },
   );
@@ -132,7 +135,11 @@ export function payChoices(world: WorldState, marketId: string, share: boolean):
 /** The question before paying: what it costs and what it makes. */
 export function payQuestion(world: WorldState, marketId: string, share: boolean): string {
   const what = share ? `A ${PLAYER_RULES.partnerSharePercent}% share` : `The ${businessWord(marketId)}`;
-  return `${what}, then. Cash, or the bank's money? It's been making about ${coins(earningsOf(world, marketId, share))} a day${share ? ' for a partner' : ''}.`;
+  const damage = damageOf(world.markets[marketId]);
+  const wreck = damage
+    ? ` Mind, it's wrecked: shut ${damage.daysShut} more days${damage.repairs > 0 ? `, and ${coins(damage.repairs)} to pay for repairs` : ''}.`
+    : '';
+  return `${what}, then. Cash, or the bank's money? It's been making about ${coins(earningsOf(world, marketId, share))} a day${share ? ' for a partner' : ''}.${wreck}`;
 }
 
 /** How long the player can take to pay off the loan, with each term's daily payment (and a warning where it's more than the business makes). */
@@ -295,7 +302,7 @@ const BUY_REFUSALS: Record<BuyRefusal, string> = {
   'own-business': "It's already yours.",
   'not-for-sale': "A bank? It isn't mine to sell, friend.",
   'too-new': "I've barely opened. I couldn't tell you what it's worth yet.",
-  wrecked: 'Look at the state of it. Nobody could put a price on that.',
+  wrecked: "A share? Of this wreck? If you want it, buy the whole sorry thing.",
   'not-earning': "A share of what? It isn't making a coin. I wouldn't sell you a share in a sinking ship.",
   'already-partner': 'You already take your cut. Every day, like clockwork.',
   'shares-full': "I've sold all of it I'm going to. The rest stays mine.",

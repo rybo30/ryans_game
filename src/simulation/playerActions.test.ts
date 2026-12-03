@@ -9,6 +9,7 @@ import {
   businessesOwnedBy,
   buyBusiness,
   buyOnLoan,
+  wreckBusinesses,
   buyShare,
   loanOffer,
   loansOf,
@@ -610,16 +611,16 @@ describe('buying on a bank loan', () => {
     const world = carrying(settled, PLAYER_ID, coins);
     const id = Object.keys(world.markets)
       .sort()
-      .find((m) => world.markets[m].kind === 'shop' && loanOffer(world, m, false, 10, 300).earns > loanOffer(world, m, false, 10, 300).payment)!;
+      .find((m) => world.markets[m].kind === 'shop' && loanOffer(world, m, false, 10, 90).earns > loanOffer(world, m, false, 10, 90).payment)!;
     return { world, id };
   };
 
   it('the player puts down part of the price, the bank lends the rest and pays the owner; no money is made or lost', () => {
     const { world, id } = rich(100_000);
     const sellerId = world.markets[id].ownerId;
-    const offer = loanOffer(world, id, false, 10, 300);
+    const offer = loanOffer(world, id, false, 10, 90);
     expect(offer.down).toBe(Math.ceil(offer.price / 10));
-    const result = buyOnLoan(world, id, false, 10, 300);
+    const result = buyOnLoan(world, id, false, 10, 90);
     expect(result.outcome).toEqual({ done: true, offer });
     expect(result.world.markets[id].ownerId).toBe(PLAYER_ID);
     expect(savingsOf(result.world, PLAYER_ID)).toBe(100_000 - offer.down);
@@ -630,20 +631,22 @@ describe('buying on a bank loan', () => {
   });
 
   it("won't lend if the business wouldn't cover the payments", () => {
-    const { world, id } = rich(100_000);
-    const offer = loanOffer(world, id, false, 10, 100);
+    const { world: rich_, id } = rich(100_000);
+    // Barely making anything: its price is mostly the till, which earns nothing.
+    const world = { ...rich_, markets: { ...rich_.markets, [id]: { ...rich_.markets[id], profitHistory: rich_.markets[id].profitHistory.map(() => 1) } } };
+    const offer = loanOffer(world, id, false, 10, 30);
     expect(offer.earns).toBeLessThan(offer.payment);
-    expect(buyOnLoan(world, id, false, 10, 100).outcome).toEqual({ done: false, reason: 'not-covered' });
+    expect(buyOnLoan(world, id, false, 10, 30).outcome).toEqual({ done: false, reason: 'not-covered' });
   });
 
   it('needs the down payment', () => {
     const { world, id } = rich(0);
-    expect(buyOnLoan(world, id, true, 10, 300).outcome).toEqual({ done: false, reason: 'cannot-afford' });
+    expect(buyOnLoan(world, id, true, 10, 90).outcome).toEqual({ done: false, reason: 'cannot-afford' });
   });
 
   it('is paid off a little each day, with every check passing', () => {
     const { world, id } = rich(100_000);
-    let w = buyOnLoan(world, id, true, 10, 300).world;
+    let w = buyOnLoan(world, id, true, 10, 90).world;
     const owed = loansOf(w)[0].owed;
     for (let day = 0; day < 5; day++) {
       w = endDay(w).world;
@@ -654,9 +657,9 @@ describe('buying on a bank loan', () => {
 
   it('a borrower who misses 7 payments in a row loses what the loan bought', () => {
     const { world, id } = rich(100_000);
-    const offer = loanOffer(world, id, false, 10, 300);
+    const offer = loanOffer(world, id, false, 10, 90);
     // Just enough for the down payment, and then a payment more than the business could ever make.
-    const bought = buyOnLoan(carrying(world, PLAYER_ID, offer.down), id, false, 10, 300).world;
+    const bought = buyOnLoan(carrying(world, PLAYER_ID, offer.down), id, false, 10, 90).world;
     const key = Object.keys(bought.loans!)[0];
     let w: WorldState = { ...bought, loans: { [key]: { ...bought.loans![key], payment: 1_000_000 } } };
     let gone = false;
@@ -669,5 +672,39 @@ describe('buying on a bank loan', () => {
     expect(gone).toBe(true);
     expect(loansOf(w)).toEqual([]);
     expect(w.markets[id]?.ownerId).not.toBe(PLAYER_ID);
+  }, 30_000);
+});
+
+describe("a creature's power wrecking businesses", () => {
+  it('shuts them until repaired, and makes the player more notorious', () => {
+    const { world, id } = goingConcern(0);
+    const result = wreckBusinesses(world, [id]);
+    expect(result.world.markets[id]).toMatchObject({ wrecked: true, stock: 0 });
+    expect(playerOf(result.world).notoriety).toBe(PLAYER_RULES.notorietyForWrecking);
+    expect(totalMoney(result.world)).toBe(totalMoney(world));
+    expect(checkWorld(result.world)).toEqual([]);
+  });
+
+  it('a wrecked business sells cheap: well under its usual price', () => {
+    const { world, id } = goingConcern(100_000);
+    const wrecked = wreckBusinesses(world, [id]).world;
+    expect(priceOf(wrecked, id)).toBeLessThan(priceOf(world, id) / 2);
+    const bought = buyBusiness(wrecked, id);
+    expect(bought.outcome).toEqual({ done: true, price: priceOf(wrecked, id) });
+    expect(checkWorld(bought.world)).toEqual([]);
+    // But nobody sells a share of a wreck.
+    expect(buyShare(wrecked, id).outcome).toEqual({ done: false, reason: 'wrecked' });
+  });
+
+  it('opens again once the owner has paid for repairs and the crews have finished', () => {
+    const { world, id } = goingConcern(0);
+    let w = wreckBusinesses(world, [id]).world;
+    let open = false;
+    for (let day = 0; day < 10 && !open; day++) {
+      w = endDay(w).world;
+      expect(checkWorld(w)).toEqual([]);
+      open = !w.markets[id]?.wrecked;
+    }
+    expect(open).toBe(true);
   }, 30_000);
 });
