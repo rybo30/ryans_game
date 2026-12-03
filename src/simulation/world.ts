@@ -966,7 +966,8 @@ export function handOverBusiness(
   const buyer = people[buyerId];
   people[buyerId] = { ...buyer, bank: buyer.bank - price, ...(investorRoles.has(buyer.role) ? { role: 'shop-owner' as const } : {}) };
   people[sellerId] = { ...seller, bank: seller.bank + price, ...(lostHome ? { homeless: true, homeId: null } : {}) };
-  const { partners, ...rest } = markets[marketId];
+  // (The new owner runs it their own way: whatever the old one set by hand goes.)
+  const { partners, setPrice: _price, setWage: _wage, staffByHand: _byHand, ...rest } = markets[marketId];
   const { [buyerId]: _theirs, ...others } = partners ?? {};
   markets[marketId] = { ...rest, ownerId: buyerId, ...(Object.keys(others).length > 0 ? { partners: others } : {}) };
   for (const gangId of Object.keys(gangs)) {
@@ -1194,7 +1195,9 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       people[worker.personId] = { ...person, bank: person.bank + worker.wage };
     }
     const owner = personOf(people, paidUp.ownerId);
-    const action = decideMarketAction(paidUp, traded.sales, roll, owner.bank, repairs[id] !== undefined);
+    const decided = decideMarketAction(paidUp, traded.sales, roll, owner.bank, repairs[id] !== undefined);
+    // A price set by hand stays put.
+    const action = paidUp.setPrice !== undefined && (decided.kind === 'lower-price' || decided.kind === 'raise-price') ? { kind: 'carry-on' as const, amount: 0 } : decided;
     const acted = applyMarketAction(paidUp, action);
     if (action.kind === 'restock') {
       // Stock comes from the town's own farms, the nearest depot, then the county's warehouses, as far as they have it; the rest from outside.
@@ -1479,7 +1482,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       unsold: luxury[id].stock,
       rival: rival ?? null,
     });
-    store = { ...store, price };
+    store = { ...store, price: store.setPrice ?? price };
     settleAndStaff(store, profit);
   }
 
@@ -3011,6 +3014,8 @@ function runStaffing(
   /** How a warehouse's or depot's day went, which tells it whether it needs another pair of hands or has one too many. */
   workload?: Workload,
 ): { market: FoodMarketState; people: Record<string, PersonState>; events: JobEvent[]; unfilled?: boolean } {
+  // An owner who staffs it by hand hires and lets go themselves.
+  if (market.staffByHand) return { market, people, events: [] };
   const job = (workerId: string, change: JobChange, wage: number, duty?: 'driver'): JobEvent => ({
     type: 'job',
     day,

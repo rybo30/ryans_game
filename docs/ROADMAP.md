@@ -36,14 +36,14 @@ The simulation is the game. A world of towns and people runs by itself and never
 - Own businesses: buy one outright or buy a share, with bank loans (10/25/50% down).
 - Creature powers wreck businesses (they're shut until repaired, and wrecks sell cheap) and scare owners into paying.
 - Sell a business or share to the best of a few bidders, or take an offer someone made (offers last 2 days). Any loan is paid off from the price.
-- **M**: the world map. **B**: the player's businesses, shares, loans, offers and daily cash flow (**S** there to sell). **N**: the town news.
+- **M**: the world map. **B**: the player's businesses, shares, loans, offers and daily cash flow (**S** there to sell, **R** to run one: price, wages, staff). **N**: the town news.
 
 ## Next: gameplay (Phase D)
 
 In order, one at a time. The user may add or reorder.
 
 1. [x] **Selling a business** (2026-12-03): to the highest bidder whenever you like, or take an NPC's offer within 2 days.
-2. [ ] **Running a business by hand**: set prices, wages and staff.
+2. [x] **Running a business by hand** (2026-12-03): from the B panel (R), set a shop's price, the wages, and hire or let people go.
 3. [ ] **Buying buildings**: homes and business buildings, on a bank loan, to live in or to be landlord to other businesses or your own.
 4. [ ] **Opening a new business** in an empty storefront.
 5. [ ] **A media company instead of fines** (the user's idea): notoriety stays, and fades a little each day. Anyone with a bad name (the player, gang members, anyone) can pay a media company to clean up their image, so people will work with them again. Anyone can open one: no suppliers, so a very high margin, but its customers are the notorious people nearby. No jail time for the player.

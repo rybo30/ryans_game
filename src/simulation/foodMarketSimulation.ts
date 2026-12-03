@@ -109,6 +109,16 @@ export interface FoodMarketState {
    * offer is enough.
    */
   wageOffer?: number;
+  /**
+   * How its owner runs it by hand (the player, from the businesses panel;
+   * see management.ts). Each is missing while the manager decides:
+   * a price it keeps to (shops and luxury stores), the wage everyone is paid
+   * and new hands are offered, and whether the owner hires and lets go
+   * themselves. Cleared when the business changes hands.
+   */
+  setPrice?: number;
+  setWage?: number;
+  staffByHand?: boolean;
   /** Days left until the council's crews finish repairing it (it stays wrecked until then). Missing unless under repair. */
   repairDaysLeft?: number;
   /**

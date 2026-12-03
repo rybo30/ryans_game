@@ -1,0 +1,190 @@
+/**
+ * Running a business from the businesses panel (the user, 2026-12-03): R
+ * opens a list of the businesses the player owns outright; picking one
+ * shows how it's run, with choices to set its price, its wages, and to
+ * hire or let someone go. This file offers the choices and words the
+ * replies; the actions are in simulation/management.ts. No Phaser code.
+ */
+
+import type { ChoiceOption } from '../dialogue/Conversation';
+import { businessWord } from '../simulation/farmSimulation';
+import { canSetPrice, costPerPiece, MANAGE_RULES, priceOptions, usualPrice, type ManageOutcome } from '../simulation/management';
+import { knownAs, PLAYER_ID } from '../simulation/people';
+import { hiringRules } from '../simulation/playerActions';
+import { townNameOf } from '../simulation/portfolio';
+import { averageProfit, offeredWage, WORK_RULES } from '../simulation/workSimulation';
+import type { WorldState } from '../simulation/world';
+
+/** What a choice in the running menus means. */
+export type ManageChoice =
+  | { kind: 'pick'; marketId: string }
+  | { kind: 'price-menu'; marketId: string }
+  | { kind: 'price'; marketId: string; price: number | null }
+  | { kind: 'wage-menu'; marketId: string }
+  | { kind: 'wage'; marketId: string; wage: number | null }
+  | { kind: 'hire'; marketId: string }
+  | { kind: 'let-go'; marketId: string }
+  | { kind: 'manager-staffs'; marketId: string }
+  | { kind: 'back'; marketId: string }
+  | { kind: 'done' };
+
+const PREFIX = 'run|';
+
+function choiceId(c: ManageChoice): string {
+  switch (c.kind) {
+    case 'price':
+      return `${PREFIX}price|${c.marketId}|${c.price ?? 'auto'}`;
+    case 'wage':
+      return `${PREFIX}wage|${c.marketId}|${c.wage ?? 'auto'}`;
+    case 'done':
+      return `${PREFIX}done`;
+    default:
+      return `${PREFIX}${c.kind}|${c.marketId}`;
+  }
+}
+
+/** The choice a menu option stands for, or null if it isn't one of these. */
+export function readManageChoice(id: string): ManageChoice | null {
+  if (!id.startsWith(PREFIX)) return null;
+  const [kind, marketId, value] = id.slice(PREFIX.length).split('|');
+  if (kind === 'done') return { kind };
+  if (!marketId) return null;
+  const amount = value === 'auto' ? null : Number(value);
+  switch (kind) {
+    case 'price':
+      return value !== undefined && (amount === null || Number.isFinite(amount)) ? { kind, marketId, price: amount } : null;
+    case 'wage':
+      return value !== undefined && (amount === null || Number.isFinite(amount)) ? { kind, marketId, wage: amount } : null;
+    case 'pick':
+    case 'price-menu':
+    case 'wage-menu':
+    case 'hire':
+    case 'let-go':
+    case 'manager-staffs':
+    case 'back':
+      return { kind, marketId };
+    default:
+      return null;
+  }
+}
+
+const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
+const capitalise = (text: string) => text[0].toUpperCase() + text.slice(1);
+
+/** "the shop in Crestview". */
+function nameOf(world: WorldState, marketId: string): string {
+  return `the ${businessWord(marketId)} in ${townNameOf(world, marketId)}`;
+}
+
+/** The businesses the player owns outright (shares are run by their owners). Null if none. */
+export function runMenu(world: WorldState): { line: string; choices: ChoiceOption[] } | null {
+  const owned = Object.keys(world.markets)
+    .sort()
+    .filter((id) => world.markets[id].ownerId === PLAYER_ID);
+  if (owned.length === 0) return null;
+  return {
+    line: 'Which business do you want to run?',
+    choices: [
+      ...owned.map((id) => ({ id: choiceId({ kind: 'pick', marketId: id }), label: capitalise(nameOf(world, id)) })),
+      { id: choiceId({ kind: 'done' }), label: 'Never mind' },
+    ],
+  };
+}
+
+/** How the business is run now, in a line or two. */
+export function businessLine(world: WorldState, marketId: string): string {
+  const m = world.markets[marketId];
+  const staff = m.workers.length;
+  const pay = staff > 0 ? ` on ${[...new Set(m.workers.map((w) => w.wage))].join('/')}` : '';
+  const price = canSetPrice(m) ? ` Price ${m.price}${m.setPrice !== undefined ? ' (yours)' : ''}, usual ${usualPrice(m)}.` : '';
+  const yours = [...(m.setWage !== undefined ? ['pay'] : []), ...(m.staffByHand ? ['hiring'] : [])];
+  const who = yours.length > 0 ? ` You set: ${yours.join(', ')}.` : '';
+  return `${capitalise(nameOf(world, marketId))}: ~${coins(averageProfit(m))} a day.${price} Staff ${staff}/${hiringRules(m).room}${pay}.${who}`;
+}
+
+/** What the player can do with one business. */
+export function businessMenu(world: WorldState, marketId: string): { line: string; choices: ChoiceOption[] } {
+  const m = world.markets[marketId];
+  const choices: ChoiceOption[] = [];
+  if (canSetPrice(m)) choices.push({ id: choiceId({ kind: 'price-menu', marketId }), label: 'Set the price' });
+  choices.push({ id: choiceId({ kind: 'wage-menu', marketId }), label: 'Set wages' });
+  if (m.workers.length < hiringRules(m).room) choices.push({ id: choiceId({ kind: 'hire', marketId }), label: 'Hire someone' });
+  if (m.workers.length > 0) choices.push({ id: choiceId({ kind: 'let-go', marketId }), label: 'Let someone go' });
+  if (m.staffByHand) choices.push({ id: choiceId({ kind: 'manager-staffs', marketId }), label: 'Let the manager do the hiring' });
+  choices.push({ id: choiceId({ kind: 'done' }), label: 'Done' });
+  return { line: businessLine(world, marketId), choices };
+}
+
+/** The prices to choose from, with what each means. */
+export function priceMenu(world: WorldState, marketId: string): { line: string; choices: ChoiceOption[] } {
+  const m = world.markets[marketId];
+  const usual = usualPrice(m);
+  const cost = costPerPiece(m);
+  const label = (p: number) => {
+    const note = p === usual ? 'usual' : p < usual ? 'more customers' : 'fewer customers, more each';
+    const loss = cost !== null && p < cost ? ', below cost!' : '';
+    return `${coins(p)} (${note}${loss})${m.setPrice === p ? ' ◀' : ''}`;
+  };
+  const costNote = cost !== null ? ` Each piece costs you ${coins(Math.ceil(cost))} from the factory.` : '';
+  return {
+    line: `What should ${nameOf(world, marketId)} charge? Cheaper draws more customers; dearer, fewer.${costNote}`,
+    choices: [
+      ...priceOptions(m).map((p) => ({ id: choiceId({ kind: 'price', marketId, price: p }), label: label(p) })),
+      { id: choiceId({ kind: 'price', marketId, price: null }), label: `Let the manager decide${m.setPrice === undefined ? ' ◀' : ''}` },
+      { id: choiceId({ kind: 'back', marketId }), label: 'Back' },
+    ],
+  };
+}
+
+/** The wages to choose from, with what each means. */
+export function wageMenu(world: WorldState, marketId: string): { line: string; choices: ChoiceOption[] } {
+  const m = world.markets[marketId];
+  const usual = offeredWage(averageProfit(m));
+  const label = (w: number) => {
+    const note = w === WORK_RULES.minimumWage ? 'the legal minimum' : w >= 15 ? 'generous' : w > usual ? 'above the usual' : 'about the usual';
+    return `${w} a day (${note})${m.setWage === w ? ' ◀' : ''}`;
+  };
+  return {
+    line: `What should ${nameOf(world, marketId)} pay its staff? The manager would offer ${usual}. Underpaid workers start eyeing the gangs.`,
+    choices: [
+      ...MANAGE_RULES.wages.map((w) => ({ id: choiceId({ kind: 'wage', marketId, wage: w }), label: label(w) })),
+      { id: choiceId({ kind: 'wage', marketId, wage: null }), label: `Let the manager decide${m.setWage === undefined ? ' ◀' : ''}` },
+      { id: choiceId({ kind: 'back', marketId }), label: 'Back' },
+    ],
+  };
+}
+
+/** What happened, as a short notice. */
+export function manageReply(world: WorldState, choice: ManageChoice, outcome: ManageOutcome): string {
+  if (!outcome.done) {
+    switch (outcome.reason) {
+      case 'not-yours':
+        return "That isn't yours to run any more.";
+      case 'price-fixed-by-market':
+        return 'Its prices follow the market. Nothing to set.';
+      case 'no-room':
+        return "There's no room for anyone else. They'd be standing on each other.";
+      case 'nobody-looking':
+        return 'Nobody in town is out of work and hireable right now. Lucky them.';
+      case 'nobody-to-let-go':
+        return "There's nobody to let go. It's just you.";
+    }
+  }
+  const person = outcome.personId ? world.people[outcome.personId] : undefined;
+  const who = person ? knownAs(person) : 'They';
+  switch (choice.kind) {
+    case 'price':
+      return choice.price === null ? 'The manager sets the price again.' : `The price is now ${coins(choice.price)}, and it stays there.`;
+    case 'wage':
+      return choice.wage === null ? 'The manager sets the pay again.' : `Everyone's on ${outcome.wage} a day from today.`;
+    case 'hire':
+      return `${who} starts today at ${outcome.wage} a day. "You won't regret this, boss." You might.`;
+    case 'let-go':
+      return `You let ${who} go. "Fine. I hear the gangs are hiring."`;
+    case 'manager-staffs':
+      return 'The manager does the hiring and firing again.';
+    default:
+      return '';
+  }
+}
+

@@ -95,7 +95,7 @@ export type JobAnswer = { hired: true; wage: number } | { hired: false; reason: 
  * owner goes by at the end of each day (runStaffing in world.ts). The
  * player always does the business's usual work, never driving.
  */
-function hiringRules(market: FoodMarketState): { room: number; daysBetweenHires: number; workToDo: boolean; workerEarns?: number } {
+export function hiringRules(market: FoodMarketState): { room: number; daysBetweenHires: number; workToDo: boolean; workerEarns?: number } {
   switch (market.kind) {
     case 'farm':
     case 'mine':

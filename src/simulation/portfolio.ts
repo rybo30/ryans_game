@@ -40,6 +40,8 @@ export interface Holding {
   /** What comes to the player from it a day, on that average (after partners, for an owner). */
   toPlayer: number;
   health: Health;
+  /** What the player runs by hand there, in a few words ("price 6", "pay 12", "you hire"). */
+  byHand: string[];
   /** For a wrecked business, about how many days until it opens, or null while no builder can do it. */
   shutDays: number | null;
 }
@@ -116,6 +118,14 @@ function holding(world: WorldState, market: FoodMarketState, sharePercent: numbe
       : sharePercent === 100 ? (profit > 0 ? Math.floor((positive * (100 - partners)) / 100) : profit) : Math.floor((positive * sharePercent) / 100),
     health: healthOf(market, profit),
     shutDays: shutDays(world, market.id),
+    byHand:
+      sharePercent === 100
+        ? [
+            ...(market.setPrice !== undefined ? [`price ${market.setPrice}`] : []),
+            ...(market.setWage !== undefined ? [`pay ${market.setWage}`] : []),
+            ...(market.staffByHand ? ['you hire'] : []),
+          ]
+        : [],
   };
 }
 
@@ -162,7 +172,8 @@ function holdingLine(h: Holding): string {
   const where = h.sharePercent === 100 ? `${place}, ${h.townName}` : `${h.sharePercent}% of ${h.ownerName}'s ${h.place}, ${h.townName}`;
   const shut = h.health === 'wrecked' ? (h.shutDays !== null ? `, shut about ${h.shutDays} more days` : ', waiting for a builder') : '';
   const yours = h.sharePercent === 100 ? '' : ` (it makes ${h.profit})`;
-  return `${where}: ${signed(h.toPlayer)} a day${yours}${HEALTH_NOTE[h.health]}${shut}`;
+  const mine = h.byHand.length > 0 ? ` [${h.byHand.join(', ')}]` : '';
+  return `${where}: ${signed(h.toPlayer)} a day${yours}${mine}${HEALTH_NOTE[h.health]}${shut}`;
 }
 
 /** The panel's text: a summary, then each holding and loan, then what needs looking at. */

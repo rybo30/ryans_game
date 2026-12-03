@@ -1,0 +1,152 @@
+/**
+ * Running the player's own businesses by hand (the user's design,
+ * 2026-12-03: from the businesses panel, "everything can be done
+ * remotely"). Whatever the player doesn't set, the manager (the
+ * simulation) carries on deciding, so the money keeps coming in:
+ *
+ * - **Price** (shops and luxury stores): a price the business keeps to,
+ *   in steps around its usual price. Customers weigh it as always: cheaper
+ *   draws more of them, dearer fewer.
+ * - **Wages**: what everyone on the staff is paid, and what new hands are
+ *   offered, from the minimum wage up. Workers on low pay weigh the gang
+ *   life against their wage, so pay keeps people.
+ * - **Staff**: hiring someone looking for work in town, or letting the
+ *   newest hand go. Doing either takes staffing off the manager (who
+ *   would otherwise undo it at closing) until the player hands it back.
+ *
+ * Settings live on the business (`setPrice`, `setWage`, `staffByHand`)
+ * and are cleared when it changes hands. No Phaser code. Money only
+ * changes hands at closing, as wages, so none of this makes or loses any.
+ */
+
+import type { FoodMarketState } from './foodMarketSimulation';
+import { luxuryPrice } from './luxurySimulation';
+import { wholesalePrice } from './industrySimulation';
+import { isHireable } from './justiceSimulation';
+import { isPlayer, PLAYER_ID, townOfBuilding } from './people';
+import { hiringRules } from './playerActions';
+import { hire, letGo, wageToOffer, WORK_RULES } from './workSimulation';
+import { MAX_EVENTS, type JobEvent, type WorldEvent, type WorldState } from './world';
+
+export const MANAGE_RULES = {
+  /** The prices the player can choose, in percent of the usual price (a shop's base price, a luxury store's list price). */
+  pricePercents: [70, 85, 100, 125, 150],
+  /** The wages the player can choose (the first is the minimum wage). */
+  wages: [WORK_RULES.minimumWage, 10, 12, 15],
+} as const;
+
+/** Whether the player can set this business's price: shops and luxury stores sell at their own; the rest follow the market. */
+export function canSetPrice(market: FoodMarketState): boolean {
+  return market.kind === 'shop' || market.kind === 'luxury';
+}
+
+/** A business's usual price: a shop's base price, a luxury store's list price. */
+export function usualPrice(market: FoodMarketState): number {
+  return market.kind === 'luxury' ? luxuryPrice(market.basePrice) : market.basePrice;
+}
+
+/** What one of what it sells costs it (luxury pieces from the factory; a shop's food varies with where it comes from, so none is given). */
+export function costPerPiece(market: FoodMarketState): number | null {
+  return market.kind === 'luxury' ? wholesalePrice(market) : null;
+}
+
+/** The prices the player can choose for a business, in order, never below a coin. */
+export function priceOptions(market: FoodMarketState): number[] {
+  const usual = usualPrice(market);
+  return [...new Set(MANAGE_RULES.pricePercents.map((p) => Math.max(1, Math.round((usual * p) / 100))))];
+}
+
+/** Why the player can't do something to a business: it isn't theirs (outright), its price follows the market, or nobody can be hired or let go. */
+export type ManageRefusal = 'not-yours' | 'price-fixed-by-market' | 'no-room' | 'nobody-looking' | 'nobody-to-let-go';
+
+export type ManageOutcome = { done: true; personId?: string; wage?: number } | { done: false; reason: ManageRefusal };
+
+/** Adds events to the world's history, keeping only the most recent. */
+function record(world: WorldState, events: readonly WorldEvent[]): WorldState {
+  return events.length === 0 ? world : { ...world, events: [...world.events, ...events].slice(-MAX_EVENTS) };
+}
+
+function ownBusiness(world: WorldState, marketId: string): FoodMarketState | null {
+  const market = world.markets[marketId];
+  return market && market.ownerId === PLAYER_ID ? market : null;
+}
+
+function withMarket(world: WorldState, market: FoodMarketState): WorldState {
+  return { ...world, markets: { ...world.markets, [market.id]: market } };
+}
+
+/** The player sets the price it keeps to (null: back to the manager, who starts from it). It takes effect at once. */
+export function setPrice(world: WorldState, marketId: string, price: number | null): { world: WorldState; outcome: ManageOutcome } {
+  const market = ownBusiness(world, marketId);
+  if (!market) return { world, outcome: { done: false, reason: 'not-yours' } };
+  if (!canSetPrice(market)) return { world, outcome: { done: false, reason: 'price-fixed-by-market' } };
+  const { setPrice: _old, ...rest } = market;
+  const next = price === null ? rest : { ...rest, price: Math.max(1, Math.round(price)), setPrice: Math.max(1, Math.round(price)) };
+  return { world: withMarket(world, next), outcome: { done: true } };
+}
+
+/**
+ * The player sets the wage (null: back to the manager's usual offer). With
+ * a wage set, everyone on the staff is paid it from today, and new hands are
+ * offered it (and nothing more, even with nobody looking for work).
+ */
+export function setWage(world: WorldState, marketId: string, wage: number | null): { world: WorldState; outcome: ManageOutcome } {
+  const market = ownBusiness(world, marketId);
+  if (!market) return { world, outcome: { done: false, reason: 'not-yours' } };
+  const { setWage: _old, wageOffer: _bid, ...rest } = market;
+  if (wage === null) return { world: withMarket(world, rest), outcome: { done: true } };
+  const pay = Math.max(WORK_RULES.minimumWage, Math.round(wage));
+  return { world: withMarket(world, { ...rest, setWage: pay, workers: market.workers.map((w) => ({ ...w, wage: pay })) }), outcome: { done: true, wage: pay } };
+}
+
+/** Staffing goes back to the manager, who hires and lets go at closing as usual. */
+export function staffByManager(world: WorldState, marketId: string): { world: WorldState; outcome: ManageOutcome } {
+  const market = ownBusiness(world, marketId);
+  if (!market) return { world, outcome: { done: false, reason: 'not-yours' } };
+  const { staffByHand: _byHand, ...rest } = market;
+  return { world: withMarket(world, rest), outcome: { done: true } };
+}
+
+/** Someone the player could hire at a business: out of work, in its town, not in the cells and without a name for crime (first by id). */
+export function hireable(world: WorldState, marketId: string): string | null {
+  const townId = townOfBuilding(world.markets[marketId].buildingId);
+  return (
+    Object.keys(world.people)
+      .sort()
+      .find((id) => !isPlayer(id) && world.people[id].role === 'unemployed' && world.people[id].townId === townId && isHireable(world.people[id])) ?? null
+  );
+}
+
+/**
+ * The player takes someone on: the first person out of work in town, at
+ * the business's wage (what the player set, or the manager's usual offer),
+ * as far as it has room. Staffing is the player's from now on.
+ */
+export function hireByHand(world: WorldState, marketId: string): { world: WorldState; outcome: ManageOutcome; events: WorldEvent[] } {
+  const market = ownBusiness(world, marketId);
+  const no = (reason: ManageRefusal) => ({ world, outcome: { done: false as const, reason }, events: [] });
+  if (!market) return no('not-yours');
+  if (market.workers.length >= hiringRules(market).room) return no('no-room');
+  const personId = hireable(world, marketId);
+  if (!personId) return no('nobody-looking');
+  const wage = wageToOffer(market);
+  const hired = { ...hire(market, personId, wage, world.day), staffByHand: true };
+  const event: JobEvent = { type: 'job', day: world.day, marketId, ownerId: PLAYER_ID, workerId: personId, change: 'hired', wage };
+  const next: WorldState = { ...withMarket(world, hired), people: { ...world.people, [personId]: { ...world.people[personId], role: 'worker' } } };
+  return { world: record(next, [event]), outcome: { done: true, personId, wage }, events: [event] };
+}
+
+/** The player lets the newest hand go. Staffing is the player's from now on. */
+export function letGoByHand(world: WorldState, marketId: string): { world: WorldState; outcome: ManageOutcome; events: WorldEvent[] } {
+  const market = ownBusiness(world, marketId);
+  const no = (reason: ManageRefusal) => ({ world, outcome: { done: false as const, reason }, events: [] });
+  if (!market) return no('not-yours');
+  if (market.workers.length === 0) return no('nobody-to-let-go');
+  const { market: smaller, worker } = letGo(market);
+  const event: JobEvent = { type: 'job', day: world.day, marketId, ownerId: PLAYER_ID, workerId: worker.personId, change: 'fired', wage: worker.wage, ...(worker.duty ? { duty: worker.duty } : {}) };
+  const next: WorldState = {
+    ...withMarket(world, { ...smaller, staffByHand: true }),
+    people: { ...world.people, [worker.personId]: { ...world.people[worker.personId], role: 'unemployed' } },
+  };
+  return { world: record(next, [event]), outcome: { done: true, personId: worker.personId, wage: worker.wage }, events: [event] };
+}

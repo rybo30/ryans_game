@@ -56,6 +56,8 @@ import {
   workplaceOf,
 } from '../simulation/playerActions';
 import { bidMenu, noBidsLine, readSellChoice, sellMenu, sellReplyLine, type SellChoice } from '../npc/sellMenu';
+import { businessMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
+import { hireByHand, letGoByHand, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
 import {
   approachChoices,
   approachLine,
@@ -137,6 +139,8 @@ const MAP_KEYS = new Set(['KeyM']);
 const PORTFOLIO_KEYS = new Set(['KeyB']);
 /** In the businesses panel: put something up for sale. */
 const SELL_KEYS = new Set(['KeyS']);
+/** In the businesses panel: run one of them (price, wages, staff). */
+const RUN_KEYS = new Set(['KeyR']);
 
 /** The world map's colour for each kind of tile. */
 const MAP_COLORS: Record<TileId, number> = {
@@ -187,7 +191,7 @@ const NEARBY_MOVE_TILES = 6;
  * "start a new game?" confirmation.
  */
 interface ConversationState {
-  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell';
+  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run';
   /** The NPC being talked to; null for menus. */
   npc: NpcSprite | null;
   speaker: string;
@@ -798,6 +802,13 @@ export class WorldScene extends Phaser.Scene {
       if (choice.id !== CANCEL) this.usePower(Number(choice.id));
       return;
     }
+    if (kind === 'run') {
+      const run = readManageChoice(choice.id);
+      this.conversation = null;
+      this.ui.hideDialogue();
+      if (run) this.onManageChoice(run);
+      return;
+    }
     if (kind === 'sell') {
       const sell = readSellChoice(choice.id);
       this.conversation = null;
@@ -1232,6 +1243,67 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.flash(200, r, g, b).shake(300, 0.01);
   }
 
+  /** The running menu: which of the player's businesses to run. */
+  private openRunMenu(): void {
+    const menu = runMenu(this.world);
+    if (!menu) {
+      this.ui.showNotice("You don't own a business to run. Buy one (or lean on someone).");
+      return;
+    }
+    this.openMenu('run', 'Run a business', menu.line, menu.choices);
+  }
+
+  /** One business's menu: how it's run, and what to change. */
+  private openBusinessMenu(marketId: string, note?: string): void {
+    if (this.world.markets[marketId]?.ownerId !== PLAYER_ID) {
+      this.ui.showNotice("That isn't yours to run any more.");
+      return;
+    }
+    const menu = businessMenu(this.world, marketId);
+    this.openMenu('run', 'Run a business', note ? `${note} ${menu.line}` : menu.line, menu.choices);
+  }
+
+  /** The player picked something in the running menus; changes come back to the business's menu. */
+  private onManageChoice(choice: ManageChoice): void {
+    const before = this.world;
+    let outcome: ManageOutcome | null = null;
+    switch (choice.kind) {
+      case 'done':
+        return;
+      case 'pick':
+      case 'back':
+        this.openBusinessMenu(choice.marketId);
+        return;
+      case 'price-menu': {
+        const menu = priceMenu(this.world, choice.marketId);
+        this.openMenu('run', 'Set the price', menu.line, menu.choices);
+        return;
+      }
+      case 'wage-menu': {
+        const menu = wageMenu(this.world, choice.marketId);
+        this.openMenu('run', 'Set wages', menu.line, menu.choices);
+        return;
+      }
+      case 'price':
+        ({ world: this.world, outcome } = setPrice(this.world, choice.marketId, choice.price));
+        break;
+      case 'wage':
+        ({ world: this.world, outcome } = setWage(this.world, choice.marketId, choice.wage));
+        break;
+      case 'hire':
+        ({ world: this.world, outcome } = hireByHand(this.world, choice.marketId));
+        break;
+      case 'let-go':
+        ({ world: this.world, outcome } = letGoByHand(this.world, choice.marketId));
+        break;
+      case 'manager-staffs':
+        ({ world: this.world, outcome } = staffByManager(this.world, choice.marketId));
+        break;
+    }
+    if (this.world !== before) this.afterPlayerAction();
+    this.openBusinessMenu(choice.marketId, outcome ? manageReply(this.world, choice, outcome) : undefined);
+  }
+
   /** The sell menu: the player's businesses and shares, and offers for them. */
   private openSellMenu(): void {
     const menu = sellMenu(this.world);
@@ -1424,6 +1496,9 @@ export class WorldScene extends Phaser.Scene {
         else if (popup === 'portfolio' && SELL_KEYS.has(event.code) && !event.repeat) {
           this.ui.hidePopup();
           this.openSellMenu();
+        } else if (popup === 'portfolio' && RUN_KEYS.has(event.code) && !event.repeat) {
+          this.ui.hidePopup();
+          this.openRunMenu();
         }
         return;
       }

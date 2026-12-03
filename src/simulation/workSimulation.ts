@@ -129,6 +129,8 @@ export function offeredWage(averageDailyProfit: number): number {
 
 /** The wage an owner offers a new hand today: the usual offer, or more if they've had to bid for workers. */
 export function wageToOffer(market: FoodMarketState): number {
+  // An owner who sets the wage by hand offers that, and nothing else.
+  if (market.setWage !== undefined) return market.setWage;
   return Math.max(offeredWage(averageProfit(market)), market.wageOffer ?? 0);
 }
 
@@ -147,6 +149,7 @@ export function mostToBid(market: FoodMarketState, workerEarns?: number): number
 
 /** Nobody came for the job: the owner offers a step more next time, up to `most`. */
 export function raiseOffer(market: FoodMarketState, most: number): FoodMarketState {
+  if (market.setWage !== undefined) return market;
   const next = Math.min(most, wageToOffer(market) + WORK_RULES.bidStepCoins);
   return next > offeredWage(averageProfit(market)) ? { ...market, wageOffer: next } : market;
 }
