@@ -170,6 +170,11 @@ export function checkWorld(world: WorldState): string[] {
     if (loan.owed <= 0 || loan.payment <= 0) problem(`loan ${id} owes ${loan.owed}, paying ${loan.payment} a day`);
     if (loan.interest < 0 || loan.interest > loan.owed) problem(`loan ${id} has ${loan.interest} interest of ${loan.owed} owed`);
   }
+  for (const [id, offer] of Object.entries(world.offers ?? {})) {
+    if (!isPerson(offer.buyerId)) problem(`offer ${id} is from ${offer.buyerId}, who doesn't exist`);
+    if (!world.markets[offer.marketId]) problem(`offer ${id} is for ${offer.marketId}, which doesn't exist`);
+    if (offer.price <= 0 || offer.untilDay < offer.day) problem(`offer ${id} is for ${offer.price} coins, good until day ${offer.untilDay} from day ${offer.day}`);
+  }
   // Councils: one for every town, paying people who work for nobody else.
   for (const townId of world.towns) if (!world.councils[townId]) problem(`${townId} has no council`);
   for (const [townId, c] of Object.entries(world.councils)) {

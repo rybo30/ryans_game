@@ -34,17 +34,19 @@ The simulation is the game. A world of towns and people runs by itself and never
 - Mob up: join a gang, recruit people, or start a gang of their own.
 - Own businesses: buy one outright or buy a share, with bank loans (10/25/50% down).
 - Creature powers wreck businesses (they're shut until repaired, and wrecks sell cheap) and scare owners into paying.
-- **M**: the world map. **B**: the player's businesses, shares, loans and daily cash flow. **N**: the town news.
+- Sell a business or share to the best of a few bidders, or take an offer someone made (offers last 2 days). Any loan is paid off from the price.
+- **M**: the world map. **B**: the player's businesses, shares, loans, offers and daily cash flow (**S** there to sell). **N**: the town news.
 
 ## Next: gameplay (Phase D)
 
 In order, one at a time. The user may add or reorder.
 
-1. [ ] **Selling a business, and running one by hand**: sell what you own (or your share), and set prices, wages and staff.
-2. [ ] **Buying buildings**: homes and business buildings, on a bank loan, to live in or let out.
-3. [ ] **Opening a new business** in an empty storefront.
-4. [ ] **Consequences that never mean waiting**: no jail time for the player; fines and a bad reputation (fewer people willing to deal with you) instead.
-5. [ ] **Creatures in the living world**: how they fit the economy and the player's life outside battles (to plan together).
+1. [x] **Selling a business** (2026-12-03): to the highest bidder whenever you like, or take an NPC's offer within 2 days.
+2. [ ] **Running a business by hand**: set prices, wages and staff.
+3. [ ] **Buying buildings**: homes and business buildings, on a bank loan, to live in or to be landlord to other businesses or your own.
+4. [ ] **Opening a new business** in an empty storefront.
+5. [ ] **A media company instead of fines** (the user's idea): notoriety stays, and fades a little each day. Anyone with a bad name (the player, gang members, anyone) can pay a media company to clean up their image, so people will work with them again. Anyone can open one: no suppliers, so a very high margin, but its customers are the notorious people nearby. No jail time for the player.
+6. [ ] **Creatures in the living world**: how they fit the economy and the player's life outside battles (to plan together).
 
 ## Then
 

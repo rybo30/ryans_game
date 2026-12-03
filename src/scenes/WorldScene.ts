@@ -49,10 +49,13 @@ import {
   mobUpAnswer,
   recruit,
   rob,
+  sellTo,
   suggestedGangName,
+  takeOffer,
   withPlayer,
   workplaceOf,
 } from '../simulation/playerActions';
+import { bidMenu, noBidsLine, readSellChoice, sellMenu, sellReplyLine, type SellChoice } from '../npc/sellMenu';
 import {
   approachChoices,
   approachLine,
@@ -132,6 +135,8 @@ const POWER_KEYS = new Set(['KeyQ']);
 const MENU_KEYS = new Set(['Escape']);
 const MAP_KEYS = new Set(['KeyM']);
 const PORTFOLIO_KEYS = new Set(['KeyB']);
+/** In the businesses panel: put something up for sale. */
+const SELL_KEYS = new Set(['KeyS']);
 
 /** The world map's colour for each kind of tile. */
 const MAP_COLORS: Record<TileId, number> = {
@@ -182,7 +187,7 @@ const NEARBY_MOVE_TILES = 6;
  * "start a new game?" confirmation.
  */
 interface ConversationState {
-  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game';
+  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell';
   /** The NPC being talked to; null for menus. */
   npc: NpcSprite | null;
   speaker: string;
@@ -600,7 +605,9 @@ export class WorldScene extends Phaser.Scene {
     const cuts = events.reduce((sum, e) => sum + (e.type === 'dividend' && e.ownerId === PLAYER_ID ? e.amount : 0), 0);
     const loanPaid = events.reduce((sum, e) => sum + (e.type === 'business-loan' && e.ownerId === PLAYER_ID && e.act === 'paid' ? e.amount : 0), 0);
     const fromCuts = (cuts > 0 ? `, ${cuts} from your shares` : '') + (loanPaid > 0 ? `, ${loanPaid} paid to the bank` : '');
-    return `Day ${this.world.day} begins. You have ${coins} (${change >= 0 ? '+' : ''}${change}${fromCuts}). Press N for town news.`;
+    const offer = events.filter((e) => e.type === 'sale-offer' && e.ownerId === PLAYER_ID).at(-1);
+    const offerNote = offer ? ` ${this.describeEvent(offer)} (B, then S, to sell.)` : ' Press N for town news.';
+    return `Day ${this.world.day} begins. You have ${coins} (${change >= 0 ? '+' : ''}${change}${fromCuts}).${offerNote}`;
   }
 
   /** Shows the day, the player's money and their work in the corner. */
@@ -789,6 +796,13 @@ export class WorldScene extends Phaser.Scene {
       this.conversation = null;
       this.ui.hideDialogue();
       if (choice.id !== CANCEL) this.usePower(Number(choice.id));
+      return;
+    }
+    if (kind === 'sell') {
+      const sell = readSellChoice(choice.id);
+      this.conversation = null;
+      this.ui.hideDialogue();
+      if (sell) this.onSellChoice(sell);
       return;
     }
     if (kind === 'menu' || kind === 'confirm-new-game') {
@@ -1218,6 +1232,45 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.flash(200, r, g, b).shake(300, 0.01);
   }
 
+  /** The sell menu: the player's businesses and shares, and offers for them. */
+  private openSellMenu(): void {
+    const menu = sellMenu(this.world);
+    if (!menu) {
+      this.ui.showNotice("You don't own anything to sell. Yet.");
+      return;
+    }
+    this.openMenu('sell', 'Sell up', menu.line, menu.choices);
+  }
+
+  /** The player picked something in the sell menus. */
+  private onSellChoice(choice: SellChoice): void {
+    const before = this.world;
+    switch (choice.kind) {
+      case 'keep':
+        return;
+      case 'holding': {
+        const menu = bidMenu(this.world, choice.marketId);
+        if (!menu) this.ui.showNotice(noBidsLine(this.world, choice.marketId), 5000);
+        else this.openMenu('sell', 'Sell up', menu.line, menu.choices);
+        return;
+      }
+      case 'bid': {
+        const result = sellTo(this.world, choice.marketId, choice.buyerId);
+        this.world = result.world;
+        this.ui.showNotice(sellReplyLine(this.world, before, choice.marketId, result.outcome), 6000);
+        break;
+      }
+      case 'offer': {
+        const marketId = this.world.offers?.[choice.offerId]?.marketId ?? '';
+        const result = takeOffer(this.world, choice.offerId);
+        this.world = result.world;
+        this.ui.showNotice(sellReplyLine(this.world, before, marketId, result.outcome), 6000);
+        break;
+      }
+    }
+    if (this.world !== before) this.afterPlayerAction();
+  }
+
   /** Opens a menu-style dialogue with no NPC. */
   private openMenu(kind: ConversationState['kind'], speaker: string, line: string, choices: ChoiceOption[]): void {
     this.player.move(null);
@@ -1368,6 +1421,10 @@ export class WorldScene extends Phaser.Scene {
       const popup = this.ui.openPopup;
       if (popup) {
         if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
+        else if (popup === 'portfolio' && SELL_KEYS.has(event.code) && !event.repeat) {
+          this.ui.hidePopup();
+          this.openSellMenu();
+        }
         return;
       }
       if ((MAP_KEYS.has(event.code) || PORTFOLIO_KEYS.has(event.code)) && !this.conversation && !this.ui.isNewsOpen && !this.panicking) {

@@ -53,6 +53,7 @@ import {
   withoutTowns,
   type BuiltBuilding,
   type JobChange,
+  type SaleOffer,
   type ThreatEvent,
   type TurnedAwayReaction,
   type WorldEvent,
@@ -796,6 +797,21 @@ function asWorldState(value: unknown): WorldState {
     };
     if (!banks[loans[id].lenderId]) throw new Error(`${what} was lent by ${loans[id].lenderId}, which isn't a bank`);
   }
+  // Offers for the player's businesses (none in worlds from before them).
+  const offers: Record<string, SaleOffer> = {};
+  for (const [id, raw] of Object.entries(world.offers === undefined ? {} : asObject(world.offers, 'world.offers'))) {
+    const what = `world.offers.${id}`;
+    const offer = asObject(raw, what);
+    offers[id] = {
+      buyerId: asString(offer.buyerId, `${what}.buyerId`),
+      marketId: asString(offer.marketId, `${what}.marketId`),
+      price: asWholeNumber(offer.price, `${what}.price`, 1),
+      day: asWholeNumber(offer.day, `${what}.day`, 1),
+      untilDay: asWholeNumber(offer.untilDay, `${what}.untilDay`, 1),
+    };
+    if (!people[offers[id].buyerId]) throw new Error(`${what} is from ${offers[id].buyerId}, who isn't one of world.people`);
+    if (!markets[offers[id].marketId]) throw new Error(`${what} is for ${offers[id].marketId}, which isn't one of world.markets`);
+  }
   // Buildings put up on plots (none in worlds from before construction).
   const built: Record<string, BuiltBuilding> = {};
   for (const [id, raw] of Object.entries(world.built === undefined ? {} : asObject(world.built, 'world.built'))) {
@@ -861,6 +877,7 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(sites).length > 0 ? { sites } : {}),
     ...(Object.keys(streets).length > 0 ? { streets } : {}),
     ...(Object.keys(loans).length > 0 ? { loans } : {}),
+    ...(Object.keys(offers).length > 0 ? { offers } : {}),
     events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
 }
@@ -892,6 +909,18 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       buyerId: asString(e.buyerId, `${what}.buyerId`),
       price: asWholeNumber(e.price, `${what}.price`, 0),
       sharePercent: asWholeNumber(e.sharePercent, `${what}.sharePercent`, 1),
+      ...(e.sellerId !== undefined ? { sellerId: asString(e.sellerId, `${what}.sellerId`) } : {}),
+    };
+  }
+  if (e.type === 'sale-offer') {
+    return {
+      type: 'sale-offer',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      buyerId: asString(e.buyerId, `${what}.buyerId`),
+      price: asWholeNumber(e.price, `${what}.price`, 1),
+      untilDay: asWholeNumber(e.untilDay, `${what}.untilDay`, 1),
     };
   }
   if (e.type === 'business-loan') {

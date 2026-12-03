@@ -11,6 +11,10 @@ import {
   buyOnLoan,
   wreckBusinesses,
   buyShare,
+  bidsFor,
+  offersFor,
+  sellTo,
+  takeOffer,
   loanOffer,
   loansOf,
   demandCut,
@@ -40,7 +44,7 @@ import {
 } from './playerActions';
 import { tutorialWorld } from './tutorialWorld';
 import { hiringLine, staffRoom, wageToOffer, wantsToHire, WORK_RULES } from './workSimulation';
-import { createWorldState, endDay, type MarketDayEvent, type WorldState } from './world';
+import { createWorldState, endDay, offerId, OFFER_RULES, type MarketDayEvent, type WorldState } from './world';
 import { runWorld } from './worldRunner';
 import { buildingById } from '../world/worldMap';
 
@@ -707,4 +711,115 @@ describe("a creature's power wrecking businesses", () => {
     }
     expect(open).toBe(true);
   }, 30_000);
+});
+
+describe('selling a business', () => {
+  /** The player owning a going concern, and a few people nearby with money to invest. */
+  const owned = () => {
+    const { world, id } = goingConcern(100_000);
+    let w = buyBusiness(world, id).world;
+    const investors = Object.keys(w.people)
+      .filter((p) => p !== PLAYER_ID && w.people[p].role !== 'officer' && w.people[p].jailedUntil === null)
+      .sort()
+      .slice(0, 3);
+    for (const p of investors) w = carrying(w, p, 50_000);
+    return { world: w, id, investors };
+  };
+
+  it('finds bidders, best first, each bidding under what it is worth to them', () => {
+    const { world, id } = owned();
+    const bids = bidsFor(world, id);
+    expect(bids.length).toBeGreaterThan(0);
+    for (let i = 1; i < bids.length; i++) expect(bids[i - 1].price).toBeGreaterThanOrEqual(bids[i].price);
+  });
+
+  it('sells to a bidder: they own it, the player is paid and out of a living; no money is made or lost', () => {
+    const { world, id } = owned();
+    const [best] = bidsFor(world, id);
+    const result = sellTo(world, id, best.buyerId);
+    expect(result.outcome).toEqual({ done: true, buyerId: best.buyerId, price: best.price, loanPaid: 0 });
+    expect(result.world.markets[id].ownerId).toBe(best.buyerId);
+    expect(savingsOf(result.world, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) + best.price);
+    expect(playerOf(result.world).role).toBe('unemployed');
+    expect(totalMoney(result.world)).toBe(totalMoney(world));
+    expect(checkWorld(result.world)).toEqual([]);
+    expect(sellTo(result.world, id, best.buyerId).outcome).toEqual({ done: false, reason: 'not-yours' });
+  });
+
+  it('sells a share back to the owner, or on to someone else', () => {
+    const { world, id } = goingConcern(100_000);
+    const ownerId = world.markets[id].ownerId;
+    const partner = carrying(buyShare(world, id).world, ownerId, 50_000);
+    const toOwner = sellTo(partner, id, ownerId);
+    expect(toOwner.outcome.done).toBe(true);
+    expect(toOwner.world.markets[id].partners).toBeUndefined();
+    expect(totalMoney(toOwner.world)).toBe(totalMoney(partner));
+    expect(checkWorld(toOwner.world)).toEqual([]);
+    const other = bidsFor(partner, id).find((b) => b.buyerId !== ownerId);
+    if (other) {
+      const sold = sellTo(partner, id, other.buyerId);
+      expect(sold.world.markets[id].partners).toEqual({ [other.buyerId]: PLAYER_RULES.partnerSharePercent });
+      expect(checkWorld(sold.world)).toEqual([]);
+    }
+  });
+
+  it('pays off a loan on it in full first, or refuses if the price and savings fall short', () => {
+    let w = newGame();
+    for (let day = 0; day < 12; day++) w = endDay(w).world;
+    w = carrying(w, PLAYER_ID, 100_000);
+    const id = Object.keys(w.markets)
+      .sort()
+      .find((m) => w.markets[m].kind === 'shop' && loanOffer(w, m, false, 10, 90).earns > loanOffer(w, m, false, 10, 90).payment)!;
+    w = buyOnLoan(w, id, false, 10, 90).world;
+    const buyer = Object.keys(w.people).find((p) => p !== PLAYER_ID && w.people[p].role === 'worker')!;
+    w = carrying(w, buyer, 50_000);
+    const owed = loansOf(w)[0].owed;
+    const sold = sellTo(w, id, buyer);
+    expect(sold.outcome).toMatchObject({ done: true, loanPaid: owed });
+    expect(loansOf(sold.world)).toEqual([]);
+    expect(totalMoney(sold.world)).toBe(totalMoney(w));
+    expect(checkWorld(sold.world)).toEqual([]);
+
+    const key = Object.keys(w.loans!)[0];
+    const deep: WorldState = carrying({ ...w, loans: { [key]: { ...w.loans![key], owed: 10_000_000 } } }, PLAYER_ID, 0);
+    expect(sellTo(deep, id, buyer).outcome).toEqual({ done: false, reason: 'loan-too-big' });
+  });
+});
+
+describe("offers for the player's business", () => {
+  it('are good for two days, then lapse', () => {
+    const { world, id } = goingConcern(100_000);
+    let w = buyBusiness(world, id).world;
+    const buyer = Object.keys(w.people).sort().find((p) => p !== PLAYER_ID && w.people[p].role !== 'officer')!;
+    w = carrying(w, buyer, 50_000);
+    const offer = { buyerId: buyer, marketId: id, price: 500, day: w.day - 1, untilDay: w.day - 1 + OFFER_RULES.goodForDays };
+    w = { ...w, offers: { [offerId(buyer, id)]: offer } };
+    expect(offersFor(w)).toEqual([offer]);
+    // On the last good day it can still be taken.
+    const lastDay = { ...w, day: offer.untilDay };
+    const taken = takeOffer(lastDay, offerId(buyer, id));
+    expect(taken.outcome).toEqual({ done: true, buyerId: buyer, price: 500, loanPaid: 0 });
+    expect(taken.world.offers).toBeUndefined();
+    expect(totalMoney(taken.world)).toBe(totalMoney(lastDay));
+    // The day after, it's gone.
+    const tooLate = { ...w, day: offer.untilDay + 1 };
+    expect(offersFor(tooLate)).toEqual([]);
+    expect(takeOffer(tooLate, offerId(buyer, id)).outcome).toEqual({ done: false, reason: 'offer-lapsed' });
+    expect(endDay({ ...w, day: offer.untilDay }).world.offers?.[offerId(buyer, id)]).toBeUndefined();
+  });
+
+  it('come in from investors as the world runs, with every check passing', () => {
+    const { world, id } = goingConcern(100_000);
+    let w = buyBusiness(world, id).world;
+    for (const p of Object.keys(w.people).filter((p) => p !== PLAYER_ID && w.people[p].role !== 'officer').sort().slice(0, 15)) w = carrying(w, p, 20_000);
+    let offers = 0;
+    for (let day = 0; day < 40; day++) {
+      const ended = endDay(w);
+      w = ended.world;
+      offers += ended.events.filter((e) => e.type === 'sale-offer').length;
+      expect(checkWorld(w)).toEqual([]);
+      if (w.markets[id]?.ownerId !== PLAYER_ID) break;
+    }
+    expect(offers).toBeGreaterThan(0);
+  }, 60_000);
 });

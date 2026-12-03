@@ -19,15 +19,15 @@ import { FOOD_MARKET_RULES, repairBill, underRepair, type FoodMarketState } from
 import { FACTORY_RULES, wantsMaker, workerEarns } from './industrySimulation';
 import { addNotoriety, isHireable, isJailed } from './justiceSimulation';
 import { canLend, LOAN_RULES, loanId, loanTerms, savingsOf, withdraw, type BusinessLoan } from './bankSimulation';
-import { askingPrice, businessReturnPercent, businessWorth, hasTrackRecord, marketRisk } from './investmentSimulation';
+import { askingPrice, bidFor, businessReturnPercent, businessWorth, hasTrackRecord, marketRisk } from './investmentSimulation';
 import { SeededRandom } from './random';
 import { formGang, gangIdFor, isStruggling, joinGang, newGangName } from './careerSimulation';
 import { bearable, GANG_RULES, type GangState } from './gangSimulation';
 import { homeWithRoom, nearestTowns } from './migrationSimulation';
 import { AVERAGE_TRAITS, createPerson, isPlayer, PLAYER_ID, townOfBuilding, type PersonState } from './people';
 import { averageProfit, hire, hiringLine, letGo, staffRoom, wageToOffer, WORK_RULES } from './workSimulation';
-import { handOverBusiness, MAX_EVENTS, type JobEvent, type WorldEvent, type WorldState } from './world';
-import { buildingById } from '../world/worldMap';
+import { handOverBusiness, MAX_EVENTS, type JobEvent, type SaleOffer, type WorldEvent, type WorldState } from './world';
+import { buildingById, countyOf } from '../world/worldMap';
 
 /** The town a new player starts in: Tin Street, the tutorial's farming hamlet. */
 export const PLAYER_START_TOWN = 'tin-street';
@@ -611,19 +611,19 @@ function noShare(world: WorldState, marketId: string): BuyRefusal | null {
   return null;
 }
 
-/** The player's savings drawn from the banks into their pocket until it holds `amount` (it must, between the two). */
-function intoPocket(world: WorldState, amount: number): WorldState {
-  let pocket = world.people[PLAYER_ID].bank;
+/** Someone's (the player's, unless said) savings drawn from the banks into their pocket until it holds `amount` (it must, between the two). */
+function intoPocket(world: WorldState, amount: number, personId: string = PLAYER_ID): WorldState {
+  let pocket = world.people[personId].bank;
   if (pocket >= amount) return world;
   const banks = { ...world.banks };
   for (const id of Object.keys(banks).sort()) {
     if (pocket >= amount) break;
-    const taken = withdraw(banks[id], PLAYER_ID, amount - pocket);
+    const taken = withdraw(banks[id], personId, amount - pocket);
     banks[id] = taken.bank;
     pocket += taken.got;
   }
-  if (pocket < amount) throw new Error(`The player can't pay ${amount}`);
-  return { ...world, banks, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], bank: pocket } } };
+  if (pocket < amount) throw new Error(`${personId} can't pay ${amount}`);
+  return { ...world, banks, people: { ...world.people, [personId]: { ...world.people[personId], bank: pocket } } };
 }
 
 /** The player pays `amount` out of their savings (their pocket first, then the banks) into someone else's pocket. */
@@ -640,9 +640,17 @@ function addPartner(world: WorldState, marketId: string): WorldState {
   return { ...world, markets: { ...world.markets, [marketId]: { ...market, partners: { ...market.partners, [PLAYER_ID]: PLAYER_RULES.partnerSharePercent } } } };
 }
 
+/** Someone who now owns a business leaves the council's staff, if they were on it (the day's council run would let them go anyway). */
+function offCouncilStaff(world: WorldState, personId: string): WorldState {
+  const townId = Object.keys(world.councils).find((t) => world.councils[t].staff.some((w) => w.personId === personId));
+  if (!townId) return world;
+  const council = world.councils[townId];
+  return { ...world, councils: { ...world.councils, [townId]: { ...council, staff: council.staff.filter((w) => w.personId !== personId) } } };
+}
+
 /** The player takes a business over for `price`, paid from their savings to the owner. */
 function takeOver(world: WorldState, marketId: string, price: number): { world: WorldState; events: WorldEvent[] } {
-  const ready = intoPocket(world, price);
+  const ready = offCouncilStaff(intoPocket(world, price), PLAYER_ID);
   const records = { people: { ...ready.people }, markets: { ...ready.markets }, gangs: { ...ready.gangs }, officers: { ...ready.officers } };
   const events = handOverBusiness(records, marketId, PLAYER_ID, price, world.day);
   return { world: { ...ready, ...records }, events };
@@ -869,6 +877,145 @@ export function loansOf(world: WorldState, personId: string = PLAYER_ID): Busine
 }
 
 export { LOAN_RULES };
+
+// --- selling ---
+
+/** Someone who'd buy what the player is selling, and what they'd pay. */
+export interface Bid {
+  buyerId: string;
+  price: number;
+}
+
+/** How many of the best bids the player is shown when they put something up for sale. */
+export const SELL_RULES = { bidsShown: 3 } as const;
+
+/**
+ * Why a sale doesn't go through:
+ * - `not-yours`: the player doesn't own it (or hold a share in it) any more.
+ * - `no-buyer`: that buyer wouldn't bid for it now (they've spent their money, say).
+ * - `loan-too-big`: the bank must be paid off in full first, and the price
+ *   and the player's savings together don't cover it.
+ * - `offer-lapsed`: (an offer) it was good only until a day that's gone.
+ */
+export type SellRefusal = 'not-yours' | 'no-buyer' | 'loan-too-big' | 'offer-lapsed';
+
+export type SellOutcome = { done: true; buyerId: string; price: number; loanPaid: number } | { done: false; reason: SellRefusal };
+
+/** The share of a business the player holds: 100 if they own it, their partner's share, or 0. */
+export function playerStake(world: WorldState, marketId: string): number {
+  const market = world.markets[marketId];
+  if (!market) return 0;
+  if (market.ownerId === PLAYER_ID) return 100;
+  return market.partners?.[PLAYER_ID] ?? 0;
+}
+
+/**
+ * Who'd buy the player's business (or their share of one), best first:
+ * everyone in its county with money to invest, each bidding what it's worth
+ * to them less a bargain (see bidFor). For a share, its owner may buy it back.
+ */
+export function bidsFor(world: WorldState, marketId: string): Bid[] {
+  const market = world.markets[marketId];
+  const stake = playerStake(world, marketId);
+  if (!market || stake === 0 || market.kind === 'bank') return [];
+  const county = countyOf(townOfBuilding(market.buildingId));
+  const risk = marketRisk(Object.values(world.markets));
+  const bids: Bid[] = [];
+  for (const id of Object.keys(world.people)) {
+    const person = world.people[id];
+    if (isPlayer(id) || countyOf(person.townId) !== county) continue;
+    const price = bidFor(market, person, savingsOf(world, id), risk, stake);
+    if (price > 0) bids.push({ buyerId: id, price });
+  }
+  return bids.sort((a, b) => b.price - a.price || a.buyerId.localeCompare(b.buyerId)).slice(0, SELL_RULES.bidsShown);
+}
+
+/** The offers for the player's businesses that are still good today, best first. */
+export function offersFor(world: WorldState): SaleOffer[] {
+  return Object.values(world.offers ?? {})
+    .filter((o) => o.untilDay >= world.day && world.markets[o.marketId]?.ownerId === PLAYER_ID && world.people[o.buyerId])
+    .sort((a, b) => b.price - a.price || a.marketId.localeCompare(b.marketId));
+}
+
+/** The player pays off their loan on a business in full, interest and all: what's still owed goes back to the bank. */
+function payOffLoan(world: WorldState, marketId: string): { world: WorldState; paid: number; events: WorldEvent[] } {
+  const id = loanId(PLAYER_ID, marketId);
+  const loan = world.loans?.[id];
+  if (!loan) return { world, paid: 0, events: [] };
+  const { [id]: _paid, ...others } = world.loans!;
+  const { loans: _all, ...rest } = world;
+  const cleared: WorldState = Object.keys(others).length > 0 ? { ...rest, loans: others } : rest;
+  if (!world.banks[loan.lenderId]) return { world: cleared, paid: 0, events: [] };
+  const ready = intoPocket(cleared, loan.owed);
+  const bank = ready.banks[loan.lenderId];
+  const next: WorldState = {
+    ...ready,
+    banks: { ...ready.banks, [loan.lenderId]: { ...bank, vault: bank.vault + loan.owed - loan.interest, income: bank.income + loan.interest } },
+    people: { ...ready.people, [PLAYER_ID]: { ...ready.people[PLAYER_ID], bank: ready.people[PLAYER_ID].bank - loan.owed } },
+  };
+  const event: WorldEvent = { type: 'business-loan', day: world.day, marketId, ownerId: PLAYER_ID, lenderId: loan.lenderId, act: 'repaid', amount: loan.owed, share: loan.share };
+  return { world: next, paid: loan.owed, events: [event] };
+}
+
+/**
+ * The player sells their business (or their share of one) to `buyerId` for
+ * `price`, paid from the buyer's savings. Any loan on it is paid off first,
+ * in full. Offers for it lapse.
+ */
+function sell(world: WorldState, marketId: string, buyerId: string, price: number): { world: WorldState; outcome: SellOutcome; events: WorldEvent[] } {
+  const no = (reason: SellRefusal) => ({ world, outcome: { done: false as const, reason }, events: [] });
+  const stake = playerStake(world, marketId);
+  if (stake === 0) return no('not-yours');
+  if (!world.people[buyerId] || savingsOf(world, buyerId) < price) return no('no-buyer');
+  const owed = world.loans?.[loanId(PLAYER_ID, marketId)]?.owed ?? 0;
+  if (savingsOf(world, PLAYER_ID) + price < owed) return no('loan-too-big');
+
+  let next = intoPocket(world, price, buyerId);
+  let events: WorldEvent[];
+  const market = next.markets[marketId];
+  if (stake === 100) {
+    const records = { people: { ...next.people }, markets: { ...next.markets }, gangs: { ...next.gangs }, officers: { ...next.officers } };
+    events = handOverBusiness(records, marketId, buyerId, price, world.day);
+    next = offCouncilStaff({ ...next, ...records }, buyerId);
+  } else {
+    const { [PLAYER_ID]: _mine, ...others } = market.partners ?? {};
+    const partners = buyerId === market.ownerId ? others : { ...others, [buyerId]: (others[buyerId] ?? 0) + stake };
+    const { partners: _all, ...rest } = market;
+    const buyer = next.people[buyerId];
+    const player = next.people[PLAYER_ID];
+    next = {
+      ...next,
+      markets: { ...next.markets, [marketId]: Object.keys(partners).length > 0 ? { ...rest, partners } : rest },
+      people: { ...next.people, [buyerId]: { ...buyer, bank: buyer.bank - price }, [PLAYER_ID]: { ...player, bank: player.bank + price } },
+    };
+    events = [{ type: 'share-bought', day: world.day, marketId, ownerId: market.ownerId, buyerId, price, sharePercent: stake, sellerId: PLAYER_ID }];
+  }
+  const paidOff = payOffLoan(next, marketId);
+  next = paidOff.world;
+  const offers = Object.fromEntries(Object.entries(next.offers ?? {}).filter(([, o]) => o.marketId !== marketId));
+  const { offers: _offers, ...rest } = next;
+  next = Object.keys(offers).length > 0 ? { ...rest, offers } : rest;
+  const all = [...events, ...paidOff.events];
+  return { world: record(next, all), outcome: { done: true, buyerId, price, loanPaid: paidOff.paid }, events: all };
+}
+
+/** The player sells to one of the bidders (see bidsFor), at what they'd bid right now. */
+export function sellTo(world: WorldState, marketId: string, buyerId: string): { world: WorldState; outcome: SellOutcome; events: WorldEvent[] } {
+  if (playerStake(world, marketId) === 0) return { world, outcome: { done: false, reason: 'not-yours' }, events: [] };
+  const market = world.markets[marketId];
+  const buyer = world.people[buyerId];
+  const price = buyer && !isPlayer(buyerId) ? bidFor(market, buyer, savingsOf(world, buyerId), marketRisk(Object.values(world.markets)), playerStake(world, marketId)) : 0;
+  if (price <= 0) return { world, outcome: { done: false, reason: 'no-buyer' }, events: [] };
+  return sell(world, marketId, buyerId, price);
+}
+
+/** The player takes an offer someone made for their business, if it's still good today (and the buyer can still pay). */
+export function takeOffer(world: WorldState, id: string): { world: WorldState; outcome: SellOutcome; events: WorldEvent[] } {
+  const offer = world.offers?.[id];
+  if (!offer || offer.untilDay < world.day) return { world, outcome: { done: false, reason: 'offer-lapsed' }, events: [] };
+  if (world.markets[offer.marketId]?.ownerId !== PLAYER_ID) return { world, outcome: { done: false, reason: 'not-yours' }, events: [] };
+  return sell(world, offer.marketId, offer.buyerId, offer.price);
+}
 
 // --- creature powers ---
 

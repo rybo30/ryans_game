@@ -54,10 +54,22 @@ export interface LoanLine {
   missed: number;
 }
 
+/** Someone's offer for one of the player's businesses, still good. */
+export interface OfferLine {
+  id: string;
+  marketId: string;
+  place: string;
+  townName: string;
+  buyerName: string;
+  price: number;
+  untilDay: number;
+}
+
 export interface Portfolio {
   owned: Holding[];
   shares: Holding[];
   loans: LoanLine[];
+  offers: OfferLine[];
   wage: number;
   /** Owned and shares' daily income, plus wage, less loan payments. */
   dailyCashFlow: number;
@@ -65,7 +77,7 @@ export interface Portfolio {
 }
 
 /** The name of the town a business is in (from its id, if it has closed since). */
-function townNameOf(world: WorldState, marketId: string): string {
+export function townNameOf(world: WorldState, marketId: string): string {
   const market = world.markets[marketId];
   const townId = market ? townOfBuilding(market.buildingId) : marketId.replace(/-[a-z]+-\d+$/, '');
   return TOWNS[townId]?.name ?? townId;
@@ -118,10 +130,14 @@ export function portfolioOf(world: WorldState, personId: string = PLAYER_ID): Po
       daysLeft: Math.ceil(l.owed / l.payment),
       missed: l.missed,
     }));
+  const offers = Object.entries(world.offers ?? {})
+    .filter(([, o]) => o.untilDay >= world.day && world.markets[o.marketId]?.ownerId === personId && world.people[o.buyerId])
+    .sort(([, a], [, b]) => b.price - a.price || a.marketId.localeCompare(b.marketId))
+    .map(([id, o]) => ({ id, marketId: o.marketId, place: businessWord(o.marketId), townName: townNameOf(world, o.marketId), buyerName: knownAs(world.people[o.buyerId]), price: o.price, untilDay: o.untilDay }));
   const wage = markets.flatMap((m) => m.workers).find((w) => w.personId === personId)?.wage ?? 0;
   const income = [...owned, ...shares].reduce((sum, h) => sum + h.toPlayer, 0);
   const payments = loans.reduce((sum, l) => sum + l.payment, 0);
-  return { owned, shares, loans, wage, dailyCashFlow: income + wage - payments, totalOwed: loans.reduce((sum, l) => sum + l.owed, 0) };
+  return { owned, shares, loans, offers, wage, dailyCashFlow: income + wage - payments, totalOwed: loans.reduce((sum, l) => sum + l.owed, 0) };
 }
 
 const coins = (n: number) => `${n} ${Math.abs(n) === 1 ? 'coin' : 'coins'}`;
@@ -158,6 +174,12 @@ export function portfolioLines(p: Portfolio): { summary: string[]; sections: { t
         (l) =>
           `${l.share ? 'Share of the ' : 'The '}${l.place}, ${l.townName}: owe ${coins(l.owed)}, paying ${l.payment} a day, ${l.daysLeft} days to go${l.missed > 0 ? `  !! ${l.missed} missed` : ''}`,
       ),
+    });
+  }
+  if (p.offers.length > 0) {
+    sections.push({
+      title: 'Offers for your businesses (S to sell)',
+      lines: p.offers.map((o) => `${o.buyerName} offers ${coins(o.price)} for the ${o.place}, ${o.townName}: good until day ${o.untilDay}`),
     });
   }
   const trouble = [...p.owned, ...p.shares].filter((h) => h.health !== 'good');

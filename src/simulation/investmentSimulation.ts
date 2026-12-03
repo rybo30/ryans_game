@@ -30,7 +30,7 @@
  */
 
 import { BANK_RULES } from './bankSimulation';
-import type { FoodMarketState } from './foodMarketSimulation';
+import { FOOD_MARKET_RULES, repairBill, underRepair, type FoodMarketState } from './foodMarketSimulation';
 import type { PersonState, Traits } from './people';
 import { MARKET_RULES } from './propertySimulation';
 import { averageProfit, WORK_RULES } from './workSimulation';
@@ -50,6 +50,8 @@ export const INVEST_RULES = {
   lookChancePercent: 5,
   /** They keep at least this much after paying. */
   keepAfterBuying: 200,
+  /** A bidder for a business someone is selling offers this much under what it's worth to them, in percent: they want a bargain. */
+  bidMarginPercent: 10,
 } as const;
 
 /** The market's interest rate, in percent a day: the banks' charge on a loan, spread over its days. */
@@ -127,4 +129,25 @@ export function bestBuy(
     if (!best || gain > best.gain || (gain === best.gain && market.id < best.marketId)) best = { marketId: market.id, price, gain };
   }
   return best ? { marketId: best.marketId, price: best.price } : null;
+}
+
+/**
+ * What someone would bid for a business (or `sharePercent` of its profit)
+ * that's up for sale: what it's worth to them, less a little to make it a
+ * bargain; for a wrecked one, less the repairs still to pay for and the
+ * takings lost while it's shut. No more than they can pay and keep
+ * `keepAfterBuying`. 0 if they wouldn't bid: it has no track record, isn't
+ * making money, or they haven't the savings to invest (see lookChance).
+ */
+export function bidFor(market: FoodMarketState, buyer: PersonState, savings: number, risk: number, sharePercent = 100): number {
+  if (!hasTrackRecord(market) || savings < INVEST_RULES.minInvestorSavings || buyer.jailedUntil !== null || buyer.role === 'officer') return 0;
+  let worth = businessWorth(market, businessReturnPercent(buyer.traits, risk));
+  if (worth <= 0) return 0;
+  if (market.wrecked) {
+    const repairs = underRepair(market) ? 0 : repairBill(market);
+    const lost = Math.max(0, averageProfit(market)) * (market.repairDaysLeft ?? FOOD_MARKET_RULES.repairTakesDays);
+    worth -= repairs + lost;
+  }
+  const bid = Math.floor((worth * (100 - INVEST_RULES.bidMarginPercent) * sharePercent) / 10000);
+  return Math.max(0, Math.min(bid, savings - INVEST_RULES.keepAfterBuying));
 }
