@@ -607,6 +607,7 @@ function asWorldState(value: unknown): WorldState {
       ...(market.material === undefined ? {} : { material: asOneOf(market.material, MATERIALS, `${what}.material`) as Material }),
       ...(market.materials === undefined ? {} : { materials: asWholeNumber(market.materials, `${what}.materials`, 0) }),
       ...(market.wageOffer === undefined ? {} : { wageOffer: asWholeNumber(market.wageOffer, `${what}.wageOffer`, 0) }),
+      ...(market.usualRent === undefined ? {} : { usualRent: asWholeNumber(market.usualRent, `${what}.usualRent`, 0) }),
       ...(market.setPrice === undefined ? {} : { setPrice: asWholeNumber(market.setPrice, `${what}.setPrice`, 1) }),
       ...(market.setWage === undefined ? {} : { setWage: asWholeNumber(market.setWage, `${what}.setWage`, 1) }),
       ...(market.staffByHand === undefined ? {} : { staffByHand: asBoolean(market.staffByHand, `${what}.staffByHand`) }),

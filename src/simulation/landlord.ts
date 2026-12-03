@@ -24,6 +24,7 @@
 
 import { buildingById, buildingsInWorld } from '../world/worldMap';
 import { canLend, loanTerms, LOAN_RULES, savingsOf } from './bankSimulation';
+import { usualRent } from './foodMarketSimulation';
 import { isPlayer, PLAYER_ID, townOfBuilding } from './people';
 import { intoPocket, lenderFor, playerOf } from './playerActions';
 import { councilPrice, commercialValue, homeValue, MARKET_RULES, rentLevels, roofRent, type PropertyState } from './propertySimulation';
@@ -207,4 +208,48 @@ export function buildingWord(world: WorldState, buildingId: string): string {
   const business = Object.values(world.markets).find((m) => m.buildingId === buildingId);
   if (business) return business.kind === 'luxury' ? 'luxury store' : business.kind === 'distributor' ? 'warehouse' : business.kind === 'builder' ? 'builder firm' : business.kind;
   return buildingById(buildingId).kind === 'home' ? 'home' : 'building';
+}
+
+// --- raising the rent ---
+
+/**
+ * A landlord raising a business's rent (the user's choice, 2026-12-03: "let
+ * me raise business rents"). The tenant pays it every day, open or not; a
+ * squeezed tenant loses money, lets staff go, and may close for good,
+ * leaving the storefront empty (and the next business in it pays the usual
+ * rent). The building is worth more while the rent is up (30 days of it).
+ */
+export const RENT_RULES = {
+  /** The rents a landlord can ask, in percent of the business's usual rent. */
+  rentPercents: [100, 125, 150, 200, 300],
+} as const;
+
+/** Why the player can't set a building's rent. */
+export type RentRefusal = 'not-yours' | 'no-business' | 'own-business';
+
+/** The business in one of the player's buildings whose rent they could set, or why not. */
+export function tenantOf(world: WorldState, buildingId: string): { marketId: string } | { refusal: RentRefusal } {
+  if (world.property[buildingId]?.ownerId !== PLAYER_ID) return { refusal: 'not-yours' };
+  const business = Object.values(world.markets).find((m) => m.buildingId === buildingId);
+  if (!business) return { refusal: 'no-business' };
+  if (business.ownerId === PLAYER_ID) return { refusal: 'own-business' };
+  return { marketId: business.id };
+}
+
+/** The rents the player can ask of the business in their building, in coins a day. */
+export function rentOptions(world: WorldState, marketId: string): { percent: number; rent: number }[] {
+  const usual = usualRent(world.markets[marketId]);
+  return RENT_RULES.rentPercents.map((percent) => ({ percent, rent: Math.max(1, Math.round((usual * percent) / 100)) }));
+}
+
+/** The player sets the rent of the business in their building to `percent` of its usual. It's paid from today's closing. */
+export function setRent(world: WorldState, buildingId: string, percent: number): { world: WorldState; outcome: { done: true; rent: number; was: number } | { done: false; reason: RentRefusal } } {
+  const tenant = tenantOf(world, buildingId);
+  if ('refusal' in tenant) return { world, outcome: { done: false, reason: tenant.refusal } };
+  const market = world.markets[tenant.marketId];
+  const usual = usualRent(market);
+  const rent = Math.max(1, Math.round((usual * percent) / 100));
+  const { usualRent: _old, ...rest } = market;
+  const next = rent === usual ? { ...rest, rent } : { ...rest, rent, usualRent: usual };
+  return { world: { ...world, markets: { ...world.markets, [market.id]: next } }, outcome: { done: true, rent, was: market.rent } };
 }

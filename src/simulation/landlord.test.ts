@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { savingsOf } from './bankSimulation';
 import { checkWorld, totalMoney } from './healthChecks';
-import { buildingInfo, buildingsForSale, buildingsOwned, buildingTerms, buyBuilding } from './landlord';
+import { buildingInfo, buildingsForSale, buildingsOwned, buildingTerms, buyBuilding, rentOptions, setRent, tenantOf } from './landlord';
+import { repairCost } from './foodMarketSimulation';
 import { PLAYER_ID } from './people';
 import { withPlayer } from './playerActions';
 import { councilPrice, MARKET_RULES } from './propertySimulation';
@@ -88,4 +89,37 @@ describe('buying buildings', () => {
     for (let d = 0; d < 20; d++) w = endDay(w).world;
     expect(buildingsOwned(w).map((b) => b.buildingId)).toEqual(mine);
   }, 120_000);
+});
+
+describe('raising the rent', () => {
+  it("only on someone else's business in the player's building; the tenant pays it, the building is worth more, repairs cost the same", () => {
+    const world = richPlayer();
+    const { buildingId } = councilShop(world);
+    expect(setRent(world, buildingId, 200).outcome).toEqual({ done: false, reason: 'not-yours' });
+    const owned = buyBuilding(world, buildingId, 100).world;
+    const tenant = tenantOf(owned, buildingId) as { marketId: string };
+    const market = owned.markets[tenant.marketId];
+    const value = buildingInfo(owned, buildingId).value;
+    const options = rentOptions(owned, tenant.marketId);
+    expect(options[0]).toEqual({ percent: 100, rent: market.rent });
+    const raised = setRent(owned, buildingId, 200);
+    expect(raised.outcome).toEqual({ done: true, rent: market.rent * 2, was: market.rent });
+    const after = raised.world.markets[tenant.marketId];
+    expect(after).toMatchObject({ rent: market.rent * 2, usualRent: market.rent });
+    expect(repairCost(after)).toBe(repairCost(market));
+    expect(buildingInfo(raised.world, buildingId).value).toBe(value * 2);
+    expect(checkWorld(raised.world)).toEqual([]);
+    // Back to the usual: the record of it goes.
+    expect(setRent(raised.world, buildingId, 100).world.markets[tenant.marketId]).not.toHaveProperty('usualRent');
+    // The rent comes in at closing.
+    const gain = (w: WorldState) => savingsOf(endDay(w).world, PLAYER_ID) - savingsOf(w, PLAYER_ID);
+    expect(gain(raised.world) - gain(owned)).toBe(market.rent);
+  }, 60_000);
+
+  it("isn't for homes", () => {
+    const world = richPlayer();
+    const home = world.towns.flatMap((t) => buildingsForSale(world, t)).find((b) => b.marketId === null)!;
+    const owned = buyBuilding(world, home.buildingId, 100).world;
+    expect(setRent(owned, home.buildingId, 200).outcome).toEqual({ done: false, reason: 'no-business' });
+  });
 });

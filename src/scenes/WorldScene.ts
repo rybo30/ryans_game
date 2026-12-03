@@ -56,8 +56,8 @@ import {
   workplaceOf,
 } from '../simulation/playerActions';
 import { bidMenu, noBidsLine, readSellChoice, sellMenu, sellReplyLine, type SellChoice } from '../npc/sellMenu';
-import { buildingList, buildingPayMenu, buildingReply, buildingTermMenu, readBuildingChoice, type BuildingChoice } from '../npc/buildingMenu';
-import { buyBuilding } from '../simulation/landlord';
+import { buildingList, buildingPayMenu, buildingReply, buildingTermMenu, myBuildingMenu, myBuildingsMenu, readBuildingChoice, rentReply, type BuildingChoice } from '../npc/buildingMenu';
+import { buyBuilding, setRent } from '../simulation/landlord';
 import { businessMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
 import { hireByHand, letGoByHand, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
 import {
@@ -145,6 +145,8 @@ const SELL_KEYS = new Set(['KeyS']);
 const RUN_KEYS = new Set(['KeyR']);
 /** In the businesses panel: buy a building in the town the player is in. */
 const PROPERTY_KEYS = new Set(['KeyP']);
+/** In the businesses panel: the player's own buildings (rents). */
+const LANDLORD_KEYS = new Set(['KeyL']);
 
 /** The world map's colour for each kind of tile. */
 const MAP_COLORS: Record<TileId, number> = {
@@ -1275,11 +1277,42 @@ export class WorldScene extends Phaser.Scene {
     this.openMenu('prop', 'Buy a building', note ? `${note} ${menu.line}` : menu.line, menu.choices);
   }
 
+  /** The player's buildings, a page at a time. */
+  private openMyBuildings(page: number): void {
+    const menu = myBuildingsMenu(this.world, page);
+    if (!menu) {
+      this.ui.showNotice("You don't own any buildings. Press B, then P, to buy one.");
+      return;
+    }
+    this.openMenu('prop', 'Your buildings', menu.line, menu.choices);
+  }
+
+  /** One of the player's buildings, with a note of what just happened. */
+  private openMyBuilding(buildingId: string, note?: string): void {
+    const menu = myBuildingMenu(this.world, buildingId);
+    this.openMenu('prop', 'Your buildings', note ? `${note} ${menu.line}` : menu.line, menu.choices);
+  }
+
   /** The player picked something in the building menus. */
   private onBuildingChoice(choice: BuildingChoice): void {
     switch (choice.kind) {
       case 'done':
         return;
+      case 'mine':
+        this.openMyBuildings(choice.page);
+        return;
+      case 'own':
+        this.openMyBuilding(choice.buildingId);
+        return;
+      case 'rent': {
+        const result = setRent(this.world, choice.buildingId, choice.percent);
+        if (result.world !== this.world) {
+          this.world = result.world;
+          this.afterPlayerAction();
+        }
+        this.openMyBuilding(choice.buildingId, rentReply(this.world, choice.buildingId, result.outcome));
+        return;
+      }
       case 'list':
         this.openBuildingList(choice.townId, choice.page);
         return;
@@ -1568,6 +1601,9 @@ export class WorldScene extends Phaser.Scene {
         } else if (popup === 'portfolio' && RUN_KEYS.has(event.code) && !event.repeat) {
           this.ui.hidePopup();
           this.openRunMenu();
+        } else if (popup === 'portfolio' && LANDLORD_KEYS.has(event.code) && !event.repeat) {
+          this.ui.hidePopup();
+          this.openMyBuildings(0);
         } else if (popup === 'portfolio' && PROPERTY_KEYS.has(event.code) && !event.repeat) {
           this.ui.hidePopup();
           this.openBuildingList(this.townHere() ?? this.world.people[PLAYER_ID].townId, 0);

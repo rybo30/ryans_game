@@ -9,9 +9,11 @@
 
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { BANK_RULES, LOAN_RULES } from '../simulation/bankSimulation';
-import { buildingInfo, buildingsForSale, buildingTerms, buildingWord, type BuildingInfo, type BuildingOutcome } from '../simulation/landlord';
+import { usualRent } from '../simulation/foodMarketSimulation';
+import { buildingInfo, buildingsForSale, buildingsOwned, buildingTerms, buildingWord, rentOptions, tenantOf, type BuildingInfo, type BuildingOutcome, type RentRefusal } from '../simulation/landlord';
 import { knownAs } from '../simulation/people';
 import type { WorldState } from '../simulation/world';
+import { averageProfit as averageProfitOf } from '../simulation/workSimulation';
 import { TOWNS } from '../world/worldMap';
 
 /** What a choice in the building menus means. */
@@ -20,6 +22,9 @@ export type BuildingChoice =
   | { kind: 'pick'; buildingId: string }
   | { kind: 'down'; buildingId: string; downPercent: number }
   | { kind: 'buy'; buildingId: string; downPercent: number; termDays: number }
+  | { kind: 'mine'; page: number }
+  | { kind: 'own'; buildingId: string }
+  | { kind: 'rent'; buildingId: string; percent: number }
   | { kind: 'done' };
 
 const PREFIX = 'prop|';
@@ -36,6 +41,12 @@ function choiceId(c: BuildingChoice): string {
       return `${PREFIX}down|${c.buildingId}|${c.downPercent}`;
     case 'buy':
       return `${PREFIX}buy|${c.buildingId}|${c.downPercent}|${c.termDays}`;
+    case 'mine':
+      return `${PREFIX}mine|${c.page}`;
+    case 'own':
+      return `${PREFIX}own|${c.buildingId}`;
+    case 'rent':
+      return `${PREFIX}rent|${c.buildingId}|${c.percent}`;
     case 'done':
       return `${PREFIX}done`;
   }
@@ -47,7 +58,10 @@ export function readBuildingChoice(id: string): BuildingChoice | null {
   const [kind, a, b, c] = id.slice(PREFIX.length).split('|');
   const n = (x: string | undefined) => (x !== undefined && /^\d+$/.test(x) ? Number(x) : null);
   if (kind === 'done') return { kind };
+  if (kind === 'mine' && n(a) !== null) return { kind, page: n(a)! };
   if (!a) return null;
+  if (kind === 'own') return { kind, buildingId: a };
+  if (kind === 'rent' && n(b) !== null) return { kind, buildingId: a, percent: n(b)! };
   if (kind === 'list' && n(b) !== null) return { kind, townId: a, page: n(b)! };
   if (kind === 'pick') return { kind, buildingId: a };
   if (kind === 'down' && n(b) !== null) return { kind, buildingId: a, downPercent: n(b)! };
@@ -145,4 +159,67 @@ export function buildingReply(world: WorldState, buildingId: string, outcome: Bu
     case 'not-covered':
       return "The bank says no: the rent wouldn't cover the payments. Put more down, or take longer.";
   }
+}
+
+// --- the player's own buildings ---
+
+/** "the shop in Blackley". */
+function placeOf(world: WorldState, buildingId: string): string {
+  const b = buildingInfo(world, buildingId);
+  return `the ${buildingWord(world, buildingId)} in ${TOWNS[b.townId]?.name ?? b.townId}`;
+}
+
+/** The player's buildings, a page at a time. Null if they have none. */
+export function myBuildingsMenu(world: WorldState, page = 0): { line: string; choices: ChoiceOption[] } | null {
+  const all = buildingsOwned(world);
+  if (all.length === 0) return null;
+  const pages = Math.ceil(all.length / BUILDINGS_PER_PAGE);
+  const at = Math.min(Math.max(0, page), pages - 1);
+  const shown = all.slice(at * BUILDINGS_PER_PAGE, (at + 1) * BUILDINGS_PER_PAGE);
+  const total = all.reduce((sum, b) => sum + b.rent, 0);
+  const more = pages > 1 ? [{ id: choiceId({ kind: 'mine', page: (at + 1) % pages }), label: at + 1 < pages ? 'More...' : 'Back to the first' }] : [];
+  return {
+    line: `Your buildings bring in ${coins(total)} a day in rent (${at + 1} of ${pages}). Which one?`,
+    choices: [
+      ...shown.map((b) => ({ id: choiceId({ kind: 'own', buildingId: b.buildingId }), label: `${capitalise(placeOf(world, b.buildingId))}: rent ${b.rent} a day` })),
+      ...more,
+      { id: choiceId({ kind: 'done' }), label: 'Never mind' },
+    ],
+  };
+}
+
+/** One of the player's buildings: who's in it, and the rents to choose from (for someone else's business). */
+export function myBuildingMenu(world: WorldState, buildingId: string): { line: string; choices: ChoiceOption[] } {
+  const b = buildingInfo(world, buildingId);
+  const tenant = tenantOf(world, buildingId);
+  const back = { id: choiceId({ kind: 'mine', page: 0 }), label: 'Back' };
+  if ('refusal' in tenant) {
+    const why: Record<RentRefusal, string> = {
+      'not-yours': "It isn't yours any more.",
+      'no-business': `${b.living > 0 ? `${b.living} living there pay` : 'Nobody lives there yet. Tenants would pay'} the town's going rent for a roof, ${coins(b.rent)} a day in all. Home rents follow the town.`,
+      'own-business': `Your own business trades from it. Raising its rent would only be paying yourself.`,
+    };
+    return { line: `${capitalise(placeOf(world, buildingId))}. ${why[tenant.refusal]}`, choices: [back] };
+  }
+  const market = world.markets[tenant.marketId];
+  const usual = usualRent(market);
+  const name = knownAs(world.people[market.ownerId]);
+  const label = (o: { percent: number; rent: number }) => {
+    const note = o.percent === 100 ? 'the usual' : o.percent >= 300 ? 'eye-watering' : o.percent >= 200 ? 'a squeeze' : 'a nudge';
+    return `${coins(o.rent)} a day (${note})${market.rent === o.rent ? ' ◀' : ''}`;
+  };
+  return {
+    line: `${capitalise(placeOf(world, buildingId))}: ${name} pays ${market.rent} a day (usual ${usual}), makes ~${averageProfitOf(market)} after it. Squeeze too hard: staff go, or they close.`,
+    choices: [...rentOptions(world, tenant.marketId).map((o) => ({ id: choiceId({ kind: 'rent', buildingId, percent: o.percent }), label: label(o) })), back],
+  };
+}
+
+/** What happened when the player set the rent. */
+export function rentReply(world: WorldState, buildingId: string, outcome: { done: true; rent: number; was: number } | { done: false; reason: RentRefusal }): string {
+  if (!outcome.done) return outcome.reason === 'not-yours' ? "That building isn't yours." : outcome.reason === 'no-business' ? 'Home rents follow the town.' : "That'd only be paying yourself.";
+  const tenant = tenantOf(world, buildingId);
+  const name = 'marketId' in tenant ? knownAs(world.people[world.markets[tenant.marketId].ownerId]) : 'The tenant';
+  if (outcome.rent > outcome.was) return `Rent up, ${outcome.was} to ${outcome.rent}. ${name}: "You can't be serious." You are.`;
+  if (outcome.rent < outcome.was) return `Rent down from ${outcome.was} to ${outcome.rent} a day. ${name} looks for the catch.`;
+  return `The rent stays at ${outcome.rent} a day.`;
 }

@@ -6,6 +6,7 @@ import {
   underRepair,
   decideMarketAction,
   repairBill,
+  usualRent,
   restockCost,
   settleWithOwner,
   tradeOneDay,
@@ -3137,7 +3138,7 @@ function runBuyoutOffer(
   if (!readyToOffer(history, day)) return null;
   const owner = personOf(parties.people, market.ownerId);
   const buyer = personOf(parties.people, politician.id);
-  const price = offerPrice(history, market.rent, market.wrecked ? repairBill(market) : 0);
+  const price = offerPrice(history, usualRent(market), market.wrecked ? repairBill(market) : 0);
   if (price <= 0 || buyer.bank < price) return null;
 
   const racket = Object.values(parties.gangs).find((gang) => gang.rackets[market.id])?.rackets[market.id];

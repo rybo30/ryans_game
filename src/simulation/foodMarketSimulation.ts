@@ -89,8 +89,10 @@ export interface FoodMarketState {
   stock: number;
   /** The business's cash in the till. Can go below zero when the owner can't cover the rent. */
   cash: number;
-  /** Rent paid every day, open or not. Set when the market is created and never changes. */
+  /** Rent paid every day, open or not, to whoever owns the building. Set when the market is created; only a landlord raising it changes it. */
   rent: number;
+  /** The rent before the landlord raised it (see landlord.ts). Missing while it's the usual. */
+  usualRent?: number;
   /** A wrecked building can't trade until it is repaired. */
   wrecked: boolean;
   /** The people employed here, oldest hire first. */
@@ -185,9 +187,14 @@ export function creditLimit(market: FoodMarketState): number {
   return dailyRent(market) * FOOD_MARKET_RULES.creditLimitDaysOfRent;
 }
 
-/** What it costs to repair a wrecked building. */
+/** A business's rent before any landlord raised it: what its building and trade are like, as a guide to costs. */
+export function usualRent(market: FoodMarketState): number {
+  return market.usualRent ?? market.rent;
+}
+
+/** What it costs to repair a wrecked building (from its usual rent: a greedy landlord doesn't make the bricks dearer). */
 export function repairCost(market: FoodMarketState): number {
-  return dailyRent(market) * FOOD_MARKET_RULES.repairDaysOfRent;
+  return usualRent(market) * FOOD_MARKET_RULES.repairDaysOfRent;
 }
 
 /** Whether the council's crews are already at work on it. */

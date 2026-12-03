@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildingsForSale, buyBuilding } from '../simulation/landlord';
+import { buildingsForSale, buyBuilding, setRent } from '../simulation/landlord';
 import { PLAYER_ID } from '../simulation/people';
 import { withPlayer } from '../simulation/playerActions';
 import { createWorldState, type WorldState } from '../simulation/world';
-import { BUILDINGS_PER_PAGE, buildingList, buildingPayMenu, buildingReply, buildingTermMenu, readBuildingChoice } from './buildingMenu';
+import { BUILDINGS_PER_PAGE, buildingList, buildingPayMenu, buildingReply, buildingTermMenu, myBuildingMenu, myBuildingsMenu, readBuildingChoice, rentReply } from './buildingMenu';
 
 function world(): WorldState {
   const w = withPlayer(createWorldState(3));
@@ -35,5 +35,20 @@ describe('the building menus', () => {
     expect(buildingReply(w, b.buildingId, bought.outcome)).toContain('is yours');
     expect(buildingReply(w, b.buildingId, { done: false, reason: 'not-covered' })).toContain("rent wouldn't cover");
     expect(buildingPayMenu(bought.world, b.buildingId)).toBeNull();
+  });
+
+  it("list the player's buildings, and set a tenant's rent", () => {
+    const w = world();
+    expect(myBuildingsMenu(w)).toBeNull();
+    const shop = w.towns.flatMap((t) => buildingsForSale(w, t)).find((b) => b.marketId !== null)!;
+    const owned = buyBuilding(w, shop.buildingId, 100).world;
+    const list = myBuildingsMenu(owned)!;
+    expect(readBuildingChoice(list.choices[0].id)).toEqual({ kind: 'own', buildingId: shop.buildingId });
+    const menu = myBuildingMenu(owned, shop.buildingId);
+    const rents = menu.choices.map((c) => readBuildingChoice(c.id));
+    expect(rents.filter((c) => c?.kind === 'rent')).toHaveLength(5);
+    expect(rents.at(-1)).toEqual({ kind: 'mine', page: 0 });
+    const raised = setRent(owned, shop.buildingId, 200);
+    expect(rentReply(raised.world, shop.buildingId, raised.outcome)).toContain("You can't be serious");
   });
 });

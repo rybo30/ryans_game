@@ -184,7 +184,7 @@ export class UIScene extends Phaser.Scene {
     this.hidePopup();
     const width = this.scale.width - 24;
     const height = this.scale.height - 24;
-    const frame = this.popupFrame(width, height, 'Your businesses', 'R run · S sell · P buy buildings · B close');
+    const frame = this.popupFrame(width, height, 'Your businesses', 'R run · S sell · P buy buildings · L your buildings · B close');
     const parts: Phaser.GameObjects.GameObject[] = [];
     const bottom = frame.top + height - 26;
     let y = frame.top + 36;

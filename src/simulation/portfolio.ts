@@ -227,7 +227,7 @@ export function portfolioLines(p: Portfolio): { summary: string[]; sections: { t
   const sections: { title: string; lines: string[] }[] = [];
   if (p.owned.length > 0) sections.push({ title: 'Businesses you own', lines: p.owned.map(holdingLine) });
   if (p.shares.length > 0) sections.push({ title: 'Your shares', lines: p.shares.map(holdingLine) });
-  if (p.buildings.length > 0) sections.push({ title: 'Your buildings (P to buy more)', lines: p.buildings.map(buildingLine) });
+  if (p.buildings.length > 0) sections.push({ title: 'Your buildings (L for rents, P to buy more)', lines: p.buildings.map(buildingLine) });
   if (p.loans.length > 0) {
     sections.push({
       title: 'Bank loans',
