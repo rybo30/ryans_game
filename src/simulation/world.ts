@@ -126,7 +126,7 @@ import { createVet, healedAll, needsVet, rested, VET_RULES, VET_STAFF, vetHands 
 import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatureStoreSimulation';
 import { BREEDER_RULES, BREEDER_STAFF, breederHands, breederOffer, createBreeder } from './breederSimulation';
 import { catcherEarnings, caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
-import { petFor, PET_RULES, scuffled } from './petSimulation';
+import { petFor, PET_RULES, petsWanted, scuffled } from './petSimulation';
 import { ITEMS } from '../creatures/items';
 import { campaignsToday, cleaned, createMedia, MEDIA_RULES, MEDIA_STAFF, mediaPrice, nextMediaPrice, wantsCleaning } from './mediaSimulation';
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice, nextLuxuryPrice } from './luxurySimulation';
@@ -1805,9 +1805,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     if (givesUp) events.push({ type: 'catcher', day: world.day, marketId: null, ownerId: id, townId: person.townId, change: 'gave-up' });
   }
 
-  // Pets (see petSimulation.ts): anyone with spare savings and no creature
-  // may buy the cheapest one their town's breeder has for sale (gang members
-  // are keener), and now and then a pet gets hurt in a scuffle.
+  // Pets (see petSimulation.ts): now and then a pet wanders off back to the
+  // wild, or gets hurt in a scuffle; and anyone with spare savings and fewer
+  // pets than they want (the rich want more) may buy the cheapest creature
+  // their town's breeder has for sale (gang members are keener).
   const pens: Record<string, Creature[]> = {};
   for (const id of Object.keys(world.markets).sort()) {
     if (world.markets[id].kind === 'breeder') pens[id] = [...(world.markets[id].pens ?? []), ...(penned[id] ?? [])];
@@ -1818,23 +1819,24 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const id of Object.keys(people).sort()) {
     const person = people[id];
     if (isPlayer(id) || person.role === 'catcher' || isJailed(person)) continue;
-    if ((person.creatures?.length ?? 0) > 0) {
+    let pets = [...(person.creatures ?? [])];
+    if (pets.length > 0) {
+      pets = pets.filter(() => creatureRoll() * 1000 >= PET_RULES.wanderOffChancePerMille);
       // A scuffle in the street.
-      if (creatureRoll() * 100 < PET_RULES.scuffleChancePercent) {
-        const [first, ...rest] = person.creatures!;
-        people[id] = { ...person, creatures: [scuffled(first, creatureRoll), ...rest] };
-      }
-      continue;
+      if (pets.length > 0 && creatureRoll() * 100 < PET_RULES.scuffleChancePercent) pets = [scuffled(pets[0], creatureRoll), ...pets.slice(1)];
+      people[id] = { ...person, creatures: pets };
     }
+    const savings = person.bank + inTheBank(id);
+    if (pets.length >= petsWanted(savings)) continue;
     const breederId = openIn('breeder', person.townId);
     if (!breederId || world.markets[breederId].ownerId === id) continue;
     const pick = petFor({ ...world.markets[breederId], pens: pens[breederId] });
     if (!pick) continue;
     const keenness = person.role === 'gang-member' ? PET_RULES.gangKeenness : 1;
-    if (creatureRoll() >= buyLuxuryChance(person.bank + inTheBank(id), pick.price, person.traits) * keenness) continue;
+    if (creatureRoll() >= buyLuxuryChance(savings, pick.price, person.traits) * keenness) continue;
     if (people[id].bank < pick.price) withdrawFor(id, pick.price - people[id].bank);
     if (people[id].bank < pick.price) continue;
-    people[id] = { ...people[id], bank: people[id].bank - pick.price, creatures: [pick.creature] };
+    people[id] = { ...people[id], bank: people[id].bank - pick.price, creatures: [...pets, pick.creature] };
     pens[breederId] = pens[breederId].filter((_, i) => i !== pick.index);
     petTakings[breederId] = (petTakings[breederId] ?? 0) + pick.price;
     petMargin[breederId] = (petMargin[breederId] ?? 0) + pick.price - breederOffer(pick.creature);

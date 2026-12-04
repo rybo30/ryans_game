@@ -3,7 +3,7 @@ import type { Creature } from '../creatures/creature';
 import { createBreeder } from './breederSimulation';
 import { checkWorld } from './healthChecks';
 import { PLAYER_ID } from './people';
-import { petFor, scuffled } from './petSimulation';
+import { petFor, petsWanted, PET_RULES, scuffled } from './petSimulation';
 import { withPlayer } from './playerActions';
 import { createWorldState, endDay, type WorldState } from './world';
 
@@ -14,6 +14,10 @@ describe('pets, on paper', () => {
     const breeder = { ...createBreeder('x-breeder-1', 'o', 8, 'x/b'), pens: [beast(30), beast(7), beast(4, 'dragon'), beast(3)] };
     expect(petFor(breeder)).toEqual({ index: 2, creature: beast(4, 'dragon'), price: 20 });
     expect(petFor({ ...breeder, pens: [beast(30)] })).toBeNull();
+  });
+
+  it('the rich want more pets: one above 200 saved, another for every 500 more, up to 3', () => {
+    expect([0, 200, 201, 699, 700, 1200, 1_000_000].map(petsWanted)).toEqual([0, 0, 1, 1, 2, 3, 3]);
   });
 
   it('a scuffle costs a pet some health, perhaps all of it', () => {
@@ -41,10 +45,10 @@ describe('pets in the world', () => {
     }
     expect(owners(world)).toBeGreaterThan(start);
     expect(world.markets[breederId].pens!.length).toBeLessThan(9);
-    // Nobody keeps more than one, and none above level 10.
+    // Nobody keeps more than 3, and none above level 10.
     for (const [id, p] of Object.entries(world.people)) {
       if (id === PLAYER_ID || p.role === 'catcher') continue;
-      expect((p.creatures ?? []).length).toBeLessThanOrEqual(1);
+      expect((p.creatures ?? []).length).toBeLessThanOrEqual(PET_RULES.maxPets);
       for (const c of p.creatures ?? []) expect(c.level).toBeLessThanOrEqual(10);
     }
   }, 60_000);

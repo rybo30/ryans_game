@@ -463,15 +463,16 @@ The user's design (see CREATURES.md): catching wild creatures is a self-employed
 - **Giving up:** only when they can't afford even one food, 20% a day; back to looking for work, keeping what they hadn't sold.
 - **What it earns:** about 0.8 creatures a day, so about 6 coins after food, roughly a day's living. In 2 generated worlds over 2 years there were 3 or 4 catchers a world at a time (few people stay out of work long), and the breeders' pens held about 15 to 20 creatures between them, waiting for NPC buyers (part 3). Health checks clean.
 
-## Pets (creatures step 4, part 3, first pass, 2026-12-04)
+## Pets (creatures step 4, part 3, 2026-12-04)
 
 Why ordinary people buy creatures until guards come (step 5). The numbers are in `PET_RULES` (`src/simulation/petSimulation.ts`).
 
-- **Buying:** anyone (not a catcher) with no creature and savings above 200 may buy the cheapest creature for sale at their own town's breeder, by the same rule as luxuries (the more spare savings, the likelier). Gang members are twice as keen. One each, for now.
+- **Buying:** anyone (not a catcher) with fewer pets than they want may buy the cheapest creature for sale at their own town's breeder, by the same rule as luxuries (the more spare savings, the likelier). They want one with savings above 200, and another for every 500 more, up to 3 (the rich collect). Gang members are twice as keen.
+- **Wandering off:** about once a year (0.3% a day) an NPC's pet slips its lead and goes back to the wild, so its owner may buy another. Never the player's.
 - **Scuffles:** on 3% of days a pet is hurt in a street scuffle (1 to its full health); its owner takes it to the vet or it rests.
 - **Breeders** now pay catchers **75%** of the list price, and count their profit as their margin on creatures sold.
 - **Catchers** sell to the nearest breeder with room, their own town's or one of the 3 nearest. **Workers** may leave a job to go catching when catching (about 10 coins a day when everything sells) pays more than their wage and a breeder within reach is short of stock (3 or fewer penned). A catcher whose hands are full with nowhere to sell gives up 5% a day.
-- **Finding:** demand saturates. In 2 generated worlds about 760 of 850 people had a pet within a year; the pens then filled and catching stopped paying. Health checks clean. How to keep demand going is open (see CREATURES.md).
+- **Results:** with one pet each and none wandering off (the first pass), demand saturated within a year and catching stopped paying. With collecting and wandering off, in 4 generated worlds over 2 years there were about 10 to 17 catchers a world throughout, about 2,000 pets, and none above level 4. Compared with the same worlds before pets: more people out of work at year 2 (about 49 against 21: some who leave jobs to catch come back out of work) and fewer in gangs (about 60 against 72). Health checks clean.
 
 ## Media companies (Phase D, 2026-12-03)
 

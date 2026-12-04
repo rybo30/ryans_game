@@ -71,6 +71,7 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['catchers', (s) => s.catchers, 1],
     ['catcher cash', (s) => s.catcherSavings, 0],
     ['pet owners', (s) => s.petOwners, 0],
+    ['pets', (s) => s.pets, 0],
     ['top pet lv', (s) => s.topPetLevel, 0],
     ['shops', (s) => s.shops, 1],
     ['farms', (s) => s.farms, 1],

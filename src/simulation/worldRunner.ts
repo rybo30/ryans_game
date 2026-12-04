@@ -35,6 +35,8 @@ export interface WorldSnapshot {
   catcherSavings: number;
   /** NPCs (not catchers) who own a creature. */
   petOwners: number;
+  /** Creatures NPCs (not catchers) keep as pets. */
+  pets: number;
   /** The highest level among NPCs' pets. */
   topPetLevel: number;
   /** Creatures in breeders' pens. */
@@ -147,6 +149,7 @@ export function snapshot(world: WorldState): WorldSnapshot {
       return catchers.length === 0 ? 0 : catchers.reduce((sum, [id]) => sum + savingsOf(id), 0) / catchers.length;
     })(),
     petOwners: Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher' && (p.creatures?.length ?? 0) > 0).length,
+    pets: Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher').reduce((n, [, p]) => n + (p.creatures?.length ?? 0), 0),
     topPetLevel: Math.max(0, ...Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher').flatMap(([, p]) => (p.creatures ?? []).map((c) => c.level))),
     penned: Object.values(world.markets).reduce((n, m) => n + (m.pens?.length ?? 0), 0),
     vetsClosed: 0,
