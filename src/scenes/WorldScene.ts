@@ -72,6 +72,8 @@ import {
 import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
 import { withCreatures } from '../simulation/creatureOwnership';
+import { creaturePanel, vetReply } from '../npc/creaturePanel';
+import { healAtVet, vetIn } from '../simulation/playerVet';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
 import { businessMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
@@ -163,6 +165,10 @@ const RUN_KEYS = new Set(['KeyR']);
 const PROPERTY_KEYS = new Set(['KeyP']);
 /** In the businesses panel: the player's own buildings (rents). */
 const LANDLORD_KEYS = new Set(['KeyL']);
+/** The creatures panel: the party, the vet, and what the player carries. */
+const CREATURE_KEYS = new Set(['KeyC']);
+/** In the creatures panel: take the party to the vet in this town. */
+const VET_KEYS = new Set(['KeyV']);
 /** In the businesses panel: pay a media company to clean up the player's image. */
 const IMAGE_KEYS = new Set(['KeyI']);
 
@@ -555,6 +561,8 @@ export class WorldScene extends Phaser.Scene {
 
   private onDaysEnded(events: readonly WorldEvent[], savingsBefore: number): void {
     this.refreshStatus();
+    // Creatures heal a little overnight.
+    this.refreshParty();
     this.comeAndGo();
     this.refreshNearby(true);
     this.dressTownsfolk();
@@ -726,6 +734,25 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** The player's businesses, shares and loans, and what needs looking at. */
+  private showCreatures(note?: string): void {
+    const town = this.townHere();
+    const { summary, sections } = creaturePanel(this.world, town);
+    // (A notice would sit hidden behind the panel, so what just happened goes at the top.)
+    this.ui.showCreatures(note ? [note, ...summary] : summary, sections, town !== null && vetIn(this.world, town) !== null);
+  }
+
+  /** The party to the vet in the town the player stands in. */
+  private goToVet(): void {
+    const result = healAtVet(this.world, this.townHere());
+    const reply = vetReply(this.world, result.outcome);
+    if (result.outcome.done) {
+      this.world = result.world;
+      this.refreshParty();
+      this.afterPlayerAction();
+    }
+    this.showCreatures(reply);
+  }
+
   private showPortfolio(): void {
     const { summary, sections } = portfolioLines(portfolioOf(this.world));
     this.ui.showPortfolio(summary, sections);
@@ -1698,7 +1725,8 @@ export class WorldScene extends Phaser.Scene {
       // While a popup is open, only its own key (or Escape) does anything: it closes it.
       const popup = this.ui.openPopup;
       if (popup) {
-        if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
+        if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
+        else if (popup === 'creatures' && VET_KEYS.has(event.code) && !event.repeat) this.goToVet();
         else if (popup === 'portfolio' && SELL_KEYS.has(event.code) && !event.repeat) {
           this.ui.hidePopup();
           this.openSellMenu();
@@ -1717,11 +1745,12 @@ export class WorldScene extends Phaser.Scene {
         }
         return;
       }
-      if ((MAP_KEYS.has(event.code) || PORTFOLIO_KEYS.has(event.code)) && !this.conversation && !this.ui.isNewsOpen && !this.panicking) {
+      if ((MAP_KEYS.has(event.code) || PORTFOLIO_KEYS.has(event.code) || CREATURE_KEYS.has(event.code)) && !this.conversation && !this.ui.isNewsOpen && !this.panicking) {
         if (event.repeat) return;
         this.player.move(null);
         this.ui.setPrompt(null);
         if (MAP_KEYS.has(event.code)) this.showWorldMap();
+        else if (CREATURE_KEYS.has(event.code)) this.showCreatures();
         else this.showPortfolio();
         return;
       }

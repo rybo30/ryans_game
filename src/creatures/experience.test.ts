@@ -23,11 +23,11 @@ describe('experience', () => {
     expect(creature).toMatchObject({ level: 5, exp: 4, health: 5 });
   });
 
-  it('levels up, carrying over what is left, and gains a point of health with each level', () => {
+  it('levels up, carrying over what is left, and gains a point of health and of attack with each level', () => {
     const { creature, levelsGained } = gainExperience(dragon(5, 4, 3), 8);
     // 12 experience: 5 to reach 6, 6 to reach 7, 1 left over.
     expect(levelsGained).toBe(2);
-    expect(creature).toMatchObject({ level: 7, exp: 1, health: 5, attack: 5 });
+    expect(creature).toMatchObject({ level: 7, exp: 1, health: 5, attack: 7 });
   });
 
   it('counts a creature with no experience recorded as having none', () => {

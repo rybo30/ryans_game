@@ -424,6 +424,16 @@ The user's design: owners "should pay private building firms and have to pay by 
 - **What it did** (4 generated worlds, 3 years, against the same without): council treasuries about 38% lower (they lost the repair bills), everything else within noise (richest tenth 46% against 47%). NPC gangs seldom wreck, so it's about 45–190 repairs a county a year, 4,000–16,000 coins to builders, about 2 days from ordering to the last load. The player's creature wrecking is what will feed the builders.
 - **Known limit:** builders need bricks, so in the two-town tutorial world (no brickworks) a repair never finishes. Every generated county has one.
 
+## Vets (creatures step 2, 2026-12-03)
+
+The user's design (see CREATURES.md): a vet in every town, a private business anyone can open, charging **2 coins to heal every creature a customer has, fully**, as many as come in a day. No supplier: its costs are rent and any staff. The numbers are in `VET_RULES` (`src/simulation/vetSimulation.ts`).
+
+- **Opening:** an empty storefront in a town with no vet opens as one (a builder firm, when one is wanted, comes first; then the vet; then a media company or luxury store).
+- **Customers:** each day, anyone (not the player) with a hurt creature pays their own town's vet, if it's open, and every creature they have is healed. A vet takes someone on when more than 10 customers a hand came in, up to 2 staff, and lets them go when it's quiet.
+- **Resting:** a hurt creature nobody took to a vet heals 10% of its full health a day on its own (at least 1), knocked out or not. The player's too.
+- **The player** uses the vet from the creatures panel (**C**, then **V**) only while standing in a town with one.
+- **For now** NPCs own no creatures (until catchers and breeders), so vets earn almost nothing and their owners pay the rent (16 a day) out of savings. In 2 generated worlds over 2 years, about 23 vets stood and 2 or 3 closed a year. Health checks clean.
+
 ## Media companies (Phase D, 2026-12-03)
 
 The user's idea: instead of fines, a bad name stays (fading a little each day), and "anyone with a bad name (the player, gang members, anyone) can pay a media company to clean up their image, so people will work with them again". The numbers are in `MEDIA_RULES` (`src/simulation/mediaSimulation.ts`).

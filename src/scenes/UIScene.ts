@@ -52,7 +52,7 @@ export class UIScene extends Phaser.Scene {
   private newsPanel?: Phaser.GameObjects.Container;
   private textEntry?: Phaser.GameObjects.Container;
   /** A popup over the game (the world map, or the player's businesses), and which. */
-  private popup?: { kind: 'map' | 'portfolio'; container: Phaser.GameObjects.Container };
+  private popup?: { kind: 'map' | 'portfolio' | 'creatures'; container: Phaser.GameObjects.Container };
 
   constructor() {
     super('UIScene');
@@ -62,7 +62,7 @@ export class UIScene extends Phaser.Scene {
     const { width, height } = this.scale;
 
     this.add
-      .text(8, 8, 'Arrows/WASD move · Space walk up to someone · Q power · N news · M map · B businesses · Esc menu', {
+      .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · M map · B businesses · C creatures · Esc menu', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#ffffff',
@@ -122,7 +122,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   /** Which popup is open, if any. */
-  get openPopup(): 'map' | 'portfolio' | null {
+  get openPopup(): 'map' | 'portfolio' | 'creatures' | null {
     return this.popup?.kind ?? null;
   }
 
@@ -184,10 +184,26 @@ export class UIScene extends Phaser.Scene {
 
   /** The player's businesses, shares and loans: a summary line or two, then sections. */
   showPortfolio(summary: readonly string[], sections: readonly { title: string; lines: readonly string[] }[]): void {
+    this.showSheet('portfolio', 'Your businesses', 'R run · S sell · P buy buildings · L your buildings · I clean your image · B close', summary, sections);
+  }
+
+  /** The player's creatures: the party, the vet if there's one here, and what they carry. */
+  showCreatures(summary: readonly string[], sections: readonly { title: string; lines: readonly string[] }[], canHeal: boolean): void {
+    this.showSheet('creatures', 'Your creatures', canHeal ? 'V heal at the vet · C close' : 'C close', summary, sections);
+  }
+
+  /** A full-screen popup of a summary line or two, then titled sections of lines ("!!" marks a line in red). */
+  private showSheet(
+    kind: 'portfolio' | 'creatures',
+    title: string,
+    footer: string,
+    summary: readonly string[],
+    sections: readonly { title: string; lines: readonly string[] }[],
+  ): void {
     this.hidePopup();
     const width = this.scale.width - 24;
     const height = this.scale.height - 24;
-    const frame = this.popupFrame(width, height, 'Your businesses', 'R run · S sell · P buy buildings · L your buildings · I clean your image · B close');
+    const frame = this.popupFrame(width, height, title, footer);
     const parts: Phaser.GameObjects.GameObject[] = [];
     const bottom = frame.top + height - 26;
     let y = frame.top + 36;
@@ -212,7 +228,7 @@ export class UIScene extends Phaser.Scene {
       y += 4;
     }
     const container = this.add.container(0, 0, [...frame.parts, ...parts]).setDepth(105);
-    this.popup = { kind: 'portfolio', container };
+    this.popup = { kind, container };
   }
 
   get isNewsOpen(): boolean {
@@ -371,7 +387,8 @@ export class UIScene extends Phaser.Scene {
 
     const { width } = this.scale;
     const left = width - 8 - PANEL_WIDTH;
-    const top = 8;
+    // Below the line of controls along the top, which runs under it otherwise.
+    const top = 52;
     const panelHeight = 24 + entries.length * 30;
 
     const bg = this.add.graphics();

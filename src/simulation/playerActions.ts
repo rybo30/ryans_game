@@ -13,6 +13,7 @@
 
 import { BUILDER_STAFF } from './constructionSimulation';
 import { MEDIA_STAFF } from './mediaSimulation';
+import { VET_STAFF } from './vetSimulation';
 import { DEPOT_STAFF } from './depotSimulation';
 import { driversOf, WAREHOUSE_STAFF } from './distributorSimulation';
 import { FARM_RULES, farmHandRoom, sellingOut } from './farmSimulation';
@@ -121,6 +122,8 @@ export function hiringRules(market: FoodMarketState): { room: number; daysBetwee
       return { room: BUILDER_STAFF.maxStaff, daysBetweenHires: BUILDER_STAFF.daysBetweenChanges, workToDo: true };
     case 'media':
       return { room: MEDIA_STAFF.maxStaff, daysBetweenHires: MEDIA_STAFF.daysBetweenChanges, workToDo: true };
+    case 'vet':
+      return { room: VET_STAFF.maxStaff, daysBetweenHires: VET_STAFF.daysBetweenChanges, workToDo: true };
     default:
       return { room: staffRoom(buildingById(market.buildingId)), daysBetweenHires: WORK_RULES.daysBetweenHires, workToDo: true };
   }

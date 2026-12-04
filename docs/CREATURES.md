@@ -18,7 +18,7 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
 ## The user's decisions (2026-12-03)
 
 **Who and where**
-- **Everyone can own creatures**, just like any NPC can own a business.
+- **Everyone can own creatures**, just like any NPC can own a business. **Nobody starts with any** (the user, 2026-12-03): NPCs get them only by catching or buying, and the player gets their starter from Marta in the tutorial.
 - **Wild and bred.** Wild creatures roam as now. Breeders (a business) raise young ones and sell them.
 - **Regions, stronger far out.** Each kind of land (farmland, mining hills, city edges, the wilds between towns) has its own species. Wild creatures get stronger the further they are from towns.
 - **About 3 species per element**, air included, so about 12, designed together with the user.
@@ -30,6 +30,7 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
   - **Levels run from 1 to 99.**
   - **Experience:** the winner of a fight gets **30% of the HP damage it did**. Two level 50 creatures: the winner did 50 damage, so it gets 15 experience.
   - **Levelling up** from level L to L + 1 takes **L experience** (50 to go from 50 to 51).
+  - **Each level adds 1 to max health and 1 to attack**, so the two keep pace (the user, 2026-12-03; something more dynamic can come later).
   - A veteran beast is scary, and worth more.
 - **Losing** knocks a creature out until it's healed or revived (as now).
 - **Theft:** only a **guard creature that loses** its fight with a gang may be stolen. No creature is ever taken from any other fight, whether a wild battle, a street duel or a fighting pit.
@@ -70,7 +71,7 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
 One step at a time, each tested in the world runner (money only changes hands, health checks clean).
 
 1. [x] **Creatures in the world** (built 2026-12-03). Creatures move into the world state with an owner (anyone, the player included), so the simulation can see them. The player's party (6) comes from there. Add experience and levels 1 to 99 by the rule above, and gang members' creatures passing on when they die. *Built:* `PersonState.creatures` (optional, so no save version bump; older saves' separate party moves onto the player on loading), `src/creatures/experience.ts` (`experienceFor`, `gainExperience`), `src/simulation/creatureOwnership.ts` (`creaturesOf`, `withCreatures`, `passOnCreatures`; the `killed` event names the heir). Winning a wild battle gives experience by the rule (a level 4 wild one gives 1). The party panel shows a blue experience bar. Health checks cover every creature (level 1 to 99, health and experience within their level, the player's at most 6). Not yet: NPC battles (nothing for NPCs to fight until step 5), and slow healing on your own (it comes with vets, step 2).
-2. **Vets** in every town, and the creatures panel (C) with the vet while you're in town.
+2. [x] **Vets** in every town, and the creatures panel (C) with the vet while you're in town (built 2026-12-03). *Built:* `src/simulation/vetSimulation.ts` (`VET_RULES`: fee 2, 10 customers a hand before it wants help, up to 2 staff; `createVet`, `healedAll`, `rested`), a `'vet'` business kind, ids `<town>-vet-<n>`. An empty storefront in a town with no vet opens as one (after a builder firm, before a media company). Each day NPCs with hurt creatures pay their town's vet; everyone else's hurt creatures heal 10% of full health a day (at least 1), knocked out or not. `simulation/playerVet.ts` (`vetIn`, `healAtVet`) and `npc/creaturePanel.ts` (the C panel: party with health, attack, experience and moves, the vet line, and an empty inventory). V in the panel heals at the vet. **Note:** until NPCs own creatures (step 4), vets earn almost nothing and pay rent (16 a day), so their owners carry the loss; in 2 worlds over 2 years about 23 vets stood and 2 or 3 closed a year. Marta still heals the party for free in the tutorial.
 3. **Creature stores:** the 4 foods, medicine and revives.
 4. **Catchers, breeders and the creature market**, priced by level, type and moves. This is where NPCs get their creatures.
 5. **Guards and gang muscle:** shop owners buy guards, gangs bring creatures, fights are real battles, and gangs steal guards that lose.

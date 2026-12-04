@@ -24,6 +24,9 @@ export interface WorldSnapshot {
   /** People with names too bad to be hired. */
   notorious: number;
   mediaCompanies: number;
+  vets: number;
+  /** Vets that closed for good since the last snapshot. */
+  vetsClosed: number;
   spinDoctors: number;
   /** Names cleaned at media companies since the last snapshot. */
   namesCleaned: number;
@@ -121,6 +124,8 @@ export function snapshot(world: WorldState): WorldSnapshot {
     mediaCompanies: Object.values(world.markets).filter((m) => m.kind === 'media').length,
     spinDoctors: Object.values(world.markets).filter((m) => m.kind === 'media').reduce((sum, m) => sum + m.workers.length, 0),
     namesCleaned: 0,
+    vets: Object.values(world.markets).filter((m) => m.kind === 'vet').length,
+    vetsClosed: 0,
     shops: Object.values(world.markets).filter((m) => m.kind === 'shop').length,
     farms: Object.values(world.markets).filter((m) => m.kind === 'farm').length,
     farmHands: Object.values(world.markets)
@@ -202,6 +207,7 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
   let resales = 0;
   let luxurySold = 0;
   let namesCleaned = 0;
+  let vetsClosed = 0;
   for (let i = 1; i <= days; i++) {
     const started = performance.now();
     const ended = endDay(world);
@@ -213,10 +219,12 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
     }
     for (const e of ended.events) if (e.type === 'luxury-sales') luxurySold += e.buyerIds.length;
     for (const e of ended.events) if (e.type === 'media-sales') namesCleaned += e.buyerIds.length;
+    for (const e of ended.events) if (e.type === 'shop-closed' && e.marketId?.includes('-vet-')) vetsClosed++;
     for (const e of ended.events) if ((e.type === 'home-bought' || e.type === 'property-bought') && e.sellerId && world.people[e.sellerId]) resales++;
     world = ended.world;
     if (i % snapshotEvery === 0 || i === days) {
-      snapshots.push({ ...snapshot(world), resales, luxurySold, namesCleaned });
+      snapshots.push({ ...snapshot(world), resales, luxurySold, namesCleaned, vetsClosed });
+      vetsClosed = 0;
       resales = 0;
       luxurySold = 0;
       namesCleaned = 0;

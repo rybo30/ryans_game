@@ -110,7 +110,7 @@ describe('media companies in the world', () => {
     world = { ...world, people };
     const events: WorldEvent[] = [];
     const mediaOpened = (e: WorldEvent) => e.type === 'shop-opened' && !!e.marketId?.includes('-media-');
-    for (let day = 0; day < 60 && !events.some(mediaOpened); day++) {
+    for (let day = 0; day < 200 && !events.some(mediaOpened); day++) {
       const ended = endDay(world);
       events.push(...ended.events);
       world = ended.world;
@@ -118,7 +118,8 @@ describe('media companies in the world', () => {
     const opened = events.find(mediaOpened);
     expect(opened).toBeDefined();
     expect(countyOf(opened!.marketId!.split('-media-')[0])).toBe(county);
-  });
+    // (Vets take the first empty storefronts, so this runs many days.)
+  }, 60_000);
 });
 
 describe('the player cleaning their name', () => {

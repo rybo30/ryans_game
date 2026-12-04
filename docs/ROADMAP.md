@@ -52,6 +52,7 @@ In order, one at a time. The user may add or reorder.
 5. [x] **A media company instead of fines** (2026-12-03, the user's idea): notoriety stays, and fades a little each day. Anyone with a bad name (the player, gang members, anyone) can pay a media company to clean up their image, so people will work with them again. Anyone can open one: no suppliers, so a very high margin, but its customers are the notorious people nearby. Nobody goes to jail any more, and fines are down from 60 to 15 (the user: "so that crime really pays"). The player pays from the businesses panel (I).
 6. [ ] **Creatures in the living world**: how they fit the economy and the player's life outside battles. Designed with the user on 2026-12-03; the decisions and the build order are in **CREATURES.md**.
    - [x] Step 1, creatures in the world: anyone can own them, experience and levels 1 to 99, and a dead gang member's creatures pass on (2026-12-03).
+   - [x] Step 2, vets in every town (2 coins heals the whole party) and the creatures panel, C (2026-12-03).
 
 ## Then
 
