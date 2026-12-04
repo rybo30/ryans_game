@@ -176,6 +176,8 @@ const PROPERTY_KEYS = new Set(['KeyP']);
 const LANDLORD_KEYS = new Set(['KeyL']);
 /** The creatures panel: the party, the vet, and what the player carries. */
 const CREATURE_KEYS = new Set(['KeyC']);
+/** In the businesses and creatures panels: scroll by a line, or a page. */
+const SCROLL_KEYS: Record<string, number> = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 };
 /** In the creatures panel: take the party to the vet in this town. */
 const VET_KEYS = new Set(['KeyV']);
 /** In the creatures panel: buy an item at this town's creature store (1 for fire food ... 6 for a revive). */
@@ -1928,6 +1930,11 @@ export class WorldScene extends Phaser.Scene {
       // While a popup is open, only its own key (or Escape) does anything: it closes it.
       const popup = this.ui.openPopup;
       if (popup) {
+        // The businesses and creatures panels scroll when they're longer than the screen.
+        if (popup !== 'map' && SCROLL_KEYS[event.code] !== undefined) {
+          this.ui.scrollSheet(SCROLL_KEYS[event.code]);
+          return;
+        }
         if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
         else if (popup === 'creatures' && !event.repeat) this.onCreatureKey(event.code);
         else if (popup === 'portfolio' && SELL_KEYS.has(event.code) && !event.repeat) {

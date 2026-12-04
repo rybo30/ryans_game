@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from 'vite';
 
 export default defineConfig({
@@ -5,5 +6,10 @@ export default defineConfig({
     // Phaser alone is ~1.3 MB minified, and the game's own code adds the rest
     // (1.6 MB together by 2026-12-03); warn only if it grows well past that.
     chunkSizeWarningLimit: 2000,
+  },
+  test: {
+    // Many tests run whole worlds for months of days; on a slower machine
+    // they can take more than vitest's default 5 seconds.
+    testTimeout: 30_000,
   },
 });

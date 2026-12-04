@@ -37,6 +37,13 @@ export interface PartyEntry {
  *
  * The world scene tells it what to show; it holds no game state itself.
  */
+/** One line of a scrolling panel: its text, style, and the space above it. */
+interface SheetRow {
+  text: string;
+  style: Phaser.Types.GameObjects.Text.TextStyle;
+  gap: number;
+}
+
 export class UIScene extends Phaser.Scene {
   private prompt?: Phaser.GameObjects.Text;
   private dialogueBox?: Phaser.GameObjects.Container;
@@ -53,6 +60,8 @@ export class UIScene extends Phaser.Scene {
   private textEntry?: Phaser.GameObjects.Container;
   /** A popup over the game (the world map, or the player's businesses), and which. */
   private popup?: { kind: 'map' | 'portfolio' | 'creatures'; container: Phaser.GameObjects.Container };
+  /** The businesses or creatures panel's lines, and the first one shown (it scrolls when it's longer than the screen). */
+  private sheet?: { kind: 'portfolio' | 'creatures'; title: string; footer: string; rows: SheetRow[]; start: number; more: boolean };
 
   constructor() {
     super('UIScene');
@@ -60,6 +69,11 @@ export class UIScene extends Phaser.Scene {
 
   create(): void {
     const { width, height } = this.scale;
+
+    // The mouse wheel scrolls the businesses or creatures panel, when it's open.
+    this.input.on('wheel', (_pointer: unknown, _over: unknown, _dx: number, dy: number) => {
+      if (dy !== 0) this.scrollSheet(dy > 0 ? 3 : -3);
+    });
 
     this.add
       .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · M map · B businesses · C creatures · Esc menu', {
@@ -192,7 +206,12 @@ export class UIScene extends Phaser.Scene {
     this.showSheet('creatures', 'Your creatures', footer, summary, sections);
   }
 
-  /** A full-screen popup of a summary line or two, then titled sections of lines ("!!" marks a line in red). */
+  /**
+   * A full-screen popup of a summary line or two, then titled sections of
+   * lines ("!!" marks a line in red). When it's longer than the screen it
+   * scrolls (`scrollSheet`), and shown again (after a choice, say) it keeps
+   * its place.
+   */
   private showSheet(
     kind: 'portfolio' | 'creatures',
     title: string,
@@ -200,35 +219,64 @@ export class UIScene extends Phaser.Scene {
     summary: readonly string[],
     sections: readonly { title: string; lines: readonly string[] }[],
   ): void {
-    this.hidePopup();
+    const rows: SheetRow[] = [];
+    for (const line of summary) rows.push({ text: line, style: { fontSize: '11px', color: '#ffffff', fontStyle: 'bold' }, gap: 0 });
+    let gap = 4;
+    for (const section of sections) {
+      rows.push({ text: section.title, style: { fontSize: '11px', color: '#f2e35c', fontStyle: 'bold' }, gap });
+      for (const line of section.lines) {
+        const color = line.includes('!!') ? '#ff8a7a' : line.includes('(weak)') ? '#f2c94c' : '#d8e8d0';
+        rows.push({ text: `  ${line.replace('!! ', '')}`, style: { fontSize: '10px', color }, gap: 0 });
+      }
+      gap = 4;
+    }
+    const start = this.popup?.kind === kind && this.sheet ? Math.min(this.sheet.start, Math.max(0, rows.length - 1)) : 0;
+    this.sheet = { kind, title, footer, rows, start, more: false };
+    this.drawSheet();
+  }
+
+  /** Draws the open sheet from its first shown row, as many rows as fit. */
+  private drawSheet(): void {
+    const sheet = this.sheet;
+    if (!sheet) return;
+    this.popup?.container.destroy();
     const width = this.scale.width - 24;
     const height = this.scale.height - 24;
-    const frame = this.popupFrame(width, height, title, footer);
+    const frame = this.popupFrame(width, height, sheet.title, sheet.footer);
     const parts: Phaser.GameObjects.GameObject[] = [];
     const bottom = frame.top + height - 26;
     let y = frame.top + 36;
-    const add = (text: string, style: Phaser.Types.GameObjects.Text.TextStyle): boolean => {
-      const t = this.add.text(frame.left + 14, y, text, { fontFamily: 'monospace', wordWrap: { width: width - 28 }, ...style });
+    let shown = sheet.start;
+    for (let i = sheet.start; i < sheet.rows.length; i++) {
+      const row = sheet.rows[i];
+      // (A section's gap above it isn't needed at the very top.)
+      if (i > sheet.start) y += row.gap;
+      const t = this.add.text(frame.left + 14, y, row.text, { fontFamily: 'monospace', wordWrap: { width: width - 28 }, ...row.style });
       if (y + t.height > bottom) {
         t.destroy();
-        return false;
+        break;
       }
       parts.push(t);
       y += t.height + 2;
-      return true;
-    };
-    for (const line of summary) add(line, { fontSize: '11px', color: '#ffffff', fontStyle: 'bold' });
-    y += 4;
-    outer: for (const section of sections) {
-      if (!add(section.title, { fontSize: '11px', color: '#f2e35c', fontStyle: 'bold' })) break;
-      for (const line of section.lines) {
-        const color = line.includes('!!') ? '#ff8a7a' : line.includes('(weak)') ? '#f2c94c' : '#d8e8d0';
-        if (!add(`  ${line.replace('!! ', '')}`, { fontSize: '10px', color })) break outer;
-      }
-      y += 4;
+      shown = i + 1;
+    }
+    sheet.more = shown < sheet.rows.length;
+    if (sheet.start > 0 || sheet.more) {
+      const hint = `${sheet.start > 0 ? '▲' : ' '}${sheet.more ? '▼' : ' '} ↑↓ scroll`;
+      parts.push(this.add.text(frame.left + 14, frame.top + height - 8, hint, { fontFamily: 'monospace', fontSize: '11px', color: '#f2e35c' }).setOrigin(0, 1));
     }
     const container = this.add.container(0, 0, [...frame.parts, ...parts]).setDepth(105);
-    this.popup = { kind, container };
+    this.popup = { kind: sheet.kind, container };
+  }
+
+  /** Scrolls the open sheet (the businesses or creatures panel) by `rows` lines, down for positive. Does nothing past either end. */
+  scrollSheet(rows: number): void {
+    const sheet = this.sheet;
+    if (!sheet || this.popup?.kind !== sheet.kind) return;
+    const start = rows > 0 && !sheet.more ? sheet.start : Math.max(0, Math.min(sheet.rows.length - 1, sheet.start + rows));
+    if (start === sheet.start) return;
+    sheet.start = start;
+    this.drawSheet();
   }
 
   get isNewsOpen(): boolean {
