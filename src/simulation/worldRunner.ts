@@ -9,6 +9,7 @@ import { JUSTICE_RULES } from './justiceSimulation';
 import { checkMoney, checkWorld, totalMoney } from './healthChecks';
 import { allowanceLine, getsAllowance } from './councilSimulation';
 import { endDay, type WorldState } from './world';
+import { isPlayer } from './people';
 import { rentLevels } from './propertySimulation';
 import { buildingById } from '../world/worldMap';
 
@@ -30,6 +31,12 @@ export interface WorldSnapshot {
   creatureStores: number;
   breeders: number;
   catchers: number;
+  /** Catchers' average savings. */
+  catcherSavings: number;
+  /** NPCs (not catchers) who own a creature. */
+  petOwners: number;
+  /** The highest level among NPCs' pets. */
+  topPetLevel: number;
   /** Creatures in breeders' pens. */
   penned: number;
   /** Creature stores that closed for good since the last snapshot. */
@@ -135,6 +142,12 @@ export function snapshot(world: WorldState): WorldSnapshot {
     creatureStores: Object.values(world.markets).filter((m) => m.kind === 'creatureStore').length,
     breeders: Object.values(world.markets).filter((m) => m.kind === 'breeder').length,
     catchers: Object.values(world.people).filter((p) => p.role === 'catcher').length,
+    catcherSavings: (() => {
+      const catchers = Object.entries(world.people).filter(([, p]) => p.role === 'catcher');
+      return catchers.length === 0 ? 0 : catchers.reduce((sum, [id]) => sum + savingsOf(id), 0) / catchers.length;
+    })(),
+    petOwners: Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher' && (p.creatures?.length ?? 0) > 0).length,
+    topPetLevel: Math.max(0, ...Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher').flatMap(([, p]) => (p.creatures ?? []).map((c) => c.level))),
     penned: Object.values(world.markets).reduce((n, m) => n + (m.pens?.length ?? 0), 0),
     vetsClosed: 0,
     storesClosed: 0,

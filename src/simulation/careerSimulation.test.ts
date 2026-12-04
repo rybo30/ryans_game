@@ -193,7 +193,7 @@ describe('the gang life in a whole county', () => {
     expect(events.some((e) => e.type === 'property-bought' && memberOn(states[e.day], e.ownerId))).toBe(true);
   });
 
-  it('workers tempted by the gang life walk out of their jobs when a gang takes them on', () => {
+  it('workers tempted by the gang life (or catching) walk out of their jobs when a gang takes them on', () => {
     let quits = 0;
     {
       for (const quit of events.filter((e) => e.type === 'job' && e.change === 'quit')) {
@@ -204,7 +204,16 @@ describe('the gang life in a whole county', () => {
         // In that job since yesterday, or taken on earlier the same day.
         const hiredToday = events.some((e) => e.type === 'job' && e.day === quit.day && e.change === 'hired' && e.workerId === quit.workerId && e.marketId === quit.marketId);
         if (!hiredToday) expect(before.markets[quit.marketId].workers.map((w) => w.personId)).toContain(quit.workerId);
-        expect(events.some((e) => e.day === quit.day && ((e.type === 'joined-gang' && e.ownerId === quit.workerId) || (e.type === 'gang-formed' && e.memberIds.includes(quit.workerId))))).toBe(true);
+        // (Or they left to go catching creatures, which pays better than some wages.)
+        expect(
+          events.some(
+            (e) =>
+              e.day === quit.day &&
+              ((e.type === 'joined-gang' && e.ownerId === quit.workerId) ||
+                (e.type === 'gang-formed' && e.memberIds.includes(quit.workerId)) ||
+                (e.type === 'catcher' && e.quitJob === true && e.ownerId === quit.workerId)),
+          ),
+        ).toBe(true);
         if (after.people[quit.workerId]) {
           for (const market of Object.values(after.markets)) expect(market.workers.map((w) => w.personId)).not.toContain(quit.workerId);
         }

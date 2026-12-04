@@ -2,7 +2,7 @@
  * The player at a breeder (the user, 2026-12-04; see docs/CREATURES.md):
  * from the creatures panel (C), only while standing in a town with one.
  *
- * - **Selling**: any creature in the party but the last, for half its list
+ * - **Selling**: any creature in the party but the last, for three quarters of its list
  *   price, if the pens have room and the breeder can pay (from the till,
  *   then the owner's own pocket).
  * - **Buying**: any creature it has for sale (up to level 10), at its list

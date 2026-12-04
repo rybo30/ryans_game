@@ -72,8 +72,8 @@ function worldWithCatcher(): { world: WorldState; townId: string; storeId: strin
 
 describe('catchers in the world', () => {
   it('buy food, catch creatures and sell them to the breeder; money only changes hands', () => {
-    let { world } = worldWithCatcher();
-    const { breederId, catcherId, storeId } = worldWithCatcher();
+    const { world: start, breederId, catcherId, storeId } = worldWithCatcher();
+    let world = start;
     let storeCustomers = 0;
     for (let day = 0; day < 10; day++) {
       const ended = endDay(world);
@@ -83,14 +83,16 @@ describe('catchers in the world', () => {
       world = ended.world;
     }
     expect(storeCustomers).toBeGreaterThan(0);
-    const caught = (world.markets[breederId].pens?.length ?? 0) + (world.people[catcherId].creatures?.length ?? 0);
+    // What they caught is in the pens, still in their hands, or already bought by someone in town as a pet.
+    const pets = (w: WorldState) => Object.entries(w.people).filter(([id]) => id !== catcherId && id !== PLAYER_ID).reduce((n, [, p]) => n + (p.creatures?.length ?? 0), 0);
+    const caught = (world.markets[breederId].pens?.length ?? 0) + (world.people[catcherId].creatures?.length ?? 0) + pets(world) - pets(start);
     expect(caught).toBeGreaterThan(0);
-    expect(world.markets[breederId].pens!.length).toBeGreaterThan(0);
   });
 
   it('keep what the breeder has no room for, and stay home with their hands full', () => {
     const { world, breederId, catcherId } = worldWithCatcher();
-    const full = Array.from({ length: 9 }, () => caughtCreature(() => 0));
+    // Level 30s: not for sale, so no pet buyer empties the pens.
+    const full = Array.from({ length: 9 }, () => ({ ...caughtCreature(() => 0), level: 30, attack: 30, health: 30 }));
     const crowded = { ...world, markets: { ...world.markets, [breederId]: { ...world.markets[breederId], pens: full } } };
     let current: WorldState = crowded;
     for (let day = 0; day < 15; day++) current = endDay(current).world;
@@ -109,7 +111,7 @@ describe('catchers in the world', () => {
     }
     const started = events.filter((e) => e.type === 'catcher' && e.change === 'started');
     expect(started.length).toBeGreaterThan(0);
-    expect(describeWorldEvent(started[0], (id) => world.people[id]?.name ?? id)).toContain('catch wild creatures');
+    expect(describeWorldEvent(started[0], (id) => world.people[id]?.name ?? id)).toMatch(/catch/);
     // Never more than a town supports.
     const perTown = new Map<string, number>();
     for (const p of Object.values(world.people)) if (p.role === 'catcher') perTown.set(p.townId, (perTown.get(p.townId) ?? 0) + 1);

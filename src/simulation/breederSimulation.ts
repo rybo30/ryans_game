@@ -5,7 +5,7 @@
  * - **One in every town**, a private business (kind 'breeder') anyone can
  *   open: an empty storefront in a town with none opens as one, after a vet
  *   and a creature store.
- * - **Buys any creature at half its list price** (see creatures/pricing.ts),
+ * - **Buys any creature at three quarters of its list price** (see creatures/pricing.ts),
  *   while its pens have room and its till has the money.
  * - **Sells at the full list price**, but only creatures **up to level 10**
  *   for now; higher ones it keeps.
@@ -22,7 +22,7 @@ import type { MovingStaff } from './workSimulation';
 
 export const BREEDER_RULES = {
   /** A breeder pays this share of a creature's list price, in percent. */
-  buysAtPercent: 50,
+  buysAtPercent: 75,
   /** It only sells creatures up to this level (the user: keep it simple for now). */
   maxLevelSold: 10,
   /** The most creatures its pens hold. */
@@ -53,7 +53,7 @@ export function breederHands(breeder: FoodMarketState): number {
   return (breeder.workers.length + 1) * BREEDER_RULES.customersPerHand;
 }
 
-/** What a breeder pays for a creature: half its list price. */
+/** What a breeder pays for a creature: three quarters of its list price (the user, 2026-12-04: so catching pays). */
 export function breederOffer(creature: Creature): number {
   return Math.floor((creatureValue(creature) * BREEDER_RULES.buysAtPercent) / 100);
 }

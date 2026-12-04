@@ -82,7 +82,7 @@ function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
   const breederLine = !townId
     ? null
     : breederId
-      ? `${knownAs(world.people[world.markets[breederId].ownerId])}'s breeder in ${town} buys creatures at half price (S) and has ${forSaleCount === 1 ? '1 creature' : `${forSaleCount} creatures`} for sale (P).`
+      ? `${knownAs(world.people[world.markets[breederId].ownerId])}'s breeder in ${town} buys creatures at ¾ of list price (S) and has ${forSaleCount === 1 ? '1 creature' : `${forSaleCount} creatures`} for sale (P).`
       : `${town} has no breeder yet.`;
   const keys = [...(vetId ? ['V vet'] : []), ...(storeId ? ['1-6 buy'] : []), ...(breederId ? ['S sell', 'P buy creatures'] : []), 'H medicine', 'R revive', 'C close'];
   return {
@@ -102,7 +102,7 @@ function breederPage(world: WorldState, breederId: string, view: 'sell' | 'buy')
   const party = world.people[PLAYER_ID]?.creatures ?? [];
   if (view === 'sell') {
     return {
-      summary: [`${who}'s breeder pays half a creature's list price. Party ${party.length}/${MAX_PARTY_SIZE}.`, "You can't sell your last creature."],
+      summary: [`${who}'s breeder pays ¾ of a creature's list price. Party ${party.length}/${MAX_PARTY_SIZE}.`, "You can't sell your last creature."],
       sections: [{ title: 'Sell a creature', lines: party.map((c, i) => `${i + 1} ${creatureLabel(c)}, HP ${c.health}/${c.level}: ${coins(breederOffer(c))}`) }],
       footer: `1-${Math.max(1, party.length)} sell · S back · C close`,
     };

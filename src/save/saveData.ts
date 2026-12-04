@@ -1157,6 +1157,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       ownerId: asString(e.ownerId, `${what}.ownerId`),
       townId: asTown(e.townId, `${what}.townId`),
       change: asOneOf(e.change, ['started', 'gave-up'], `${what}.change`) as 'started' | 'gave-up',
+      ...(e.quitJob === undefined ? {} : { quitJob: asBoolean(e.quitJob, `${what}.quitJob`) }),
     };
   }
   if (e.type === 'released') {
