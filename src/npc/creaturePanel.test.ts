@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PLAYER_ID } from '../simulation/people';
 import { withPlayer } from '../simulation/playerActions';
 import { createWorldState } from '../simulation/world';
-import { creaturePanel, vetReply } from './creaturePanel';
+import { buyReply, creaturePanel, useReply, vetReply } from './creaturePanel';
 
 describe('the creatures panel', () => {
   const base = withPlayer(createWorldState(3));
@@ -27,5 +27,19 @@ describe('the creatures panel', () => {
   it('says why the vet could not help', () => {
     expect(vetReply(world, { done: false, reason: 'all-well' })).toContain('fine shape');
     expect(vetReply(world, { done: false, reason: 'out-of-town' })).toContain('no vet out here');
+  });
+
+  it('shows what the player carries, and only the keys that work here', () => {
+    const carrying = { ...world, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], items: { 'fire-food': 2, revive: 1 } } } };
+    const panel = creaturePanel(carrying, null);
+    expect(panel.sections[1].lines[0]).toBe('Fire food ×2 · Revive ×1');
+    expect(panel.footer).toBe('H medicine · R revive · C close');
+    expect(creaturePanel(world, null).sections[1].lines[0]).toContain('Nothing yet');
+  });
+
+  it('says what happened at the store, and with medicine and revives', () => {
+    expect(buyReply(world, { done: false, item: 'medicine', reason: 'cannot-afford' })).toBe("Medicine costs 3 coins, and you don't have it.");
+    expect(useReply({ done: false, item: 'revive', reason: 'none-left' })).toContain('no revives');
+    expect(useReply({ done: true, item: 'revive', index: 0, creature: { speciesId: 'dragon', level: 6, attack: 6, health: 3 } })).toContain('3/6');
   });
 });

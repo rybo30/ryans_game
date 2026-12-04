@@ -72,8 +72,10 @@ import {
 import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
 import { withCreatures } from '../simulation/creatureOwnership';
-import { creaturePanel, vetReply } from '../npc/creaturePanel';
-import { healAtVet, vetIn } from '../simulation/playerVet';
+import { BUY_KEYS, buyReply, creaturePanel, useReply, vetReply } from '../npc/creaturePanel';
+import { healAtVet } from '../simulation/playerVet';
+import { buyItem, usedItem, useOnParty } from '../simulation/playerStore';
+import { countOf, FOOD_IDS, type FoodId } from '../creatures/items';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
 import { businessMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
@@ -169,6 +171,12 @@ const LANDLORD_KEYS = new Set(['KeyL']);
 const CREATURE_KEYS = new Set(['KeyC']);
 /** In the creatures panel: take the party to the vet in this town. */
 const VET_KEYS = new Set(['KeyV']);
+/** In the creatures panel: buy an item at this town's creature store (1 for fire food ... 6 for a revive). */
+const BUY_KEY_CODES = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'];
+/** In the creatures panel: give medicine to the most hurt creature. */
+const MEDICINE_KEYS = new Set(['KeyH']);
+/** In the creatures panel: revive a knocked-out creature. */
+const REVIVE_KEYS = new Set(['KeyR']);
 /** In the businesses panel: pay a media company to clean up the player's image. */
 const IMAGE_KEYS = new Set(['KeyI']);
 
@@ -736,9 +744,30 @@ export class WorldScene extends Phaser.Scene {
   /** The player's businesses, shares and loans, and what needs looking at. */
   private showCreatures(note?: string): void {
     const town = this.townHere();
-    const { summary, sections } = creaturePanel(this.world, town);
+    const { summary, sections, footer } = creaturePanel(this.world, town);
     // (A notice would sit hidden behind the panel, so what just happened goes at the top.)
-    this.ui.showCreatures(note ? [note, ...summary] : summary, sections, town !== null && vetIn(this.world, town) !== null);
+    this.ui.showCreatures(note ? [note, ...summary] : summary, sections, footer);
+  }
+
+  /** Buys one of the item on number key `slot` (0 to 5) at this town's creature store. */
+  private buyAtStore(slot: number): void {
+    const result = buyItem(this.world, this.townHere(), BUY_KEYS[slot]);
+    if (result.outcome.done) {
+      this.world = result.world;
+      this.afterPlayerAction();
+    }
+    this.showCreatures(buyReply(this.world, result.outcome));
+  }
+
+  /** Gives medicine or a revive to the creature that needs it. */
+  private useOnParty(item: 'medicine' | 'revive'): void {
+    const result = useOnParty(this.world, item);
+    if (result.outcome.done) {
+      this.world = result.world;
+      this.refreshParty();
+      this.saveNow();
+    }
+    this.showCreatures(useReply(result.outcome));
   }
 
   /** The party to the vet in the town the player stands in. */
@@ -1664,13 +1693,16 @@ export class WorldScene extends Phaser.Scene {
       player: this.playerState.party[index],
       wild: opponent,
       canRecruit: !isPartyFull(this.playerState),
-      onEnd: (state) => this.endBattle(wild, index, state, opponent.health),
+      foods: Object.fromEntries(FOOD_IDS.map((f) => [f, countOf(this.world.people[PLAYER_ID].items, f)])),
+      onEnd: (state, foodsUsed) => this.endBattle(wild, index, state, opponent.health, foodsUsed),
     };
     this.scene.pause();
     this.scene.launch('BattleScene', data);
   }
 
-  private endBattle(wild: WildCreatureSprite, index: number, state: BattleState, wildHealthAtStart: number): void {
+  private endBattle(wild: WildCreatureSprite, index: number, state: BattleState, wildHealthAtStart: number, foodsUsed: readonly FoodId[]): void {
+    // Store foods put out are gone, eaten or not.
+    for (const food of foodsUsed) this.world = usedItem(this.world, food);
     // The winner learns from the fight: 30% of the damage it did (see experience.ts).
     let fighter = state.player;
     if (state.outcome === 'won') {
@@ -1727,6 +1759,9 @@ export class WorldScene extends Phaser.Scene {
       if (popup) {
         if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
         else if (popup === 'creatures' && VET_KEYS.has(event.code) && !event.repeat) this.goToVet();
+        else if (popup === 'creatures' && BUY_KEY_CODES.includes(event.code) && !event.repeat) this.buyAtStore(BUY_KEY_CODES.indexOf(event.code));
+        else if (popup === 'creatures' && MEDICINE_KEYS.has(event.code) && !event.repeat) this.useOnParty('medicine');
+        else if (popup === 'creatures' && REVIVE_KEYS.has(event.code) && !event.repeat) this.useOnParty('revive');
         else if (popup === 'portfolio' && SELL_KEYS.has(event.code) && !event.repeat) {
           this.ui.hidePopup();
           this.openSellMenu();

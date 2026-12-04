@@ -434,6 +434,15 @@ The user's design (see CREATURES.md): a vet in every town, a private business an
 - **The player** uses the vet from the creatures panel (**C**, then **V**) only while standing in a town with one.
 - **For now** NPCs own no creatures (until catchers and breeders), so vets earn almost nothing and their owners pay the rent (16 a day) out of savings. In 2 generated worlds over 2 years, about 23 vets stood and 2 or 3 closed a year. Health checks clean.
 
+## Creature stores (creatures step 3, 2026-12-04)
+
+The user's design (see CREATURES.md): a creature store in every town, a private business anyone can open, selling **4 creature foods (1 coin each), medicine (3) and revives (5)**. No supplier: its costs are rent and any staff. The prices are in `ITEMS` (`src/creatures/items.ts`); the store's rules in `CREATURE_STORE_RULES` (`src/simulation/creatureStoreSimulation.ts`).
+
+- **Opening:** an empty storefront in a town with no creature store opens as one (after a builder firm and a vet; before a media company or luxury store).
+- **Customers:** for now only the player, from the creatures panel (**C**, then **1** to **6**) while standing in a town with one. The money goes straight into the till. NPCs will buy once they own creatures (catchers, step 4).
+- **Using them:** foods are put out in battle (a food of the wild creature's own element doubles its chance to eat, up to 95%; free scraps halve it; below 3 health it eats anything). Medicine (**H**) heals the most hurt creature still standing, fully; a revive (**R**) wakes the first knocked-out one at half health. Both work anywhere.
+- **For now** stores, like vets, earn almost nothing and their owners pay the rent. In 2 generated worlds over 2 years, about 13 stores stood after the first year and 1 to 3 closed a year. Health checks clean.
+
 ## Media companies (Phase D, 2026-12-03)
 
 The user's idea: instead of fines, a bad name stays (fading a little each day), and "anyone with a bad name (the player, gang members, anyone) can pay a media company to clean up their image, so people will work with them again". The numbers are in `MEDIA_RULES` (`src/simulation/mediaSimulation.ts`).

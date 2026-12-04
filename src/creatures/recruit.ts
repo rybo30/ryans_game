@@ -1,27 +1,39 @@
 import type { Creature } from './creature';
+import { getSpecies } from './creatures';
+import { ITEMS, type FoodId } from './items';
 
-/** A wild creature with less health than this always eats food it's offered. */
+/** A wild creature with less health than this always eats food it's offered, even scraps. */
 export const ALWAYS_EATS_BELOW_HEALTH = 3;
 
-/** Chance, as a percentage, that a wild creature at full health eats. */
+/** Chance, as a percentage, that a wild creature at full health eats store food. */
 export const FULL_HEALTH_EAT_PERCENT = 10;
 
-/** Chance, as a percentage, that a creature with almost no health left eats. */
+/** Chance, as a percentage, that a creature with almost no health left eats store food. */
 export const NEARLY_BEATEN_EAT_PERCENT = 90;
 
+/** Food of a creature's own element doubles the chance it eats, up to this (the user, 2026-12-04). */
+export const MATCHING_FOOD_CAP_PERCENT = 95;
+
+/** What the player puts out: free scraps, or a food from a creature store. */
+export type Food = 'scraps' | FoodId;
+
 /**
- * How likely a wild creature is to eat the food scraps the player puts out,
- * as a whole-number percentage. Hungry, hurt creatures are easier to win
- * over: the chance rises from 10% at full health toward 90% as health drops,
- * and is 100% below 3 health.
+ * How likely a wild creature is to eat what the player puts out, as a
+ * whole-number percentage. Hungry, hurt creatures are easier to win over:
+ * for store food the chance rises from 10% at full health toward 90% as
+ * health drops. Food of the creature's own element doubles that (at most
+ * 95%); free scraps halve it. Below 3 health it eats anything.
  */
-export function eatChancePercent(creature: Creature): number {
+export function eatChancePercent(creature: Creature, food: Food = 'scraps'): number {
   if (creature.health < ALWAYS_EATS_BELOW_HEALTH) return 100;
   const missing = Math.max(0, creature.level - creature.health) / creature.level;
-  return Math.round(FULL_HEALTH_EAT_PERCENT + (NEARLY_BEATEN_EAT_PERCENT - FULL_HEALTH_EAT_PERCENT) * missing);
+  const base = FULL_HEALTH_EAT_PERCENT + (NEARLY_BEATEN_EAT_PERCENT - FULL_HEALTH_EAT_PERCENT) * missing;
+  if (food === 'scraps') return Math.round(base / 2);
+  if (ITEMS[food].element === getSpecies(creature.speciesId).type) return Math.min(MATCHING_FOOD_CAP_PERCENT, Math.round(base * 2));
+  return Math.round(base);
 }
 
 /** Rolls whether the creature eats. `random` works like Math.random. */
-export function willEat(creature: Creature, random: () => number = Math.random): boolean {
-  return random() * 100 < eatChancePercent(creature);
+export function willEat(creature: Creature, food: Food = 'scraps', random: () => number = Math.random): boolean {
+  return random() * 100 < eatChancePercent(creature, food);
 }

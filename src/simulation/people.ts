@@ -1,4 +1,5 @@
 import type { Creature } from '../creatures/creature';
+import type { Inventory } from '../creatures/items';
 /**
  * People: everyone the world simulation tracks. Every NPC is the same kind
  * of thing, a person with a name, a role and their own money, so anyone
@@ -70,6 +71,8 @@ export interface PersonState {
   timesThreatened?: number;
   /** The creatures they own, in order (for the player, their party). Missing means none. See docs/CREATURES.md. */
   creatures?: readonly Creature[];
+  /** The creature foods, medicine and revives they carry (see creatures/items.ts). Missing means none. */
+  items?: Inventory;
 }
 
 /**

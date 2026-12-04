@@ -187,9 +187,9 @@ export class UIScene extends Phaser.Scene {
     this.showSheet('portfolio', 'Your businesses', 'R run · S sell · P buy buildings · L your buildings · I clean your image · B close', summary, sections);
   }
 
-  /** The player's creatures: the party, the vet if there's one here, and what they carry. */
-  showCreatures(summary: readonly string[], sections: readonly { title: string; lines: readonly string[] }[], canHeal: boolean): void {
-    this.showSheet('creatures', 'Your creatures', canHeal ? 'V heal at the vet · C close' : 'C close', summary, sections);
+  /** The player's creatures: the party, the vet and store if there are any here, and what they carry. */
+  showCreatures(summary: readonly string[], sections: readonly { title: string; lines: readonly string[] }[], footer: string): void {
+    this.showSheet('creatures', 'Your creatures', footer, summary, sections);
   }
 
   /** A full-screen popup of a summary line or two, then titled sections of lines ("!!" marks a line in red). */

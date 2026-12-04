@@ -53,6 +53,7 @@ In order, one at a time. The user may add or reorder.
 6. [ ] **Creatures in the living world**: how they fit the economy and the player's life outside battles. Designed with the user on 2026-12-03; the decisions and the build order are in **CREATURES.md**.
    - [x] Step 1, creatures in the world: anyone can own them, experience and levels 1 to 99, and a dead gang member's creatures pass on (2026-12-03).
    - [x] Step 2, vets in every town (2 coins heals the whole party) and the creatures panel, C (2026-12-03).
+   - [x] Step 3, creature stores in every town: 4 element foods, medicine and revives, bought from the creatures panel; foods put out in battle (2026-12-04).
 
 ## Then
 

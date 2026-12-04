@@ -2,7 +2,8 @@ import { isKnockedOut, useMove, type Creature } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { typeEffectivenessPercent } from '../creatures/elements';
 import { getMove } from '../creatures/moves';
-import { willEat } from '../creatures/recruit';
+import { ITEMS } from '../creatures/items';
+import { willEat, type Food } from '../creatures/recruit';
 
 /** Which side of the battle: the player's creature or the wild one. */
 export type Side = 'player' | 'wild';
@@ -33,7 +34,7 @@ export type BattleEvent =
       effectivenessPercent: number;
     }
   | { kind: 'knockout'; side: Side }
-  | { kind: 'food'; ate: boolean }
+  | { kind: 'food'; food: Food; ate: boolean }
   | { kind: 'fled' };
 
 export interface TurnResult {
@@ -67,16 +68,17 @@ export function takeTurn(state: BattleState, moveId: string, random: () => numbe
 }
 
 /**
- * The player puts out food scraps instead of attacking. If the wild creature
- * eats, it joins the player and the battle ends. If not, it attacks.
- * See `creatures/recruit.ts` for how likely it is to eat.
+ * The player puts out food (free scraps, or a store food) instead of
+ * attacking. If the wild creature eats, it joins the player and the battle
+ * ends. If not, it attacks. See `creatures/recruit.ts` for how likely it is
+ * to eat. Taking a store food out of the player's bag is the caller's job.
  */
-export function offerFood(state: BattleState, random: () => number = Math.random): TurnResult {
+export function offerFood(state: BattleState, food: Food = 'scraps', random: () => number = Math.random): TurnResult {
   if (state.outcome !== 'ongoing') throw new Error('The battle is already over');
-  if (willEat(state.wild, random)) {
-    return { state: { ...state, outcome: 'recruited' }, events: [{ kind: 'food', ate: true }] };
+  if (willEat(state.wild, food, random)) {
+    return { state: { ...state, outcome: 'recruited' }, events: [{ kind: 'food', food, ate: true }] };
   }
-  return wildResponds(state, [{ kind: 'food', ate: false }], random);
+  return wildResponds(state, [{ kind: 'food', food, ate: false }], random);
 }
 
 /** The wild creature's half of a round: it attacks with a random move. */
@@ -134,10 +136,12 @@ export function describeEvent(event: BattleEvent, state: BattleState): string[] 
     }
     case 'knockout':
       return [`${nameOf(event.side)} was knocked out!`];
-    case 'food':
+    case 'food': {
+      const put = event.food === 'scraps' ? 'You put out some food scraps.' : `You put out some ${ITEMS[event.food].name.toLowerCase()}.`;
       return event.ate
-        ? ['You put out some food scraps.', `${wildName} sniffed them... and ate every bite!`, `${wildName} joined your party!`]
-        : ['You put out some food scraps.', `${wildName} turned its nose up at them!`];
+        ? [put, `${wildName} sniffed it... and ate every bite!`, `${wildName} joined your party!`]
+        : [put, `${wildName} turned its nose up at it!`];
+    }
     case 'fled':
       return ['You got away safely.'];
   }

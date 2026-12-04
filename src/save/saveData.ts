@@ -1,6 +1,7 @@
 import { PLAYER_ID } from '../simulation/people';
 import { EXPERIENCE_RULES, experienceToLevel } from '../creatures/experience';
 import type { Creature } from '../creatures/creature';
+import { isItemId, type Inventory } from '../creatures/items';
 import { MATERIALS, type Material } from '../world/industry';
 import { withLines } from '../simulation/industrySimulation';
 import { getSpecies } from '../creatures/creatures';
@@ -485,7 +486,7 @@ function townsWithMovedBuildings(world: WorldState): string[] {
   const livable = (id: string | null) => id === null || businesses.has(id) || ['home', 'storefront', 'farm'].includes(kindOf(id) ?? 'gone');
   for (const p of Object.values(world.people)) check(p.homeId, () => livable(p.homeId));
   for (const g of Object.values(world.gangs)) check(g.homeId, () => livable(g.homeId));
-  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront' } as const;
+  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront' } as const;
   for (const m of Object.values(world.markets)) check(m.buildingId, (kind) => kind === buildingFor[m.kind ?? 'shop']);
   return [...towns].sort();
 }
@@ -590,6 +591,7 @@ function asWorldState(value: unknown): WorldState {
       ...(person.creatures === undefined
         ? {}
         : { creatures: asArray(person.creatures, `world.people.${id}.creatures`).map((c, i) => asCreature(c, `world.people.${id}.creatures[${i}]`)) }),
+      ...(person.items === undefined ? {} : { items: asInventory(person.items, `world.people.${id}.items`) }),
     };
     if (id === PLAYER_ID && (people[id].creatures?.length ?? 0) > MAX_PARTY_SIZE) throw new Error(`the player has more than ${MAX_PARTY_SIZE} creatures`);
     if (people[id].notoriety > JUSTICE_RULES.maxNotoriety) throw new Error(`world.people.${id}.notoriety is above ${JUSTICE_RULES.maxNotoriety}`);
@@ -602,12 +604,12 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
     const market = asObject(raw, `world.markets.${id}`);
     const what = `world.markets.${id}`;
-    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet'], `${what}.kind`) as BusinessKind;
+    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore'], `${what}.kind`) as BusinessKind;
     markets[id] = {
       id,
       kind,
       ownerId: asString(market.ownerId, `${what}.ownerId`),
-      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront' } as const)[kind]),
+      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront' } as const)[kind]),
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
@@ -1415,6 +1417,16 @@ export function savedGrid(save: SaveData, mapId: string, current: readonly (read
 }
 
 // --- small type checks that throw a readable error ---
+
+/** What someone carries: known items only, each a count of at least 1. */
+function asInventory(value: unknown, what: string): Inventory {
+  const items: Inventory = {};
+  for (const [id, count] of Object.entries(asObject(value, what))) {
+    if (!isItemId(id)) throw new Error(`${what} has an unknown item, "${id}"`);
+    items[id] = asWholeNumber(count, `${what}.${id}`, 1);
+  }
+  return items;
+}
 
 function asObject(value: unknown, what: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${what} is not an object`);

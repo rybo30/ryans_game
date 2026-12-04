@@ -12,7 +12,8 @@ import {
 import type { Creature } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { getMove } from '../creatures/moves';
-import { eatChancePercent } from '../creatures/recruit';
+import { eatChancePercent, type Food } from '../creatures/recruit';
+import { FOOD_IDS, ITEMS, type FoodId } from '../creatures/items';
 import { creatureTextureKey, TYPE_COLORS } from '../entities/creatureArt';
 import { KEY_DIRECTIONS } from '../input/DirectionInput';
 
@@ -22,8 +23,10 @@ export interface BattleSceneData {
   wild: Creature;
   /** False when the party is full, so the wild creature can't join. */
   canRecruit: boolean;
-  /** Called once with the final state when the battle is over. */
-  onEnd: (state: BattleState) => void;
+  /** How many of each creature food the player carries. */
+  foods: Partial<Record<FoodId, number>>;
+  /** Called once with the final state, and the store foods put out, when the battle is over. */
+  onEnd: (state: BattleState, foodsUsed: FoodId[]) => void;
 }
 
 /** A line of battle text, and how full each health bar should look while it shows. */
@@ -36,7 +39,11 @@ interface Message {
 
 const CONFIRM_KEYS = new Set(['Space', 'KeyE', 'Enter']);
 const RUN = 'run';
+/** Free food scraps. (A store food's option is its item id.) */
 const FOOD = 'food';
+/** Opens the list of foods to put out; BACK closes it. */
+const FOOD_MENU = 'food-menu';
+const BACK = 'back';
 
 const PANEL_TOP = 240;
 const FONT = 'monospace';
@@ -48,8 +55,12 @@ const FONT = 'monospace';
  */
 export class BattleScene extends Phaser.Scene {
   private battle!: BattleState;
-  private onEnd!: (state: BattleState) => void;
+  private onEnd!: (state: BattleState, foodsUsed: FoodId[]) => void;
   private canRecruit = true;
+  private foods: Partial<Record<FoodId, number>> = {};
+  private foodsUsed: FoodId[] = [];
+  /** Whether the menu shows the foods (scraps and what the player carries) instead of the moves. */
+  private foodMenu = false;
 
   private mode: 'messages' | 'menu' | 'done' = 'messages';
   private messages: Message[] = [];
@@ -71,9 +82,19 @@ export class BattleScene extends Phaser.Scene {
     this.battle = startBattle(data.player, data.wild);
     this.onEnd = data.onEnd;
     this.canRecruit = data.canRecruit;
+    this.foods = { ...data.foods };
+    this.foodsUsed = [];
+    this.foodMenu = false;
     this.mode = 'messages';
     this.selected = 0;
-    this.options = [...getSpecies(data.player.speciesId).moveIds, FOOD, RUN];
+    this.setOptions();
+  }
+
+  /** The moves, food and run; or, in the food menu, scraps, each store food the player still has, and back. */
+  private setOptions(): void {
+    const foods = FOOD_IDS.filter((f) => (this.foods[f] ?? 0) > 0);
+    this.options = this.foodMenu ? [FOOD, ...foods, BACK] : [...getSpecies(this.battle.player.speciesId).moveIds, FOOD_MENU, RUN];
+    this.selected = Math.min(this.selected, this.options.length - 1);
   }
 
   create(): void {
@@ -130,14 +151,32 @@ export class BattleScene extends Phaser.Scene {
 
   private choose(option: string): void {
     const before = this.snapshot();
-    if (option === FOOD && !this.canRecruit) {
+    if (option === FOOD_MENU || option === BACK) {
+      // Opening or closing the food list doesn't use up the turn.
+      this.foodMenu = option === FOOD_MENU;
+      this.setOptions();
+      this.selected = this.foodMenu ? 0 : this.options.indexOf(FOOD_MENU);
+      this.showMenu();
+      return;
+    }
+    const food = foodOf(option);
+    if (food) {
+      this.foodMenu = false;
+      this.setOptions();
+      this.selected = this.options.indexOf(FOOD_MENU);
+    }
+    if (food && !this.canRecruit) {
       // Doesn't use up the turn.
       this.hideMenu();
       this.queue([{ text: 'Your party is full. There is no room for another creature.', health: before }]);
       return;
     }
-    const result =
-      option === RUN ? flee(this.battle) : option === FOOD ? offerFood(this.battle) : takeTurn(this.battle, option);
+    if (food && food !== 'scraps') {
+      this.foods[food] = (this.foods[food] ?? 0) - 1;
+      this.foodsUsed.push(food);
+      this.setOptions();
+    }
+    const result = option === RUN ? flee(this.battle) : food ? offerFood(this.battle, food) : takeTurn(this.battle, option);
     this.battle = result.state;
     this.hideMenu();
     this.queue(this.toMessages(result.events, before));
@@ -190,7 +229,7 @@ export class BattleScene extends Phaser.Scene {
 
   private finish(): void {
     this.mode = 'done';
-    this.onEnd(this.battle);
+    this.onEnd(this.battle, this.foodsUsed);
     this.scene.stop();
   }
 
@@ -201,7 +240,9 @@ export class BattleScene extends Phaser.Scene {
     this.hintText.setText('↑↓ choose · Space use');
 
     const rows = this.options.map((option, i) => {
-      const label = option === RUN ? 'Run' : option === FOOD ? 'Offer food' : getMove(option).name;
+      const food = foodOf(option);
+      const label =
+        option === RUN ? 'Run' : option === FOOD_MENU ? 'Offer food' : option === BACK ? 'Back' : food === 'scraps' ? 'Offer scraps' : food ? `${ITEMS[food].name} x${this.foods[food] ?? 0}` : getMove(option).name;
       const isSelected = i === this.selected;
       return this.add.text(28, PANEL_TOP + 14 + i * 16, `${isSelected ? '▶' : ' '} ${label}`, {
         fontFamily: FONT,
@@ -226,13 +267,20 @@ export class BattleScene extends Phaser.Scene {
 
   private describeOption(option: string): string {
     if (option === RUN) return 'Get away from the battle.';
-    if (option === FOOD) {
-      if (!this.canRecruit) return ['Put out food scraps.', 'Your party is full.'].join('\n');
+    if (option === BACK) return 'Back to your moves.';
+    if (option === FOOD_MENU) {
+      if (!this.canRecruit) return 'Your party is full.';
+      return ['Put out food to win it over.', 'Free scraps, or store food', '(twice as tempting if it matches', "the creature's element)."].join('\n');
+    }
+    const food = foodOf(option);
+    if (food) {
+      const what = food === 'scraps' ? 'Put out free food scraps.' : `Put out ${ITEMS[food].name.toLowerCase()} (uses one).`;
+      if (!this.canRecruit) return [what, 'Your party is full.'].join('\n');
       return [
-        'Put out food scraps. If it eats,',
-        'it trusts you and joins your party.',
-        'If not, it attacks.',
-        `Chance it eats right now: ${eatChancePercent(this.battle.wild)}%`,
+        what,
+        'If it eats, it trusts you and joins',
+        'your party. If not, it attacks.',
+        `Chance it eats right now: ${eatChancePercent(this.battle.wild, food)}%`,
       ].join('\n');
     }
     const move = getMove(option);
@@ -285,4 +333,10 @@ export class BattleScene extends Phaser.Scene {
       this.hpTexts[side].setText(`HP ${health[side]}/${max}`);
     }
   }
+}
+
+/** The food a menu option puts out, or null if it isn't food. */
+function foodOf(option: string): Food | null {
+  if (option === FOOD) return 'scraps';
+  return (FOOD_IDS as readonly string[]).includes(option) ? (option as FoodId) : null;
 }

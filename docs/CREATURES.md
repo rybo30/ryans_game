@@ -10,8 +10,9 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
 - **Elements** (`elements.ts`): fire, water, earth, air. Water beats fire, fire beats earth, earth beats water (200% / 50% damage). Air has no matchups and no species yet, though Tornado exists as a move.
 - **Moves** (`moves.ts`): each has a type, accuracy and damage percent. One move per species (Baby Nuke, Tsunami, Earthquake) is usable outside battle: it wrecks the businesses it reaches, and frightens nearby owners into paying.
 - **A creature** (`creature.ts`): species, level (also its max health), attack, health, and experience towards the next level (`exp`, since step 1).
-- **Battles** (`src/battle/battle.ts`, `BattleScene`): turn-based against wild creatures. Fight, offer food scraps, or flee. A wild creature eats more readily the more hurt it is (10% at full health, up to 90%, always below 3 health), and if it eats, it joins the party.
+- **Battles** (`src/battle/battle.ts`, `BattleScene`): turn-based against wild creatures. Fight, offer food, or flee. A wild creature eats store food more readily the more hurt it is (10% at full health, up to 90%; double for food of its own element, at most 95%; half for free scraps; always below 3 health), and if it eats, it joins the party.
 - **Wild creatures** (`src/world/wildCreatures.ts`): appear in grass. Any of the 3 species, level 4.
+- **Items** (`items.ts`, since step 3): 4 element foods, medicine and revives, carried in `PersonState.items`. Bought at creature stores.
 - **Owners** (since step 1): anyone's creatures are on their `PersonState` (`creatures`, in order); the player's are their party, up to 6 (the party helpers in `src/player/playerState.ts` work on that list). The party heals in full in one place (`healParty`).
 - **NPCs own none yet**: nothing gives them any until catchers and breeders (step 4). A dead gang member's creatures already pass on.
 
@@ -47,10 +48,12 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
   - **The player uses a vet from the creatures panel (C), only while standing in a town.**
 - **The creatures panel, C** (the user, 2026-12-03): everything creature-related goes there. It shows the party, the vet when you're in town, and the inventory of foods, medicine and revives. B stays for businesses.
   - **Out of town there's no vet**, which is why creature medicine exists.
-- **Creature stores** (replacing "bait shops"; the user, 2026-12-03):
-  - **4 creature foods**, one per element, for winning over wild creatures (each works best on its own type).
-  - **Medicine** to heal creatures in the wild.
-  - **Revives** to bring a knocked-out creature back.
+- **Creature stores** (replacing "bait shops"; the user, 2026-12-03, numbers 2026-12-04):
+  - **4 creature foods**, one per element, for winning over wild creatures. **A food of the creature's own element doubles the chance it eats** (at most 95%); another element's food works at the plain chance. **1 coin each.**
+  - **Free food scraps stay, but at half the plain chance**, so bought food is clearly better and the player is never stuck.
+  - **Medicine** heals one creature fully, anywhere (the most hurt one still standing). **3 coins.**
+  - **Revives** bring a knocked-out creature back **at half health**. **5 coins.**
+  - **No supplier**: like a vet, a store's only costs are rent and staff. One in every town.
 - **Black-market medicine**, sold at gang-run shops: illegal medicine that claims to raise a creature's stats or level, or teach it a new move. **It fails 25% of the time, and the creature dies**: gone for good, out of the party. The other 75% of the time it works exactly as it claims (the user, 2026-12-03).
 - **Breeders** raise young creatures and sell them, priced by species and level.
 - **Trainers** teach new moves, swapping one of a creature's 4 for another. They don't sell levels: those come from fighting.
@@ -72,7 +75,7 @@ One step at a time, each tested in the world runner (money only changes hands, h
 
 1. [x] **Creatures in the world** (built 2026-12-03). Creatures move into the world state with an owner (anyone, the player included), so the simulation can see them. The player's party (6) comes from there. Add experience and levels 1 to 99 by the rule above, and gang members' creatures passing on when they die. *Built:* `PersonState.creatures` (optional, so no save version bump; older saves' separate party moves onto the player on loading), `src/creatures/experience.ts` (`experienceFor`, `gainExperience`), `src/simulation/creatureOwnership.ts` (`creaturesOf`, `withCreatures`, `passOnCreatures`; the `killed` event names the heir). Winning a wild battle gives experience by the rule (a level 4 wild one gives 1). The party panel shows a blue experience bar. Health checks cover every creature (level 1 to 99, health and experience within their level, the player's at most 6). Not yet: NPC battles (nothing for NPCs to fight until step 5), and slow healing on your own (it comes with vets, step 2).
 2. [x] **Vets** in every town, and the creatures panel (C) with the vet while you're in town (built 2026-12-03). *Built:* `src/simulation/vetSimulation.ts` (`VET_RULES`: fee 2, 10 customers a hand before it wants help, up to 2 staff; `createVet`, `healedAll`, `rested`), a `'vet'` business kind, ids `<town>-vet-<n>`. An empty storefront in a town with no vet opens as one (after a builder firm, before a media company). Each day NPCs with hurt creatures pay their town's vet; everyone else's hurt creatures heal 10% of full health a day (at least 1), knocked out or not. `simulation/playerVet.ts` (`vetIn`, `healAtVet`) and `npc/creaturePanel.ts` (the C panel: party with health, attack, experience and moves, the vet line, and an empty inventory). V in the panel heals at the vet. **Note:** until NPCs own creatures (step 4), vets earn almost nothing and pay rent (16 a day), so their owners carry the loss; in 2 worlds over 2 years about 23 vets stood and 2 or 3 closed a year. Marta still heals the party for free in the tutorial.
-3. **Creature stores:** the 4 foods, medicine and revives.
+3. [x] **Creature stores:** the 4 foods, medicine and revives (built 2026-12-04). *Built:* `src/creatures/items.ts` (`ITEMS`, prices, `Inventory`), `PersonState.items`; `recruit.ts` takes the food put out; `src/simulation/creatureStoreSimulation.ts` (a `'creatureStore'` business kind, ids `<town>-creature-store-<n>`, opened after a vet in a town without one, paying rent and staff) and `simulation/playerStore.ts` (`buyItem`, `useOnParty`). In the C panel: 1 to 6 buy, H medicine, R revive. In battle, "Offer food" opens a list of scraps and the foods you carry. **Note:** like vets, stores only have the player as a customer until catchers (step 4); in 2 worlds over 2 years about 13 stood and 1 to 3 closed a year. Air food exists but no air species yet, so it never matches.
 4. **Catchers, breeders and the creature market**, priced by level, type and moves. This is where NPCs get their creatures.
 5. **Guards and gang muscle:** shop owners buy guards, gangs bring creatures, fights are real battles, and gangs steal guards that lose.
 6. **The player against NPCs' creatures:** threats become battles, plus street challenges for a stake.
@@ -86,5 +89,4 @@ One step at a time, each tested in the world runner (money only changes hands, h
 - Does attack grow with levels, and by how much? (Today attack is a separate stat.)
 - What one level, type or move is worth on the market.
 - How a gang member chooses which creature to bring.
-- What the 4 foods, medicine and revives cost, and how much better a matching food is.
 - What black-market medicine does when it works (assumed: exactly what it claims).
