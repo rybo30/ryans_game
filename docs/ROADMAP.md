@@ -54,6 +54,7 @@ In order, one at a time. The user may add or reorder.
    - [x] Step 1, creatures in the world: anyone can own them, experience and levels 1 to 99, and a dead gang member's creatures pass on (2026-12-03).
    - [x] Step 2, vets in every town (2 coins heals the whole party) and the creatures panel, C (2026-12-03).
    - [x] Step 3, creature stores in every town: 4 element foods, medicine and revives, bought from the creatures panel; foods put out in battle (2026-12-04).
+   - [x] Step 4, part 1: breeders in every town and creature prices by level; the player sells (half price) and buys (up to level 10) from the creatures panel (2026-12-04).
 
 ## Then
 

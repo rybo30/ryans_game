@@ -124,6 +124,7 @@ import { businessValue } from './politicsSimulation';
 import { passOnCreatures } from './creatureOwnership';
 import { createVet, healedAll, needsVet, rested, VET_RULES, VET_STAFF, vetHands } from './vetSimulation';
 import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatureStoreSimulation';
+import { BREEDER_STAFF, breederHands, createBreeder } from './breederSimulation';
 import { campaignsToday, cleaned, createMedia, MEDIA_RULES, MEDIA_STAFF, mediaPrice, nextMediaPrice, wantsCleaning } from './mediaSimulation';
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice, nextLuxuryPrice } from './luxurySimulation';
 import {
@@ -182,6 +183,7 @@ import {
 } from './distributorSimulation';
 import { cartWorkload, createDepot, DEPOT_STAFF, depotBuyPrice, depotReserve, restockDepot, startCartDay } from './depotSimulation';
 import { buyStock, emptySupplyChain, type SupplyChain } from './supplyChain';
+import { MAX_PARTY_SIZE } from '../player/playerState';
 
 /** How long one world day lasts in real time while the game is open. */
 export const DAY_LENGTH_MS = 2 * 60 * 1000;
@@ -1714,15 +1716,17 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   // Creature stores (see creatureStoreSimulation.ts): what the player bought
   // went straight into the till, so a store only pays its rent and staff
   // here. Nobody else buys until NPCs own creatures (catchers, step 4).
+  // Breeders (see breederSimulation.ts) work the same way for now: the
+  // player's trades went straight through the till and pens.
   for (const id of Object.keys(world.markets).sort()) {
     const store = world.markets[id];
-    if (store.kind !== 'creatureStore') continue;
+    if (store.kind !== 'creatureStore' && store.kind !== 'breeder') continue;
     const wages = wageBill(store);
     let shop: FoodMarketState = { ...store, cash: store.cash - store.rent - wages, regulars: 0 };
     payRent(shop.buildingId, shop.rent);
     payWorkers(shop);
     shop = repairIfWrecked(shop);
-    settleAndStaff(shop, -store.rent - wages, { short: false, idle: storeHands(store) });
+    settleAndStaff(shop, -store.rent - wages, { short: false, idle: store.kind === 'breeder' ? breederHands(store) : storeHands(store) });
   }
 
   // The factories settle up: what the stores paid comes in, they fill their
@@ -2610,8 +2614,11 @@ function runBusinesses(
     delete markets[id];
     for (const worker of market.workers) people[worker.personId] = { ...people[worker.personId], role: 'unemployed' };
     const stillOwns = Object.values(markets).some((m) => m.ownerId === market.ownerId);
+    // A breeder's creatures go home with its owner (the player keeps no more than a party's worth; the rest are let go).
+    const herd = [...(owner.creatures ?? []), ...(market.pens ?? [])].slice(0, isPlayer(market.ownerId) ? MAX_PARTY_SIZE : undefined);
     people[market.ownerId] = {
       ...owner,
+      ...(market.pens?.length ? { creatures: herd } : {}),
       ...(owner.role === 'shop-owner' && !stillOwns ? { role: 'unemployed' as const } : {}),
       ...(owner.homeId === market.buildingId ? { homeId: null, homeless: true } : {}),
     };
@@ -2674,9 +2681,12 @@ function runBusinesses(
     // A creature store, in a town with none (one in every town, after a vet).
     const creatureStore =
       !builderFirm && !vetClinic && storefront.kind === 'storefront' && !Object.values(markets).some((m) => m.kind === 'creatureStore' && townOfBuilding(m.buildingId) === storefront.townId);
-    const mediaCompany = !builderFirm && !vetClinic && !creatureStore && storefront.kind === 'storefront' && wantsMedia(county);
+    // A breeder, in a town with none (after a vet and a creature store).
+    const breeder =
+      !builderFirm && !vetClinic && !creatureStore && storefront.kind === 'storefront' && !Object.values(markets).some((m) => m.kind === 'breeder' && townOfBuilding(m.buildingId) === storefront.townId);
+    const mediaCompany = !builderFirm && !vetClinic && !creatureStore && !breeder && storefront.kind === 'storefront' && wantsMedia(county);
     const luxuryStore = !builderFirm && !mediaCompany && storefront.kind === 'storefront' && wantsLuxury(storefront.townId);
-    const word = builderFirm ? 'builder' : vetClinic ? 'vet' : creatureStore ? 'creature-store' : mediaCompany ? 'media' : luxuryStore ? 'luxury' : storefront.kind === 'storefront' ? 'shop' : storefront.kind;
+    const word = builderFirm ? 'builder' : vetClinic ? 'vet' : creatureStore ? 'creature-store' : breeder ? 'breeder' : mediaCompany ? 'media' : luxuryStore ? 'luxury' : storefront.kind === 'storefront' ? 'shop' : storefront.kind;
     const material = industryOf(storefront.townId);
     let marketId = `${storefront.townId}-${word}-1`;
     for (let n = 2; markets[marketId]; n++) marketId = `${storefront.townId}-${word}-${n}`;
@@ -2698,6 +2708,8 @@ function runBusinesses(
                   ? { ...createVet(marketId, ownerId, basePrice, storefront.id), cash: cost }
                   : creatureStore
                   ? { ...createCreatureStore(marketId, ownerId, basePrice, storefront.id), cash: cost }
+                  : breeder
+                  ? { ...createBreeder(marketId, ownerId, basePrice, storefront.id), cash: cost }
                   : mediaCompany
                   ? { ...createMedia(marketId, ownerId, basePrice, storefront.id), cash: cost }
                   : luxuryStore
@@ -3224,7 +3236,7 @@ function runStaffing(
   const farm = market.kind === 'farm' || market.kind === 'mine';
   const factory = market.kind === 'factory';
   const farmDrivers = farm || factory ? driversOf(market).length : 0;
-  const moving = market.kind === 'distributor' ? WAREHOUSE_STAFF : market.kind === 'depot' ? DEPOT_STAFF : market.kind === 'builder' ? BUILDER_STAFF : market.kind === 'media' ? MEDIA_STAFF : market.kind === 'vet' ? VET_STAFF : market.kind === 'creatureStore' ? CREATURE_STORE_STAFF : null;
+  const moving = market.kind === 'distributor' ? WAREHOUSE_STAFF : market.kind === 'depot' ? DEPOT_STAFF : market.kind === 'builder' ? BUILDER_STAFF : market.kind === 'media' ? MEDIA_STAFF : market.kind === 'vet' ? VET_STAFF : market.kind === 'creatureStore' ? CREATURE_STORE_STAFF : market.kind === 'breeder' ? BREEDER_STAFF : null;
 
   // Money running out: the newest worker goes. A farm with more in store
   // than it sells grows too much: it lets a hand go. A farm whose truck, a
@@ -3698,7 +3710,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         worker: `${who} gave up a job on the till and put`,
         unemployed: `${who} put`,
       };
-      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', builder: 'setting up as a builder', 'media company': 'opening a media company', vet: 'opening a vet clinic', 'creature store': 'opening a creature store', shop: 'opening a shop' }[businessWord(event.marketId)];
+      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', builder: 'setting up as a builder', 'media company': 'opening a media company', vet: 'opening a vet clinic', 'creature store': 'opening a creature store', breeder: 'setting up as a breeder', shop: 'opening a shop' }[businessWord(event.marketId)];
       return `${before[event.formerRole] ?? `${who} put`} ${coins(event.cost)} of savings into ${what}.`;
     }
     case 'released':
@@ -3778,6 +3790,7 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
         'media company': `${boss} took on ${worker} as a spin doctor for ${coins(event.wage)} a day.`,
         vet: `${boss} took on ${worker} as a vet nurse for ${coins(event.wage)} a day.`,
         'creature store': `${boss} took on ${worker} at the creature store for ${coins(event.wage)} a day.`,
+        breeder: `${boss} took on ${worker} as a kennel hand for ${coins(event.wage)} a day.`,
         shop: `${boss} took on ${worker} at the shop for ${coins(event.wage)} a day.`,
       }[place];
     case 'fired':
@@ -3802,6 +3815,7 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
         'media company': `With too few bad names to polish, or money running short, ${boss} let ${worker} go from the media company.`,
         vet: `With too few hurt creatures coming in, or money running short, ${boss} let ${worker} go from the vet clinic.`,
         'creature store': `With hardly anyone buying creature food, ${boss} let ${worker} go from the creature store.`,
+        breeder: `With too few creatures changing hands, ${boss} let ${worker} go from the pens.`,
         shop: `The shop kept losing money, and ${boss} had to let ${worker} go.`,
       }[place];
     case 'fired-by-new-owner':

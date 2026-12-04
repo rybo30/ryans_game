@@ -72,7 +72,9 @@ import {
 import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
 import { withCreatures } from '../simulation/creatureOwnership';
-import { BUY_KEYS, buyReply, creaturePanel, useReply, vetReply } from '../npc/creaturePanel';
+import { BUY_KEYS, buyCreatureReply, buyReply, creaturePanel, sellReply, useReply, vetReply, type CreaturePanelView } from '../npc/creaturePanel';
+import { breederIn, buyFromBreeder, sellToBreeder } from '../simulation/playerBreeder';
+import { saleList } from '../simulation/breederSimulation';
 import { healAtVet } from '../simulation/playerVet';
 import { buyItem, usedItem, useOnParty } from '../simulation/playerStore';
 import { countOf, FOOD_IDS, type FoodId } from '../creatures/items';
@@ -172,7 +174,10 @@ const CREATURE_KEYS = new Set(['KeyC']);
 /** In the creatures panel: take the party to the vet in this town. */
 const VET_KEYS = new Set(['KeyV']);
 /** In the creatures panel: buy an item at this town's creature store (1 for fire food ... 6 for a revive). */
-const BUY_KEY_CODES = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'];
+const DIGIT_KEY_CODES = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'];
+/** In the creatures panel: the breeder's page for selling a creature, and for buying one. */
+const BREEDER_SELL_KEYS = new Set(['KeyS']);
+const BREEDER_BUY_KEYS = new Set(['KeyP']);
 /** In the creatures panel: give medicine to the most hurt creature. */
 const MEDICINE_KEYS = new Set(['KeyH']);
 /** In the creatures panel: revive a knocked-out creature. */
@@ -295,6 +300,8 @@ export class WorldScene extends Phaser.Scene {
   /** The world simulation; advances while the game is open. */
   private world!: WorldState;
   private inBattle = false;
+  /** Which page of the creatures panel is showing (see creaturePanel.ts). */
+  private creatureView: CreaturePanelView = 'main';
   private encounterCooldownUntil = 0;
   /** Where the game is saved; null if the browser blocks storage. */
   private store: KeyValueStore | null = null;
@@ -744,9 +751,54 @@ export class WorldScene extends Phaser.Scene {
   /** The player's businesses, shares and loans, and what needs looking at. */
   private showCreatures(note?: string): void {
     const town = this.townHere();
-    const { summary, sections, footer } = creaturePanel(this.world, town);
+    const { summary, sections, footer } = creaturePanel(this.world, town, this.creatureView);
     // (A notice would sit hidden behind the panel, so what just happened goes at the top.)
     this.ui.showCreatures(note ? [note, ...summary] : summary, sections, footer);
+  }
+
+  /**
+   * A key in the creatures panel. On the main page: V vet, 1-6 buy at the
+   * creature store, H medicine, R revive, S and P the breeder's pages. On
+   * those pages the number keys sell or buy a creature, and S or P goes back.
+   */
+  private onCreatureKey(code: string): void {
+    const slot = DIGIT_KEY_CODES.indexOf(code);
+    if (this.creatureView === 'main') {
+      if (VET_KEYS.has(code)) this.goToVet();
+      else if (slot >= 0 && slot < BUY_KEYS.length) this.buyAtStore(slot);
+      else if (MEDICINE_KEYS.has(code)) this.useOnParty('medicine');
+      else if (REVIVE_KEYS.has(code)) this.useOnParty('revive');
+      else if (BREEDER_SELL_KEYS.has(code) || BREEDER_BUY_KEYS.has(code)) {
+        const town = this.townHere();
+        if (!town || !breederIn(this.world, town)) return this.showCreatures(town ? 'This town has no breeder yet.' : 'There is no breeder out here.');
+        this.creatureView = BREEDER_SELL_KEYS.has(code) ? 'sell' : 'buy';
+        this.showCreatures();
+      }
+      return;
+    }
+    if ((this.creatureView === 'sell' ? BREEDER_SELL_KEYS : BREEDER_BUY_KEYS).has(code)) {
+      this.creatureView = 'main';
+      this.showCreatures();
+    } else if (slot >= 0 && this.creatureView === 'sell') {
+      const result = sellToBreeder(this.world, this.townHere(), slot);
+      this.tradeCreature(result.world, result.outcome.done, sellReply(result.outcome));
+    } else if (slot >= 0) {
+      const town = this.townHere();
+      const breederId = town ? breederIn(this.world, town) : null;
+      const pick = breederId ? saleList(this.world.markets[breederId])[slot] : undefined;
+      const result = buyFromBreeder(this.world, town, pick?.index ?? -1);
+      this.tradeCreature(result.world, result.outcome.done, buyCreatureReply(result.outcome));
+    }
+  }
+
+  /** After selling or buying a creature: the world moves on, and the party panel catches up. */
+  private tradeCreature(world: WorldState, done: boolean, reply: string): void {
+    if (done) {
+      this.world = world;
+      this.refreshParty();
+      this.afterPlayerAction();
+    }
+    this.showCreatures(reply);
   }
 
   /** Buys one of the item on number key `slot` (0 to 5) at this town's creature store. */
@@ -1758,10 +1810,7 @@ export class WorldScene extends Phaser.Scene {
       const popup = this.ui.openPopup;
       if (popup) {
         if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
-        else if (popup === 'creatures' && VET_KEYS.has(event.code) && !event.repeat) this.goToVet();
-        else if (popup === 'creatures' && BUY_KEY_CODES.includes(event.code) && !event.repeat) this.buyAtStore(BUY_KEY_CODES.indexOf(event.code));
-        else if (popup === 'creatures' && MEDICINE_KEYS.has(event.code) && !event.repeat) this.useOnParty('medicine');
-        else if (popup === 'creatures' && REVIVE_KEYS.has(event.code) && !event.repeat) this.useOnParty('revive');
+        else if (popup === 'creatures' && !event.repeat) this.onCreatureKey(event.code);
         else if (popup === 'portfolio' && SELL_KEYS.has(event.code) && !event.repeat) {
           this.ui.hidePopup();
           this.openSellMenu();
@@ -1785,7 +1834,10 @@ export class WorldScene extends Phaser.Scene {
         this.player.move(null);
         this.ui.setPrompt(null);
         if (MAP_KEYS.has(event.code)) this.showWorldMap();
-        else if (CREATURE_KEYS.has(event.code)) this.showCreatures();
+        else if (CREATURE_KEYS.has(event.code)) {
+          this.creatureView = 'main';
+          this.showCreatures();
+        }
         else this.showPortfolio();
         return;
       }

@@ -16,6 +16,8 @@ import { countOf, ITEM_IDS, ITEMS, REVIVE_HEALTH_PERCENT, type ItemId } from '..
 import { TOWNS } from '../world/worldMap';
 import { VET_RULES } from '../simulation/vetSimulation';
 import type { WorldState } from '../simulation/world';
+import { breederIn, creatureLabel, type BuyCreatureOutcome, type SellOutcome } from '../simulation/playerBreeder';
+import { breederOffer, saleList } from '../simulation/breederSimulation';
 
 const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
 
@@ -23,10 +25,31 @@ const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
 export const BUY_KEYS: readonly ItemId[] = ITEM_IDS;
 
 /**
- * The panel's summary lines, sections and the keys along its foot, for the
- * town the player stands in (null: between towns).
+ * Which page of the panel shows: the party and inventory, selling to the
+ * town's breeder, or buying from it.
  */
-export function creaturePanel(world: WorldState, townId: string | null): { summary: string[]; sections: { title: string; lines: string[] }[]; footer: string } {
+export type CreaturePanelView = 'main' | 'sell' | 'buy';
+
+/** The panel's summary lines, sections and keys along its foot. */
+export interface CreaturePanelPage {
+  summary: string[];
+  sections: { title: string; lines: string[] }[];
+  footer: string;
+}
+
+/**
+ * The panel, for the town the player stands in (null: between towns). On
+ * the breeder's pages the number keys sell a party creature, or buy one
+ * from the pens (in the order `saleList` gives).
+ */
+export function creaturePanel(world: WorldState, townId: string | null, view: CreaturePanelView = 'main'): CreaturePanelPage {
+  const breederId = townId ? breederIn(world, townId) : null;
+  if (view !== 'main' && breederId) return breederPage(world, breederId, view);
+  return mainPage(world, townId);
+}
+
+function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
+  const breederId = townId ? breederIn(world, townId) : null;
   const party = world.people[PLAYER_ID]?.creatures ?? [];
   const items = world.people[PLAYER_ID]?.items;
   const vetId = townId ? vetIn(world, townId) : null;
@@ -55,15 +78,80 @@ export function creaturePanel(world: WorldState, townId: string | null): { summa
     "Foods: put one out in battle. Food of a creature's own element is twice as tempting; free scraps, half.",
     `Medicine (H) heals your most hurt creature fully. A revive (R) wakes a knocked-out one at ${REVIVE_HEALTH_PERCENT}% health.`,
   ];
-  const keys = [...(vetId ? ['V vet'] : []), ...(storeId ? ['1-6 buy'] : []), 'H medicine', 'R revive', 'C close'];
+  const forSaleCount = breederId ? saleList(world.markets[breederId]).length : 0;
+  const breederLine = !townId
+    ? null
+    : breederId
+      ? `${knownAs(world.people[world.markets[breederId].ownerId])}'s breeder in ${town} buys creatures at half price (S) and has ${forSaleCount === 1 ? '1 creature' : `${forSaleCount} creatures`} for sale (P).`
+      : `${town} has no breeder yet.`;
+  const keys = [...(vetId ? ['V vet'] : []), ...(storeId ? ['1-6 buy'] : []), ...(breederId ? ['S sell', 'P buy creatures'] : []), 'H medicine', 'R revive', 'C close'];
   return {
-    summary: [`Party ${party.length}/${MAX_PARTY_SIZE}`, vetLine, ...(storeLine ? [storeLine] : [])],
+    summary: [`Party ${party.length}/${MAX_PARTY_SIZE}`, vetLine, ...(storeLine ? [storeLine] : []), ...(breederLine ? [breederLine] : [])],
     sections: [
       { title: 'Your party', lines: partyLines.length > 0 ? partyLines : ['No creatures yet. Marta in Tin Street can help with that.'] },
       { title: 'Inventory', lines: inventoryLines },
     ],
     footer: keys.join(' · '),
   };
+}
+
+/** Selling to, or buying from, the town's breeder. */
+function breederPage(world: WorldState, breederId: string, view: 'sell' | 'buy'): CreaturePanelPage {
+  const breeder = world.markets[breederId];
+  const who = knownAs(world.people[breeder.ownerId]);
+  const party = world.people[PLAYER_ID]?.creatures ?? [];
+  if (view === 'sell') {
+    return {
+      summary: [`${who}'s breeder pays half a creature's list price. Party ${party.length}/${MAX_PARTY_SIZE}.`, "You can't sell your last creature."],
+      sections: [{ title: 'Sell a creature', lines: party.map((c, i) => `${i + 1} ${creatureLabel(c)}, HP ${c.health}/${c.level}: ${coins(breederOffer(c))}`) }],
+      footer: `1-${Math.max(1, party.length)} sell · S back · C close`,
+    };
+  }
+  const sale = saleList(breeder).slice(0, 9);
+  return {
+    summary: [`${who}'s breeder sells creatures up to level 10 at their list price. Party ${party.length}/${MAX_PARTY_SIZE}.`],
+    sections: [
+      {
+        title: 'For sale',
+        lines: sale.length > 0 ? sale.map((s, i) => `${i + 1} ${creatureLabel(s.creature)}, HP ${s.creature.health}/${s.creature.level}: ${coins(s.price)}`) : ['The pens are empty. Catchers will bring creatures in.'],
+      },
+    ],
+    footer: `${sale.length > 0 ? `1-${sale.length} buy · ` : ''}P back · C close`,
+  };
+}
+
+/** What happened selling a creature to the breeder, as a short notice. */
+export function sellReply(outcome: SellOutcome): string {
+  if (outcome.done) return `You sold your ${creatureLabel(outcome.creature)} for ${coins(outcome.price)}. "I'll find it a good home. Probably."`;
+  switch (outcome.reason) {
+    case 'out-of-town':
+    case 'no-breeder':
+      return 'There is no breeder here.';
+    case 'no-such-creature':
+      return "You don't have a creature there.";
+    case 'last-creature':
+      return "You can't sell your last creature. Who would protect you?";
+    case 'pens-full':
+      return `The pens are full. "Come back when I've shifted a few."`;
+    case 'breeder-broke':
+      return `The breeder can't scrape together ${coins(outcome.price ?? 0)} right now.`;
+  }
+}
+
+/** What happened buying a creature from the breeder, as a short notice. */
+export function buyCreatureReply(outcome: BuyCreatureOutcome): string {
+  if (outcome.done) return `You bought a ${creatureLabel(outcome.creature)} for ${coins(outcome.price)}. It joins your party.`;
+  switch (outcome.reason) {
+    case 'out-of-town':
+    case 'no-breeder':
+      return 'There is no breeder here.';
+    case 'not-for-sale':
+      return "There's nothing there for sale.";
+    case 'party-full':
+      return `Your party is full (${MAX_PARTY_SIZE}). Sell one first.`;
+    case 'cannot-afford':
+      return `That one costs ${coins(outcome.price ?? 0)}, and you don't have it.`;
+  }
 }
 
 /** What happened at the creature store, as a short notice. */

@@ -486,7 +486,7 @@ function townsWithMovedBuildings(world: WorldState): string[] {
   const livable = (id: string | null) => id === null || businesses.has(id) || ['home', 'storefront', 'farm'].includes(kindOf(id) ?? 'gone');
   for (const p of Object.values(world.people)) check(p.homeId, () => livable(p.homeId));
   for (const g of Object.values(world.gangs)) check(g.homeId, () => livable(g.homeId));
-  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront' } as const;
+  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront' } as const;
   for (const m of Object.values(world.markets)) check(m.buildingId, (kind) => kind === buildingFor[m.kind ?? 'shop']);
   return [...towns].sort();
 }
@@ -604,12 +604,12 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
     const market = asObject(raw, `world.markets.${id}`);
     const what = `world.markets.${id}`;
-    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore'], `${what}.kind`) as BusinessKind;
+    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder'], `${what}.kind`) as BusinessKind;
     markets[id] = {
       id,
       kind,
       ownerId: asString(market.ownerId, `${what}.ownerId`),
-      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront' } as const)[kind]),
+      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront' } as const)[kind]),
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
@@ -636,6 +636,7 @@ function asWorldState(value: unknown): WorldState {
               Object.entries(asObject(market.partners, `${what}.partners`)).map(([p, share]) => [p, asWholeNumber(share, `${what}.partners.${p}`, 1)]),
             ),
           }),
+      ...(market.pens === undefined ? {} : { pens: asArray(market.pens, `${what}.pens`).map((c, i) => asCreature(c, `${what}.pens[${i}]`)) }),
     };
     if (['mine', 'factory', 'luxury', 'builder'].includes(kind) && markets[id].material === undefined) throw new Error(`${what} has no line (material)`);
     if (Object.values(markets).some((m) => m.id !== id && m.buildingId === markets[id].buildingId)) {

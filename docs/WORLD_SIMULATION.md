@@ -443,6 +443,16 @@ The user's design (see CREATURES.md): a creature store in every town, a private 
 - **Using them:** foods are put out in battle (a food of the wild creature's own element doubles its chance to eat, up to 95%; free scraps halve it; below 3 health it eats anything). Medicine (**H**) heals the most hurt creature still standing, fully; a revive (**R**) wakes the first knocked-out one at half health. Both work anywhere.
 - **For now** stores, like vets, earn almost nothing and their owners pay the rent. In 2 generated worlds over 2 years, about 13 stores stood after the first year and 1 to 3 closed a year. Health checks clean.
 
+## Breeders (creatures step 4, part 1, 2026-12-04)
+
+The user's design (see CREATURES.md): storefront shops that buy and sell creatures, like a pawn shop. The numbers are in `BREEDER_RULES` (`src/simulation/breederSimulation.ts`) and the prices in `src/creatures/pricing.ts`.
+
+- **Prices** go by level only (every type the same): 20 coins for levels 1-4, 50 for 5-9, 250 for 10-19, 1,000 for 20-29, rising about 2.7 times a band to 1,000,000 at 90 and above.
+- **Opening:** an empty storefront in a town with no breeder opens as one (after a builder firm, a vet and a creature store).
+- **Trade:** a breeder buys any creature at half its list price, while its pens (9) have room, paying from its till and then its owner's pocket. It sells creatures up to level 10 at the full list price. Its costs are rent and staff.
+- **Closing:** its creatures go home with whoever owns it at the time.
+- **For now** only the player trades with breeders (C, then S to sell or P to buy). Catchers (part 2) will fill the pens, and NPCs buying pets (part 3) will empty them. In 2 generated worlds over 2 years, about 13 breeders stood. Health checks clean.
+
 ## Media companies (Phase D, 2026-12-03)
 
 The user's idea: instead of fines, a bad name stays (fading a little each day), and "anyone with a bad name (the player, gang members, anyone) can pay a media company to clean up their image, so people will work with them again". The numbers are in `MEDIA_RULES` (`src/simulation/mediaSimulation.ts`).

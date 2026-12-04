@@ -1,3 +1,4 @@
+import type { Creature } from '../creatures/creature';
 import { pickWeighted } from './random';
 import type { Material } from '../world/industry';
 import type { Worker } from './workSimulation';
@@ -71,7 +72,7 @@ export const FOOD_MARKET_RULES = {
  * luxurySimulation.ts), a mine, digging a material, or a factory, making it
  * into fine goods for the luxury stores (see industrySimulation.ts).
  */
-export type BusinessKind = 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury' | 'mine' | 'factory' | 'builder' | 'media' | 'vet' | 'creatureStore';
+export type BusinessKind = 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury' | 'mine' | 'factory' | 'builder' | 'media' | 'vet' | 'creatureStore' | 'breeder';
 
 export interface FoodMarketState {
   id: string;
@@ -129,6 +130,8 @@ export interface FoodMarketState {
    * Missing if it has none.
    */
   partners?: Record<string, number>;
+  /** The creatures a breeder holds, to sell (only a breeder; see breederSimulation.ts). */
+  pens?: Creature[];
 }
 
 export function createFoodMarket(id: string, ownerId: string, basePrice: number, buildingId: string, kind: BusinessKind = 'shop'): FoodMarketState {

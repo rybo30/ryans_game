@@ -15,6 +15,7 @@ import { BUILDER_STAFF } from './constructionSimulation';
 import { MEDIA_STAFF } from './mediaSimulation';
 import { VET_STAFF } from './vetSimulation';
 import { CREATURE_STORE_STAFF } from './creatureStoreSimulation';
+import { BREEDER_STAFF } from './breederSimulation';
 import { DEPOT_STAFF } from './depotSimulation';
 import { driversOf, WAREHOUSE_STAFF } from './distributorSimulation';
 import { FARM_RULES, farmHandRoom, sellingOut } from './farmSimulation';
@@ -127,6 +128,8 @@ export function hiringRules(market: FoodMarketState): { room: number; daysBetwee
       return { room: VET_STAFF.maxStaff, daysBetweenHires: VET_STAFF.daysBetweenChanges, workToDo: true };
     case 'creatureStore':
       return { room: CREATURE_STORE_STAFF.maxStaff, daysBetweenHires: CREATURE_STORE_STAFF.daysBetweenChanges, workToDo: true };
+    case 'breeder':
+      return { room: BREEDER_STAFF.maxStaff, daysBetweenHires: BREEDER_STAFF.daysBetweenChanges, workToDo: true };
     default:
       return { room: staffRoom(buildingById(market.buildingId)), daysBetweenHires: WORK_RULES.daysBetweenHires, workToDo: true };
   }

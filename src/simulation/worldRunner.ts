@@ -28,6 +28,9 @@ export interface WorldSnapshot {
   /** Vets that closed for good since the last snapshot. */
   vetsClosed: number;
   creatureStores: number;
+  breeders: number;
+  /** Creatures in breeders' pens. */
+  penned: number;
   /** Creature stores that closed for good since the last snapshot. */
   storesClosed: number;
   spinDoctors: number;
@@ -129,6 +132,8 @@ export function snapshot(world: WorldState): WorldSnapshot {
     namesCleaned: 0,
     vets: Object.values(world.markets).filter((m) => m.kind === 'vet').length,
     creatureStores: Object.values(world.markets).filter((m) => m.kind === 'creatureStore').length,
+    breeders: Object.values(world.markets).filter((m) => m.kind === 'breeder').length,
+    penned: Object.values(world.markets).reduce((n, m) => n + (m.pens?.length ?? 0), 0),
     vetsClosed: 0,
     storesClosed: 0,
     shops: Object.values(world.markets).filter((m) => m.kind === 'shop').length,

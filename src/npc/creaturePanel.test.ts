@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PLAYER_ID } from '../simulation/people';
 import { withPlayer } from '../simulation/playerActions';
 import { createWorldState } from '../simulation/world';
-import { buyReply, creaturePanel, useReply, vetReply } from './creaturePanel';
+import { buyCreatureReply, buyReply, creaturePanel, sellReply, useReply, vetReply } from './creaturePanel';
 
 describe('the creatures panel', () => {
   const base = withPlayer(createWorldState(3));
@@ -41,5 +41,15 @@ describe('the creatures panel', () => {
     expect(buyReply(world, { done: false, item: 'medicine', reason: 'cannot-afford' })).toBe("Medicine costs 3 coins, and you don't have it.");
     expect(useReply({ done: false, item: 'revive', reason: 'none-left' })).toContain('no revives');
     expect(useReply({ done: true, item: 'revive', index: 0, creature: { speciesId: 'dragon', level: 6, attack: 6, health: 3 } })).toContain('3/6');
+  });
+
+  it('says what happened trading with a breeder', () => {
+    expect(sellReply({ done: false, reason: 'last-creature' })).toContain('last creature');
+    expect(sellReply({ done: true, breederId: 'x', creature: { speciesId: 'rhino', level: 4, attack: 4, health: 4 }, price: 10 })).toContain('Rhino (earth), level 4 for 10 coins');
+    expect(buyCreatureReply({ done: false, reason: 'cannot-afford', price: 50 })).toBe("That one costs 50 coins, and you don't have it.");
+  });
+
+  it('shows the main page when there is no breeder here', () => {
+    expect(creaturePanel(world, null, 'sell').sections[0].title).toBe('Your party');
   });
 });
