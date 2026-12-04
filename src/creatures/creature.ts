@@ -14,6 +14,8 @@ export interface Creature {
   attack: number;
   /** Current health, from 0 (knocked out) up to `level`. */
   health: number;
+  /** Experience towards the next level, below `level` (see experience.ts). Missing means none. */
+  exp?: number;
 }
 
 /** A fresh creature of the given kind, at full health. */

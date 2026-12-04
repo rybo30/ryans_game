@@ -71,6 +71,8 @@ import {
 } from '../npc/buildingMenu';
 import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
+import { withCreatures } from '../simulation/creatureOwnership';
+import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
 import { businessMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
 import { hireByHand, letGoByHand, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
@@ -264,7 +266,18 @@ export class WorldScene extends Phaser.Scene {
   /** The map's tiles; the source of truth for what has been destroyed. */
   private grid: TileId[][] = [];
   private ground!: Phaser.Tilemaps.TilemapLayer | Phaser.Tilemaps.TilemapGPULayer;
-  private playerState: PlayerState = createPlayerState();
+  /**
+   * The player's party, as the party helpers in playerState.ts see it. Since
+   * 2026-12-03 creatures live in the world (the player's own creatures on
+   * their person, like anyone's), so this reads and writes them there.
+   */
+  private get playerState(): PlayerState {
+    return { ...createPlayerState(), party: this.world?.people[PLAYER_ID]?.creatures ?? [] };
+  }
+
+  private set playerState(state: PlayerState) {
+    this.world = withCreatures(this.world, PLAYER_ID, state.party);
+  }
   /** The world simulation; advances while the game is open. */
   private world!: WorldState;
   private inBattle = false;
@@ -287,9 +300,10 @@ export class WorldScene extends Phaser.Scene {
     const freshGrid = parseAsciiMap(WORLD_MAP);
     const savedTiles = save && savedGrid(save, WORLD_MAP_ID, freshGrid);
     this.grid = savedTiles ?? freshGrid;
-    if (save) this.playerState = save.playerState;
     // The player lives in the world as one more person (added to saves from before they did).
     this.world = withPlayer(save?.world ?? createWorldState(newSeed()));
+    // A save from before creatures lived in the world kept the party apart: it moves onto the player.
+    if (save?.playerState && !this.world.people[PLAYER_ID].creatures) this.playerState = save.playerState;
     // A fresh copy of the map doesn't have the buildings put up since, or the sites; the saved one already does.
     if (!savedTiles) {
       for (const id of Object.keys(this.world.streets ?? {})) this.drawOnGrid(this.constructionTiles(id, 'done'));
@@ -399,7 +413,6 @@ export class WorldScene extends Phaser.Scene {
       mapId: WORLD_MAP_ID,
       map: toAsciiMap(this.grid),
       player: { x: this.player.x, y: this.player.y, facing: this.player.facing },
-      playerState: this.playerState,
       npcs: {
         ...Object.fromEntries([...this.npcStates].filter(([id]) => this.world.people[id] || NPCS.some((def) => def.id === id))),
         ...Object.fromEntries(this.npcs.map((npc) => [npc.definition.id, npc.npcState])),
@@ -1619,18 +1632,34 @@ export class WorldScene extends Phaser.Scene {
     this.directionInput.clear();
     this.player.move(null);
     this.ui.setPrompt(null);
+    const opponent = wild.toCreature();
     const data: BattleSceneData = {
       player: this.playerState.party[index],
-      wild: wild.toCreature(),
+      wild: opponent,
       canRecruit: !isPartyFull(this.playerState),
-      onEnd: (state) => this.endBattle(wild, index, state),
+      onEnd: (state) => this.endBattle(wild, index, state, opponent.health),
     };
     this.scene.pause();
     this.scene.launch('BattleScene', data);
   }
 
-  private endBattle(wild: WildCreatureSprite, index: number, state: BattleState): void {
-    this.playerState = updatePartyCreature(this.playerState, index, state.player);
+  private endBattle(wild: WildCreatureSprite, index: number, state: BattleState, wildHealthAtStart: number): void {
+    // The winner learns from the fight: 30% of the damage it did (see experience.ts).
+    let fighter = state.player;
+    if (state.outcome === 'won') {
+      const grown = gainExperience(fighter, experienceFor(wildHealthAtStart - state.wild.health));
+      fighter = grown.creature;
+      const name = getSpecies(fighter.speciesId).name;
+      if (grown.gained > 0) {
+        this.ui.showNotice(
+          grown.levelsGained > 0
+            ? `${name} gained ${grown.gained} experience and grew to level ${fighter.level}!`
+            : `${name} gained ${grown.gained} experience (${fighter.exp ?? 0}/${experienceToLevel(fighter.level)} to level ${fighter.level + 1}).`,
+          5000,
+        );
+      }
+    }
+    this.playerState = updatePartyCreature(this.playerState, index, fighter);
     if (state.outcome === 'recruited') {
       // It joins as it is, hurt and all.
       this.playerState = addToParty(this.playerState, state.wild);
@@ -1651,7 +1680,7 @@ export class WorldScene extends Phaser.Scene {
 
   private refreshParty(): void {
     this.ui.setParty(
-      this.playerState.party.map((c) => ({ name: getSpecies(c.speciesId).name, level: c.level, health: c.health })),
+      this.playerState.party.map((c) => ({ name: getSpecies(c.speciesId).name, level: c.level, health: c.health, exp: c.exp ?? 0, toNext: experienceToLevel(c.level) })),
     );
   }
 

@@ -690,3 +690,26 @@ describe('storage', () => {
     expect(loadGame(store)).toEqual({ status: 'none' });
   });
 });
+
+describe('creatures in saves', () => {
+  it("keeps everyone's creatures, with their experience, and needs no separate party", () => {
+    const save = structuredClone(validSave());
+    delete save.playerState;
+    save.world.people.marta.creatures = [{ speciesId: 'rhino', level: 12, attack: 6, health: 9, exp: 7 }];
+    expect(parseSave(save)).toEqual({ ok: true, save });
+  });
+
+  it('still reads the party kept apart in saves from before creatures lived in the world', () => {
+    const parsed = parseSave(structuredClone(validSave()));
+    expect(parsed.ok && parsed.save.playerState?.party).toHaveLength(2);
+  });
+
+  it('rejects creatures with too much experience, or above the top level', () => {
+    const tooKeen = structuredClone(validSave());
+    tooKeen.world.people.marta.creatures = [{ speciesId: 'rhino', level: 12, attack: 6, health: 9, exp: 12 }];
+    expect(parseSave(tooKeen).ok).toBe(false);
+    const tooHigh = structuredClone(validSave());
+    tooHigh.world.people.marta.creatures = [{ speciesId: 'rhino', level: 100, attack: 6, health: 9 }];
+    expect(parseSave(tooHigh).ok).toBe(false);
+  });
+});

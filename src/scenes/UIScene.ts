@@ -26,6 +26,9 @@ export interface PartyEntry {
   name: string;
   level: number;
   health: number;
+  /** Experience towards the next level, and how much that takes. */
+  exp?: number;
+  toNext?: number;
 }
 
 /**
@@ -402,6 +405,10 @@ export class UIScene extends Phaser.Scene {
       const bar = this.add.graphics();
       bar.fillStyle(0x3a3a48).fillRect(left + 8, y + 18, barWidth, 4);
       bar.fillStyle(0x5cd65c).fillRect(left + 8, y + 18, Math.round(barWidth * fraction), 4);
+      // Experience bar, thinner, under the health bar.
+      const learnt = entry.toNext ? Math.max(0, Math.min(1, (entry.exp ?? 0) / entry.toNext)) : 0;
+      bar.fillStyle(0x3a3a48).fillRect(left + 8, y + 23, barWidth, 2);
+      bar.fillStyle(0x6cb4ff).fillRect(left + 8, y + 23, Math.round(barWidth * learnt), 2);
       return [name, stats, bar];
     });
 

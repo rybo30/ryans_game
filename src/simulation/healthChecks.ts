@@ -1,3 +1,5 @@
+import { EXPERIENCE_RULES, experienceToLevel } from '../creatures/experience';
+import { MAX_PARTY_SIZE } from '../player/playerState';
 /**
  * Health checks: everything that must always be true of a world, however
  * big it is and however long it has run. The world runner (worldRunner.ts)
@@ -118,6 +120,12 @@ export function checkWorld(world: WorldState): string[] {
     if (p.homeId && !isBuilding(p.homeId)) problem(`${id} lives in ${p.homeId}, which isn't on the map`);
     if (!inWorld.has(p.townId)) problem(`${id} belongs to ${p.townId}, which isn't one of the world's towns`);
     if (p.notoriety < 0 || p.notoriety > JUSTICE_RULES.maxNotoriety) problem(`${id} has notoriety ${p.notoriety}`);
+    for (const [i, c] of (p.creatures ?? []).entries()) {
+      if (c.level < 1 || c.level > EXPERIENCE_RULES.maxLevel) problem(`${id}'s creature ${i} is level ${c.level}`);
+      if (c.health < 0 || c.health > c.level) problem(`${id}'s creature ${i} has ${c.health} health at level ${c.level}`);
+      if ((c.exp ?? 0) < 0 || ((c.exp ?? 0) >= experienceToLevel(c.level) && c.level < EXPERIENCE_RULES.maxLevel)) problem(`${id}'s creature ${i} has ${c.exp} experience at level ${c.level}`);
+    }
+    if (isPlayer(id) && (p.creatures?.length ?? 0) > MAX_PARTY_SIZE) problem(`the player has ${p.creatures?.length} creatures, more than a party holds`);
     if (world.departed[id]) problem(`${id} has left town but is still here`);
   }
 

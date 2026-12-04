@@ -1,3 +1,5 @@
+import { PLAYER_ID } from '../simulation/people';
+import { EXPERIENCE_RULES, experienceToLevel } from '../creatures/experience';
 import type { Creature } from '../creatures/creature';
 import { MATERIALS, type Material } from '../world/industry';
 import { withLines } from '../simulation/industrySimulation';
@@ -84,7 +86,12 @@ export interface SaveData {
   map: string[];
   /** Where the player stands, in pixels, and which way they face. */
   player: { x: number; y: number; facing: Direction };
-  playerState: PlayerState;
+  /**
+   * The player's party, in saves from before creatures lived in the world
+   * (2026-12-03). The game moves it to the player's own creatures in
+   * `world.people` on loading; new saves don't write it.
+   */
+  playerState?: PlayerState;
   /** What each NPC remembers, by NPC id. */
   npcs: Record<string, NpcState>;
   /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v14. */
@@ -533,9 +540,12 @@ function validate(data: Record<string, unknown>): SaveData {
   const facing = player.facing;
   if (!DIRECTIONS.includes(facing as Direction)) throw new Error('player.facing is not a direction');
 
-  const playerState = asObject(data.playerState, 'playerState');
-  const party = asArray(playerState.party, 'party').map((c, i) => asCreature(c, `party[${i}]`));
-  if (party.length > MAX_PARTY_SIZE) throw new Error(`party has more than ${MAX_PARTY_SIZE} creatures`);
+  let party: Creature[] | null = null;
+  if (data.playerState !== undefined) {
+    const playerState = asObject(data.playerState, 'playerState');
+    party = asArray(playerState.party, 'party').map((c, i) => asCreature(c, `party[${i}]`));
+    if (party.length > MAX_PARTY_SIZE) throw new Error(`party has more than ${MAX_PARTY_SIZE} creatures`);
+  }
 
   const npcs: Record<string, NpcState> = {};
   for (const [id, state] of Object.entries(asObject(data.npcs, 'npcs'))) {
@@ -549,7 +559,7 @@ function validate(data: Record<string, unknown>): SaveData {
     mapId,
     map,
     player: { x: asFiniteNumber(player.x, 'player.x'), y: asFiniteNumber(player.y, 'player.y'), facing: facing as Direction },
-    playerState: { party },
+    ...(party ? { playerState: { party } } : {}),
     npcs,
     world: asWorldState(data.world),
   };
@@ -577,7 +587,11 @@ function asWorldState(value: unknown): WorldState {
       jailedUntil: person.jailedUntil === null ? null : asWholeNumber(person.jailedUntil, `world.people.${id}.jailedUntil`, 1),
       ...(person.threatenedDay === undefined ? {} : { threatenedDay: asWholeNumber(person.threatenedDay, `world.people.${id}.threatenedDay`, 1) }),
       ...(person.timesThreatened === undefined ? {} : { timesThreatened: asWholeNumber(person.timesThreatened, `world.people.${id}.timesThreatened`, 0) }),
+      ...(person.creatures === undefined
+        ? {}
+        : { creatures: asArray(person.creatures, `world.people.${id}.creatures`).map((c, i) => asCreature(c, `world.people.${id}.creatures[${i}]`)) }),
     };
+    if (id === PLAYER_ID && (people[id].creatures?.length ?? 0) > MAX_PARTY_SIZE) throw new Error(`the player has more than ${MAX_PARTY_SIZE} creatures`);
     if (people[id].notoriety > JUSTICE_RULES.maxNotoriety) throw new Error(`world.people.${id}.notoriety is above ${JUSTICE_RULES.maxNotoriety}`);
     if (people[id].homeless !== (people[id].homeId === null)) {
       throw new Error(`world.people.${id} must be homeless exactly when they have no home`);
@@ -1029,7 +1043,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       gangId: asString(e.gangId, `${what}.gangId`),
       gangName: asString(e.gangName, `${what}.gangName`),
     };
-    if (e.type === 'killed') return { type: 'killed', ...common };
+    if (e.type === 'killed') return { type: 'killed', ...common, ...(e.heirId === undefined ? {} : { heirId: asString(e.heirId, `${what}.heirId`) }) };
     if (e.type === 'kicked-out') return { type: 'kicked-out', ...common };
     return { type: 'gang-disbanded', ...common, memberIds: asStringList(e.memberIds, `${what}.memberIds`) };
   }
@@ -1380,7 +1394,11 @@ function asCreature(value: unknown, what: string): Creature {
   const attack = asWholeNumber(c.attack, `${what}.attack`, 1);
   const health = asWholeNumber(c.health, `${what}.health`, 0);
   if (health > level) throw new Error(`${what}.health is more than its level`);
-  return { speciesId, level, attack, health };
+  if (level > EXPERIENCE_RULES.maxLevel) throw new Error(`${what}.level is above ${EXPERIENCE_RULES.maxLevel}`);
+  if (c.exp === undefined) return { speciesId, level, attack, health };
+  const exp = asWholeNumber(c.exp, `${what}.exp`, 0);
+  if (exp >= experienceToLevel(level) && level < EXPERIENCE_RULES.maxLevel) throw new Error(`${what}.exp is enough for the next level`);
+  return { speciesId, level, attack, health, exp };
 }
 
 /**

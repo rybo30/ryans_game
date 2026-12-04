@@ -121,6 +121,7 @@ import {
 } from './propertySimulation';
 import { BANK_RULES, canLend, createVault, heldByBank, LOAN_RULES, newLoan, splitPayment, type BankVault, type BusinessLoan } from './bankSimulation';
 import { businessValue } from './politicsSimulation';
+import { passOnCreatures } from './creatureOwnership';
 import { campaignsToday, cleaned, createMedia, MEDIA_RULES, MEDIA_STAFF, mediaPrice, nextMediaPrice, wantsCleaning } from './mediaSimulation';
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice, nextLuxuryPrice } from './luxurySimulation';
 import {
@@ -854,6 +855,8 @@ export interface KilledEvent {
   ownerId: string;
   gangId: string;
   gangName: string;
+  /** The gang member who took their creatures, if they had any and someone could. */
+  heirId?: string;
 }
 
 /** A gang where nobody was providing fell apart. */
@@ -2966,13 +2969,17 @@ function runPack(
     }
     if (idle.length > 0) {
       const victim = idle[0];
-      killed.push({ id: victim, person: people[victim] });
-      // The pack takes whatever they had.
+      const { creatures: _passedOn, ...remembered } = people[victim];
+      killed.push({ id: victim, person: remembered });
+      // The pack takes whatever they had; their creatures go to another member.
       const takings = people[victim].bank;
+      const survivors = gang.memberIds.filter((m) => m !== victim);
+      const inherited = passOnCreatures(people, people[victim], survivors);
+      Object.assign(people, inherited.people);
       delete people[victim];
       const { [victim]: _gone, ...rest } = gang.lastProvided;
-      gang = { ...gang, bank: gang.bank + takings, memberIds: gang.memberIds.filter((m) => m !== victim), lastProvided: rest };
-      events.push({ type: 'killed', day, marketId: null, ownerId: victim, gangId, gangName: gang.name });
+      gang = { ...gang, bank: gang.bank + takings, memberIds: survivors, lastProvided: rest };
+      events.push({ type: 'killed', day, marketId: null, ownerId: victim, gangId, gangName: gang.name, ...(inherited.heirId ? { heirId: inherited.heirId } : {}) });
     }
     gangs[gangId] = gang;
   }
@@ -3564,7 +3571,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     case 'investigation':
       return describeInvestigation(event, nameOf);
     case 'killed':
-      return `${nameOf(event.ownerId)} was found dead. ${capitalise(event.gangName)} had stopped carrying anyone who didn't bring money in.`;
+      return `${nameOf(event.ownerId)} was found dead. ${capitalise(event.gangName)} had stopped carrying anyone who didn't bring money in.${event.heirId ? ` ${nameOf(event.heirId)} took in their creatures.` : ''}`;
     case 'gang-disbanded':
       return `${capitalise(event.gangName)} fell apart: with nothing left to squeeze, its members went their own ways.`;
     case 'moved-away':
