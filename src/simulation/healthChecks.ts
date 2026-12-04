@@ -148,6 +148,9 @@ export function checkWorld(world: WorldState): string[] {
     else if ((m.kind === 'bank' || m.kind === 'luxury' || m.kind === 'builder' || m.kind === 'media' || m.kind === 'vet' || m.kind === 'creatureStore' || m.kind === 'breeder') && buildingById(m.buildingId).kind !== 'storefront') problem(`${id} is a ${m.kind} business in a building that isn't a storefront`);
     else if ((m.kind === 'mine' || m.kind === 'factory') && buildingById(m.buildingId).kind !== m.kind) problem(`${id} is a ${m.kind} in a building that isn't one`);
     if (m.pens && m.kind !== 'breeder') problem(`${id} has pens but isn't a breeder`);
+    if (m.guard && (m.guard.level < 1 || m.guard.level > EXPERIENCE_RULES.maxLevel || m.guard.health < 0 || m.guard.health > m.guard.level)) {
+      problem(`${id}'s guard is level ${m.guard.level} with ${m.guard.health} health`);
+    }
     if ((m.pens?.length ?? 0) > BREEDER_RULES.pens) problem(`${id} holds ${m.pens?.length} creatures, more than its pens hold`);
     for (const [i, c] of (m.pens ?? []).entries()) {
       if (c.level < 1 || c.level > EXPERIENCE_RULES.maxLevel || c.health < 0 || c.health > c.level) problem(`${id}'s penned creature ${i} is level ${c.level} with ${c.health} health`);

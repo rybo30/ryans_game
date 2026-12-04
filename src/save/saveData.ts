@@ -637,6 +637,7 @@ function asWorldState(value: unknown): WorldState {
             ),
           }),
       ...(market.pens === undefined ? {} : { pens: asArray(market.pens, `${what}.pens`).map((c, i) => asCreature(c, `${what}.pens[${i}]`)) }),
+      ...(market.guard === undefined ? {} : { guard: asCreature(market.guard, `${what}.guard`) }),
     };
     if (['mine', 'factory', 'luxury', 'builder'].includes(kind) && markets[id].material === undefined) throw new Error(`${what} has no line (material)`);
     if (Object.values(markets).some((m) => m.id !== id && m.buildingId === markets[id].buildingId)) {
@@ -1147,6 +1148,20 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     }
     const change = asOneOf(e.change, ['hired', 'fired'], `${what}.change`) as 'hired' | 'fired';
     return { type: 'council-job', ...common, change, wage: asWholeNumber(e.wage, `${what}.wage`, 0) };
+  }
+  if (e.type === 'guard-fight') {
+    return {
+      type: 'guard-fight',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      gangId: asString(e.gangId, `${what}.gangId`),
+      gangName: asString(e.gangName, `${what}.gangName`),
+      guard: asCreature(e.guard, `${what}.guard`),
+      winner: asOneOf(e.winner, ['guard', 'gang', 'no-beast'], `${what}.winner`) as 'guard' | 'gang' | 'no-beast',
+      ...(e.memberId === undefined ? {} : { memberId: asString(e.memberId, `${what}.memberId`) }),
+      ...(e.beast === undefined ? {} : { beast: asCreature(e.beast, `${what}.beast`) }),
+    };
   }
   if (e.type === 'catcher') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);

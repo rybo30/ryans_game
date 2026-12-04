@@ -122,11 +122,13 @@ import {
 import { BANK_RULES, canLend, createVault, heldByBank, LOAN_RULES, newLoan, splitPayment, type BankVault, type BusinessLoan } from './bankSimulation';
 import { businessValue } from './politicsSimulation';
 import { passOnCreatures } from './creatureOwnership';
-import { createVet, healedAll, needsVet, rested, VET_RULES, VET_STAFF, vetHands } from './vetSimulation';
+import { createVet, healedAll, isHurt, needsVet, rested, VET_RULES, VET_STAFF, vetHands } from './vetSimulation';
 import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatureStoreSimulation';
 import { BREEDER_RULES, BREEDER_STAFF, breederHands, breederOffer, createBreeder } from './breederSimulation';
 import { catcherEarnings, caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
 import { petFor, PET_RULES, petsWanted, scuffled } from './petSimulation';
+import { gangBeast, guardFor, GUARD_RULES, guardReady } from './guardSimulation';
+import { fight } from '../creatures/fight';
 import { ITEMS } from '../creatures/items';
 import { campaignsToday, cleaned, createMedia, MEDIA_RULES, MEDIA_STAFF, mediaPrice, nextMediaPrice, wantsCleaning } from './mediaSimulation';
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice, nextLuxuryPrice } from './luxurySimulation';
@@ -186,6 +188,7 @@ import {
 } from './distributorSimulation';
 import { cartWorkload, createDepot, DEPOT_STAFF, depotBuyPrice, depotReserve, restockDepot, startCartDay } from './depotSimulation';
 import type { Creature } from '../creatures/creature';
+import { getSpecies } from '../creatures/creatures';
 import { buyStock, emptySupplyChain, type SupplyChain } from './supplyChain';
 import { MAX_PARTY_SIZE } from '../player/playerState';
 
@@ -494,6 +497,27 @@ export interface JobEvent {
   wage: number;
   /** For a farm's truck driver. */
   duty?: 'driver';
+}
+
+/**
+ * A gang came to collect from a business with a guard (see guardSimulation.ts):
+ * the guard fought the gang's beast, or the gang, with no beast fit to fight,
+ * was turned away.
+ */
+export interface GuardFightEvent {
+  type: 'guard-fight';
+  day: number;
+  marketId: string;
+  ownerId: string;
+  gangId: string;
+  gangName: string;
+  /** The guard as the fight began. */
+  guard: Creature;
+  /** The gang member whose beast fought, and the beast as the fight began (missing if the gang had none). */
+  memberId?: string;
+  beast?: Creature;
+  /** Who won: the guard (the gang leaves with nothing), the gang (it steals the guard), or nobody fought. */
+  winner: 'guard' | 'gang' | 'no-beast';
 }
 
 /** Someone took up catching wild creatures for a living, or gave it up (see catcherSimulation.ts). */
@@ -931,6 +955,7 @@ export type WorldEvent =
   | JobEvent
   | JoinedGangEvent
   | CatcherEvent
+  | GuardFightEvent
   | GangFormedEvent
   | ShopClaimedEvent;
 
@@ -1974,6 +1999,53 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
   }
 
+  // Guards (see guardSimulation.ts), once every business has settled its day.
+  // Hurt guards go to the vet in their business's town with the owner paying
+  // the fee, or rest. An owner whose business a gang is squeezing buys a guard
+  // for it at the breeder in its town as soon as they can afford one; others
+  // now and then, by the luxury rule. (Never for the player's businesses yet.)
+  {
+    const inTown = (kind: 'breeder' | 'vet', town: string) =>
+      Object.keys(markets)
+        .sort()
+        .find((id) => markets[id].kind === kind && !markets[id].wrecked && townOfBuilding(markets[id].buildingId) === town);
+    const squeezed = new Set(Object.values(gangs).flatMap((g) => Object.keys(g.rackets)));
+    for (const marketId of Object.keys(markets).sort()) {
+      const market = markets[marketId];
+      const owner = people[market.ownerId];
+      if (!owner || isPlayer(market.ownerId)) continue;
+      const town = townOfBuilding(market.buildingId);
+      if (market.guard && isHurt(market.guard)) {
+        const vetId = inTown('vet', town);
+        if (vetId && owner.bank < VET_RULES.fee) withdrawFor(market.ownerId, VET_RULES.fee - Math.max(0, owner.bank));
+        if (vetId && people[market.ownerId].bank >= VET_RULES.fee) {
+          people[market.ownerId] = { ...people[market.ownerId], bank: people[market.ownerId].bank - VET_RULES.fee };
+          markets[vetId] = { ...markets[vetId], cash: markets[vetId].cash + VET_RULES.fee };
+          markets[marketId] = { ...markets[marketId], guard: { ...market.guard, health: market.guard.level } };
+        } else {
+          markets[marketId] = { ...markets[marketId], guard: rested(market.guard) };
+        }
+        continue;
+      }
+      if (market.guard || market.wrecked) continue;
+      const breederId = inTown('breeder', town);
+      if (!breederId || breederId === marketId) continue;
+      const savings = owner.bank + inTheBank(market.ownerId);
+      const pick = guardFor(markets[breederId], savings);
+      if (!pick) continue;
+      const wants = squeezed.has(marketId)
+        ? true
+        : creatureRoll() < (buyLuxuryChance(savings, pick.price, owner.traits) * GUARD_RULES.unthreatenedKeennessPercent) / 100;
+      if (!wants) continue;
+      if (owner.bank < pick.price) withdrawFor(market.ownerId, pick.price - owner.bank);
+      if (people[market.ownerId].bank < pick.price) continue;
+      people[market.ownerId] = { ...people[market.ownerId], bank: people[market.ownerId].bank - pick.price };
+      const breeder = markets[breederId];
+      markets[breederId] = { ...breeder, cash: breeder.cash + pick.price, pens: (breeder.pens ?? []).filter((_, i) => i !== pick.index) };
+      markets[marketId] = { ...markets[marketId], guard: pick.creature };
+    }
+  }
+
   for (const gangId of Object.keys(gangs).sort()) {
     for (const marketId of Object.keys(gangs[gangId].rackets).sort()) {
       const market = markets[marketId];
@@ -1981,6 +2053,48 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       // Nobody free to go (all in the cells, say): no collection.
       const collectorIds = chooseCollectors(gangs[gangId], people, roll);
       if (collectorIds.length === 0) continue;
+      // A guard on its feet fights the gang's strongest beast before any money changes hands
+      // (see guardSimulation.ts): win, and the gang leaves with nothing; lose, and the gang steals
+      // it and asks for the money as usual. A gang with no beast fit to fight is turned away.
+      const guard = market.guard;
+      if (guardReady(guard) && !isPlayer(market.ownerId)) {
+        const base = { type: 'guard-fight' as const, day: world.day, marketId, ownerId: market.ownerId, gangId, gangName: gangs[gangId].name, guard };
+        const beast = gangBeast(collectorIds, people);
+        if (!beast) {
+          gangs[gangId] = turnAway(gangs[gangId], marketId, world.day);
+          events.push({ ...base, winner: 'no-beast' });
+          continue;
+        }
+        const result = fight(guard, beast.creature, creatureRoll);
+        const member = people[beast.memberId];
+        const herd = (member.creatures ?? []).map((c, i) => (i === beast.index ? result.b : c));
+        events.push({ ...base, memberId: beast.memberId, beast: beast.creature, winner: result.winner === 'a' ? 'guard' : 'gang' });
+        if (result.winner === 'a') {
+          markets[marketId] = { ...market, guard: result.a };
+          people[beast.memberId] = { ...member, creatures: herd };
+          gangs[gangId] = turnAway(gangs[gangId], marketId, world.day);
+          continue;
+        }
+        // The member whose beast won takes the guard (that's doing the pack's work), and keeps it if they
+        // have room for another pet; otherwise they fence it to the breeder in town, or it runs off.
+        if (herd.length < PET_RULES.maxPets) {
+          people[beast.memberId] = { ...member, creatures: [...herd, result.a] };
+        } else {
+          const price = breederOffer(result.a);
+          const town = townOfBuilding(market.buildingId);
+          const fence = Object.keys(markets)
+            .sort()
+            .find((id) => {
+              const b = markets[id];
+              return b.kind === 'breeder' && !b.wrecked && townOfBuilding(b.buildingId) === town && (b.pens?.length ?? 0) < BREEDER_RULES.pens && b.cash >= price;
+            });
+          people[beast.memberId] = { ...member, creatures: herd, ...(fence ? { bank: member.bank + price } : {}) };
+          if (fence) markets[fence] = { ...markets[fence], cash: markets[fence].cash - price, pens: [...(markets[fence].pens ?? []), result.a] };
+        }
+        const { guard: _stolen, ...unguarded } = market;
+        markets[marketId] = unguarded;
+        gangs[gangId] = creditCollectors(gangs[gangId], [beast.memberId], world.day);
+      }
       // Owners pay out of their savings too: they bring enough from the bank to cover the demand and any police fee.
       // The gangs weigh their demands against the owner's savings shared out over every business of theirs being squeezed.
       const squeezedOfOwner = Object.values(gangs).reduce((n, g) => n + Object.keys(g.rackets).filter((r) => markets[r]?.ownerId === market.ownerId).length, 0);
@@ -1994,7 +2108,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const result = runCollection(
         {
           gang: gangs[gangId],
-          market,
+          market: markets[marketId],
           ownerBank: owner.bank,
           ownerSavings,
           officer: officerId ? officers[officerId] : null,
@@ -2047,9 +2161,9 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       ({ people, gangs, officers } = result);
       events.push(result.event);
       if (result.event.accepted) {
-        // The seller is out of work, unless they own another business or run with a gang.
+        // The seller is out of work, unless they own another business, or had another living (a job, a gang, catching).
         const seller = result.event.ownerId;
-        if (!Object.values(markets).some((m) => m.ownerId === seller) && personOf(people, seller).role !== 'gang-member') {
+        if (!Object.values(markets).some((m) => m.ownerId === seller) && personOf(people, seller).role === 'shop-owner') {
           people[seller] = { ...personOf(people, seller), role: 'unemployed' };
         }
         // The new owner reviews the staff.
@@ -2755,10 +2869,11 @@ function runBusinesses(
     for (const worker of market.workers) people[worker.personId] = { ...people[worker.personId], role: 'unemployed' };
     const stillOwns = Object.values(markets).some((m) => m.ownerId === market.ownerId);
     // A breeder's creatures go home with its owner (the player keeps no more than a party's worth; the rest are let go).
-    const herd = [...(owner.creatures ?? []), ...(market.pens ?? [])].slice(0, isPlayer(market.ownerId) ? MAX_PARTY_SIZE : undefined);
+    // ...and so does a guard.
+    const herd = [...(owner.creatures ?? []), ...(market.pens ?? []), ...(market.guard ? [market.guard] : [])].slice(0, isPlayer(market.ownerId) ? MAX_PARTY_SIZE : undefined);
     people[market.ownerId] = {
       ...owner,
-      ...(market.pens?.length ? { creatures: herd } : {}),
+      ...(market.pens?.length || market.guard ? { creatures: herd } : {}),
       ...(owner.role === 'shop-owner' && !stillOwns ? { role: 'unemployed' as const } : {}),
       ...(owner.homeId === market.buildingId ? { homeId: null, homeless: true } : {}),
     };
@@ -3786,6 +3901,15 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     }
     case 'job':
       return describeJob(event, nameOf);
+    case 'guard-fight': {
+      const owner = nameOf(event.ownerId);
+      const guard = `${owner}'s guard ${getSpecies(event.guard.speciesId).name} (level ${event.guard.level})`;
+      if (event.winner === 'no-beast') return `${event.gangName} came to collect from ${owner}'s ${businessWord(event.marketId)}, took one look at ${guard} and remembered somewhere else to be.`;
+      const beast = event.beast ? `${nameOf(event.memberId ?? '')}'s ${getSpecies(event.beast.speciesId).name} (level ${event.beast.level})` : 'their beast';
+      return event.winner === 'guard'
+        ? `${event.gangName} set ${beast} on ${guard}, and lost. They left ${owner}'s ${businessWord(event.marketId)} with nothing but bite marks.`
+        : `${event.gangName} set ${beast} on ${guard}, and won. They walked off with the guard, and then asked ${owner} for the money.`;
+    }
     case 'catcher':
       if (event.change === 'started' && event.quitJob) return `${nameOf(event.ownerId)} quit their job: there's better money in catching wild creatures for the breeders.`;
       return event.change === 'started'

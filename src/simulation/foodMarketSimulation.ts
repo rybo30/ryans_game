@@ -132,6 +132,8 @@ export interface FoodMarketState {
   partners?: Record<string, number>;
   /** The creatures a breeder holds, to sell (only a breeder; see breederSimulation.ts). */
   pens?: Creature[];
+  /** The creature guarding the business against gangs, if it has one (see guardSimulation.ts). */
+  guard?: Creature;
 }
 
 export function createFoodMarket(id: string, ownerId: string, basePrice: number, buildingId: string, kind: BusinessKind = 'shop'): FoodMarketState {

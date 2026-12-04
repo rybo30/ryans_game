@@ -474,6 +474,16 @@ Why ordinary people buy creatures until guards come (step 5). The numbers are in
 - **Catchers** sell to the nearest breeder with room, their own town's or one of the 3 nearest. **Workers** may leave a job to go catching when catching (about 10 coins a day when everything sells) pays more than their wage and a breeder within reach is short of stock (3 or fewer penned). A catcher whose hands are full with nowhere to sell gives up 5% a day.
 - **Results:** with one pet each and none wandering off (the first pass), demand saturated within a year and catching stopped paying. With collecting and wandering off, in 4 generated worlds over 2 years there were about 10 to 17 catchers a world throughout, about 2,000 pets, and none above level 4. Compared with the same worlds before pets: more people out of work at year 2 (about 49 against 21: some who leave jobs to catch come back out of work) and fewer in gangs (about 60 against 72). Health checks clean.
 
+## Guards and gang muscle (creatures step 5, 2026-12-04)
+
+`simulation/guardSimulation.ts`, `creatures/fight.ts`. Rules and results in docs/CREATURES.md (step 5).
+
+- **Buying:** each day, once businesses have settled, an NPC owner whose business a gang squeezes buys a guard for it at the breeder in its town: the strongest for sale (up to level 10) costing at most half their savings. Unsqueezed owners buy one now and then (a tenth of the luxury keenness). One guard per business; never the player's.
+- **Healing:** a hurt guard goes to the vet in its town (the owner pays the fee), or rests.
+- **At a collection:** a guard on its feet fights the strongest beast the two collectors brought, before any money changes hands. Guard wins: the gang is turned away. Gang wins: the guard is stolen and the collection goes ahead as usual. No beast: turned away. A `guard-fight` event goes in the news.
+- **Stolen guards:** the member whose beast won keeps it if they have fewer than 3 creatures; otherwise fences it to the breeder in town at 75% (if it has room and money), or it runs off.
+- **Fights:** each side uses a random move of its own, as wild creatures do; who starts is a coin toss; the winner gains experience from the health it took.
+
 ## Media companies (Phase D, 2026-12-03)
 
 The user's idea: instead of fines, a bad name stays (fading a little each day), and "anyone with a bad name (the player, gang members, anyone) can pay a media company to clean up their image, so people will work with them again". The numbers are in `MEDIA_RULES` (`src/simulation/mediaSimulation.ts`).
