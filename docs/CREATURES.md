@@ -38,7 +38,7 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
 - **Death:** only from black-market medicine (below). A dead creature never recovers and leaves its owner's party. (Maybe much later, the user's idea: a gang-run black-market **séance** to bring a truly dead creature back.)
 - **Reviving** means bringing back a **knocked-out** creature, never a dead one.
 - **Gang creatures belong to individual members**, not to the gang. When a gang member dies, their creatures pass to another member of the gang.
-- **The player's party stays at 6**, plus a kennel. The rest board at a kennel, a business that charges a daily fee. The kennel is a choice, not upkeep.
+- **Everyone carries 6, and boards the rest at a kennel** (the user, 2026-12-03, confirmed for NPCs too 2026-12-04). Anyone, NPC or player, carries up to 6 creatures; the rest board at a **kennel**, a business that charges a small daily fee per creature. The player manages their kennel **remotely from the C panel** (like a "PC" box, but never a walk away). The fee is a choice, not upkeep, and it's what stops endless hoarding: people keep only creatures worth their board.
 
 **Creature businesses** (all ordinary businesses anyone can open)
 - **Vets** (the user, 2026-12-03):
@@ -77,17 +77,23 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
 
   The user set 1-4, 5-9, 10-19, 20-29 and the 1,000,000 cap for 90+; the bands between were proposed to them (each about 2.7 times the last) and can be tuned. Level 10 counts in the 250 band.
 - **Why NPCs buy creatures (step 4):** **as pets, with spare cash**, like a luxury purchase. Gang members also like them as muscle (ready for step 5). Owners then use vets and creature stores.
+- **No more "pets": creatures work the same for everyone** (the user, 2026-12-04, replacing pets). NPCs catch, keep, grow, train, trade and sell creatures just as the player does, with no cap beyond 6 carried and the kennel for the rest. Creatures no longer wander off: **demand comes from fights** (the loser pays, so a strong creature protects your money), kennel fees (weak ones get sold to breeders), gangs stealing guards, and later the fighting pits. To check in the world report over several years that catching still pays (guardrail 2).
 - **Catchers** (the user, 2026-12-04): **a self-employed career**, like joining a gang. An NPC (often one out of work) becomes a catcher, buys food at the creature store, catches wild creatures and sells them to breeders. The player can do the same by hand.
 
 **Crime and fights**
+- **Every fight is for money, and the loser always pays** (the user, 2026-12-04). This holds for everyone, the player included:
+  - The player threatens someone and **wins**: they can't refuse. A demand for a cut or a sale always succeeds.
+  - The player **loses or backs down**: they pay the target **what they demanded** (the robbery or extortion sum; for a job, a cut or a sale, the gang-style demand on that business), from pocket then bank, as far as their savings go.
+  - A gang's beast **beats a guard**: the guard is stolen and the owner pays the demand, no refusing. A **guard beats the gang's beast**: the gang pays the owner its demand, from the gang's bank.
+- **No street challenges** (the user, 2026-12-04): every fight already has money on it, so a separate duel isn't needed. Fair fights for sport and betting belong to the **fighting pits** (step 7), which the user loves: an arena with staff, betting, crowds paying admission, a new way for NPCs to spend.
 - **Creatures as protection** (the user, 2026-12-04): NPCs keep creatures for **personal protection, store protection, gang violence, and as pets**. When someone is threatened, their creature fights on their behalf, and **they only pay up if it loses.** (For step 5; pets and the rich collecting more keep demand going until then.)
 - **Guards: fight first, pay if lose** (the user, 2026-12-04, replacing "fight only when punished"). When a gang comes to collect from a business with a guard on its feet, the collectors' strongest beast fights it **before any money changes hands**. The guard wins: the gang leaves with nothing. The gang wins: it steals the guard, and the owner pays or refuses as usual. Collectors with no beast are **turned away** (nobody squares up to a guard bare-handed).
 - **A guard per shop** (the user, 2026-12-04): each business keeps its own guard, bought for it and kept there, apart from the owner's pets.
 - **The player's businesses:** not guarded in step 5 (the user, 2026-12-04); they work as before, and your party is never at risk. Defending them by hand may come with step 6.
 - **Fights between NPCs are real battles**, with the same moves and type matchups, settled in an instant by the simulation. The player sees them on the street when nearby.
 - **The player can battle NPCs' creatures in three ways:**
-  - **Threatening** someone who has a creature starts a battle against it. Win, and they give in. *Decided (the user, 2026-12-04):* **every threat** (rob, extort, demand a job, demand a cut, force a sale); at a business its guard fights first, otherwise the owner's strongest pet; **one each** (your first creature standing against theirs; running means backing down); **lose and you walk away** with nothing (no creature or coins lost), but your name for crime still grows, since you tried.
-  - **Street challenges:** a duel with anyone who has a creature, for a stake of coins.
+  - **Threatening** someone who has a creature starts a battle against it. Win, and they give in. *Decided (the user, 2026-12-04):* **every threat** (rob, extort, demand a job, demand a cut, force a sale); at a business its guard fights first, otherwise the owner's strongest creature; **one each** (your first creature standing against theirs; running means backing down); **the loser pays** (above). You never lose a creature, and your name for crime grows either way.
+  - ~~Street challenges~~: dropped (above).
   - **Fighting pits**, as above.
 - Only **gangs** steal creatures, and only a guard that loses. The player can't steal by threat.
 
@@ -108,16 +114,16 @@ One step at a time, each tested in the world runner (money only changes hands, h
       **Results (4 worlds, 2 years, health checks clean):** about 60 guarded businesses a world. Guards won about 45% of fights in year 1 and 35% in year 2, as gang beasts grow (the strongest at level 9 after a year, 16 after two). Catchers stayed busy (about 17 a world, about 4,000 saved each) and pets steady (about 2,100). Gang membership about the same as before.
       **Two fixes on the way:** the first version let the gang send its single strongest beast to every collection, and counted damage past the loser's last point of health as experience; one champion reached level 60 within a year. Now the collectors bring their own beasts, and experience counts only health taken (as in the player's battles). Also fixed an older bug this exposed: someone who sold their business to a councillor was marked unemployed even when they had a job elsewhere.
       **Not yet:** creatures defending people (personal protection, the player's threats) and gang wars between creatures; the player's businesses; owners judging whether a guard stands a chance.
-6. **The player against NPCs' creatures:** threats become battles, plus street challenges for a stake.
+6. **The player against NPCs' creatures, and the loser pays.**
    1. [x] **Threats become battles** (built 2026-12-04). *Built:* `src/simulation/playerFights.ts` (`defenderAgainst`, `afterDefence`, `seenOff`, `THREAT_NOTORIETY`). In `WorldScene.threaten`, a threat is first tried on a copy of the world: if it would be refused anyway (too soon, nothing to take, same gang...) or nothing fights for the target, it plays out as before. Otherwise the battle screen opens with `ownerName` set (no food, "Back down" instead of Run, "Their Rhino used..."). Win: the threat goes ahead (a cut or a sale can still be held out against). Lose or back down: `seenOff` (the target counts as leaned on, notoriety as for the threat, a `threat` event with `seenOffBy`: "You tried to shake down Marta's shop, but Marta's Dragon saw you off."). With no creature standing, the player backs off without a battle. Their creature stays hurt (NPCs go to the vet) and learns from a win. Not yet tried in the browser by Claude (no browser tooling in the project): the user to play-test.
-   2. **Street challenges** (to discuss): how they differ from threats, see below.
+   2. [x] **The loser always pays** (built 2026-12-04). *Built:* `threatStake` and a paying `seenOff` in `playerFights.ts` (the player pays the stake from savings, as far as it goes; the event's `amount` is what they paid: "...saw you off, and you paid Marta 40 coins for the trouble"); `demandCut` and `forceSale` take `beaten`, and a beaten owner always gives in; the battle screen shows the stake ("40 coins on it. The loser pays."). Guards: the fight settles the collection (no ordinary collection after it); a beaten gang pays the owner its demand from its bank, a beaten owner pays the gang (`GuardFightEvent.paid`). World report (4 worlds, 2 years, health checks clean): guards won about 45% in year 1 and 31% in year 2; gangs a little smaller (about 52 members a world at year 2, against 62 before), since beaten gangs pay out; catchers still busy.
+   3. **Creatures for everyone, and kennels:** NPCs keep any number (6 carried, the rest at a kennel for a daily fee); no pets cap, no wandering off; a kennel business; the player's kennel page in the C panel. Questions to settle as it's built: the fee, and how NPCs decide what to buy, keep and sell.
 7. **Fighting pits**, with betting.
 8. **Trainers and black-market medicine.**
-9. **The roster:** about 12 species, regions, and wild creatures stronger further out. Designed with the user alongside the other steps. The kennel comes in once the party can fill up.
+9. **The roster:** about 12 species, regions, and wild creatures stronger further out. Designed with the user alongside the other steps. (The kennel moved to step 6, part 3.)
 
 ## Open questions (for later rounds)
 
-- **Street challenges** (step 6, part 2; the user asked, 2026-12-04, how they differ from threats): a challenge is a fair, legal duel for a stake both sides put up, which the other person may decline and the player may lose (paying out). No notoriety, no cooldown on threats. To decide: keep it, fold it into fighting pits (step 7), or drop it.
 
 
 - The species themselves: names, looks, moves, and which land each lives in. The air element's matchups.

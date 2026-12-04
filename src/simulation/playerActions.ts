@@ -652,7 +652,7 @@ export function intoPocket(world: WorldState, amount: number, personId: string =
 }
 
 /** The player pays `amount` out of their savings (their pocket first, then the banks) into someone else's pocket. */
-function payFromSavings(world: WorldState, toId: string, amount: number): WorldState {
+export function payFromSavings(world: WorldState, toId: string, amount: number): WorldState {
   const ready = intoPocket(world, amount);
   const people: Record<string, PersonState> = { ...ready.people, [PLAYER_ID]: { ...ready.people[PLAYER_ID], bank: ready.people[PLAYER_ID].bank - amount } };
   people[toId] = { ...people[toId], bank: people[toId].bank + amount };
@@ -731,8 +731,10 @@ export type PressureOutcome = { gaveIn: true; price: number } | { gaveIn: false;
 
 /**
  * The player leans on an owner, who gives in (`yes`) or holds out, with
- * the chance above. Either way the threat is remembered (next time they're
- * likelier to give in) and the player's notoriety grows.
+ * the chance above; an owner whose creature the player has just beaten
+ * (`beaten`) always gives in (the user, 2026-12-04: the loser pays). Either
+ * way the threat is remembered (next time they're likelier to give in) and
+ * the player's notoriety grows.
  */
 function pressure(
   world: WorldState,
@@ -741,9 +743,10 @@ function pressure(
   notoriety: number,
   amount: number,
   yes: (world: WorldState) => { world: WorldState; events: WorldEvent[] },
+  beaten = false,
 ): { world: WorldState; gaveIn: boolean; chance: number; events: WorldEvent[] } {
   const ownerId = world.markets[marketId].ownerId;
-  const chance = giveInChance(world.people[ownerId]);
+  const chance = beaten ? 1 : giveInChance(world.people[ownerId]);
   const dice = rollDice(world);
   const gaveIn = dice.roll < chance;
   const leaned: WorldState = {
@@ -756,20 +759,20 @@ function pressure(
   return { world: record(done.world, [threat, ...done.events]), gaveIn, chance, events: [threat, ...done.events] };
 }
 
-/** The player demands a silent partner's share of a business, for nothing. The owner may give in, or hold out. */
-export function demandCut(world: WorldState, marketId: string): { world: WorldState; outcome: PressureOutcome; events: WorldEvent[] } {
+/** The player demands a silent partner's share of a business, for nothing. The owner may give in, or hold out (never once the player has beaten their creature: `beaten`). */
+export function demandCut(world: WorldState, marketId: string, beaten = false): { world: WorldState; outcome: PressureOutcome; events: WorldEvent[] } {
   const refusal = noShare(world, marketId);
   const no = (reason: PressureRefusal) => ({ world, outcome: { refused: true as const, reason }, events: [] });
   if (refusal) return no(refusal);
   if (sameGang(world, PLAYER_ID, world.markets[marketId].ownerId)) return no('same-gang');
   if (world.people[world.markets[marketId].ownerId].threatenedDay === world.day) return no('same-day');
   const share = PLAYER_RULES.partnerSharePercent;
-  const done = pressure(world, marketId, 'demanded-cut', PLAYER_RULES.notorietyForDemandingCut, share, (w) => ({ world: addPartner(w, marketId), events: [] }));
+  const done = pressure(world, marketId, 'demanded-cut', PLAYER_RULES.notorietyForDemandingCut, share, (w) => ({ world: addPartner(w, marketId), events: [] }), beaten);
   return { world: done.world, outcome: done.gaveIn ? { gaveIn: true, price: 0 } : { gaveIn: false, chance: done.chance }, events: done.events };
 }
 
-/** The player forces an owner to sell their business, cheap. The owner may give in, or hold out. */
-export function forceSale(world: WorldState, marketId: string): { world: WorldState; outcome: PressureOutcome; events: WorldEvent[] } {
+/** The player forces an owner to sell their business, cheap. The owner may give in, or hold out (never once the player has beaten their creature: `beaten`). */
+export function forceSale(world: WorldState, marketId: string, beaten = false): { world: WorldState; outcome: PressureOutcome; events: WorldEvent[] } {
   const refusal = unsellable(world, marketId);
   const no = (reason: PressureRefusal) => ({ world, outcome: { refused: true as const, reason }, events: [] });
   if (refusal) return no(refusal);
@@ -777,7 +780,7 @@ export function forceSale(world: WorldState, marketId: string): { world: WorldSt
   if (world.people[world.markets[marketId].ownerId].threatenedDay === world.day) return no('same-day');
   const price = forcedPrice(world, marketId);
   if (savingsOf(world, PLAYER_ID) < price) return no('cannot-afford');
-  const done = pressure(world, marketId, 'forced-sale', PLAYER_RULES.notorietyForForcingSale, price, (w) => takeOver(w, marketId, price));
+  const done = pressure(world, marketId, 'forced-sale', PLAYER_RULES.notorietyForForcingSale, price, (w) => takeOver(w, marketId, price), beaten);
   return { world: done.world, outcome: done.gaveIn ? { gaveIn: true, price } : { gaveIn: false, chance: done.chance }, events: done.events };
 }
 

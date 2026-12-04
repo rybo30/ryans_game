@@ -9,12 +9,16 @@
  *   victim's strongest pet.
  * - **One each:** the player's first creature standing against theirs, on
  *   the usual battle screen. Running means backing down.
- * - **Win**, and the threat goes ahead as it would have (a demand for a cut
- *   or a sale can still be held out against).
- * - **Lose or back down**, and you walk away with nothing: the threat fails,
- *   they've been leaned on (no more threats for a while, as after any
- *   threat), and your name for crime grows anyway, since you tried. You
- *   never lose a creature or coins.
+ * - **The loser always pays** (the user, 2026-12-04). Every threat has a
+ *   stake (`threatStake`): what a robbery or extortion would take, or, for a
+ *   job, a cut or a sale, what a gang would demand of that business.
+ * - **Win**, and the threat goes ahead, and they can't refuse: a demand for
+ *   a cut or a sale always succeeds.
+ * - **Lose or back down**, and you pay them the stake, from your pocket and
+ *   then your bank, as far as your savings go. The threat fails, they've
+ *   been leaned on (no more threats for a while, as after any threat), and
+ *   your name for crime grows anyway, since you tried. You never lose a
+ *   creature.
  * - Their creature stays hurt (NPCs take theirs to the vet), and learns from
  *   a win like any creature.
  */
@@ -25,7 +29,8 @@ import { strength } from '../creatures/fight';
 import { guardReady } from './guardSimulation';
 import { addNotoriety } from './justiceSimulation';
 import { isPlayer, PLAYER_ID } from './people';
-import { leanedOn, PLAYER_RULES, record } from './playerActions';
+import { savingsOf } from './bankSimulation';
+import { extortionDemand, leanedOn, payFromSavings, PLAYER_RULES, record } from './playerActions';
 import type { ThreatEvent, WorldState } from './world';
 
 /** The threats that can turn into a battle (a `ThreatEvent`'s act, bar wrecking). */
@@ -39,6 +44,16 @@ export const THREAT_NOTORIETY: Record<ThreatAct, number> = {
   'demanded-cut': PLAYER_RULES.notorietyForDemandingCut,
   'forced-sale': PLAYER_RULES.notorietyForForcingSale,
 };
+
+/**
+ * What's at stake in a threat, in coins, both ways: a robbery takes what the
+ * victim has on them, an extortion what a gang would ask of the business;
+ * demanding a job, a cut or a sale is staked at that same gang demand.
+ */
+export function threatStake(world: WorldState, act: ThreatAct, ownerId: string, marketId: string | null): number {
+  if (act === 'robbed' || !marketId) return Math.max(0, world.people[ownerId]?.bank ?? 0);
+  return extortionDemand(world, marketId);
+}
 
 /** The creature that fights for someone the player threatens: a business's guard, or one of a person's own. */
 export type Defender =
@@ -81,17 +96,30 @@ export function afterDefence(world: WorldState, defender: Defender, after: Creat
 
 /**
  * The player's threat failed: the target's creature saw them off (or they
- * backed down). The target has been leaned on, the player's name for crime
- * grows anyway, and the news reports it.
+ * backed down). The loser pays: the player hands over `stake` coins (as far
+ * as their savings go; `amount` on the event is what they paid). The target
+ * has been leaned on, the player's name for crime grows anyway, and the news
+ * reports it.
  */
-export function seenOff(world: WorldState, act: ThreatAct, ownerId: string, marketId: string | null, defender: Creature): { world: WorldState; event: ThreatEvent } {
-  const owner = world.people[ownerId];
-  const player = world.people[PLAYER_ID];
-  if (!owner || !player) throw new Error(`No threat between the player and ${ownerId}`);
-  const event: ThreatEvent = { type: 'threat', day: world.day, marketId, ownerId, byId: PLAYER_ID, act, amount: 0, seenOffBy: defender.speciesId };
+export function seenOff(
+  world: WorldState,
+  act: ThreatAct,
+  ownerId: string,
+  marketId: string | null,
+  defender: Creature,
+  stake: number,
+): { world: WorldState; event: ThreatEvent; paid: number } {
+  if (!world.people[ownerId] || !world.people[PLAYER_ID]) throw new Error(`No threat between the player and ${ownerId}`);
+  const paid = Math.max(0, Math.min(stake, savingsOf(world, PLAYER_ID)));
+  const payed = paid > 0 ? payFromSavings(world, ownerId, paid) : world;
+  const event: ThreatEvent = { type: 'threat', day: world.day, marketId, ownerId, byId: PLAYER_ID, act, amount: paid, seenOffBy: defender.speciesId };
   const next: WorldState = {
-    ...world,
-    people: { ...world.people, [ownerId]: leanedOn(owner, world.day), [PLAYER_ID]: addNotoriety(player, THREAT_NOTORIETY[act]) },
+    ...payed,
+    people: {
+      ...payed.people,
+      [ownerId]: leanedOn(payed.people[ownerId], world.day),
+      [PLAYER_ID]: addNotoriety(payed.people[PLAYER_ID], THREAT_NOTORIETY[act]),
+    },
   };
-  return { world: record(next, [event]), event };
+  return { world: record(next, [event]), event, paid };
 }

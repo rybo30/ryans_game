@@ -33,6 +33,8 @@ export interface BattleSceneData {
    * means backing down.
    */
   ownerName?: string;
+  /** What's riding on a battle with someone's creature: the loser pays it. */
+  stake?: number;
 }
 
 /** A line of battle text, and how full each health bar should look while it shows. */
@@ -65,6 +67,7 @@ export class BattleScene extends Phaser.Scene {
   private canRecruit = true;
   /** The opponent's owner, when it isn't wild. */
   private ownerName: string | undefined;
+  private stake = 0;
   private foods: Partial<Record<FoodId, number>> = {};
   private foodsUsed: FoodId[] = [];
   /** Whether the menu shows the foods (scraps and what the player carries) instead of the moves. */
@@ -91,6 +94,7 @@ export class BattleScene extends Phaser.Scene {
     this.onEnd = data.onEnd;
     this.canRecruit = data.canRecruit;
     this.ownerName = data.ownerName;
+    this.stake = data.stake ?? 0;
     this.foods = { ...data.foods };
     this.foodsUsed = [];
     this.foodMenu = false;
@@ -142,6 +146,7 @@ export class BattleScene extends Phaser.Scene {
             : `A wild ${getSpecies(this.battle.wild.speciesId).name} appeared!`,
         health: start,
       },
+      ...(this.ownerName !== undefined && this.stake > 0 ? [{ text: `${this.stake} coins on it. The loser pays.`, health: start }] : []),
       { text: `Go, ${getSpecies(this.battle.player.speciesId).name}!`, health: start },
     ]);
 
@@ -282,7 +287,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private describeOption(option: string): string {
-    if (option === RUN) return this.ownerName !== undefined ? 'Back down, and leave them be.' : 'Get away from the battle.';
+    if (option === RUN) return this.ownerName !== undefined ? `Back down, and pay up${this.stake > 0 ? ` (${this.stake} coins)` : ''}.` : 'Get away from the battle.';
     if (option === BACK) return 'Back to your moves.';
     if (option === FOOD_MENU) {
       if (!this.canRecruit) return 'Your party is full.';

@@ -516,8 +516,10 @@ export interface GuardFightEvent {
   /** The gang member whose beast fought, and the beast as the fight began (missing if the gang had none). */
   memberId?: string;
   beast?: Creature;
-  /** Who won: the guard (the gang leaves with nothing), the gang (it steals the guard), or nobody fought. */
+  /** Who won: the guard (the gang pays the owner), the gang (it steals the guard, and the owner pays), or nobody fought. */
   winner: 'guard' | 'gang' | 'no-beast';
+  /** What the loser paid the winner (the loser always pays): the gang's demand, as far as the loser's money went. */
+  paid?: number;
 }
 
 /** Someone took up catching wild creatures for a living, or gave it up (see catcherSimulation.ts). */
@@ -2055,9 +2057,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       // Nobody free to go (all in the cells, say): no collection.
       const collectorIds = chooseCollectors(gangs[gangId], people, roll);
       if (collectorIds.length === 0) continue;
-      // A guard on its feet fights the gang's strongest beast before any money changes hands
-      // (see guardSimulation.ts): win, and the gang leaves with nothing; lose, and the gang steals
-      // it and asks for the money as usual. A gang with no beast fit to fight is turned away.
+      // A guard on its feet fights the collectors' strongest beast for the demand (see guardSimulation.ts),
+      // and the loser pays (the user, 2026-12-04): the guard wins, and the gang pays the owner the demand
+      // from its bank; the gang wins, and it steals the guard and the owner pays the demand, no refusing.
+      // Collectors with no beast fit to fight are turned away.
       const guard = market.guard;
       if (guardReady(guard) && !isPlayer(market.ownerId)) {
         const base = { type: 'guard-fight' as const, day: world.day, marketId, ownerId: market.ownerId, gangId, gangName: gangs[gangId].name, guard };
@@ -2070,11 +2073,14 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         const result = fight(guard, beast.creature, creatureRoll);
         const member = people[beast.memberId];
         const herd = (member.creatures ?? []).map((c, i) => (i === beast.index ? result.b : c));
-        events.push({ ...base, memberId: beast.memberId, beast: beast.creature, winner: result.winner === 'a' ? 'guard' : 'gang' });
+        const demand = gangs[gangId].rackets[marketId].demand;
         if (result.winner === 'a') {
+          const paid = Math.min(demand, Math.max(0, gangs[gangId].bank));
           markets[marketId] = { ...market, guard: result.a };
           people[beast.memberId] = { ...member, creatures: herd };
-          gangs[gangId] = turnAway(gangs[gangId], marketId, world.day);
+          people[market.ownerId] = { ...personOf(people, market.ownerId), bank: personOf(people, market.ownerId).bank + paid };
+          gangs[gangId] = turnAway({ ...gangs[gangId], bank: gangs[gangId].bank - paid }, marketId, world.day);
+          events.push({ ...base, memberId: beast.memberId, beast: beast.creature, winner: 'guard', paid });
           continue;
         }
         // The member whose beast won takes the guard (that's doing the pack's work), and keeps it if they
@@ -2093,9 +2099,17 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
           people[beast.memberId] = { ...member, creatures: herd, ...(fence ? { bank: member.bank + price } : {}) };
           if (fence) markets[fence] = { ...markets[fence], cash: markets[fence].cash - price, pens: [...(markets[fence].pens ?? []), result.a] };
         }
+        // The owner pays the demand, as far as their savings and the till go.
+        if (personOf(people, market.ownerId).bank < demand) withdrawFor(market.ownerId, demand - personOf(people, market.ownerId).bank);
+        const ownerBank = personOf(people, market.ownerId).bank;
+        const paid = Math.min(demand, Math.max(0, ownerBank) + Math.max(0, market.cash));
         const { guard: _stolen, ...unguarded } = market;
-        markets[marketId] = unguarded;
-        gangs[gangId] = creditCollectors(gangs[gangId], [beast.memberId], world.day);
+        const settled = payFromOwner(unguarded, ownerBank, paid);
+        markets[marketId] = settled.market;
+        people[market.ownerId] = { ...personOf(people, market.ownerId), bank: settled.ownerBank };
+        gangs[gangId] = turnAway(creditCollectors({ ...gangs[gangId], bank: gangs[gangId].bank + paid }, [...new Set([...collectorIds, beast.memberId])], world.day), marketId, world.day);
+        events.push({ ...base, memberId: beast.memberId, beast: beast.creature, winner: 'gang', paid });
+        continue;
       }
       // Owners pay out of their savings too: they bring enough from the bank to cover the demand and any police fee.
       // The gangs weigh their demands against the owner's savings shared out over every business of theirs being squeezed.
@@ -3908,9 +3922,10 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       const guard = `${owner}'s guard ${getSpecies(event.guard.speciesId).name} (level ${event.guard.level})`;
       if (event.winner === 'no-beast') return `${event.gangName} came to collect from ${owner}'s ${businessWord(event.marketId)}, took one look at ${guard} and remembered somewhere else to be.`;
       const beast = event.beast ? `${nameOf(event.memberId ?? '')}'s ${getSpecies(event.beast.speciesId).name} (level ${event.beast.level})` : 'their beast';
+      const paid = event.paid ?? 0;
       return event.winner === 'guard'
-        ? `${event.gangName} set ${beast} on ${guard}, and lost. They left ${owner}'s ${businessWord(event.marketId)} with nothing but bite marks.`
-        : `${event.gangName} set ${beast} on ${guard}, and won. They walked off with the guard, and then asked ${owner} for the money.`;
+        ? `${event.gangName} set ${beast} on ${guard}, and lost. ${paid > 0 ? `They paid ${owner} ${coins(paid)} and left` : 'They left'} ${owner}'s ${businessWord(event.marketId)} with nothing but bite marks.`
+        : `${event.gangName} set ${beast} on ${guard}, and won. They walked off with the guard${paid > 0 ? `, and ${coins(paid)} of ${owner}'s` : `, though ${owner} had nothing to pay`}.`;
     }
     case 'catcher':
       if (event.change === 'started' && event.quitJob) return `${nameOf(event.ownerId)} quit their job: there's better money in catching wild creatures for the breeders.`;
@@ -4072,7 +4087,8 @@ function describeThreat(event: ThreatEvent, nameOf: (npcId: string) => string): 
       wrecked: `came for ${victim}'s ${place}`,
     };
     const them = who === 'you' ? 'you' : 'them';
-    return `${capitalise(who)} ${tried[event.act]}, but ${victim}'s ${beast} saw ${them} off.`;
+    const paid = event.amount > 0 ? `, and ${who === 'you' ? 'you' : 'they'} paid ${victim} ${coins(event.amount)} for the trouble` : '';
+    return `${capitalise(who)} ${tried[event.act]}, but ${victim}'s ${beast} saw ${them} off${paid}.`;
   }
   switch (event.act) {
     case 'robbed':

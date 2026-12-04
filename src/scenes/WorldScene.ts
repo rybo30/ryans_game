@@ -2,7 +2,7 @@ import { businessWord } from '../simulation/farmSimulation';
 import * as Phaser from 'phaser';
 import { Conversation, type ChoiceOption } from '../dialogue/Conversation';
 import type { BattleState } from '../battle/battle';
-import { afterDefence, defenderAgainst, seenOff, type ThreatAct } from '../simulation/playerFights';
+import { afterDefence, defenderAgainst, seenOff, threatStake, type ThreatAct } from '../simulation/playerFights';
 import { outsideBattleMove } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { TYPE_COLORS } from '../entities/creatureArt';
@@ -137,6 +137,9 @@ import { GangVisits, isNear } from './GangVisits';
 import type { UIScene } from './UIScene';
 
 /** Camera zoom. 2x gives a chunky retro look at the 640x360 game size. */
+/** e.g. "1 coin", "20 coins". */
+const coinsText = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
+
 const ZOOM = 2;
 
 /** Keys that talk to NPCs and advance dialogue. */
@@ -1093,12 +1096,12 @@ export class WorldScene extends Phaser.Scene {
       }
       case 'demand-cut': {
         const { marketId } = choice;
-        this.threaten('demanded-cut', id, marketId, (w) => demandCut(w, marketId), (o) => demandCutReplyLines(o, marketId), (o) => 'refused' in o, reply);
+        this.threaten('demanded-cut', id, marketId, (w, beaten) => demandCut(w, marketId, beaten), (o) => demandCutReplyLines(o, marketId), (o) => 'refused' in o, reply);
         break;
       }
       case 'force-sale': {
         const { marketId } = choice;
-        this.threaten('forced-sale', id, marketId, (w) => forceSale(w, marketId), (o) => forceSaleReplyLines(o, marketId), (o) => 'refused' in o, reply);
+        this.threaten('forced-sale', id, marketId, (w, beaten) => forceSale(w, marketId, beaten), (o) => forceSaleReplyLines(o, marketId), (o) => 'refused' in o, reply);
         break;
       }
       case 'mob-up': {
@@ -1116,20 +1119,21 @@ export class WorldScene extends Phaser.Scene {
   /**
    * The player makes a threat, which the target's creature may fight first
    * (see playerFights.ts). If the threat would be refused anyway, or nothing
-   * fights for them, it plays out as before. Otherwise a battle: win, and the
-   * threat goes ahead; lose or back down, and the player walks away with
-   * nothing. `refused` says whether an outcome is a refusal.
+   * fights for them, it plays out as before. Otherwise a battle for the
+   * stake: win, and the threat goes ahead with no refusing (`attempt` is told
+   * the owner was `beaten`); lose or back down, and the player pays the stake.
+   * `refused` says whether an outcome is a refusal.
    */
   private threaten<O>(
     act: ThreatAct,
     ownerId: string,
     marketId: string | null,
-    attempt: (world: WorldState) => { world: WorldState; outcome: O },
+    attempt: (world: WorldState, beaten: boolean) => { world: WorldState; outcome: O },
     lines: (outcome: O) => string[],
     refused: (outcome: O) => boolean,
     reply: (lines: string[]) => void,
   ): void {
-    const trial = attempt(this.world);
+    const trial = attempt(this.world, false);
     const defender = refused(trial.outcome) ? null : defenderAgainst(this.world, ownerId, marketId);
     if (!defender) {
       this.world = trial.world;
@@ -1139,10 +1143,15 @@ export class WorldScene extends Phaser.Scene {
     const owner = this.shortNameOf(ownerId);
     const beast = getSpecies(defender.creature.speciesId).name;
     const whose = defender.kind === 'guard' ? 'the guard' : `their ${beast}`;
+    const stake = threatStake(this.world, act, ownerId, marketId);
     const index = fighterIndex(this.playerState);
     if (index < 0) {
-      this.world = seenOff(this.world, act, ownerId, marketId, defender.creature).world;
-      reply([`${owner} whistles, and ${whose} ${defender.kind === 'guard' ? `${beast} ` : ''}bares its teeth. You've nothing on its feet to answer it with.`, 'You back off. Not today.']);
+      const lost = seenOff(this.world, act, ownerId, marketId, defender.creature, stake);
+      this.world = lost.world;
+      reply([
+        `${owner} whistles, and ${whose} ${defender.kind === 'guard' ? `${beast} ` : ''}bares its teeth. You've nothing on its feet to answer it with.`,
+        lost.paid > 0 ? `You back off, and pay ${coinsText(lost.paid)} to make it go away.` : 'You back off, with nothing to pay them. Not today.',
+      ]);
       return;
     }
     const fighter = this.playerState.party[index];
@@ -1158,20 +1167,23 @@ export class WorldScene extends Phaser.Scene {
       canRecruit: false,
       foods: {},
       ownerName: owner,
+      stake,
       onEnd: (state) => {
         this.learnFromBattle(index, state, defender.creature.health);
         this.world = afterDefence(this.world, defender, state.wild, state.outcome === 'lost', fighter.health - state.player.health);
         let said: string[];
         if (state.outcome === 'won') {
-          const done = attempt(this.world);
+          const done = attempt(this.world, true);
           this.world = done.world;
           said = lines(done.outcome);
         } else {
-          this.world = seenOff(this.world, act, ownerId, marketId, defender.creature).world;
+          const lost = seenOff(this.world, act, ownerId, marketId, defender.creature, stake);
+          this.world = lost.world;
+          const pays = lost.paid > 0 ? `You pay ${owner} ${coinsText(lost.paid)}. The loser always pays.` : "You've nothing to pay them with. They'll remember that.";
           said =
             state.outcome === 'fled'
-              ? ['Changed your mind, did you? Off you go.', 'You walk away with nothing.']
-              : [`Good ${beast}! Who's a good ${beast}? Now get lost, and take your sorry creature with you.`, 'You walk away with nothing.'];
+              ? ["Changed your mind, did you? That'll cost you.", pays]
+              : [`Good ${beast}! Who's a good ${beast}? Now pay up, and take your sorry creature with you.`, pays];
         }
         this.directionInput.clear();
         this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;

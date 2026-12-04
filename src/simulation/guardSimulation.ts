@@ -8,12 +8,14 @@
  *   (`FoodMarketState.guard`), apart from the owner's pets. An owner whose
  *   business a gang is squeezing buys one as soon as they can; others now
  *   and then, by the luxury rule. Never for the player's businesses yet.
- * - **Fight first, pay if lose:** when a gang comes to collect from a shop
- *   with a guard on its feet, the strongest beast the collectors brought
- *   fights it before any money changes hands.
- *   - The guard wins: the gang leaves with nothing.
- *   - The gang wins: it steals the guard, and the owner then pays or
- *     refuses as usual. The member whose beast won keeps the guard if they
+ * - **Fight for the demand, and the loser pays** (the user, 2026-12-04):
+ *   when a gang comes to collect from a shop with a guard on its feet, the
+ *   strongest beast the collectors brought fights it before any money
+ *   changes hands.
+ *   - The guard wins: the gang pays the owner its demand (from the gang's
+ *     bank, as far as it goes) and leaves.
+ *   - The gang wins: it steals the guard, and the owner pays the demand,
+ *     no refusing (as far as their savings and till go). The member whose beast won keeps the guard if they
  *     have fewer than `PET_RULES.maxPets` creatures; otherwise they fence
  *     it to the breeder in town (at the usual 75%), or, if it has no room
  *     or money, it runs off.

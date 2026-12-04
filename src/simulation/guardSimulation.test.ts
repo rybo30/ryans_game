@@ -63,21 +63,27 @@ describe('guards in the world', () => {
     expect(checkWorld(after)).toEqual([]);
   }, 30_000);
 
-  it('a strong guard beats a weak beast, and the gang leaves with nothing', () => {
-    const { world, marketId } = guardedWorld(beast(10), beast(2));
-    const { world: after, events } = endDay(world);
-    expect(fightsAt(events, marketId)).toMatchObject([{ winner: 'guard' }]);
+  it('a strong guard beats a weak beast, and the loser pays: the gang pays the owner its demand', () => {
+    const { world, gangId, marketId } = guardedWorld(beast(10), beast(2));
+    const rich = { ...world, gangs: { ...world.gangs, [gangId]: { ...world.gangs[gangId], bank: 10_000 } } };
+    const demand = rich.gangs[gangId].rackets[marketId].demand;
+    const { world: after, events } = endDay(rich);
+    expect(fightsAt(events, marketId)).toMatchObject([{ winner: 'guard', paid: demand }]);
     expect(events.some((e) => e.type === 'protection' && e.marketId === marketId)).toBe(false);
     expect(after.markets[marketId].guard).toBeDefined();
     expect(checkWorld(after)).toEqual([]);
   }, 30_000);
 
-  it('a weak guard loses to a strong beast: the gang steals it, then asks for the money', () => {
+  it('a weak guard loses to a strong beast: the gang steals it, and the owner pays the demand, no refusing', () => {
     const { world, gangId, marketId } = guardedWorld(beast(2), beast(10));
-    const { world: after, events } = endDay(world);
+    const ownerId = world.markets[marketId].ownerId;
+    const rich = { ...world, people: { ...world.people, [ownerId]: { ...world.people[ownerId], bank: 10_000 } } };
+    const demand = rich.gangs[gangId].rackets[marketId].demand;
+    const { world: after, events } = endDay(rich);
     const [foughtOff] = fightsAt(events, marketId);
-    expect(foughtOff).toMatchObject({ winner: 'gang' });
-    expect(events.some((e) => e.type === 'protection' && e.marketId === marketId)).toBe(true);
+    expect(foughtOff).toMatchObject({ winner: 'gang', paid: demand });
+    // No ordinary collection after it: the fight settled it.
+    expect(events.some((e) => e.type === 'protection' && e.marketId === marketId)).toBe(false);
     expect(after.markets[marketId].guard).toBeUndefined();
     const memberId = foughtOff.type === 'guard-fight' ? foughtOff.memberId! : '';
     expect(after.gangs[gangId].memberIds).toContain(memberId);

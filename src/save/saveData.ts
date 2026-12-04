@@ -1162,6 +1162,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       winner: asOneOf(e.winner, ['guard', 'gang', 'no-beast'], `${what}.winner`) as 'guard' | 'gang' | 'no-beast',
       ...(e.memberId === undefined ? {} : { memberId: asString(e.memberId, `${what}.memberId`) }),
       ...(e.beast === undefined ? {} : { beast: asCreature(e.beast, `${what}.beast`) }),
+      ...(e.paid === undefined ? {} : { paid: asWholeNumber(e.paid, `${what}.paid`, 0) }),
     };
   }
   if (e.type === 'catcher') {
