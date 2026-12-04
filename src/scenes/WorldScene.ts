@@ -74,7 +74,8 @@ import {
 import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
 import { withCreatures } from '../simulation/creatureOwnership';
-import { BUY_KEYS, buyCreatureReply, buyReply, creaturePanel, FETCH_PAGE_SIZE, kennelReply, sellReply, useReply, vetReply, type CreaturePanelView } from '../npc/creaturePanel';
+import { BUY_KEYS, betReply, buyCreatureReply, buyReply, creaturePanel, FETCH_PAGE_SIZE, fighterForKey, kennelReply, pitReply, sellReply, useReply, vetReply, type CreaturePanelView } from '../npc/creaturePanel';
+import { challengeFor, pitIn, placeBet, settleChallenge, strongestStanding } from '../simulation/playerPit';
 import { breederIn, buyFromBreeder, sellToBreeder } from '../simulation/playerBreeder';
 import { saleList } from '../simulation/breederSimulation';
 import { healAtVet } from '../simulation/playerVet';
@@ -187,6 +188,9 @@ const BREEDER_SELL_KEYS = new Set(['KeyS']);
 /** In the creatures panel: the kennel's page; on it, fetching boarded creatures back; and the next page of them. */
 const KENNEL_KEYS = new Set(['KeyK']);
 const FETCH_KEYS = new Set(['KeyF']);
+/** F opens the fight night page at a pit (and closes it); E fights on it. */
+const PIT_KEYS = new Set(['KeyF']);
+const ENTER_FIGHT_KEYS = new Set(['KeyE']);
 const NEXT_PAGE_KEYS = new Set(['KeyN']);
 const BREEDER_BUY_KEYS = new Set(['KeyP']);
 /** In the creatures panel: give medicine to the most hurt creature. */
@@ -776,6 +780,17 @@ export class WorldScene extends Phaser.Scene {
    */
   private onCreatureKey(code: string): void {
     const slot = DIGIT_KEY_CODES.indexOf(code);
+    // The fight night page: number keys back a fighter, E fights, F goes back.
+    if (this.creatureView === 'fights') {
+      if (PIT_KEYS.has(code)) {
+        this.creatureView = 'main';
+        return this.showCreatures();
+      }
+      if (ENTER_FIGHT_KEYS.has(code)) return this.startPitFight();
+      const pick = fighterForKey(slot);
+      if (pick) this.betOnBout(pick.bout, pick.side);
+      return;
+    }
     // The kennel's pages: send party creatures there, or fetch boarded ones back (from anywhere).
     if (this.creatureView === 'kennel' || this.creatureView === 'fetch') {
       const fetching = this.creatureView === 'fetch';
@@ -795,6 +810,12 @@ export class WorldScene extends Phaser.Scene {
     if (this.creatureView === 'main') {
       if (KENNEL_KEYS.has(code)) {
         this.creatureView = 'kennel';
+        return this.showCreatures();
+      }
+      if (PIT_KEYS.has(code)) {
+        const town = this.townHere();
+        if (!pitIn(this.world, town)) return this.showCreatures(town ? 'This town has no fighting pit.' : 'There is no pit out here.');
+        this.creatureView = 'fights';
         return this.showCreatures();
       }
       if (VET_KEYS.has(code)) this.goToVet();
@@ -822,6 +843,78 @@ export class WorldScene extends Phaser.Scene {
       const result = buyFromBreeder(this.world, town, pick?.index ?? -1);
       this.tradeCreature(result.world, result.outcome.done, buyCreatureReply(result.outcome));
     }
+  }
+
+  /** Backs fighter `side` in bout `bout` of tonight's card at this town's pit (see playerPit.ts). */
+  private betOnBout(bout: number, side: 'a' | 'b'): void {
+    const pitId = pitIn(this.world, this.townHere());
+    if (!pitId) return this.showCreatures(pitReply('no-pit'));
+    const result = placeBet(this.world, pitId, bout, side);
+    if (result.outcome.done) {
+      this.world = result.world;
+      this.afterPlayerAction();
+    }
+    this.showCreatures(betReply(result.outcome));
+  }
+
+  /**
+   * The player fights tonight at this town's pit: their strongest creature
+   * against a challenger, on the battle screen. The fees and the winnings are
+   * settled when it ends (see settleChallenge in playerPit.ts).
+   */
+  private startPitFight(): void {
+    const pitId = pitIn(this.world, this.townHere());
+    if (!pitId) return this.showCreatures(pitReply('no-pit'));
+    const index = strongestStanding(this.playerState.party);
+    if (index < 0) return this.showCreatures(pitReply('no-creature'));
+    const mine = this.playerState.party[index];
+    const found = challengeFor(this.world, pitId, mine);
+    if (!found.done) return this.showCreatures(pitReply(found.reason));
+    const challenge = found.challenge;
+    const challengerName = this.shortNameOf(challenge.challenger.personId);
+    this.ui.hidePopup();
+    this.inBattle = true;
+    this.directionInput.clear();
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.ui.hideChoices();
+    this.ui.hideDialogue();
+    const data: BattleSceneData = {
+      player: mine,
+      wild: challenge.challenger.creature,
+      canRecruit: false,
+      foods: {},
+      ownerName: challengerName,
+      stake: challenge.fee * 2,
+      onEnd: (state) => {
+        const settled = settleChallenge(this.world, challenge, {
+          outcome: state.outcome,
+          player: state.player,
+          challenger: state.wild,
+          playerHealthAtStart: mine.health,
+          challengerHealthAtStart: challenge.challenger.creature.health,
+        });
+        this.world = settled.world;
+        this.playerState = updatePartyCreature(this.playerState, index, settled.player);
+        this.refreshParty();
+        this.directionInput.clear();
+        this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
+        this.inBattle = false;
+        this.scene.resume();
+        const beast = getSpecies(challenge.challenger.creature.speciesId).name;
+        this.ui.showNotice(
+          state.outcome === 'won'
+            ? `You beat ${challengerName}'s ${beast} and take ${coinsText(challenge.fee * 2)}.`
+            : state.outcome === 'fled'
+              ? `You backed down and lost ${coinsText(challenge.fee)}.`
+              : `${challengerName}'s ${beast} won. You lose ${coinsText(challenge.fee)}.`,
+          5000,
+        );
+        this.afterPlayerAction();
+      },
+    };
+    this.scene.pause();
+    this.scene.launch('BattleScene', data);
   }
 
   /** After selling or buying a creature: the world moves on, and the party panel catches up. */

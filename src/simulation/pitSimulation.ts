@@ -22,7 +22,10 @@
  * - The pit's takings are admissions and its cuts; it takes on hands by the
  *   size of its crowds.
  *
- * Built so far: NPCs only (part 1). The player entering and betting is part 2.
+ * - **The card** (part 2): each night's bouts are paired the day before and
+ *   kept on the pit (`PitCard`), so the player can see them and bet. Nothing
+ *   is paid until a bout runs: the fees, the bets and the pools all move on the
+ *   night itself. The player's own fight is run separately, on the battle screen.
  */
 
 import type { Creature } from '../creatures/creature';
@@ -48,6 +51,8 @@ export const PIT_RULES = {
   /** A spectator bets this share of their savings, in percent (at least 1 coin, at most `maxBet`). */
   betSavingsPercent: 2,
   maxBet: 50,
+  /** What the player stakes on a bout they back, in coins (taken from savings when they bet). */
+  playerBet: 10,
   /** Fighters and crowds come from the pit's town and this many nearest. */
   nearbyTowns: 2,
   /** A town gets a pit only with at least this many people owning a creature. */
@@ -83,11 +88,59 @@ export function isFightNight(pitId: string, day: number): boolean {
   return (day + hash) % 7 === 0;
 }
 
+/**
+ * A fighter on a card: whose creature, and which one. Its species and level
+ * are kept too, so the creature can be found again on the night, if it's still there.
+ */
+export interface CardFighter {
+  personId: string;
+  index: number;
+  speciesId: string;
+  level: number;
+}
+
+/** A bout on a card: the two fighters, `a` and `b`. */
+export interface CardBout {
+  a: CardFighter;
+  b: CardFighter;
+}
+
+/** A bet the player placed on a bout of tonight's card: the fighter they back (`a` or `b`) and the stake. */
+export interface PlayerBet {
+  bout: number;
+  side: 'a' | 'b';
+  amount: number;
+}
+
+/** A pit's card for one fight night: the bouts, and the player's bets on them. */
+export interface PitCard {
+  night: number;
+  bouts: CardBout[];
+  bets: PlayerBet[];
+}
+
 /** Someone entering a creature: who, which of their carried creatures, and the creature. */
 export interface Entrant {
   personId: string;
   index: number;
   creature: Creature;
+}
+
+/** The card's record of an entrant. */
+export function fighterOf(entrant: Entrant): CardFighter {
+  return { personId: entrant.personId, index: entrant.index, speciesId: entrant.creature.speciesId, level: entrant.creature.level };
+}
+
+/**
+ * Where a card's fighter's creature is now: its own slot if it's still the
+ * same creature and standing, otherwise the first standing one of the same
+ * species and level. -1 if it has gone (boarded, sold, knocked out).
+ */
+export function findFighter(creatures: readonly Creature[] | undefined, fighter: CardFighter): number {
+  const list = creatures ?? [];
+  const matches = (c: Creature | undefined) => c !== undefined && c.speciesId === fighter.speciesId && c.level === fighter.level && c.health > 0;
+  if (matches(list[fighter.index])) return fighter.index;
+  return list.findIndex(matches);
 }
 
 /** The night's bouts: entrants sorted strongest first and paired off in turn (so evenly matched), up to `max`. */

@@ -59,7 +59,11 @@ In order, one at a time. The user may add or reorder.
    - [x] Step 4, part 3: pets. NPCs with spare savings buy them (the rich up to 3); pets wander off about once a year; scuffles send them to the vet. Breeders pay 75%; catchers sell to nearby towns; low-paid workers go catching (2026-12-04).
    - [x] Step 6, part 1: threats become battles. When you threaten someone with a creature (or a guarded business), their creature fights you first (2026-12-04).
    - [x] Step 6, part 2: the loser always pays. Lose a threat battle and you pay what you demanded; win and they can't refuse. Guards and gangs likewise (2026-12-04).
-   - [x] Step 7, part 1: fighting pits for NPCs: weekly fight nights, entry fees (winner takes both), crowds pay admission and bet into a pool the pit takes a cut of (2026-12-04). Next: the player fights and bets (part 2), then runs a pit (part 3).
+   - [x] Step 7, part 1: fighting pits for NPCs: weekly fight nights, entry fees (winner takes both), crowds pay admission and bet into a pool the pit takes a cut of (2026-12-04). Next: the player runs a pit (part 3).
+   - [x] Step 7, part 2: the player bets on tonight's card (number keys) and fights with their strongest creature for the entry fee (E), on the battle screen; the winner takes both fees (2026-12-04). Each pit's card is made the night before. Opened from the creatures panel with F.
+   - [ ] Step 7, part 3: the player owns and runs a pit.
+   - [ ] Step 7, the Colosseum: a bigger pit in the biggest city, with tiered seating for 500 and a massive building; anyone can buy it.
+   - [ ] Step 8: moves. Free moves every 10 levels, paid by the creature's own experience; a creature may forget one to learn it; special moves sold only at creature stores.
    - [x] Step 6, part 3: creatures for everyone (no pets cap), 6 carried and the rest at a kennel (unlimited, owners set the fee), managed from the C panel (K); a vet, breeder and kennel in every town where a storefront opens (2026-12-04).
    - [x] Step 5: guards and gang muscle. Businesses keep a guard; the collectors' beast fights it before any money changes hands; win and the gang leaves empty-handed, lose and the guard is stolen (2026-12-04).
 
@@ -82,5 +86,6 @@ In order, one at a time. The user may add or reorder.
 
 - Gangs putting members who don't provide to forced labour, making black-market creature medicine, instead of killing them (needs creature goods in stores first).
 - Health, injury and hospitals; courts.
+- **An advertising industry** (the user's idea, 2026-12-04): businesses pay ad firms, and advertising nudges people's willingness to spend and so a business's revenue. Parked until the Colosseum is in; kept small and tested in the world report, since money still only moves between people.
 - Creature breeding, trading and new abilities.
 - A longer day (night is about 18 seconds of a 2-minute day).

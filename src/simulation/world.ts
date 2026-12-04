@@ -128,7 +128,7 @@ import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatur
 import { BREEDER_RULES, BREEDER_STAFF, breederHands, breederOffer, createBreeder } from './breederSimulation';
 import { catcherEarnings, caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
 import { creaturesWanted, PET_RULES, scuffled } from './petSimulation';
-import { backingChance, betFor, createPit, isFightNight, pairBouts, PIT_RULES, PIT_STAFF, pitHands, settlePool, type Bet, type Entrant } from './pitSimulation';
+import { backingChance, betFor, createPit, fighterOf, findFighter, isFightNight, pairBouts, PIT_RULES, PIT_STAFF, pitHands, settlePool, type Bet, type CardFighter, type Entrant, type PitCard } from './pitSimulation';
 import { affordableBoard, arranged, cheapestKennel, createKennel, KENNEL_RULES, KENNEL_STAFF, kennelHands, kennelOpen, openKennels, reviewedFee } from './kennelSimulation';
 import { gangBeast, guardFor, GUARD_RULES, guardReady } from './guardSimulation';
 import { fight } from '../creatures/fight';
@@ -547,6 +547,8 @@ export interface PitNightEvent {
   bouts: PitBout[];
   /** What the pit took: admissions and its cut of the betting. */
   takings: number;
+  /** The player's part, if they bet on the card: what they staked on it, and what came back. */
+  player?: { staked: number; won: number };
 }
 
 /** A kennel turned out someone's boarded creatures, back to the wild: the board wasn't paid, or there was no kennel in reach (see kennelSimulation.ts). */
@@ -1967,13 +1969,15 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     if (board.turnedOut.length > 0) events.push({ type: 'kennel', day: world.day, marketId: at, ownerId: id, turnedOut: board.turnedOut.map((c) => c.speciesId) });
   }
 
-  // Fight nights (see pitSimulation.ts): at each pit on its night, owners from
-  // around about enter their strongest creatures for the entry fee and are
-  // paired by strength; locals with spare savings pay to watch, and each bets
-  // on a bout. The fights are real; winners take both fees, the pit takes the
+  // Fight nights (see pitSimulation.ts). Each pit's card for its next night is
+  // made today: who will fight whom, with no money changing hands yet. On the
+  // night, the card's bouts are fought: the fees are paid, locals with spare
+  // savings pay to watch and bet, the player's bets on the card join the pools,
+  // and the fights are real. Winners take both fees, the pit takes the
   // admissions and its cut of the pools, and backers of each winner share the rest.
   const pitTakings: Record<string, number> = {};
   const pitCrowds: Record<string, number> = {};
+  const nextCards: Record<string, PitCard> = {};
   {
     let byTown: Map<string, string[]> | null = null;
     const peopleIn = (townId: string): string[] => {
@@ -1993,9 +1997,9 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       people[id] = { ...people[id], bank: people[id].bank - amount };
       return true;
     };
-    for (const pitId of Object.keys(world.markets).sort()) {
+    /** A night's card: the owners who'll enter, paired by strength. No money moves. */
+    const drawCard = (pitId: string, night: number): PitCard => {
       const pit = world.markets[pitId];
-      if (pit.kind !== 'pit' || pit.wrecked || !isFightNight(pitId, world.day)) continue;
       const locals = reachOf(townOfBuilding(pit.buildingId))
         .slice(0, 1 + PIT_RULES.nearbyTowns)
         .flatMap(peopleIn);
@@ -2010,13 +2014,48 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         const best = standing.reduce((x, y) => (y.creature.level * 1000 + y.creature.health > x.creature.level * 1000 + x.creature.health ? y : x));
         entrants.push({ personId: id, index: best.index, creature: best.creature });
       }
-      const bouts = pairBouts(entrants).filter(([a, b]) => pay(a.personId, PIT_RULES.entryFee) && pay(b.personId, PIT_RULES.entryFee));
-      if (bouts.length === 0) continue;
+      return { night, bouts: pairBouts(entrants).map(([a, b]) => ({ a: fighterOf(a), b: fighterOf(b) })), bets: [] };
+    };
+    /** Tonight's fights, on the card made for it (or made now, for a pit with no card). */
+    const fightNight = (pitId: string): void => {
+      const pit = world.markets[pitId];
+      const card = pit.card?.night === world.day ? pit.card : drawCard(pitId, world.day);
+      const locals = reachOf(townOfBuilding(pit.buildingId))
+        .slice(0, 1 + PIT_RULES.nearbyTowns)
+        .flatMap(peopleIn);
+      // The bouts still on: both fighters are where the card has them (or like it), and both pay the entry fee.
+      const live: { source: number; pair: [Entrant, Entrant] }[] = [];
+      card.bouts.forEach((bout, source) => {
+        const find = (f: CardFighter): Entrant | null => {
+          const index = findFighter(people[f.personId]?.creatures, f);
+          return index < 0 ? null : { personId: f.personId, index, creature: people[f.personId].creatures![index] };
+        };
+        const a = find(bout.a);
+        const b = find(bout.b);
+        if (!a || !b || !pay(a.personId, PIT_RULES.entryFee)) return;
+        if (!pay(b.personId, PIT_RULES.entryFee)) {
+          people[a.personId] = { ...people[a.personId], bank: people[a.personId].bank + PIT_RULES.entryFee };
+          return;
+        }
+        live.push({ source, pair: [a, b] });
+      });
+      const liveAt = new Map(live.map((l, i) => [l.source, i]));
+      const bouts = live.map((l) => l.pair);
+      // The player's bets on the card: taken like anyone's, on a bout that runs (and only if they can still pay).
+      const bets: Bet[][] = bouts.map(() => []);
+      let staked = 0;
+      let won = 0;
+      for (const bet of card.bets) {
+        const at = liveAt.get(bet.bout);
+        if (at === undefined || !pay(PLAYER_ID, bet.amount)) continue;
+        bets[at].push({ personId: PLAYER_ID, side: bet.side, amount: bet.amount });
+        staked += bet.amount;
+      }
+      if (bouts.length === 0) return;
       // The crowd: everyone else with spare savings may come, pay admission, and bet on one bout.
       const fighting = new Set(bouts.flatMap(([a, b]) => [a.personId, b.personId]));
       let crowd = 0;
       let takings = 0;
-      const bets: Bet[][] = bouts.map(() => []);
       for (const id of locals) {
         if (fighting.has(id)) continue;
         const savings = people[id].bank + inTheBank(id);
@@ -2041,13 +2080,29 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         const winnerId = result.winner === 'a' ? a.personId : b.personId;
         people[winnerId] = { ...people[winnerId], bank: people[winnerId].bank + 2 * PIT_RULES.entryFee };
         const pool = settlePool(bets[i], result.winner);
-        for (const [id, won] of Object.entries(pool.payouts)) people[id] = { ...people[id], bank: people[id].bank + won };
+        for (const [id, paid] of Object.entries(pool.payouts)) people[id] = { ...people[id], bank: people[id].bank + paid };
+        won += pool.payouts[PLAYER_ID] ?? 0;
         takings += pool.house;
         results.push({ aId: a.personId, a: a.creature, bId: b.personId, b: b.creature, winner: result.winner, pot: bets[i].reduce((n, bet) => n + bet.amount, 0) });
       });
       pitTakings[pitId] = takings;
       pitCrowds[pitId] = crowd;
-      events.push({ type: 'pit-night', day: world.day, marketId: pitId, ownerId: pit.ownerId, crowd, bouts: results, takings });
+      events.push({
+        type: 'pit-night',
+        day: world.day,
+        marketId: pitId,
+        ownerId: pit.ownerId,
+        crowd,
+        bouts: results,
+        takings,
+        ...(staked > 0 ? { player: { staked, won } } : {}),
+      });
+    };
+    for (const pitId of Object.keys(world.markets).sort()) {
+      const pit = world.markets[pitId];
+      if (pit.kind !== 'pit' || pit.wrecked) continue;
+      if (isFightNight(pitId, world.day)) fightNight(pitId);
+      if (isFightNight(pitId, world.day + 1)) nextCards[pitId] = drawCard(pitId, world.day + 1);
     }
   }
 
@@ -2076,6 +2131,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       regulars: customers,
       price: fee,
       ...(store.kind === 'breeder' ? { pens: pens[id] } : {}),
+      ...(store.kind === 'pit' ? { card: nextCards[id] } : {}),
     };
     payRent(shop.buildingId, shop.rent);
     payWorkers(shop);
@@ -4133,7 +4189,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       const headline = top
         ? ` ${capitalise(fighter(top.winner === 'a' ? top.aId : top.bId, top.winner === 'a' ? top.a : top.b))} beat ${fighter(top.winner === 'a' ? top.bId : top.aId, top.winner === 'a' ? top.b : top.a)} in the main event.`
         : '';
-      return `Fight night at ${owner === 'you' ? 'your' : `${owner}'s`} pit: ${event.crowd === 1 ? '1 paid' : `${event.crowd} paid`} to watch ${event.bouts.length === 1 ? '1 bout' : `${event.bouts.length} bouts`}.${headline} ${coins(bet)} changed hands at the betting table; the house took ${coins(event.takings)}.`;
+      const yours = event.player ? ` You staked ${coins(event.player.staked)} on the card and ${event.player.won > 0 ? `won ${coins(event.player.won)}` : 'lost'}.` : '';
+      return `Fight night at ${owner === 'you' ? 'your' : `${owner}'s`} pit: ${event.crowd === 1 ? '1 paid' : `${event.crowd} paid`} to watch ${event.bouts.length === 1 ? '1 bout' : `${event.bouts.length} bouts`}.${headline} ${coins(bet)} changed hands at the betting table; the house took ${coins(event.takings)}.${yours}`;
     }
     case 'kennel': {
       const who = nameOf(event.ownerId);

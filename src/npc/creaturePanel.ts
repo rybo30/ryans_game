@@ -19,6 +19,8 @@ import { VET_RULES } from '../simulation/vetSimulation';
 import type { WorldState } from '../simulation/world';
 import { breederIn, creatureLabel, type BuyCreatureOutcome, type SellOutcome } from '../simulation/playerBreeder';
 import { breederOffer, saleList } from '../simulation/breederSimulation';
+import { pitIn, nextFightNight, tonightsCard, type BetOutcome, type PitRefusal } from '../simulation/playerPit';
+import { isFightNight, PIT_RULES, type CardFighter } from '../simulation/pitSimulation';
 
 const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -31,7 +33,7 @@ export const BUY_KEYS: readonly ItemId[] = ITEM_IDS;
  * town's breeder, buying from it, sending creatures to the kennel, or
  * fetching them back.
  */
-export type CreaturePanelView = 'main' | 'sell' | 'buy' | 'kennel' | 'fetch';
+export type CreaturePanelView = 'main' | 'sell' | 'buy' | 'kennel' | 'fetch' | 'fights';
 
 /** Boarded creatures listed on one page of the fetch view (number keys 1-9). */
 export const FETCH_PAGE_SIZE = 9;
@@ -50,6 +52,7 @@ export interface CreaturePanelPage {
  */
 export function creaturePanel(world: WorldState, townId: string | null, view: CreaturePanelView = 'main', page = 0): CreaturePanelPage {
   if (view === 'kennel' || view === 'fetch') return kennelPage(world, view, page);
+  if (view === 'fights') return fightsPage(world, townId);
   const breederId = townId ? breederIn(world, townId) : null;
   if (view !== 'main' && breederId) return breederPage(world, breederId, view);
   return mainPage(world, townId);
@@ -147,7 +150,7 @@ function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
     : breederId
       ? `${knownAs(world.people[world.markets[breederId].ownerId])}'s breeder in ${town} buys creatures at ¾ of list price (S) and has ${forSaleCount === 1 ? '1 creature' : `${forSaleCount} creatures`} for sale (P).`
       : `${town} has no breeder yet.`;
-  const keys = [...(vetId ? ['V vet'] : []), ...(storeId ? ['1-6 buy'] : []), ...(breederId ? ['S sell', 'P buy creatures'] : []), 'K kennel', 'H medicine', 'R revive', 'C close'];
+  const keys = [...(vetId ? ['V vet'] : []), ...(storeId ? ['1-6 buy'] : []), ...(breederId ? ['S sell', 'P buy creatures'] : []), ...(pitIn(world, townId) ? ['F fights'] : []), 'K kennel', 'H medicine', 'R revive', 'C close'];
   return {
     summary: [`Party ${party.length}/${MAX_PARTY_SIZE}`, vetLine, ...(storeLine ? [storeLine] : []), ...(breederLine ? [breederLine] : []), kennelLine(world)],
     sections: [
@@ -265,5 +268,92 @@ export function vetReply(world: WorldState, outcome: VetOutcome): string {
       return 'Your creatures are all in fine shape. "Come back when something\'s bleeding."';
     case 'cannot-afford':
       return `The vet wants ${coins(VET_RULES.fee)}, and you don't have it.`;
+  }
+}
+
+/** The number key for each fighter on the card: 1 and 2 are the first bout's two fighters, 3 and 4 the second's, and so on. */
+export function fighterForKey(slot: number): { bout: number; side: 'a' | 'b' } | null {
+  if (slot < 0 || slot > 7) return null;
+  return { bout: Math.floor(slot / 2), side: slot % 2 === 0 ? 'a' : 'b' };
+}
+
+/** A fighter on the card, named: its species, level and owner. */
+function fighterName(world: WorldState, fighter: CardFighter): string {
+  return `${getSpecies(fighter.speciesId).name} Lv ${fighter.level} (${knownAs(world.people[fighter.personId])})`;
+}
+
+/** The fight night at this town's pit: tonight's card, the player's bets on it, and how to bet or fight. */
+function fightsPage(world: WorldState, townId: string | null): CreaturePanelPage {
+  const pitId = pitIn(world, townId);
+  if (!pitId) {
+    return { summary: [townId ? 'This town has no fighting pit.' : 'There is no pit out here.'], sections: [], footer: 'F back · C close' };
+  }
+  const pit = world.markets[pitId];
+  const who = knownAs(world.people[pit.ownerId]);
+  const town = TOWNS[townId ?? '']?.name ?? 'town';
+  if (!isFightNight(pitId, world.day)) {
+    const night = nextFightNight(pitId, world.day);
+    return {
+      summary: [`${who}'s pit in ${town} next fights on day ${night}, ${night - world.day} day${night - world.day === 1 ? '' : 's'} from now.`],
+      sections: [],
+      footer: 'F back · C close',
+    };
+  }
+  const card = tonightsCard(world, pitId);
+  const bouts = card?.bouts ?? [];
+  const bets = card?.bets ?? [];
+  const summary = [
+    `Fight night at ${who}'s pit in ${town}. Admission ${coins(pit.price)}.`,
+    `Back a fighter (number keys): ${coins(PIT_RULES.playerBet)} from savings. E fights with your strongest creature for ${coins(PIT_RULES.entryFee)}; the winner takes both fees.`,
+  ];
+  return {
+    summary,
+    sections: [
+      {
+        title: "Tonight's card",
+        lines:
+          bouts.length === 0
+            ? ['No bouts are on the card.']
+            : bouts.map((bout, i) => `${2 * i + 1} ${fighterName(world, bout.a)}  vs  ${2 * i + 2} ${fighterName(world, bout.b)}`),
+      },
+      {
+        title: 'Your bets',
+        lines:
+          bets.length === 0
+            ? ['None yet.']
+            : bets.map((bet) => {
+                const bout = bouts[bet.bout];
+                const backed = bout ? fighterName(world, bet.side === 'a' ? bout.a : bout.b) : '?';
+                return `Bout ${bet.bout + 1}: ${coins(bet.amount)} on ${backed}`;
+              }),
+      },
+    ],
+    footer: [...(bouts.length > 0 ? [`1-${bouts.length * 2} back`] : []), 'E fight', 'F back', 'C close'].join(' · '),
+  };
+}
+
+/** What happened betting on the card, as a short notice. */
+export function betReply(outcome: BetOutcome): string {
+  if (outcome.done) return `You put ${coins(outcome.amount)} on that fighter. Win, and you share the pool.`;
+  return pitReply(outcome.reason);
+}
+
+/** Why the player's pit business didn't happen, as a short notice. */
+export function pitReply(reason: PitRefusal): string {
+  switch (reason) {
+    case 'no-pit':
+      return 'There is no fighting pit here.';
+    case 'not-fight-night':
+      return 'Nothing is on tonight. Come back on fight night.';
+    case 'no-card':
+      return 'The card for tonight is not up yet.';
+    case 'no-such-bout':
+      return "There's no bout with that number.";
+    case 'no-creature':
+      return 'You have nothing on its feet to fight with.';
+    case 'cannot-afford':
+      return `That costs ${coins(PIT_RULES.playerBet)}, and you don't have it.`;
+    case 'no-challenger':
+      return 'Nobody suitable is willing to fight you tonight.';
   }
 }

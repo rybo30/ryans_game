@@ -2,6 +2,7 @@ import type { Creature } from '../creatures/creature';
 import { pickWeighted } from './random';
 import type { Material } from '../world/industry';
 import type { Worker } from './workSimulation';
+import type { PitCard } from './pitSimulation';
 
 /**
  * The food market simulation: a small food shop run by an NPC, simulated
@@ -134,6 +135,8 @@ export interface FoodMarketState {
   pens?: Creature[];
   /** The creature guarding the business against gangs, if it has one (see guardSimulation.ts). */
   guard?: Creature;
+  /** A fight pit's card for its next fight night: who fights whom, and the player's bets (see pitSimulation.ts). */
+  card?: PitCard;
 }
 
 export function createFoodMarket(id: string, ownerId: string, basePrice: number, buildingId: string, kind: BusinessKind = 'shop'): FoodMarketState {

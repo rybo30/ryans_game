@@ -471,6 +471,13 @@ Rules in docs/CREATURES.md (step 7); numbers in `PIT_RULES` (`src/simulation/pit
 - **Fight night** (once a week, each pit its own day), before the creature businesses settle: owners from the town and the 2 nearest enter their strongest standing creature for 10 coins (if they have 50), paired by strength, up to 4 bouts. Spectators with comfortable savings come (25%), pay admission, and bet on one bout. Fights are real. The winner takes both fees; each bout's pool goes to its winner's backers after the pit's 10% cut (rounded down; odd coins to the pit; nobody backed the winner, the pit keeps it).
 - The pit's takings (admissions and cuts) settle with the other creature businesses; it judges its staff by its fight-night crowds (30 to a pair of hands, up to 3 staff).
 
+**The card and the player (creatures step 7, part 2, 2026-12-04).** Rules in docs/CREATURES.md; code in `src/simulation/playerPit.ts`.
+- **The card:** each night's pairings are drawn at the end of the day before and stored on the pit (`FoodMarketState.card`, a `PitCard` with the bouts and the player's bets). Fighters are recorded by owner, slot, species and level. Nothing is paid at that point.
+- **On the night:** a bout runs only if both fighters are still there (the same species and level, standing) and both can pay the fee. Those that can't are dropped. Then the player's bets are taken from their savings (void if they can't pay by then), and the NPC crowd comes and bets as before.
+- **The player's own fight** runs on the battle screen during the day, against a challenger (not on the card) from the town or the nearest towns, of similar strength. Both pay the fee at the end; the winner takes both; the winner learns from the health taken, as in other battles.
+- **Money:** nothing is in transit overnight. The player's stake moves from savings only when the bout runs, so the world's money check holds.
+- **Saves:** `card` is optional on a market, so older saves load with no card.
+
 ## Keeping creatures and kennels (creatures step 6, part 3, 2026-12-04)
 
 Replaces pets (below, kept for the record). Rules in docs/CREATURES.md (step 6, part 3); numbers in `KENNEL_RULES` and `PET_RULES`.

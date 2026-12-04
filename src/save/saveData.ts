@@ -49,6 +49,7 @@ import {
 import { SeededRandom } from '../simulation/random';
 import { WORK_RULES, type Worker } from '../simulation/workSimulation';
 import type { BusinessLoan } from '../simulation/bankSimulation';
+import type { CardFighter, PitCard } from '../simulation/pitSimulation';
 import type { RepairJob } from '../simulation/constructionSimulation';
 import {
   createWorldState,
@@ -648,6 +649,7 @@ function asWorldState(value: unknown): WorldState {
           }),
       ...(market.pens === undefined ? {} : { pens: asArray(market.pens, `${what}.pens`).map((c, i) => asCreature(c, `${what}.pens[${i}]`)) }),
       ...(market.guard === undefined ? {} : { guard: asCreature(market.guard, `${what}.guard`) }),
+      ...(market.card === undefined ? {} : { card: asPitCard(market.card, `${what}.card`) }),
     };
     if (['mine', 'factory', 'luxury', 'builder'].includes(kind) && markets[id].material === undefined) throw new Error(`${what} has no line (material)`);
     if (Object.values(markets).some((m) => m.id !== id && m.buildingId === markets[id].buildingId)) {
@@ -1488,6 +1490,31 @@ export function savedGrid(save: SaveData, mapId: string, current: readonly (read
 }
 
 // --- small type checks that throw a readable error ---
+
+/** A pit's card for a fight night (see pitSimulation.ts). */
+function asPitCard(value: unknown, what: string): PitCard {
+  const fighter = (v: unknown, w: string): CardFighter => {
+    const f = asObject(v, w);
+    return {
+      personId: asString(f.personId, `${w}.personId`),
+      index: asWholeNumber(f.index, `${w}.index`, 0),
+      speciesId: asString(f.speciesId, `${w}.speciesId`),
+      level: asWholeNumber(f.level, `${w}.level`, 1),
+    };
+  };
+  const card = asObject(value, what);
+  return {
+    night: asWholeNumber(card.night, `${what}.night`, 1),
+    bouts: asArray(card.bouts, `${what}.bouts`).map((b, i) => {
+      const bout = asObject(b, `${what}.bouts[${i}]`);
+      return { a: fighter(bout.a, `${what}.bouts[${i}].a`), b: fighter(bout.b, `${what}.bouts[${i}].b`) };
+    }),
+    bets: asArray(card.bets, `${what}.bets`).map((b, i) => {
+      const bet = asObject(b, `${what}.bets[${i}]`);
+      return { bout: asWholeNumber(bet.bout, `${what}.bets[${i}].bout`, 0), side: asOneOf(bet.side, ['a', 'b'], `${what}.bets[${i}].side`) as 'a' | 'b', amount: asWholeNumber(bet.amount, `${what}.bets[${i}].amount`, 1) };
+    }),
+  };
+}
 
 /** What someone carries: known items only, each a count of at least 1. */
 function asInventory(value: unknown, what: string): Inventory {
