@@ -55,10 +55,29 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
   - **Revives** bring a knocked-out creature back **at half health**. **5 coins.**
   - **No supplier**: like a vet, a store's only costs are rent and staff. One in every town.
 - **Black-market medicine**, sold at gang-run shops: illegal medicine that claims to raise a creature's stats or level, or teach it a new move. **It fails 25% of the time, and the creature dies**: gone for good, out of the party. The other 75% of the time it works exactly as it claims (the user, 2026-12-03).
-- **Breeders** raise young creatures and sell them, priced by species and level.
-- **Trainers** teach new moves, swapping one of a creature's 4 for another. They don't sell levels: those come from fighting.
+- **Breeders** (the user, 2026-12-04): **storefront shops that buy and sell creatures, like a pawn shop.** They **buy any creature at half its list price** and **sell at the full list price**, but only resell creatures **up to level 10** for now. Anyone, the player included, can sell them any creature. **Step 4 is trade only;** real breeding (two of a species raising a level 1 young) comes as its own small step right after.
+- **Trainers** teach new moves, swapping one of a creature's 4 for another. They don't sell levels: those come from fighting. **Moves should be cheap** (the user, 2026-12-04): customising a creature's moves shouldn't break the bank. Exact price set when trainers are built (step 8).
 - **Fighting pits:** an arena where creatures fight and people bet, and the owner takes a cut.
 - **A creature market:** creatures change hands between people, like businesses and buildings. **A creature's price is set by its abilities: its level, its type and the moves it knows.**
+- **List prices by level** (the user, 2026-12-04). **Every type is worth the same for now** (later, maybe regional: earth creatures cheaper near the mines where they're found, others dearer there). Moves don't change the price yet.
+
+  | Level | List price |
+  |---|---|
+  | 1-4 | 20 |
+  | 5-9 | 50 |
+  | 10-19 | 250 |
+  | 20-29 | 1,000 |
+  | 30s | 2,700 |
+  | 40s | 7,200 |
+  | 50s | 19,000 |
+  | 60s | 52,000 |
+  | 70s | 140,000 |
+  | 80s | 370,000 |
+  | 90+ | 1,000,000 (the cap) |
+
+  The user set 1-4, 5-9, 10-19, 20-29 and the 1,000,000 cap for 90+; the bands between were proposed to them (each about 2.7 times the last) and can be tuned. Level 10 counts in the 250 band.
+- **Why NPCs buy creatures (step 4):** **as pets, with spare cash**, like a luxury purchase. Gang members also like them as muscle (ready for step 5). Owners then use vets and creature stores.
+- **Catchers** (the user, 2026-12-04): **a self-employed career**, like joining a gang. An NPC (often one out of work) becomes a catcher, buys food at the creature store, catches wild creatures and sells them to breeders. The player can do the same by hand.
 
 **Crime and fights**
 - **Guards: fight, winner decides.** When an owner refuses a gang and the gang punishes, the gang's creature must first beat the shop's guard creature. A guard that wins stops the robbery or wrecking. Gangs learn to avoid shops with strong guards, or bring stronger beasts.
@@ -76,7 +95,7 @@ One step at a time, each tested in the world runner (money only changes hands, h
 1. [x] **Creatures in the world** (built 2026-12-03). Creatures move into the world state with an owner (anyone, the player included), so the simulation can see them. The player's party (6) comes from there. Add experience and levels 1 to 99 by the rule above, and gang members' creatures passing on when they die. *Built:* `PersonState.creatures` (optional, so no save version bump; older saves' separate party moves onto the player on loading), `src/creatures/experience.ts` (`experienceFor`, `gainExperience`), `src/simulation/creatureOwnership.ts` (`creaturesOf`, `withCreatures`, `passOnCreatures`; the `killed` event names the heir). Winning a wild battle gives experience by the rule (a level 4 wild one gives 1). The party panel shows a blue experience bar. Health checks cover every creature (level 1 to 99, health and experience within their level, the player's at most 6). Not yet: NPC battles (nothing for NPCs to fight until step 5), and slow healing on your own (it comes with vets, step 2).
 2. [x] **Vets** in every town, and the creatures panel (C) with the vet while you're in town (built 2026-12-03). *Built:* `src/simulation/vetSimulation.ts` (`VET_RULES`: fee 2, 10 customers a hand before it wants help, up to 2 staff; `createVet`, `healedAll`, `rested`), a `'vet'` business kind, ids `<town>-vet-<n>`. An empty storefront in a town with no vet opens as one (after a builder firm, before a media company). Each day NPCs with hurt creatures pay their town's vet; everyone else's hurt creatures heal 10% of full health a day (at least 1), knocked out or not. `simulation/playerVet.ts` (`vetIn`, `healAtVet`) and `npc/creaturePanel.ts` (the C panel: party with health, attack, experience and moves, the vet line, and an empty inventory). V in the panel heals at the vet. **Note:** until NPCs own creatures (step 4), vets earn almost nothing and pay rent (16 a day), so their owners carry the loss; in 2 worlds over 2 years about 23 vets stood and 2 or 3 closed a year. Marta still heals the party for free in the tutorial.
 3. [x] **Creature stores:** the 4 foods, medicine and revives (built 2026-12-04). *Built:* `src/creatures/items.ts` (`ITEMS`, prices, `Inventory`), `PersonState.items`; `recruit.ts` takes the food put out; `src/simulation/creatureStoreSimulation.ts` (a `'creatureStore'` business kind, ids `<town>-creature-store-<n>`, opened after a vet in a town without one, paying rent and staff) and `simulation/playerStore.ts` (`buyItem`, `useOnParty`). In the C panel: 1 to 6 buy, H medicine, R revive. In battle, "Offer food" opens a list of scraps and the foods you carry. **Note:** like vets, stores only have the player as a customer until catchers (step 4); in 2 worlds over 2 years about 13 stood and 1 to 3 closed a year. Air food exists but no air species yet, so it never matches.
-4. **Catchers, breeders and the creature market**, priced by level, type and moves. This is where NPCs get their creatures.
+4. **Catchers, breeders and the creature market**, priced by level (the table above). This is where NPCs get their creatures. Breeders trade only; breeding itself comes right after (4b).
 5. **Guards and gang muscle:** shop owners buy guards, gangs bring creatures, fights are real battles, and gangs steal guards that lose.
 6. **The player against NPCs' creatures:** threats become battles, plus street challenges for a stake.
 7. **Fighting pits**, with betting.
@@ -87,6 +106,6 @@ One step at a time, each tested in the world runner (money only changes hands, h
 
 - The species themselves: names, looks, moves, and which land each lives in. The air element's matchups.
 - Does attack grow with levels, and by how much? (Today attack is a separate stat.)
-- What one level, type or move is worth on the market.
+- What a move is worth (cheap; set with trainers). Regional prices by type.
 - How a gang member chooses which creature to bring.
 - What black-market medicine does when it works (assumed: exactly what it claims).
