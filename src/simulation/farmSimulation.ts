@@ -64,7 +64,7 @@ export function isFarmId(marketId: string): boolean {
 }
 
 /** "farm", "warehouse", "depot" or "shop", for news about a business. */
-export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'builder' | 'media company' | 'vet' | 'creature store' | 'breeder' | 'kennel' | 'shop' {
+export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'builder' | 'media company' | 'vet' | 'creature store' | 'breeder' | 'kennel' | 'fighting pit' | 'shop' {
   if (isFarmId(marketId)) return 'farm';
   if (isMineId(marketId)) return 'mine';
   if (isFactoryId(marketId)) return 'factory';
@@ -77,6 +77,7 @@ export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' |
   if (/-creature-store-\d+$/.test(marketId)) return 'creature store';
   if (/-breeder-\d+$/.test(marketId)) return 'breeder';
   if (/-kennel-\d+$/.test(marketId)) return 'kennel';
+  if (/-pit-\d+$/.test(marketId)) return 'fighting pit';
   return /-luxury-\d+$/.test(marketId) ? 'luxury store' : 'shop';
 }
 

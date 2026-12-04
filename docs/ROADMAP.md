@@ -59,6 +59,7 @@ In order, one at a time. The user may add or reorder.
    - [x] Step 4, part 3: pets. NPCs with spare savings buy them (the rich up to 3); pets wander off about once a year; scuffles send them to the vet. Breeders pay 75%; catchers sell to nearby towns; low-paid workers go catching (2026-12-04).
    - [x] Step 6, part 1: threats become battles. When you threaten someone with a creature (or a guarded business), their creature fights you first (2026-12-04).
    - [x] Step 6, part 2: the loser always pays. Lose a threat battle and you pay what you demanded; win and they can't refuse. Guards and gangs likewise (2026-12-04).
+   - [x] Step 7, part 1: fighting pits for NPCs: weekly fight nights, entry fees (winner takes both), crowds pay admission and bet into a pool the pit takes a cut of (2026-12-04). Next: the player fights and bets (part 2), then runs a pit (part 3).
    - [x] Step 6, part 3: creatures for everyone (no pets cap), 6 carried and the rest at a kennel (unlimited, owners set the fee), managed from the C panel (K); a vet, breeder and kennel in every town where a storefront opens (2026-12-04).
    - [x] Step 5: guards and gang muscle. Businesses keep a guard; the collectors' beast fights it before any money changes hands; win and the gang leaves empty-handed, lose and the guard is stolen (2026-12-04).
 

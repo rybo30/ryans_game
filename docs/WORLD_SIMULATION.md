@@ -463,6 +463,14 @@ The user's design (see CREATURES.md): catching wild creatures is a self-employed
 - **Giving up:** only when they can't afford even one food, 20% a day; back to looking for work, keeping what they hadn't sold.
 - **What it earns:** about 0.8 creatures a day, so about 6 coins after food, roughly a day's living. In 2 generated worlds over 2 years there were 3 or 4 catchers a world at a time (few people stay out of work long), and the breeders' pens held about 15 to 20 creatures between them, waiting for NPC buyers (part 3). Health checks clean.
 
+## Fighting pits (creatures step 7, part 1, 2026-12-04)
+
+Rules in docs/CREATURES.md (step 7); numbers in `PIT_RULES` (`src/simulation/pitSimulation.ts`).
+
+- **Opening:** an empty storefront opens as a pit after the vet, breeder, kennel and creature store, in a town with none and at least 30 people owning a creature.
+- **Fight night** (once a week, each pit its own day), before the creature businesses settle: owners from the town and the 2 nearest enter their strongest standing creature for 10 coins (if they have 50), paired by strength, up to 4 bouts. Spectators with comfortable savings come (25%), pay admission, and bet on one bout. Fights are real. The winner takes both fees; each bout's pool goes to its winner's backers after the pit's 10% cut (rounded down; odd coins to the pit; nobody backed the winner, the pit keeps it).
+- The pit's takings (admissions and cuts) settle with the other creature businesses; it judges its staff by its fight-night crowds (30 to a pair of hands, up to 3 staff).
+
 ## Keeping creatures and kennels (creatures step 6, part 3, 2026-12-04)
 
 Replaces pets (below, kept for the record). Rules in docs/CREATURES.md (step 6, part 3); numbers in `KENNEL_RULES` and `PET_RULES`.
