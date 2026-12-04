@@ -171,18 +171,40 @@ export class UIScene extends Phaser.Scene {
     towns: readonly { x: number; y: number; name: string }[],
     player: { x: number; y: number },
     holdings: readonly { x: number; y: number }[],
-    legend = '',
+    businesses: readonly { x: number; y: number; colour: number; owned: boolean }[] = [],
+    legend: readonly { colour: number; name: string }[] = [],
   ): void {
     this.hidePopup();
     const scale = Math.min(1, (this.scale.height - 64) / size.height, (this.scale.width - 40) / size.width);
     const w = Math.round(size.width * scale);
     const h = Math.round(size.height * scale);
-    // The legend wraps under the map: about 5 pixels a character at this size, 11 a line.
-    const legendLines = legend ? Math.ceil((legend.length * 5.2) / Math.max(w, 1)) : 0;
-    const frame = this.popupFrame(w + 16, h + 50 + legendLines * 11, title, 'M close');
+    // The legend is a row of swatches, wrapped to the map's width (11 pixels a row).
+    const LEGEND_ROW = 11;
+    const items: { x: number; y: number; colour: number; name: string }[] = [];
+    let cx = 0;
+    let cy = 0;
+    for (const entry of legend) {
+      const itemWidth = 8 + entry.name.length * 5 + 10;
+      if (cx > 0 && cx + itemWidth > w) {
+        cx = 0;
+        cy += LEGEND_ROW;
+      }
+      items.push({ x: cx, y: cy, colour: entry.colour, name: entry.name });
+      cx += itemWidth;
+    }
+    const legendHeight = legend.length > 0 ? cy + LEGEND_ROW + 4 : 0;
+    const frame = this.popupFrame(w + 16, h + 50 + legendHeight, title, 'M close');
     const ox = frame.left + 8;
     const oy = frame.top + 30;
-    const key = legend ? [this.add.text(ox, oy + h + 6, legend, { fontFamily: 'monospace', fontSize: '8px', color: '#dddddd', wordWrap: { width: w } })] : [];
+    const key = items.flatMap((item) => [
+      this.add.rectangle(ox + item.x, oy + h + 8 + item.y, 6, 6, item.colour).setOrigin(0, 0.5).setStrokeStyle(1, 0x000000),
+      this.add.text(ox + item.x + 8, oy + h + 8 + item.y, item.name, { fontFamily: 'monospace', fontSize: '8px', color: '#dddddd' }).setOrigin(0, 0.5),
+    ]);
+    const dots = businesses.map((b) =>
+      this.add
+        .rectangle(ox + b.x * scale, oy + b.y * scale, 3, 3, b.colour)
+        .setStrokeStyle(b.owned ? 1 : 0, b.owned ? 0xf2c94c : 0x000000),
+    );
     const image = this.add.image(ox, oy, textureKey).setOrigin(0, 0).setScale(scale);
     const labels = towns.map((t) =>
       this.add
@@ -196,7 +218,7 @@ export class UIScene extends Phaser.Scene {
     const dot = this.add.circle(px, py, 2.5, 0xff3b30).setStrokeStyle(1, 0xffffff);
     const you = this.add.text(px + 5, py - 12, 'You', { fontFamily: 'monospace', fontSize: '9px', fontStyle: 'bold', color: '#ff6b60', stroke: '#000000', strokeThickness: 2 });
     this.tweens.add({ targets: ring, scale: 2, alpha: 0, duration: 900, repeat: -1 });
-    const container = this.add.container(0, 0, [...frame.parts, image, ...labels, ...marks, ...key, ring, dot, you]).setDepth(105);
+    const container = this.add.container(0, 0, [...frame.parts, image, ...labels, ...dots, ...marks, ...key, ring, dot, you]).setDepth(105);
     this.popup = { kind: 'map', container };
   }
 

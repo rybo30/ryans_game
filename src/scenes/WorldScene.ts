@@ -128,7 +128,7 @@ import {
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
 import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readStreetId, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
-import { buildingLetter, isPlayersBuilding, legendText } from '../npc/buildingLabels';
+import { buildingColour, buildingLetter, isPlayersBuilding, mapLegend } from '../npc/buildingLabels';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { portfolioLines, portfolioOf } from '../simulation/portfolio';
@@ -808,7 +808,16 @@ export class WorldScene extends Phaser.Scene {
     const holdings = Object.values(this.world.markets)
       .filter((m) => m.ownerId === PLAYER_ID || m.partners?.[PLAYER_ID])
       .map((m) => buildingById(m.buildingId).door);
-    this.ui.showMap(key, { width, height }, `World map · ${where ? `You're in ${where}` : "You're on the road"}`, towns, here, holdings, legendText());
+    // Every business (and empty storefront) as a coloured dot. Homes aren't shown.
+    const marketAt = new Map(Object.values(this.world.markets).map((m) => [m.buildingId, m] as const));
+    const businesses = Object.keys(TOWNS).flatMap((townId) =>
+      buildingsInWorld(townId, this.world.built ?? {}).flatMap((b) => {
+        const market = marketAt.get(b.id);
+        const colour = buildingColour(b, market);
+        return colour === null ? [] : [{ x: b.door.x, y: b.door.y, colour, owned: isPlayersBuilding(market) }];
+      }),
+    );
+    this.ui.showMap(key, { width, height }, `World map · ${where ? `You're in ${where}` : "You're on the road"}`, towns, here, holdings, businesses, mapLegend());
   }
 
   /** The player's businesses, shares and loans, and what needs looking at. */

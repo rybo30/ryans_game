@@ -1,30 +1,35 @@
 import { describe, expect, it } from 'vitest';
-import { buildingLetter, BUSINESS_LETTERS, legendText } from './buildingLabels';
+import { buildingColour, buildingLetter, BUSINESS_KINDS, mapLegend } from './buildingLabels';
 import type { WorldBuilding } from '../world/worldMap';
 import type { FoodMarketState } from '../simulation/foodMarketSimulation';
 
 const building = (kind: WorldBuilding['kind']) => ({ kind }) as WorldBuilding;
 const market = (kind: FoodMarketState['kind']) => ({ kind }) as FoodMarketState;
 
-describe('letters on the map', () => {
-  it('gives every business kind its own letter', () => {
-    const letters = Object.values(BUSINESS_LETTERS).map((l) => l.letter);
-    expect(new Set(letters).size).toBe(letters.length);
-    expect(letters).not.toContain('H');
-    expect(letters).not.toContain('E');
+describe('telling buildings apart', () => {
+  it('gives every business kind its own letter and colour', () => {
+    const infos = Object.values(BUSINESS_KINDS);
+    expect(new Set(infos.map((i) => i.letter)).size).toBe(infos.length);
+    expect(new Set(infos.map((i) => i.colour)).size).toBe(infos.length);
   });
 
-  it('labels a business by its kind, homes H, and empty storefronts E', () => {
+  it('letters a business by its kind and an empty storefront E, and gives homes no letter', () => {
     expect(buildingLetter(building('storefront'), market('pit'))?.letter).toBe('P');
     expect(buildingLetter(building('storefront'), market('luxury'))?.letter).toBe('L');
-    expect(buildingLetter(building('home'), undefined)?.letter).toBe('H');
     expect(buildingLetter(building('storefront'), undefined)?.letter).toBe('E');
-    expect(buildingLetter(building('mine'), undefined)).toBeNull();
+    expect(buildingLetter(building('home'), undefined)).toBeNull();
   });
 
-  it('has a legend that names every letter', () => {
-    const legend = legendText();
-    for (const entry of Object.values(BUSINESS_LETTERS)) expect(legend).toContain(`${entry.letter} ${entry.name}`);
-    expect(legend).toContain('H home');
+  it('colours businesses and empty storefronts on the map, but not homes', () => {
+    expect(buildingColour(building('storefront'), market('pit'))).toBe(BUSINESS_KINDS.pit.colour);
+    expect(buildingColour(building('storefront'), undefined)).not.toBeNull();
+    expect(buildingColour(building('home'), undefined)).toBeNull();
+  });
+
+  it('has a map legend with a colour for every entry', () => {
+    const legend = mapLegend();
+    expect(legend).toHaveLength(Object.keys(BUSINESS_KINDS).length + 1);
+    for (const entry of legend) expect(entry.colour).toBeGreaterThanOrEqual(0);
+    expect(legend.map((e) => e.name)).toContain('fighting pit');
   });
 });
