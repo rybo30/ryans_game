@@ -1,55 +1,54 @@
 /**
- * Pets (the user, 2026-12-04; see docs/CREATURES.md): why ordinary NPCs buy
- * creatures, until shop guards (step 5) give them another reason.
+ * Why NPCs keep creatures (the user, 2026-12-04, replacing "pets"; see
+ * docs/CREATURES.md): creatures work the same for everyone. NPCs keep any
+ * number, carry their strongest 6 and board the rest at a kennel (see
+ * kennelSimulation.ts). A strong creature protects their money, since every
+ * fight is for money and the loser pays.
  *
  * - **Who buys:** anyone with spare savings, like a luxury purchase (the
  *   same "comfortable savings" rule, see luxurySimulation.ts), from their
  *   own town's breeder. Gang members are keener: a beast is muscle.
- * - **What:** the cheapest creature the breeder has for sale, so never above
- *   level 10.
- * - **The rich collect more** (the user, 2026-12-04): one pet with
- *   comfortable savings, and another for every `savingsPerExtraPet` above
- *   that, up to `maxPets`. Catchers' creatures are their stock, not pets.
- * - **Pets wander off** (the user, 2026-12-04): about once a year a pet
- *   slips its lead and goes back to the wild. Not dead, just gone, so its
- *   owner may buy another. (Only NPCs' pets: never the player's party.)
- * - **Scuffles:** now and then a pet gets into a fight in the street and is
- *   hurt, so its owner takes it to the vet (2 coins), or it rests.
+ * - **What:** the strongest creature they can comfortably afford (see
+ *   `guardFor`), so never above level 10.
+ * - **How many:** one with comfortable savings, another for every
+ *   `savingsPerCreature` above that, but never more than they'd spend
+ *   `boardBudgetPercent` of their savings a year boarding beyond the 6 they
+ *   carry. No cap otherwise: the kennel's fee is the limit.
+ * - **Scuffles:** now and then a creature gets into a fight in the street and
+ *   is hurt, so its owner takes it to the vet, or it rests.
+ * - Creatures don't wander off any more: fights, kennel fees and gangs keep
+ *   them changing hands.
  */
 
 import type { Creature } from '../creatures/creature';
-import type { FoodMarketState } from './foodMarketSimulation';
-import { saleList } from './breederSimulation';
+import { MAX_PARTY_SIZE } from '../player/playerState';
 import { LUXURY_RULES } from './luxurySimulation';
 
-/** How many pets someone with these savings wants: none below comfortable savings, then one, and more as they get richer. */
-export function petsWanted(savings: number): number {
-  const spare = savings - LUXURY_RULES.comfortableSavings;
-  if (spare <= 0) return 0;
-  return Math.min(PET_RULES.maxPets, 1 + Math.floor(spare / PET_RULES.savingsPerExtraPet));
-}
-
 export const PET_RULES = {
-  /** The most creatures an NPC keeps as pets. */
-  maxPets: 3,
-  /** Savings above the comfortable line (see luxurySimulation.ts) it takes to want each pet after the first. */
-  savingsPerExtraPet: 500,
-  /** The chance, in tenths of a percent, that a pet wanders off back to the wild on a given day (3 is about once a year). */
-  wanderOffChancePerMille: 3,
+  /** Savings above the comfortable line (see luxurySimulation.ts) it takes to want each creature after the first. */
+  savingsPerCreature: 500,
+  /** The most of their savings, in percent, someone would spend in a year boarding creatures beyond the 6 they carry. */
+  boardBudgetPercent: 5,
   /** Gang members are this many times as likely to buy one. */
   gangKeenness: 2,
-  /** The chance, in percent, that a pet gets hurt in a scuffle on a given day. */
+  /** The chance, in percent, that someone's creature gets hurt in a scuffle on a given day. */
   scuffleChancePercent: 3,
 } as const;
 
-/** The creature a buyer picks from a breeder's pens: the cheapest for sale (the first, if several cost the same). Null if none is. */
-export function petFor(breeder: FoodMarketState): { index: number; creature: Creature; price: number } | null {
-  const sale = saleList(breeder);
-  if (sale.length === 0) return null;
-  return sale.reduce((best, s) => (s.price < best.price ? s : best));
+/**
+ * How many creatures someone with these savings wants to keep, with `fee`
+ * the daily board at the nearest kennel they'd use (null: no kennel in
+ * reach, so no more than they can carry).
+ */
+export function creaturesWanted(savings: number, fee: number | null): number {
+  const spare = savings - LUXURY_RULES.comfortableSavings;
+  if (spare <= 0) return 0;
+  const byWealth = 1 + Math.floor(spare / PET_RULES.savingsPerCreature);
+  const boardable = fee === null || fee <= 0 ? 0 : Math.floor((savings * PET_RULES.boardBudgetPercent) / 100 / (fee * 365));
+  return Math.min(byWealth, MAX_PARTY_SIZE + boardable);
 }
 
-/** A pet after a scuffle: it loses some of its health, perhaps all of it. */
+/** A creature after a scuffle: it loses some of its health, perhaps all of it. */
 export function scuffled(creature: Creature, roll: () => number): Creature {
   const hurt = 1 + Math.floor(roll() * creature.level);
   return { ...creature, health: Math.max(0, creature.health - hurt) };

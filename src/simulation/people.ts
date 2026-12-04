@@ -1,5 +1,6 @@
 import type { Creature } from '../creatures/creature';
 import type { Inventory } from '../creatures/items';
+import type { Kennelled } from './kennelSimulation';
 /**
  * People: everyone the world simulation tracks. Every NPC is the same kind
  * of thing, a person with a name, a role and their own money, so anyone
@@ -74,6 +75,8 @@ export interface PersonState {
   creatures?: readonly Creature[];
   /** The creature foods, medicine and revives they carry (see creatures/items.ts). Missing means none. */
   items?: Inventory;
+  /** Creatures boarded at a kennel, beyond the 6 carried (see kennelSimulation.ts). */
+  kennel?: Kennelled;
 }
 
 /**

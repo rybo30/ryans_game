@@ -20,6 +20,7 @@
  */
 
 import { mediaPrice } from './mediaSimulation';
+import { KENNEL_RULES } from './kennelSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { luxuryPrice } from './luxurySimulation';
 import { wholesalePrice } from './industrySimulation';
@@ -36,14 +37,15 @@ export const MANAGE_RULES = {
   wages: [WORK_RULES.minimumWage, 10, 12, 15],
 } as const;
 
-/** Whether the player can set this business's price: shops, luxury stores and media companies sell at their own; the rest follow the market. */
+/** Whether the player can set this business's price: shops, luxury stores, media companies and kennels sell at their own; the rest follow the market. */
 export function canSetPrice(market: FoodMarketState): boolean {
-  return market.kind === 'shop' || market.kind === 'luxury' || market.kind === 'media';
+  return market.kind === 'shop' || market.kind === 'luxury' || market.kind === 'media' || market.kind === 'kennel';
 }
 
 /** A business's usual price: a shop's base price, a luxury store's or media company's list price. */
 export function usualPrice(market: FoodMarketState): number {
   if (market.kind === 'media') return mediaPrice(market.basePrice);
+  if (market.kind === 'kennel') return KENNEL_RULES.usualFee;
   return market.kind === 'luxury' ? luxuryPrice(market.basePrice) : market.basePrice;
 }
 
@@ -54,6 +56,8 @@ export function costPerPiece(market: FoodMarketState): number | null {
 
 /** The prices the player can choose for a business, in order, never below a coin. */
 export function priceOptions(market: FoodMarketState): number[] {
+  // A kennel's fee is a coin or a few, a creature a day.
+  if (market.kind === 'kennel') return [1, 2, 3, 4, 5];
   const usual = usualPrice(market);
   return [...new Set(MANAGE_RULES.pricePercents.map((p) => Math.max(1, Math.round((usual * p) / 100))))];
 }

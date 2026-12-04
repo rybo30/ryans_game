@@ -9,7 +9,8 @@ import { getSpecies } from '../creatures/creatures';
 import { experienceToLevel } from '../creatures/experience';
 import { getMove } from '../creatures/moves';
 import { MAX_PARTY_SIZE } from '../player/playerState';
-import { knownAs, PLAYER_ID } from '../simulation/people';
+import { knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
+import { boardedCreatures, playerKennel, type KennelOutcome } from '../simulation/playerKennel';
 import { vetIn, type VetOutcome } from '../simulation/playerVet';
 import { storeIn, type BuyOutcome, type UseOutcome } from '../simulation/playerStore';
 import { countOf, ITEM_IDS, ITEMS, REVIVE_HEALTH_PERCENT, type ItemId } from '../creatures/items';
@@ -20,15 +21,20 @@ import { breederIn, creatureLabel, type BuyCreatureOutcome, type SellOutcome } f
 import { breederOffer, saleList } from '../simulation/breederSimulation';
 
 const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
+const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The number key that buys each item at a creature store, in order: 1 for fire food up to 6 for a revive. */
 export const BUY_KEYS: readonly ItemId[] = ITEM_IDS;
 
 /**
  * Which page of the panel shows: the party and inventory, selling to the
- * town's breeder, or buying from it.
+ * town's breeder, buying from it, sending creatures to the kennel, or
+ * fetching them back.
  */
-export type CreaturePanelView = 'main' | 'sell' | 'buy';
+export type CreaturePanelView = 'main' | 'sell' | 'buy' | 'kennel' | 'fetch';
+
+/** Boarded creatures listed on one page of the fetch view (number keys 1-9). */
+export const FETCH_PAGE_SIZE = 9;
 
 /** The panel's summary lines, sections and keys along its foot. */
 export interface CreaturePanelPage {
@@ -42,10 +48,67 @@ export interface CreaturePanelPage {
  * the breeder's pages the number keys sell a party creature, or buy one
  * from the pens (in the order `saleList` gives).
  */
-export function creaturePanel(world: WorldState, townId: string | null, view: CreaturePanelView = 'main'): CreaturePanelPage {
+export function creaturePanel(world: WorldState, townId: string | null, view: CreaturePanelView = 'main', page = 0): CreaturePanelPage {
+  if (view === 'kennel' || view === 'fetch') return kennelPage(world, view, page);
   const breederId = townId ? breederIn(world, townId) : null;
   if (view !== 'main' && breederId) return breederPage(world, breederId, view);
   return mainPage(world, townId);
+}
+
+/** Where the player's kennel is, and what it costs, as a line. */
+function kennelLine(world: WorldState): string {
+  const kennelId = playerKennel(world);
+  const boarded = boardedCreatures(world).length;
+  if (!kennelId) {
+    return boarded > 0 ? `No kennel anywhere yet: your ${boarded} other creatures are held for you, free, until one opens (K).` : 'No kennel anywhere yet: you can carry 6 creatures.';
+  }
+  const kennel = world.markets[kennelId];
+  const where = `${knownAs(world.people[kennel.ownerId])}'s kennel in ${TOWNS[townOfBuilding(kennel.buildingId)]?.name ?? 'town'}`;
+  return boarded > 0
+    ? `${capitalise(where)} boards ${boarded === 1 ? '1 of your creatures' : `${boarded} of your creatures`} at ${coins(kennel.price)} a day each: ${coins(kennel.price * boarded)} a day (K).`
+    : `${capitalise(where)} boards creatures at ${coins(kennel.price)} a day each, from anywhere (K).`;
+}
+
+/** Sending party creatures to the kennel, or fetching boarded ones back (a page of 9 at a time). */
+function kennelPage(world: WorldState, view: 'kennel' | 'fetch', page: number): CreaturePanelPage {
+  const party = world.people[PLAYER_ID]?.creatures ?? [];
+  const boarded = boardedCreatures(world);
+  const summary = [kennelLine(world), `Party ${party.length}/${MAX_PARTY_SIZE} · boarded ${boarded.length}. The board is paid each day; if you can't pay, the kennel turns out your weakest.`];
+  if (view === 'kennel') {
+    return {
+      summary,
+      sections: [{ title: 'Send to the kennel', lines: party.map((c, i) => `${i + 1} ${creatureLabel(c)}, HP ${c.health}/${c.level}`) }],
+      footer: `${party.length > 1 ? `1-${party.length} send · ` : ''}F fetch · K back · C close`,
+    };
+  }
+  const pages = Math.max(1, Math.ceil(boarded.length / FETCH_PAGE_SIZE));
+  const at = Math.min(page, pages - 1) * FETCH_PAGE_SIZE;
+  const shown = boarded.slice(at, at + FETCH_PAGE_SIZE);
+  return {
+    summary,
+    sections: [
+      {
+        title: pages > 1 ? `Fetch back (page ${at / FETCH_PAGE_SIZE + 1} of ${pages})` : 'Fetch back',
+        lines: shown.length > 0 ? shown.map((c, i) => `${i + 1} ${creatureLabel(c)}, HP ${c.health}/${c.level}`) : ['Nothing boarded.'],
+      },
+    ],
+    footer: [...(shown.length > 0 ? [`1-${shown.length} fetch`] : []), ...(pages > 1 ? ['N next page'] : []), 'F back', 'C close'].join(' · '),
+  };
+}
+
+/** What happened moving a creature to or from the kennel, as a short notice. */
+export function kennelReply(outcome: KennelOutcome, fetched: boolean): string {
+  if (outcome.done) return fetched ? 'Back in your party, wagging whatever it has to wag.' : 'Off to the kennel it goes. It barely looks back.';
+  switch (outcome.reason) {
+    case 'no-kennel':
+      return 'There is no kennel anywhere yet.';
+    case 'last-one':
+      return "You can't send away your last creature. Who would protect you?";
+    case 'party-full':
+      return 'Your party is full (6). Send one to the kennel first.';
+    case 'none-there':
+      return "There's no creature there.";
+  }
 }
 
 function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
@@ -84,9 +147,9 @@ function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
     : breederId
       ? `${knownAs(world.people[world.markets[breederId].ownerId])}'s breeder in ${town} buys creatures at ¾ of list price (S) and has ${forSaleCount === 1 ? '1 creature' : `${forSaleCount} creatures`} for sale (P).`
       : `${town} has no breeder yet.`;
-  const keys = [...(vetId ? ['V vet'] : []), ...(storeId ? ['1-6 buy'] : []), ...(breederId ? ['S sell', 'P buy creatures'] : []), 'H medicine', 'R revive', 'C close'];
+  const keys = [...(vetId ? ['V vet'] : []), ...(storeId ? ['1-6 buy'] : []), ...(breederId ? ['S sell', 'P buy creatures'] : []), 'K kennel', 'H medicine', 'R revive', 'C close'];
   return {
-    summary: [`Party ${party.length}/${MAX_PARTY_SIZE}`, vetLine, ...(storeLine ? [storeLine] : []), ...(breederLine ? [breederLine] : [])],
+    summary: [`Party ${party.length}/${MAX_PARTY_SIZE}`, vetLine, ...(storeLine ? [storeLine] : []), ...(breederLine ? [breederLine] : []), kennelLine(world)],
     sections: [
       { title: 'Your party', lines: partyLines.length > 0 ? partyLines : ['No creatures yet. Marta in Tin Street can help with that.'] },
       { title: 'Inventory', lines: inventoryLines },

@@ -28,7 +28,7 @@ describe('owning creatures', () => {
     expect(checkWorld(withCreatures(world, 'marta', [{ ...beast('dragon'), exp: 5 }])).join()).toContain('experience');
     expect(checkWorld(withCreatures(world, 'marta', [beast('dragon', 100)])).join()).toContain('level 100');
     const seven = Array.from({ length: MAX_PARTY_SIZE + 1 }, () => beast('sharky'));
-    expect(checkWorld(withCreatures(world, PLAYER_ID, seven)).join()).toContain('more than a party');
+    expect(checkWorld(withCreatures(world, PLAYER_ID, seven)).join()).toContain('more than 6');
   });
 });
 

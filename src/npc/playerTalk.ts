@@ -211,6 +211,7 @@ const WORK_AT: Record<ReturnType<typeof businessWord>, string> = {
   vet: 'at the vet clinic',
   'creature store': 'in the creature store',
   breeder: 'at the breeder\'s pens',
+  kennel: 'at the kennel',
   shop: 'in the shop',
 };
 

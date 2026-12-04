@@ -122,7 +122,7 @@ export function checkWorld(world: WorldState): string[] {
     if (p.homeId && !isBuilding(p.homeId)) problem(`${id} lives in ${p.homeId}, which isn't on the map`);
     if (!inWorld.has(p.townId)) problem(`${id} belongs to ${p.townId}, which isn't one of the world's towns`);
     if (p.notoriety < 0 || p.notoriety > JUSTICE_RULES.maxNotoriety) problem(`${id} has notoriety ${p.notoriety}`);
-    for (const [i, c] of (p.creatures ?? []).entries()) {
+    for (const [i, c] of [...(p.creatures ?? []), ...(p.kennel?.creatures ?? [])].entries()) {
       if (c.level < 1 || c.level > EXPERIENCE_RULES.maxLevel) problem(`${id}'s creature ${i} is level ${c.level}`);
       if (c.health < 0 || c.health > c.level) problem(`${id}'s creature ${i} has ${c.health} health at level ${c.level}`);
       if ((c.exp ?? 0) < 0 || ((c.exp ?? 0) >= experienceToLevel(c.level) && c.level < EXPERIENCE_RULES.maxLevel)) problem(`${id}'s creature ${i} has ${c.exp} experience at level ${c.level}`);
@@ -131,7 +131,12 @@ export function checkWorld(world: WorldState): string[] {
       if (!isItemId(item)) problem(`${id} carries an unknown item, "${item}"`);
       if (!Number.isInteger(count) || count < 1) problem(`${id} carries ${count} of ${item}`);
     }
-    if (isPlayer(id) && (p.creatures?.length ?? 0) > MAX_PARTY_SIZE) problem(`the player has ${p.creatures?.length} creatures, more than a party holds`);
+    // Everyone carries at most 6; the rest board at a kennel (the player's may be held for them, at no kennel, until one opens).
+    if ((p.creatures?.length ?? 0) > MAX_PARTY_SIZE) problem(`${id} carries ${p.creatures?.length} creatures, more than 6`);
+    if (p.kennel) {
+      if (p.kennel.creatures.length === 0) problem(`${id} has a kennel place with nothing boarded`);
+      if (p.kennel.at === null ? !isPlayer(id) : world.markets[p.kennel.at]?.kind !== 'kennel') problem(`${id}'s creatures board at ${p.kennel.at}, which isn't a kennel`);
+    }
     if (world.departed[id]) problem(`${id} has left town but is still here`);
   }
 
@@ -145,7 +150,7 @@ export function checkWorld(world: WorldState): string[] {
     else if (m.kind === 'farm' && buildingById(m.buildingId).kind !== 'farm') problem(`${id} is a farm in a building that isn't a farm`);
     else if (m.kind === 'distributor' && buildingById(m.buildingId).kind !== 'warehouse') problem(`${id} is a distributor in a building that isn't a warehouse`);
     else if (m.kind === 'depot' && buildingById(m.buildingId).kind !== 'depot') problem(`${id} is a depot in a building that isn't a depot`);
-    else if ((m.kind === 'bank' || m.kind === 'luxury' || m.kind === 'builder' || m.kind === 'media' || m.kind === 'vet' || m.kind === 'creatureStore' || m.kind === 'breeder') && buildingById(m.buildingId).kind !== 'storefront') problem(`${id} is a ${m.kind} business in a building that isn't a storefront`);
+    else if ((m.kind === 'bank' || m.kind === 'luxury' || m.kind === 'builder' || m.kind === 'media' || m.kind === 'vet' || m.kind === 'creatureStore' || m.kind === 'breeder' || m.kind === 'kennel') && buildingById(m.buildingId).kind !== 'storefront') problem(`${id} is a ${m.kind} business in a building that isn't a storefront`);
     else if ((m.kind === 'mine' || m.kind === 'factory') && buildingById(m.buildingId).kind !== m.kind) problem(`${id} is a ${m.kind} in a building that isn't one`);
     if (m.pens && m.kind !== 'breeder') problem(`${id} has pens but isn't a breeder`);
     if (m.guard && (m.guard.level < 1 || m.guard.level > EXPERIENCE_RULES.maxLevel || m.guard.health < 0 || m.guard.health > m.guard.level)) {
@@ -155,7 +160,7 @@ export function checkWorld(world: WorldState): string[] {
     for (const [i, c] of (m.pens ?? []).entries()) {
       if (c.level < 1 || c.level > EXPERIENCE_RULES.maxLevel || c.health < 0 || c.health > c.level) problem(`${id}'s penned creature ${i} is level ${c.level} with ${c.health} health`);
     }
-    if (!['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder'].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
+    if (!['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder', 'kennel'].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
     // Lines: every mine, factory and luxury store has one; a mine's or factory's is its town's.
     const lined = m.kind === 'mine' || m.kind === 'factory' || m.kind === 'luxury' || m.kind === 'builder';
     if (m.kind === 'builder' && m.material !== BUILDING_LINE) problem(`${id} is a builder buying ${m.material}, not ${BUILDING_LINE}`);

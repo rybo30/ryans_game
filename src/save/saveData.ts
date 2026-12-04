@@ -486,7 +486,7 @@ function townsWithMovedBuildings(world: WorldState): string[] {
   const livable = (id: string | null) => id === null || businesses.has(id) || ['home', 'storefront', 'farm'].includes(kindOf(id) ?? 'gone');
   for (const p of Object.values(world.people)) check(p.homeId, () => livable(p.homeId));
   for (const g of Object.values(world.gangs)) check(g.homeId, () => livable(g.homeId));
-  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront' } as const;
+  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront' } as const;
   for (const m of Object.values(world.markets)) check(m.buildingId, (kind) => kind === buildingFor[m.kind ?? 'shop']);
   return [...towns].sort();
 }
@@ -592,6 +592,16 @@ function asWorldState(value: unknown): WorldState {
         ? {}
         : { creatures: asArray(person.creatures, `world.people.${id}.creatures`).map((c, i) => asCreature(c, `world.people.${id}.creatures[${i}]`)) }),
       ...(person.items === undefined ? {} : { items: asInventory(person.items, `world.people.${id}.items`) }),
+      ...(person.kennel === undefined
+        ? {}
+        : {
+            kennel: {
+              at: asObject(person.kennel, `world.people.${id}.kennel`).at === null ? null : asString(asObject(person.kennel, `world.people.${id}.kennel`).at, `world.people.${id}.kennel.at`),
+              creatures: asArray(asObject(person.kennel, `world.people.${id}.kennel`).creatures, `world.people.${id}.kennel.creatures`).map((c, i) =>
+                asCreature(c, `world.people.${id}.kennel.creatures[${i}]`),
+              ),
+            },
+          }),
     };
     if (id === PLAYER_ID && (people[id].creatures?.length ?? 0) > MAX_PARTY_SIZE) throw new Error(`the player has more than ${MAX_PARTY_SIZE} creatures`);
     if (people[id].notoriety > JUSTICE_RULES.maxNotoriety) throw new Error(`world.people.${id}.notoriety is above ${JUSTICE_RULES.maxNotoriety}`);
@@ -604,12 +614,12 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
     const market = asObject(raw, `world.markets.${id}`);
     const what = `world.markets.${id}`;
-    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder'], `${what}.kind`) as BusinessKind;
+    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder', 'kennel'], `${what}.kind`) as BusinessKind;
     markets[id] = {
       id,
       kind,
       ownerId: asString(market.ownerId, `${what}.ownerId`),
-      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront' } as const)[kind]),
+      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront' } as const)[kind]),
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
@@ -1149,6 +1159,15 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     }
     const change = asOneOf(e.change, ['hired', 'fired'], `${what}.change`) as 'hired' | 'fired';
     return { type: 'council-job', ...common, change, wage: asWholeNumber(e.wage, `${what}.wage`, 0) };
+  }
+  if (e.type === 'kennel') {
+    return {
+      type: 'kennel',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: e.marketId === null ? null : asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      turnedOut: asStringList(e.turnedOut, `${what}.turnedOut`),
+    };
   }
   if (e.type === 'guard-fight') {
     return {

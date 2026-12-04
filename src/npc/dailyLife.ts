@@ -136,8 +136,8 @@ export function nextStop(
       return target ? near(target, 6, 14) : wander(4, 10);
     }
     case 'catcher': {
-      // Off to the creature store or the breeder in town, or out about the streets.
-      const trade = markets.filter((m) => (m.kind === 'creatureStore' || m.kind === 'breeder') && town && buildingById(m.buildingId).townId === town).map((m) => m.buildingId);
+      // Off to the creature store, the breeder or the kennel in town, or out about the streets.
+      const trade = markets.filter((m) => (m.kind === 'creatureStore' || m.kind === 'breeder' || m.kind === 'kennel') && town && buildingById(m.buildingId).townId === town).map((m) => m.buildingId);
       const target = random() < 0.5 ? choose(trade, random) : undefined;
       return target ? near(target, 4, 10) : wander(6, 14);
     }

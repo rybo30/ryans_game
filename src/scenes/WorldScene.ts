@@ -3,6 +3,7 @@ import * as Phaser from 'phaser';
 import { Conversation, type ChoiceOption } from '../dialogue/Conversation';
 import type { BattleState } from '../battle/battle';
 import { afterDefence, defenderAgainst, seenOff, threatStake, type ThreatAct } from '../simulation/playerFights';
+import { boardCreature, boardedCreatures, fetchCreature, playerKennel, sendToKennel } from '../simulation/playerKennel';
 import { outsideBattleMove } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { TYPE_COLORS } from '../entities/creatureArt';
@@ -73,7 +74,7 @@ import {
 import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
 import { withCreatures } from '../simulation/creatureOwnership';
-import { BUY_KEYS, buyCreatureReply, buyReply, creaturePanel, sellReply, useReply, vetReply, type CreaturePanelView } from '../npc/creaturePanel';
+import { BUY_KEYS, buyCreatureReply, buyReply, creaturePanel, FETCH_PAGE_SIZE, kennelReply, sellReply, useReply, vetReply, type CreaturePanelView } from '../npc/creaturePanel';
 import { breederIn, buyFromBreeder, sellToBreeder } from '../simulation/playerBreeder';
 import { saleList } from '../simulation/breederSimulation';
 import { healAtVet } from '../simulation/playerVet';
@@ -181,6 +182,10 @@ const VET_KEYS = new Set(['KeyV']);
 const DIGIT_KEY_CODES = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'];
 /** In the creatures panel: the breeder's page for selling a creature, and for buying one. */
 const BREEDER_SELL_KEYS = new Set(['KeyS']);
+/** In the creatures panel: the kennel's page; on it, fetching boarded creatures back; and the next page of them. */
+const KENNEL_KEYS = new Set(['KeyK']);
+const FETCH_KEYS = new Set(['KeyF']);
+const NEXT_PAGE_KEYS = new Set(['KeyN']);
 const BREEDER_BUY_KEYS = new Set(['KeyP']);
 /** In the creatures panel: give medicine to the most hurt creature. */
 const MEDICINE_KEYS = new Set(['KeyH']);
@@ -306,6 +311,8 @@ export class WorldScene extends Phaser.Scene {
   private inBattle = false;
   /** Which page of the creatures panel is showing (see creaturePanel.ts). */
   private creatureView: CreaturePanelView = 'main';
+  /** Which page of boarded creatures the kennel's fetch view shows. */
+  private fetchPage = 0;
   private encounterCooldownUntil = 0;
   /** Where the game is saved; null if the browser blocks storage. */
   private store: KeyValueStore | null = null;
@@ -755,7 +762,7 @@ export class WorldScene extends Phaser.Scene {
   /** The player's businesses, shares and loans, and what needs looking at. */
   private showCreatures(note?: string): void {
     const town = this.townHere();
-    const { summary, sections, footer } = creaturePanel(this.world, town, this.creatureView);
+    const { summary, sections, footer } = creaturePanel(this.world, town, this.creatureView, this.fetchPage);
     // (A notice would sit hidden behind the panel, so what just happened goes at the top.)
     this.ui.showCreatures(note ? [note, ...summary] : summary, sections, footer);
   }
@@ -767,7 +774,27 @@ export class WorldScene extends Phaser.Scene {
    */
   private onCreatureKey(code: string): void {
     const slot = DIGIT_KEY_CODES.indexOf(code);
+    // The kennel's pages: send party creatures there, or fetch boarded ones back (from anywhere).
+    if (this.creatureView === 'kennel' || this.creatureView === 'fetch') {
+      const fetching = this.creatureView === 'fetch';
+      if (KENNEL_KEYS.has(code) && !fetching) this.creatureView = 'main';
+      else if (FETCH_KEYS.has(code)) {
+        this.creatureView = fetching ? 'kennel' : 'fetch';
+        this.fetchPage = 0;
+      } else if (NEXT_PAGE_KEYS.has(code) && fetching) {
+        const pages = Math.max(1, Math.ceil(boardedCreatures(this.world).length / FETCH_PAGE_SIZE));
+        this.fetchPage = (this.fetchPage + 1) % pages;
+      } else if (slot >= 0) {
+        const result = fetching ? fetchCreature(this.world, this.fetchPage * FETCH_PAGE_SIZE + slot) : boardCreature(this.world, slot);
+        return this.tradeCreature(result.world, result.outcome.done, kennelReply(result.outcome, fetching));
+      } else return;
+      return this.showCreatures();
+    }
     if (this.creatureView === 'main') {
+      if (KENNEL_KEYS.has(code)) {
+        this.creatureView = 'kennel';
+        return this.showCreatures();
+      }
       if (VET_KEYS.has(code)) this.goToVet();
       else if (slot >= 0 && slot < BUY_KEYS.length) this.buyAtStore(slot);
       else if (MEDICINE_KEYS.has(code)) this.useOnParty('medicine');
@@ -1823,7 +1850,7 @@ export class WorldScene extends Phaser.Scene {
     const data: BattleSceneData = {
       player: this.playerState.party[index],
       wild: opponent,
-      canRecruit: !isPartyFull(this.playerState),
+      canRecruit: !isPartyFull(this.playerState) || playerKennel(this.world) !== null,
       foods: Object.fromEntries(FOOD_IDS.map((f) => [f, countOf(this.world.people[PLAYER_ID].items, f)])),
       onEnd: (state, foodsUsed) => this.endBattle(wild, index, state, opponent.health, foodsUsed),
     };
@@ -1837,7 +1864,12 @@ export class WorldScene extends Phaser.Scene {
     this.learnFromBattle(index, state, wildHealthAtStart);
     if (state.outcome === 'recruited') {
       // It joins as it is, hurt and all.
-      this.playerState = addToParty(this.playerState, state.wild);
+      if (!isPartyFull(this.playerState)) this.playerState = addToParty(this.playerState, state.wild);
+      else {
+        // A full party: it goes straight to the kennel.
+        this.world = sendToKennel(this.world, state.wild) ?? this.world;
+        this.ui.showNotice(`Your party is full, so the ${getSpecies(state.wild.speciesId).name} went to the kennel.`, 5000);
+      }
     }
     this.refreshParty();
     if (state.outcome === 'won' || state.outcome === 'recruited') {

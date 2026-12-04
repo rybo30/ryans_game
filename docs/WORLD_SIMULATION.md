@@ -463,7 +463,17 @@ The user's design (see CREATURES.md): catching wild creatures is a self-employed
 - **Giving up:** only when they can't afford even one food, 20% a day; back to looking for work, keeping what they hadn't sold.
 - **What it earns:** about 0.8 creatures a day, so about 6 coins after food, roughly a day's living. In 2 generated worlds over 2 years there were 3 or 4 catchers a world at a time (few people stay out of work long), and the breeders' pens held about 15 to 20 creatures between them, waiting for NPC buyers (part 3). Health checks clean.
 
-## Pets (creatures step 4, part 3, 2026-12-04)
+## Keeping creatures and kennels (creatures step 6, part 3, 2026-12-04)
+
+Replaces pets (below, kept for the record). Rules in docs/CREATURES.md (step 6, part 3); numbers in `KENNEL_RULES` and `PET_RULES`.
+
+- **Each day, for everyone:** a scuffle may hurt an NPC's first creature; an NPC who wants more creatures than they keep may buy the strongest they can comfortably afford at their town's breeder; an NPC carries their strongest 6 and boards the rest at the cheapest kennel in reach (their town and the 3 nearest), staying there while it's open. Everyone, the player too, pays the board; what they can't pay for is turned out. With no kennel in reach an NPC lets the extras go.
+- **At the end of the day:** anyone carrying more than 6 (a stolen guard, a closed business's creatures) boards the rest; boarders of a kennel that closed move to another.
+- **Kennels** take the board as takings, staff by boarders (40 to a pair of hands, up to 2 staff), and review their fee every 30 days.
+- **Opening:** an empty storefront opens as a vet, a breeder, a kennel, then a creature store, whichever its town lacks first.
+- **Speed:** the creature store and breeder of each town are looked up once a day (a simulated day now runs a little faster than before kennels).
+
+## Pets (creatures step 4, part 3, 2026-12-04; replaced by keeping creatures, above)
 
 Why ordinary people buy creatures until guards come (step 5). The numbers are in `PET_RULES` (`src/simulation/petSimulation.ts`).
 

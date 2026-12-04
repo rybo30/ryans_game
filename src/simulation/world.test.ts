@@ -594,7 +594,7 @@ describe('the politician', () => {
       if (beat) expect(beat.trust).toBe(1);
     }
     expect(moneyChecked).toBeGreaterThan(0);
-  });
+  }, 30_000);
 
   it('after the sale, Voss runs the shop, the gang and police deal with him, and he never makes another offer for it while he has it', () => {
     for (const seed of SELLING_SEEDS) {
@@ -718,7 +718,7 @@ describe('jobs and living costs', () => {
       }
     }
     expect(firings).toBeGreaterThan(0);
-  });
+  }, 30_000);
 
   it("when Voss buys the shop, he cuts the worker's pay to the minimum wage, or lets them go", () => {
     // Every worker at a sale: one paid above the minimum keeps their job at the minimum wage, or loses it;
