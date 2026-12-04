@@ -10,6 +10,7 @@ import { experienceToLevel } from '../creatures/experience';
 import { getMove } from '../creatures/moves';
 import { MAX_PARTY_SIZE } from '../player/playerState';
 import { knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
+import { savingsOf } from '../simulation/bankSimulation';
 import { boardedCreatures, playerKennel, type KennelOutcome } from '../simulation/playerKennel';
 import { vetIn, type VetOutcome } from '../simulation/playerVet';
 import { storeIn, type BuyOutcome, type UseOutcome } from '../simulation/playerStore';
@@ -20,7 +21,7 @@ import type { WorldState } from '../simulation/world';
 import { breederIn, creatureLabel, type BuyCreatureOutcome, type SellOutcome } from '../simulation/playerBreeder';
 import { breederOffer, saleList } from '../simulation/breederSimulation';
 import { pitIn, nextFightNight, tonightsCard, type BetOutcome, type PitRefusal } from '../simulation/playerPit';
-import { isFightNight, PIT_RULES, type CardFighter } from '../simulation/pitSimulation';
+import { BET_RULES, isFightNight, maxStake, PIT_RULES, type CardFighter } from '../simulation/pitSimulation';
 
 const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -50,9 +51,9 @@ export interface CreaturePanelPage {
  * the breeder's pages the number keys sell a party creature, or buy one
  * from the pens (in the order `saleList` gives).
  */
-export function creaturePanel(world: WorldState, townId: string | null, view: CreaturePanelView = 'main', page = 0): CreaturePanelPage {
+export function creaturePanel(world: WorldState, townId: string | null, view: CreaturePanelView = 'main', page = 0, stake: number = BET_RULES.minStake): CreaturePanelPage {
   if (view === 'kennel' || view === 'fetch') return kennelPage(world, view, page);
-  if (view === 'fights') return fightsPage(world, townId);
+  if (view === 'fights') return fightsPage(world, townId, stake);
   const breederId = townId ? breederIn(world, townId) : null;
   if (view !== 'main' && breederId) return breederPage(world, breederId, view);
   return mainPage(world, townId);
@@ -283,7 +284,7 @@ function fighterName(world: WorldState, fighter: CardFighter): string {
 }
 
 /** The fight night at this town's pit: tonight's card, the player's bets on it, and how to bet or fight. */
-function fightsPage(world: WorldState, townId: string | null): CreaturePanelPage {
+function fightsPage(world: WorldState, townId: string | null, stake: number): CreaturePanelPage {
   const pitId = pitIn(world, townId);
   if (!pitId) {
     return { summary: [townId ? 'This town has no fighting pit.' : 'There is no pit out here.'], sections: [], footer: 'F back · C close' };
@@ -304,7 +305,8 @@ function fightsPage(world: WorldState, townId: string | null): CreaturePanelPage
   const bets = card?.bets ?? [];
   const summary = [
     `Fight night at ${who}'s pit in ${town}. Admission ${coins(pit.price)}.`,
-    `Back a fighter (number keys): ${coins(PIT_RULES.playerBet)} from savings. E fights with your strongest creature for ${coins(PIT_RULES.entryFee)}; the winner takes both fees.`,
+    `Your stake: ${coins(stake)} (+ and - to change; from ${coins(BET_RULES.minStake)} up to ${coins(maxStake(savingsOf(world, PLAYER_ID)))}). Number keys back a fighter with it.`,
+    `E fights with your strongest creature for ${coins(PIT_RULES.entryFee)}; the winner takes both fees.`,
   ];
   return {
     summary,
@@ -352,7 +354,11 @@ export function pitReply(reason: PitRefusal): string {
     case 'no-creature':
       return 'You have nothing on its feet to fight with.';
     case 'cannot-afford':
-      return `That costs ${coins(PIT_RULES.playerBet)}, and you don't have it.`;
+      return `That costs ${coins(PIT_RULES.entryFee)}, and you don't have it.`;
+    case 'too-small':
+      return `The smallest stake is ${coins(BET_RULES.minStake)}.`;
+    case 'too-big':
+      return `You can stake at most ${BET_RULES.maxSavingsPercent} percent of your savings.`;
     case 'no-challenger':
       return 'Nobody suitable is willing to fight you tonight.';
   }

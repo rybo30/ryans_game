@@ -73,6 +73,11 @@ export interface PersonState {
   timesThreatened?: number;
   /** The creatures they own, in order (for the player, their party). Missing means none. See docs/CREATURES.md. */
   creatures?: readonly Creature[];
+  /**
+   * Their record at the fighting pits: wins in a row (positive) or losses in a row (negative), up to 5 either way.
+   * It sets how much they stake (see pitSimulation.ts). Missing means an even record.
+   */
+  pitStreak?: number;
   /** The creature foods, medicine and revives they carry (see creatures/items.ts). Missing means none. */
   items?: Inventory;
   /** Creatures boarded at a kennel, beyond the 6 carried (see kennelSimulation.ts). */

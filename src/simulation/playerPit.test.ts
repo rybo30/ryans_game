@@ -4,6 +4,7 @@ import { checkMoney } from './healthChecks';
 import { isFightNight, PIT_RULES } from './pitSimulation';
 import { PLAYER_ID, townOfBuilding } from './people';
 import { challengeFor, placeBet, settleChallenge, strongestStanding, tonightsCard } from './playerPit';
+import { BET_RULES } from './pitSimulation';
 import { withPlayer } from './playerActions';
 import { findFighter, fighterOf } from './pitSimulation';
 import { createWorldState, endDay, type WorldState } from './world';
@@ -44,27 +45,27 @@ function setUp() {
 describe('the player at a fighting pit', () => {
   it('bets a fixed stake from savings on a fighter in tonight\'s card', () => {
     const { world, pitId, night } = setUp();
-    const bet = placeBet(world, pitId, 0, 'a');
-    expect(bet.outcome).toEqual({ done: true, amount: PIT_RULES.playerBet });
+    const bet = placeBet(world, pitId, 0, 'a', BET_RULES.minStake);
+    expect(bet.outcome).toEqual({ done: true, amount: BET_RULES.minStake });
     expect(savingsOf(bet.world, PLAYER_ID)).toBe(100);
-    expect(tonightsCard(bet.world, pitId)?.bets).toEqual([{ bout: 0, side: 'a', amount: PIT_RULES.playerBet }]);
+    expect(tonightsCard(bet.world, pitId)?.bets).toEqual([{ bout: 0, side: 'a', amount: BET_RULES.minStake }]);
     expect(night).toBe(world.day);
   });
 
   it('a second bet on the same bout replaces the first', () => {
     const { world, pitId } = setUp();
-    const once = placeBet(world, pitId, 0, 'a').world;
-    const twice = placeBet(once, pitId, 0, 'b');
+    const once = placeBet(world, pitId, 0, 'a', BET_RULES.minStake).world;
+    const twice = placeBet(once, pitId, 0, 'b', BET_RULES.minStake);
     expect(savingsOf(twice.world, PLAYER_ID)).toBe(100);
-    expect(tonightsCard(twice.world, pitId)?.bets).toEqual([{ bout: 0, side: 'b', amount: PIT_RULES.playerBet }]);
+    expect(tonightsCard(twice.world, pitId)?.bets).toEqual([{ bout: 0, side: 'b', amount: BET_RULES.minStake }]);
   });
 
   it('refuses without a card for tonight, a missing bout, or the money', () => {
     const { world, pitId, night } = setUp();
-    expect(placeBet({ ...world, day: night + 1 }, pitId, 0, 'a').outcome).toEqual({ done: false, reason: 'no-card' });
-    expect(placeBet(world, pitId, 5, 'a').outcome).toEqual({ done: false, reason: 'no-such-bout' });
+    expect(placeBet({ ...world, day: night + 1 }, pitId, 0, 'a', BET_RULES.minStake).outcome).toEqual({ done: false, reason: 'no-card' });
+    expect(placeBet(world, pitId, 5, 'a', BET_RULES.minStake).outcome).toEqual({ done: false, reason: 'no-such-bout' });
     const broke = { ...world, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], bank: 3 } } };
-    expect(placeBet(broke, pitId, 0, 'a').outcome).toEqual({ done: false, reason: 'cannot-afford' });
+    expect(placeBet(broke, pitId, 0, 'a', BET_RULES.minStake).outcome).toEqual({ done: false, reason: 'too-big' });
   });
 
   it('fights a challenger who is not on the card, only on fight night', () => {
@@ -121,11 +122,11 @@ describe('the player at a fighting pit', () => {
 
   it('puts the card on the night before, and runs the bets on the night', () => {
     const { world, pitId, night } = setUp();
-    const withBet = placeBet(world, pitId, 0, 'a').world;
+    const withBet = placeBet(world, pitId, 0, 'a', BET_RULES.minStake).world;
     const fightDay = withBet;
     const ran = endDay(fightDay);
     const nightEvent = ran.events.find((e) => e.type === 'pit-night' && e.marketId === pitId);
-    expect(nightEvent && nightEvent.type === 'pit-night' ? nightEvent.player?.staked : undefined).toBe(PIT_RULES.playerBet);
+    expect(nightEvent && nightEvent.type === 'pit-night' ? nightEvent.player?.staked : undefined).toBe(BET_RULES.minStake);
     expect(ran.world.markets[pitId].card?.night === night + 1 || ran.world.markets[pitId].card === undefined).toBe(true);
     expect(checkMoney(fightDay, ran.world, ran.money)).toBeNull();
   });

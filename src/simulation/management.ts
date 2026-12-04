@@ -20,6 +20,7 @@
  */
 
 import { mediaPrice } from './mediaSimulation';
+import { PIT_RULES } from './pitSimulation';
 import { KENNEL_RULES } from './kennelSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { luxuryPrice } from './luxurySimulation';
@@ -37,15 +38,25 @@ export const MANAGE_RULES = {
   wages: [WORK_RULES.minimumWage, 10, 12, 15],
 } as const;
 
-/** Whether the player can set this business's price: shops, luxury stores, media companies and kennels sell at their own; the rest follow the market. */
+/** A pit's admission, and its cut of the betting pools in percent, that its owner can choose (the user, 2026-12-04). */
+export const PIT_ADMISSION_CHOICES = [1, 2, 3, 4, 5, 6, 8, 10] as const;
+export const PIT_CUT_CHOICES = [5, 10, 15, 20, 25] as const;
+
+/** Whether the player can set this business's price: shops, luxury stores, media companies, kennels and pits sell at their own; the rest follow the market. */
 export function canSetPrice(market: FoodMarketState): boolean {
-  return market.kind === 'shop' || market.kind === 'luxury' || market.kind === 'media' || market.kind === 'kennel';
+  return market.kind === 'shop' || market.kind === 'luxury' || market.kind === 'media' || market.kind === 'kennel' || market.kind === 'pit';
+}
+
+/** Whether the owner can set a pit's cut of its betting pools. */
+export function canSetCut(market: FoodMarketState): boolean {
+  return market.kind === 'pit';
 }
 
 /** A business's usual price: a shop's base price, a luxury store's or media company's list price. */
 export function usualPrice(market: FoodMarketState): number {
   if (market.kind === 'media') return mediaPrice(market.basePrice);
   if (market.kind === 'kennel') return KENNEL_RULES.usualFee;
+  if (market.kind === 'pit') return PIT_RULES.admission;
   return market.kind === 'luxury' ? luxuryPrice(market.basePrice) : market.basePrice;
 }
 
@@ -58,12 +69,13 @@ export function costPerPiece(market: FoodMarketState): number | null {
 export function priceOptions(market: FoodMarketState): number[] {
   // A kennel's fee is a coin or a few, a creature a day.
   if (market.kind === 'kennel') return [1, 2, 3, 4, 5];
+  if (market.kind === 'pit') return [...PIT_ADMISSION_CHOICES];
   const usual = usualPrice(market);
   return [...new Set(MANAGE_RULES.pricePercents.map((p) => Math.max(1, Math.round((usual * p) / 100))))];
 }
 
 /** Why the player can't do something to a business: it isn't theirs (outright), its price follows the market, or nobody can be hired or let go. */
-export type ManageRefusal = 'not-yours' | 'price-fixed-by-market' | 'no-room' | 'nobody-looking' | 'nobody-to-let-go';
+export type ManageRefusal = 'not-yours' | 'price-fixed-by-market' | 'not-a-pit' | 'no-room' | 'nobody-looking' | 'nobody-to-let-go';
 
 export type ManageOutcome = { done: true; personId?: string; wage?: number } | { done: false; reason: ManageRefusal };
 
@@ -88,6 +100,16 @@ export function setPrice(world: WorldState, marketId: string, price: number | nu
   if (!canSetPrice(market)) return { world, outcome: { done: false, reason: 'price-fixed-by-market' } };
   const { setPrice: _old, ...rest } = market;
   const next = price === null ? rest : { ...rest, price: Math.max(1, Math.round(price)), setPrice: Math.max(1, Math.round(price)) };
+  return { world: withMarket(world, next), outcome: { done: true } };
+}
+
+/** The player sets a pit's cut of its betting pools, in percent (null: the usual cut). It takes effect at once. */
+export function setCut(world: WorldState, marketId: string, cut: number | null): { world: WorldState; outcome: ManageOutcome } {
+  const market = ownBusiness(world, marketId);
+  if (!market) return { world, outcome: { done: false, reason: 'not-yours' } };
+  if (!canSetCut(market)) return { world, outcome: { done: false, reason: 'not-a-pit' } };
+  const { cutPercent: _old, ...rest } = market;
+  const next = cut === null ? rest : { ...rest, cutPercent: cut };
   return { world: withMarket(world, next), outcome: { done: true } };
 }
 

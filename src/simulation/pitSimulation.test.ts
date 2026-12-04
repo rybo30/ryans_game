@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Creature } from '../creatures/creature';
-import { backingChance, betFor, isFightNight, pairBouts, PIT_RULES, settlePool, type Bet, type Entrant } from './pitSimulation';
+import { attendChance, backingChance, BET_RULES, isFightNight, nextStreak, pairBouts, PIT_RULES, settlePool, stakeFor, stakeProblem, type Bet, type Entrant } from './pitSimulation';
 
 const beast = (level: number, health = level): Creature => ({ speciesId: 'dragon', level, attack: level, health });
 const entrant = (personId: string, level: number): Entrant => ({ personId, index: 0, creature: beast(level) });
@@ -25,9 +25,30 @@ describe('fighting pits', () => {
   it('makes the stronger creature the favourite, and bets a little of savings', () => {
     expect(backingChance(beast(9), beast(3))).toBeGreaterThan(0.5);
     expect(backingChance(beast(5), beast(5))).toBe(0.5);
-    expect(betFor(0)).toBe(1);
-    expect(betFor(500)).toBe(10);
-    expect(betFor(1_000_000)).toBe(PIT_RULES.maxBet);
+    expect(stakeFor(1000, 0)).toBe(100);
+    expect(stakeFor(1000, 5)).toBe(750);
+    expect(stakeFor(1000, -5)).toBe(10);
+    expect(stakeFor(100, 0)).toBe(10);
+    expect(stakeFor(12, 0)).toBeNull();
+    expect(stakeProblem(100, 9)).toBe('too-small');
+    expect(stakeProblem(100, 76)).toBe('too-big');
+    expect(stakeProblem(100, 75)).toBeNull();
+    expect(stakeFor(1000, 0)).toBe(Math.floor(1000 * BET_RULES.basePercent / 100));
+  });
+
+  it('builds a record one result at a time, within the cap, and a loss breaks a winning run', () => {
+    let s = 0;
+    for (let i = 0; i < 9; i++) s = nextStreak(s, true);
+    expect(s).toBe(BET_RULES.maxStreak);
+    expect(nextStreak(s, false)).toBe(-1);
+    expect(nextStreak(3, false)).toBe(-1);
+    expect(nextStreak(-2, false)).toBe(-3);
+    expect(nextStreak(-2, true)).toBe(1);
+  });
+
+  it('the reckless come to watch more often', () => {
+    expect(attendChance(0)).toBeLessThan(attendChance(1));
+    expect(attendChance(1)).toBe(PIT_RULES.attendChancePercent * 1.5);
   });
 
   it('shares the pool among the winner\'s backers after the house cut, and loses no coin', () => {

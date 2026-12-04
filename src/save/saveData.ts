@@ -593,6 +593,7 @@ function asWorldState(value: unknown): WorldState {
         ? {}
         : { creatures: asArray(person.creatures, `world.people.${id}.creatures`).map((c, i) => asCreature(c, `world.people.${id}.creatures[${i}]`)) }),
       ...(person.items === undefined ? {} : { items: asInventory(person.items, `world.people.${id}.items`) }),
+      ...(person.pitStreak === undefined ? {} : { pitStreak: asInteger(person.pitStreak, `world.people.${id}.pitStreak`) }),
       ...(person.kennel === undefined
         ? {}
         : {
@@ -637,6 +638,7 @@ function asWorldState(value: unknown): WorldState {
       ...(market.wageOffer === undefined ? {} : { wageOffer: asWholeNumber(market.wageOffer, `${what}.wageOffer`, 0) }),
       ...(market.usualRent === undefined ? {} : { usualRent: asWholeNumber(market.usualRent, `${what}.usualRent`, 0) }),
       ...(market.setPrice === undefined ? {} : { setPrice: asWholeNumber(market.setPrice, `${what}.setPrice`, 1) }),
+      ...(market.cutPercent === undefined ? {} : { cutPercent: asWholeNumber(market.cutPercent, `${what}.cutPercent`, 0) }),
       ...(market.setWage === undefined ? {} : { setWage: asWholeNumber(market.setWage, `${what}.setWage`, 1) }),
       ...(market.staffByHand === undefined ? {} : { staffByHand: asBoolean(market.staffByHand, `${what}.staffByHand`) }),
       ...(market.repairDaysLeft === undefined ? {} : { repairDaysLeft: asWholeNumber(market.repairDaysLeft, `${what}.repairDaysLeft`, 1) }),

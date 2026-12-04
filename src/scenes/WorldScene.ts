@@ -75,7 +75,8 @@ import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
 import { withCreatures } from '../simulation/creatureOwnership';
 import { BUY_KEYS, betReply, buyCreatureReply, buyReply, creaturePanel, FETCH_PAGE_SIZE, fighterForKey, kennelReply, pitReply, sellReply, useReply, vetReply, type CreaturePanelView } from '../npc/creaturePanel';
-import { challengeFor, pitIn, placeBet, settleChallenge, strongestStanding } from '../simulation/playerPit';
+import { adjustStake, challengeFor, pitIn, placeBet, settleChallenge, strongestStanding } from '../simulation/playerPit';
+import { BET_RULES } from '../simulation/pitSimulation';
 import { breederIn, buyFromBreeder, sellToBreeder } from '../simulation/playerBreeder';
 import { saleList } from '../simulation/breederSimulation';
 import { healAtVet } from '../simulation/playerVet';
@@ -83,8 +84,8 @@ import { buyItem, usedItem, useOnParty } from '../simulation/playerStore';
 import { countOf, FOOD_IDS, type FoodId } from '../creatures/items';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
-import { businessMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
-import { hireByHand, letGoByHand, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
+import { businessMenu, cutMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
+import { hireByHand, letGoByHand, setCut, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
 import {
   approachChoices,
   approachLine,
@@ -191,6 +192,10 @@ const FETCH_KEYS = new Set(['KeyF']);
 /** F opens the fight night page at a pit (and closes it); E fights on it. */
 const PIT_KEYS = new Set(['KeyF']);
 const ENTER_FIGHT_KEYS = new Set(['KeyE']);
+/** + and - change the pit stake by this many coins. */
+const BET_STEP = 10;
+const STAKE_UP_KEYS = new Set(['Equal', 'NumpadAdd']);
+const STAKE_DOWN_KEYS = new Set(['Minus', 'NumpadSubtract']);
 const NEXT_PAGE_KEYS = new Set(['KeyN']);
 const BREEDER_BUY_KEYS = new Set(['KeyP']);
 /** In the creatures panel: give medicine to the most hurt creature. */
@@ -317,6 +322,8 @@ export class WorldScene extends Phaser.Scene {
   private inBattle = false;
   /** Which page of the creatures panel is showing (see creaturePanel.ts). */
   private creatureView: CreaturePanelView = 'main';
+  /** The player's stake on a pit bout, changed with + and - on the fights page. */
+  private pitStake: number = BET_RULES.minStake;
   /** Which page of boarded creatures the kennel's fetch view shows. */
   private fetchPage = 0;
   private encounterCooldownUntil = 0;
@@ -768,7 +775,7 @@ export class WorldScene extends Phaser.Scene {
   /** The player's businesses, shares and loans, and what needs looking at. */
   private showCreatures(note?: string): void {
     const town = this.townHere();
-    const { summary, sections, footer } = creaturePanel(this.world, town, this.creatureView, this.fetchPage);
+    const { summary, sections, footer } = creaturePanel(this.world, town, this.creatureView, this.fetchPage, this.pitStake);
     // (A notice would sit hidden behind the panel, so what just happened goes at the top.)
     this.ui.showCreatures(note ? [note, ...summary] : summary, sections, footer);
   }
@@ -787,6 +794,10 @@ export class WorldScene extends Phaser.Scene {
         return this.showCreatures();
       }
       if (ENTER_FIGHT_KEYS.has(code)) return this.startPitFight();
+      if (STAKE_UP_KEYS.has(code) || STAKE_DOWN_KEYS.has(code)) {
+        this.pitStake = adjustStake(this.pitStake, STAKE_UP_KEYS.has(code) ? BET_STEP : -BET_STEP, savingsOf(this.world, PLAYER_ID));
+        return this.showCreatures();
+      }
       const pick = fighterForKey(slot);
       if (pick) this.betOnBout(pick.bout, pick.side);
       return;
@@ -849,7 +860,7 @@ export class WorldScene extends Phaser.Scene {
   private betOnBout(bout: number, side: 'a' | 'b'): void {
     const pitId = pitIn(this.world, this.townHere());
     if (!pitId) return this.showCreatures(pitReply('no-pit'));
-    const result = placeBet(this.world, pitId, bout, side);
+    const result = placeBet(this.world, pitId, bout, side, this.pitStake);
     if (result.outcome.done) {
       this.world = result.world;
       this.afterPlayerAction();
@@ -1783,6 +1794,14 @@ export class WorldScene extends Phaser.Scene {
         this.openMenu('run', 'Set wages', menu.line, menu.choices);
         return;
       }
+      case 'cut-menu': {
+        const menu = cutMenu(this.world, choice.marketId);
+        this.openMenu('run', 'Set the cut', menu.line, menu.choices);
+        return;
+      }
+      case 'cut':
+        ({ world: this.world, outcome } = setCut(this.world, choice.marketId, choice.cut));
+        break;
       case 'price':
         ({ world: this.world, outcome } = setPrice(this.world, choice.marketId, choice.price));
         break;

@@ -8,7 +8,8 @@
 
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { businessWord } from '../simulation/farmSimulation';
-import { canSetPrice, costPerPiece, MANAGE_RULES, priceOptions, usualPrice, type ManageOutcome } from '../simulation/management';
+import { canSetCut, canSetPrice, costPerPiece, MANAGE_RULES, PIT_CUT_CHOICES, priceOptions, usualPrice, type ManageOutcome } from '../simulation/management';
+import { PIT_RULES } from '../simulation/pitSimulation';
 import { knownAs, PLAYER_ID } from '../simulation/people';
 import { hiringRules } from '../simulation/playerActions';
 import { townNameOf } from '../simulation/portfolio';
@@ -20,6 +21,8 @@ export type ManageChoice =
   | { kind: 'pick'; marketId: string }
   | { kind: 'price-menu'; marketId: string }
   | { kind: 'price'; marketId: string; price: number | null }
+  | { kind: 'cut-menu'; marketId: string }
+  | { kind: 'cut'; marketId: string; cut: number | null }
   | { kind: 'wage-menu'; marketId: string }
   | { kind: 'wage'; marketId: string; wage: number | null }
   | { kind: 'hire'; marketId: string }
@@ -36,6 +39,8 @@ function choiceId(c: ManageChoice): string {
       return `${PREFIX}price|${c.marketId}|${c.price ?? 'auto'}`;
     case 'wage':
       return `${PREFIX}wage|${c.marketId}|${c.wage ?? 'auto'}`;
+    case 'cut':
+      return `${PREFIX}cut|${c.marketId}|${c.cut ?? 'auto'}`;
     case 'done':
       return `${PREFIX}done`;
     default:
@@ -55,7 +60,10 @@ export function readManageChoice(id: string): ManageChoice | null {
       return value !== undefined && (amount === null || Number.isFinite(amount)) ? { kind, marketId, price: amount } : null;
     case 'wage':
       return value !== undefined && (amount === null || Number.isFinite(amount)) ? { kind, marketId, wage: amount } : null;
+    case 'cut':
+      return value !== undefined && (amount === null || Number.isFinite(amount)) ? { kind, marketId, cut: amount } : null;
     case 'pick':
+    case 'cut-menu':
     case 'price-menu':
     case 'wage-menu':
     case 'hire':
@@ -97,9 +105,10 @@ export function businessLine(world: WorldState, marketId: string): string {
   const staff = m.workers.length;
   const pay = staff > 0 ? ` on ${[...new Set(m.workers.map((w) => w.wage))].join('/')}` : '';
   const price = canSetPrice(m) ? ` Price ${m.price}${m.setPrice !== undefined ? ' (yours)' : ''}, usual ${usualPrice(m)}.` : '';
+  const cut = canSetCut(m) ? ` Takes ${m.cutPercent ?? PIT_RULES.cutPercent}% of the betting${m.cutPercent !== undefined ? ' (yours)' : ''}.` : '';
   const yours = [...(m.setWage !== undefined ? ['pay'] : []), ...(m.staffByHand ? ['hiring'] : [])];
   const who = yours.length > 0 ? ` You set: ${yours.join(', ')}.` : '';
-  return `${capitalise(nameOf(world, marketId))}: ~${coins(averageProfit(m))} a day.${price} Staff ${staff}/${hiringRules(m).room}${pay}.${who}`;
+  return `${capitalise(nameOf(world, marketId))}: ~${coins(averageProfit(m))} a day.${price}${cut} Staff ${staff}/${hiringRules(m).room}${pay}.${who}`;
 }
 
 /** What the player can do with one business. */
@@ -107,6 +116,7 @@ export function businessMenu(world: WorldState, marketId: string): { line: strin
   const m = world.markets[marketId];
   const choices: ChoiceOption[] = [];
   if (canSetPrice(m)) choices.push({ id: choiceId({ kind: 'price-menu', marketId }), label: 'Set the price' });
+  if (canSetCut(m)) choices.push({ id: choiceId({ kind: 'cut-menu', marketId }), label: 'Set the cut' });
   choices.push({ id: choiceId({ kind: 'wage-menu', marketId }), label: 'Set wages' });
   if (m.workers.length < hiringRules(m).room) choices.push({ id: choiceId({ kind: 'hire', marketId }), label: 'Hire someone' });
   if (m.workers.length > 0) choices.push({ id: choiceId({ kind: 'let-go', marketId }), label: 'Let someone go' });
@@ -131,6 +141,24 @@ export function priceMenu(world: WorldState, marketId: string): { line: string; 
     choices: [
       ...priceOptions(m).map((p) => ({ id: choiceId({ kind: 'price', marketId, price: p }), label: label(p) })),
       { id: choiceId({ kind: 'price', marketId, price: null }), label: `Let the manager decide${m.setPrice === undefined ? ' ◀' : ''}` },
+      { id: choiceId({ kind: 'back', marketId }), label: 'Back' },
+    ],
+  };
+}
+
+/** The cuts a pit can take from its betting pools, with what each means. */
+export function cutMenu(world: WorldState, marketId: string): { line: string; choices: ChoiceOption[] } {
+  const m = world.markets[marketId];
+  const usual = PIT_RULES.cutPercent;
+  const label = (c: number) => {
+    const note = c === usual ? 'usual' : c < usual ? 'more bettors may come' : 'bettors keep more of their winnings';
+    return `${c}% (${note})${m.cutPercent === c ? ' ◀' : ''}`;
+  };
+  return {
+    line: `What should ${nameOf(world, marketId)} take from the betting? A bigger cut means more for the pit, and fewer bets.`,
+    choices: [
+      ...PIT_CUT_CHOICES.map((c) => ({ id: choiceId({ kind: 'cut', marketId, cut: c }), label: label(c) })),
+      { id: choiceId({ kind: 'cut', marketId, cut: null }), label: `Let the manager decide${m.cutPercent === undefined ? ' ◀' : ''}` },
       { id: choiceId({ kind: 'back', marketId }), label: 'Back' },
     ],
   };
@@ -162,6 +190,8 @@ export function manageReply(world: WorldState, choice: ManageChoice, outcome: Ma
         return "That isn't yours to run any more.";
       case 'price-fixed-by-market':
         return 'Its prices follow the market. Nothing to set.';
+      case 'not-a-pit':
+        return 'Only a fighting pit takes a cut of the betting.';
       case 'no-room':
         return "There's no room for anyone else. They'd be standing on each other.";
       case 'nobody-looking':
@@ -177,6 +207,8 @@ export function manageReply(world: WorldState, choice: ManageChoice, outcome: Ma
       return choice.price === null ? 'The manager sets the price again.' : `The price is now ${coins(choice.price)}, and it stays there.`;
     case 'wage':
       return choice.wage === null ? 'The manager sets the pay again.' : `Everyone's on ${outcome.wage} a day from today.`;
+    case 'cut':
+      return choice.cut === null ? 'The manager sets the cut again.' : `The pit takes ${choice.cut}% of the betting from now on.`;
     case 'hire':
       return `${who} starts today at ${outcome.wage} a day. "You won't regret this, boss." You might.`;
     case 'let-go':

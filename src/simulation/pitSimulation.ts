@@ -48,11 +48,6 @@ export const PIT_RULES = {
   cutPercent: 10,
   /** The chance, in percent, someone with spare savings comes to watch. */
   attendChancePercent: 25,
-  /** A spectator bets this share of their savings, in percent (at least 1 coin, at most `maxBet`). */
-  betSavingsPercent: 2,
-  maxBet: 50,
-  /** What the player stakes on a bout they back, in coins (taken from savings when they bet). */
-  playerBet: 10,
   /** Fighters and crowds come from the pit's town and this many nearest. */
   nearbyTowns: 2,
   /** A town gets a pit only with at least this many people owning a creature. */
@@ -156,9 +151,58 @@ export function backingChance(a: Creature, b: Creature): number {
   return a.level / (a.level + b.level);
 }
 
-/** What a spectator with these savings bets on a bout. */
-export function betFor(savings: number): number {
-  return Math.max(1, Math.min(PIT_RULES.maxBet, Math.floor((savings * PIT_RULES.betSavingsPercent) / 100)));
+/**
+ * How much people bet at the pits (the user, 2026-12-04). Anyone, the player
+ * included, bets a stake of at least `minStake` coins and at most
+ * `maxSavingsPercent` of their savings. An NPC's stake is a share of their
+ * savings that rises with their recent results: after a run of wins they
+ * bet more, after losses less, from `minSavingsPercent` to the cap. A
+ * person whose minimum stake would be more than the cap can't bet.
+ */
+export const BET_RULES = {
+  minStake: 10,
+  minSavingsPercent: 1,
+  maxSavingsPercent: 75,
+  /** An even record bets this share of savings, in percent. */
+  basePercent: 10,
+  /** Each win in a row multiplies the share by this, and each loss in a row divides it. */
+  perResultFactor: 1.6,
+  /** The record counts at most this many results either way. */
+  maxStreak: 5,
+} as const;
+
+/** The most a person with these savings may stake. */
+export function maxStake(savings: number): number {
+  return Math.floor((savings * BET_RULES.maxSavingsPercent) / 100);
+}
+
+/** Why a stake isn't allowed for these savings, or null if it is. */
+export function stakeProblem(savings: number, amount: number): 'too-small' | 'too-big' | null {
+  if (amount < BET_RULES.minStake) return 'too-small';
+  if (amount > maxStake(savings)) return 'too-big';
+  return null;
+}
+
+/** The record after a bet: one more win or loss in a row (or a break), within the cap. */
+export function nextStreak(streak: number, won: boolean): number {
+  const next = won ? Math.max(0, streak) + 1 : Math.min(0, streak) - 1;
+  return Math.max(-BET_RULES.maxStreak, Math.min(BET_RULES.maxStreak, next));
+}
+
+/**
+ * What an NPC stakes, given their savings and their record: a share of
+ * savings that rises with winning runs, but never less than the minimum.
+ * Null if the minimum would be more than the cap allows.
+ */
+export function stakeFor(savings: number, streak: number): number | null {
+  const percent = Math.max(BET_RULES.minSavingsPercent, Math.min(BET_RULES.maxSavingsPercent, BET_RULES.basePercent * BET_RULES.perResultFactor ** streak));
+  const amount = Math.max(BET_RULES.minStake, Math.floor((savings * percent) / 100));
+  return stakeProblem(savings, amount) === null ? amount : null;
+}
+
+/** How likely someone is to come and bet on a night: the reckless (high nerve) come more often. */
+export function attendChance(nerve: number): number {
+  return PIT_RULES.attendChancePercent * (0.5 + nerve);
 }
 
 /** One bet on a bout: who, on which side, how much. */

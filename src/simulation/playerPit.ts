@@ -4,7 +4,7 @@
  *
  * - **Bets on the card.** Each pit's card for its night (who fights whom) is
  *   made the night before. On fight night the player backs one fighter in a
- *   bout for `PIT_RULES.playerBet` coins, paid from savings when they bet. The
+ *   bout, for a stake they choose (`BET_RULES`: at least 10 coins, at most 75% of savings), taken when the night runs. The
  *   night's fights settle the bets (see world.ts): a winning backer shares the
  *   pool after the pit's cut, as anyone does.
  * - **A fight of their own.** On fight night the player may enter their
@@ -23,7 +23,7 @@ import { savingsOf } from './bankSimulation';
 import { isJailed } from './justiceSimulation';
 import { nearestTowns } from './migrationSimulation';
 import { PLAYER_ID, townOfBuilding } from './people';
-import { isFightNight, PIT_RULES, type PitCard } from './pitSimulation';
+import { BET_RULES, isFightNight, maxStake, PIT_RULES, stakeProblem, type PitCard } from './pitSimulation';
 import { intoPocket } from './playerActions';
 import type { WorldState } from './world';
 
@@ -53,7 +53,7 @@ export function nextFightNight(pitId: string, day: number): number {
 }
 
 /** Why a bet or a fight didn't happen. */
-export type PitRefusal = 'no-pit' | 'not-fight-night' | 'no-card' | 'no-such-bout' | 'no-creature' | 'cannot-afford' | 'no-challenger';
+export type PitRefusal = 'no-pit' | 'not-fight-night' | 'no-card' | 'no-such-bout' | 'no-creature' | 'cannot-afford' | 'no-challenger' | 'too-small' | 'too-big';
 
 export type BetOutcome = { done: true; amount: number } | { done: false; reason: PitRefusal };
 
@@ -63,18 +63,28 @@ export type BetOutcome = { done: true; amount: number } | { done: false; reason:
  * only taken when the night's fights run (as with everyone's bets), so it
  * must be affordable then; with savings short by the night, the bet is void.
  */
-export function placeBet(world: WorldState, pitId: string, bout: number, side: 'a' | 'b'): { world: WorldState; outcome: BetOutcome } {
+export function placeBet(world: WorldState, pitId: string, bout: number, side: 'a' | 'b', amount: number): { world: WorldState; outcome: BetOutcome } {
   const no = (reason: PitRefusal) => ({ world, outcome: { done: false as const, reason } });
   const market = world.markets[pitId];
   if (!market || market.kind !== 'pit' || market.wrecked) return no('no-pit');
   const card = tonightsCard(world, pitId);
   if (!card) return no('no-card');
   if (bout < 0 || bout >= card.bouts.length) return no('no-such-bout');
-  const amount = PIT_RULES.playerBet;
-  if (savingsOf(world, PLAYER_ID) < amount) return no('cannot-afford');
+  const savings = savingsOf(world, PLAYER_ID);
+  const problem = stakeProblem(savings, amount);
+  if (problem) return no(problem);
   const bets = [...card.bets.filter((b) => b.bout !== bout), { bout, side, amount }];
   const next: WorldState = { ...world, markets: { ...world.markets, [pitId]: { ...market, card: { ...card, bets } } } };
   return { world: next, outcome: { done: true, amount } };
+}
+
+/**
+ * The player's stake, moved up or down by `delta` coins (the panel's + and -),
+ * kept within what they're allowed: at least the minimum, at most the cap on their savings.
+ */
+export function adjustStake(current: number, delta: number, savings: number): number {
+  const top = Math.max(BET_RULES.minStake, maxStake(savings));
+  return Math.max(BET_RULES.minStake, Math.min(top, current + delta));
 }
 
 /** The player's fight at a pit tonight: who they'll fight, and the fee each pays. */

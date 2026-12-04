@@ -122,6 +122,8 @@ export interface FoodMarketState {
    */
   setPrice?: number;
   setWage?: number;
+  /** A pit's cut of its betting pools, in percent, if its owner set one (see management.ts). Missing: the usual cut. */
+  cutPercent?: number;
   staffByHand?: boolean;
   /** Days left until the council's crews finish repairing it (it stays wrecked until then). Missing unless under repair. */
   repairDaysLeft?: number;

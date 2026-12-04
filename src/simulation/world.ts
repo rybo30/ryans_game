@@ -128,7 +128,7 @@ import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatur
 import { BREEDER_RULES, BREEDER_STAFF, breederHands, breederOffer, createBreeder } from './breederSimulation';
 import { catcherEarnings, caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
 import { creaturesWanted, PET_RULES, scuffled } from './petSimulation';
-import { backingChance, betFor, createPit, fighterOf, findFighter, isFightNight, pairBouts, PIT_RULES, PIT_STAFF, pitHands, settlePool, type Bet, type CardFighter, type Entrant, type PitCard } from './pitSimulation';
+import { attendChance, backingChance, createPit, fighterOf, findFighter, isFightNight, nextStreak, pairBouts, PIT_RULES, PIT_STAFF, pitHands, settlePool, stakeFor, type Bet, type CardFighter, type Entrant, type PitCard } from './pitSimulation';
 import { affordableBoard, arranged, cheapestKennel, createKennel, KENNEL_RULES, KENNEL_STAFF, kennelHands, kennelOpen, openKennels, reviewedFee } from './kennelSimulation';
 import { gangBeast, guardFor, GUARD_RULES, guardReady } from './guardSimulation';
 import { fight } from '../creatures/fight';
@@ -1106,7 +1106,7 @@ export function handOverBusiness(
   people[buyerId] = { ...buyer, bank: buyer.bank - price, ...(investorRoles.has(buyer.role) ? { role: 'shop-owner' as const } : {}) };
   people[sellerId] = { ...seller, bank: seller.bank + price, ...(lostHome ? { homeless: true, homeId: null } : {}) };
   // (The new owner runs it their own way: whatever the old one set by hand goes.)
-  const { partners, setPrice: _price, setWage: _wage, staffByHand: _byHand, ...rest } = markets[marketId];
+  const { partners, setPrice: _price, setWage: _wage, cutPercent: _cut, staffByHand: _byHand, ...rest } = markets[marketId];
   const { [buyerId]: _theirs, ...others } = partners ?? {};
   markets[marketId] = { ...rest, ownerId: buyerId, ...(Object.keys(others).length > 0 ? { partners: others } : {}) };
   for (const gangId of Object.keys(gangs)) {
@@ -2059,15 +2059,17 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       for (const id of locals) {
         if (fighting.has(id)) continue;
         const savings = people[id].bank + inTheBank(id);
-        if (savings <= LUXURY_RULES.comfortableSavings || creatureRoll() * 100 >= PIT_RULES.attendChancePercent) continue;
+        if (savings <= LUXURY_RULES.comfortableSavings || creatureRoll() * 100 >= attendChance(people[id].traits.nerve)) continue;
         if (!pay(id, pit.price)) continue;
         crowd++;
         takings += pit.price;
+        // They bet on one bout: a stake by their savings and their recent record (see stakeFor).
         const bout = Math.floor(creatureRoll() * bouts.length);
         const [a, b] = bouts[bout];
-        const amount = betFor(savings - pit.price);
-        if (!pay(id, amount)) continue;
-        bets[bout].push({ personId: id, side: creatureRoll() < backingChance(a.creature, b.creature) ? 'a' : 'b', amount });
+        const side = creatureRoll() < backingChance(a.creature, b.creature) ? 'a' : 'b';
+        const amount = stakeFor(people[id].bank + inTheBank(id), people[id].pitStreak ?? 0);
+        if (amount === null || !pay(id, amount)) continue;
+        bets[bout].push({ personId: id, side, amount });
       }
       // The fights, and the money.
       const results: PitBout[] = [];
@@ -2079,8 +2081,13 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         }
         const winnerId = result.winner === 'a' ? a.personId : b.personId;
         people[winnerId] = { ...people[winnerId], bank: people[winnerId].bank + 2 * PIT_RULES.entryFee };
-        const pool = settlePool(bets[i], result.winner);
+        const pool = settlePool(bets[i], result.winner, pit.cutPercent ?? PIT_RULES.cutPercent);
         for (const [id, paid] of Object.entries(pool.payouts)) people[id] = { ...people[id], bank: people[id].bank + paid };
+        // Each NPC's record moves with the result (the player picks their own stakes, so theirs isn't kept).
+        for (const bet of bets[i]) {
+          if (bet.personId === PLAYER_ID) continue;
+          people[bet.personId] = { ...people[bet.personId], pitStreak: nextStreak(people[bet.personId].pitStreak ?? 0, bet.side === result.winner) };
+        }
         won += pool.payouts[PLAYER_ID] ?? 0;
         takings += pool.house;
         results.push({ aId: a.personId, a: a.creature, bId: b.personId, b: b.creature, winner: result.winner, pot: bets[i].reduce((n, bet) => n + bet.amount, 0) });
