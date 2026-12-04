@@ -36,6 +36,7 @@ The simulation is the game. A world of towns and people runs by itself and never
 - Own businesses: buy one outright or buy a share, with bank loans (10/25/50% down).
 - Creature powers wreck businesses (they're shut until repaired, and wrecks sell cheap) and scare owners into paying.
 - Sell a business or share to the best of a few bidders, or take an offer someone made (offers last 2 days). Any loan is paid off from the price.
+- **Map letters** (2026-12-04): every building has a letter for what it is (S shop, L luxury store, P fighting pit, H home, E empty storefront, and so on), your own in gold. The legend is under the world map (M).
 - **M**: the world map. **B**: the player's businesses, shares, loans, offers and daily cash flow (**S** there to sell, **R** to run one: price, wages, staff, **P** to buy buildings, **L** for your buildings' rents). **N**: the town news.
 
 ## Next: gameplay (Phase D)

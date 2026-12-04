@@ -127,7 +127,8 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { buildingById, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readStreetId, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readStreetId, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { buildingLetter, isPlayersBuilding, legendText } from '../npc/buildingLabels';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { portfolioLines, portfolioOf } from '../simulation/portfolio';
@@ -322,6 +323,8 @@ export class WorldScene extends Phaser.Scene {
   private inBattle = false;
   /** Which page of the creatures panel is showing (see creaturePanel.ts). */
   private creatureView: CreaturePanelView = 'main';
+  /** The letters on the buildings, by building id (see refreshBuildingLabels). */
+  private buildingLabels = new Map<string, Phaser.GameObjects.Text>();
   /** The player's stake on a pit bout, changed with + and - on the fights page. */
   private pitStake: number = BET_RULES.minStake;
   /** Which page of boarded creatures the kennel's fetch view shows. */
@@ -653,8 +656,44 @@ export class WorldScene extends Phaser.Scene {
     this.previousPeople = this.world.people;
   }
 
+  /** A letter on each building for what it is (see buildingLabels.ts), kept in step with the businesses. */
+  private refreshBuildingLabels(): void {
+    const marketAt = new Map(Object.values(this.world.markets).map((m) => [m.buildingId, m] as const));
+    const seen = new Set<string>();
+    for (const townId of Object.keys(TOWNS)) {
+      for (const building of buildingsInWorld(townId, this.world.built ?? {})) {
+        const market = marketAt.get(building.id);
+        const letter = buildingLetter(building, market);
+        if (!letter) continue;
+        seen.add(building.id);
+        let label = this.buildingLabels.get(building.id);
+        if (!label) {
+          label = this.add
+            .text(building.door.x * TILE_SIZE + TILE_SIZE / 2, building.door.y * TILE_SIZE - 2, letter.letter, {
+              fontFamily: 'monospace',
+              fontSize: '8px',
+              fontStyle: 'bold',
+              stroke: '#000000',
+              strokeThickness: 2,
+            })
+            .setOrigin(0.5, 1)
+            .setDepth(900);
+          this.buildingLabels.set(building.id, label);
+        }
+        if (label.text !== letter.letter) label.setText(letter.letter);
+        label.setColor(isPlayersBuilding(market) ? '#f2c94c' : '#ffffff');
+      }
+    }
+    for (const [id, label] of this.buildingLabels) {
+      if (seen.has(id)) continue;
+      label.destroy();
+      this.buildingLabels.delete(id);
+    }
+  }
+
   /** Changes townsfolk's clothes when their role has changed (say, someone has joined a gang). */
   private dressTownsfolk(): void {
+    this.refreshBuildingLabels();
     for (const npc of this.npcs) {
       const { id } = npc.definition;
       const person = this.world.people[id];
@@ -769,7 +808,7 @@ export class WorldScene extends Phaser.Scene {
     const holdings = Object.values(this.world.markets)
       .filter((m) => m.ownerId === PLAYER_ID || m.partners?.[PLAYER_ID])
       .map((m) => buildingById(m.buildingId).door);
-    this.ui.showMap(key, { width, height }, `World map · ${where ? `You're in ${where}` : "You're on the road"}`, towns, here, holdings);
+    this.ui.showMap(key, { width, height }, `World map · ${where ? `You're in ${where}` : "You're on the road"}`, towns, here, holdings, legendText());
   }
 
   /** The player's businesses, shares and loans, and what needs looking at. */

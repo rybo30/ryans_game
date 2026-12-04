@@ -171,14 +171,18 @@ export class UIScene extends Phaser.Scene {
     towns: readonly { x: number; y: number; name: string }[],
     player: { x: number; y: number },
     holdings: readonly { x: number; y: number }[],
+    legend = '',
   ): void {
     this.hidePopup();
     const scale = Math.min(1, (this.scale.height - 64) / size.height, (this.scale.width - 40) / size.width);
     const w = Math.round(size.width * scale);
     const h = Math.round(size.height * scale);
-    const frame = this.popupFrame(w + 16, h + 50, title, 'M close · gold: yours');
+    // The legend wraps under the map: about 5 pixels a character at this size, 11 a line.
+    const legendLines = legend ? Math.ceil((legend.length * 5.2) / Math.max(w, 1)) : 0;
+    const frame = this.popupFrame(w + 16, h + 50 + legendLines * 11, title, 'M close');
     const ox = frame.left + 8;
     const oy = frame.top + 30;
+    const key = legend ? [this.add.text(ox, oy + h + 6, legend, { fontFamily: 'monospace', fontSize: '8px', color: '#dddddd', wordWrap: { width: w } })] : [];
     const image = this.add.image(ox, oy, textureKey).setOrigin(0, 0).setScale(scale);
     const labels = towns.map((t) =>
       this.add
@@ -192,7 +196,7 @@ export class UIScene extends Phaser.Scene {
     const dot = this.add.circle(px, py, 2.5, 0xff3b30).setStrokeStyle(1, 0xffffff);
     const you = this.add.text(px + 5, py - 12, 'You', { fontFamily: 'monospace', fontSize: '9px', fontStyle: 'bold', color: '#ff6b60', stroke: '#000000', strokeThickness: 2 });
     this.tweens.add({ targets: ring, scale: 2, alpha: 0, duration: 900, repeat: -1 });
-    const container = this.add.container(0, 0, [...frame.parts, image, ...labels, ...marks, ring, dot, you]).setDepth(105);
+    const container = this.add.container(0, 0, [...frame.parts, image, ...labels, ...marks, ...key, ring, dot, you]).setDepth(105);
     this.popup = { kind: 'map', container };
   }
 
