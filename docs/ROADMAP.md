@@ -57,6 +57,7 @@ In order, one at a time. The user may add or reorder.
    - [x] Step 4, part 1: breeders in every town and creature prices by level; the player sells (half price) and buys (up to level 10) from the creatures panel (2026-12-04).
    - [x] Step 4, part 2: catchers, a career for people out of work: buy creature food, catch wild creatures, sell them to breeders (2026-12-04).
    - [x] Step 4, part 3: pets. NPCs with spare savings buy them (the rich up to 3); pets wander off about once a year; scuffles send them to the vet. Breeders pay 75%; catchers sell to nearby towns; low-paid workers go catching (2026-12-04).
+   - [x] Step 6, part 1: threats become battles. When you threaten someone with a creature (or a guarded business), their creature fights you first; lose and you walk away with nothing (2026-12-04).
    - [x] Step 5: guards and gang muscle. Businesses keep a guard; the collectors' beast fights it before any money changes hands; win and the gang leaves empty-handed, lose and the guard is stolen (2026-12-04).
 
 ## Then

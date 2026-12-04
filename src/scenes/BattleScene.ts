@@ -27,6 +27,12 @@ export interface BattleSceneData {
   foods: Partial<Record<FoodId, number>>;
   /** Called once with the final state, and the store foods put out, when the battle is over. */
   onEnd: (state: BattleState, foodsUsed: FoodId[]) => void;
+  /**
+   * When the opponent is someone's creature (they set it on the player for
+   * threatening them), their name: there's no food to offer, and running
+   * means backing down.
+   */
+  ownerName?: string;
 }
 
 /** A line of battle text, and how full each health bar should look while it shows. */
@@ -57,6 +63,8 @@ export class BattleScene extends Phaser.Scene {
   private battle!: BattleState;
   private onEnd!: (state: BattleState, foodsUsed: FoodId[]) => void;
   private canRecruit = true;
+  /** The opponent's owner, when it isn't wild. */
+  private ownerName: string | undefined;
   private foods: Partial<Record<FoodId, number>> = {};
   private foodsUsed: FoodId[] = [];
   /** Whether the menu shows the foods (scraps and what the player carries) instead of the moves. */
@@ -82,6 +90,7 @@ export class BattleScene extends Phaser.Scene {
     this.battle = startBattle(data.player, data.wild);
     this.onEnd = data.onEnd;
     this.canRecruit = data.canRecruit;
+    this.ownerName = data.ownerName;
     this.foods = { ...data.foods };
     this.foodsUsed = [];
     this.foodMenu = false;
@@ -93,7 +102,8 @@ export class BattleScene extends Phaser.Scene {
   /** The moves, food and run; or, in the food menu, scraps, each store food the player still has, and back. */
   private setOptions(): void {
     const foods = FOOD_IDS.filter((f) => (this.foods[f] ?? 0) > 0);
-    this.options = this.foodMenu ? [FOOD, ...foods, BACK] : [...getSpecies(this.battle.player.speciesId).moveIds, FOOD_MENU, RUN];
+    const moves = getSpecies(this.battle.player.speciesId).moveIds;
+    this.options = this.foodMenu ? [FOOD, ...foods, BACK] : this.ownerName !== undefined ? [...moves, RUN] : [...moves, FOOD_MENU, RUN];
     this.selected = Math.min(this.selected, this.options.length - 1);
   }
 
@@ -125,7 +135,13 @@ export class BattleScene extends Phaser.Scene {
 
     const start = this.snapshot();
     this.queue([
-      { text: `A wild ${getSpecies(this.battle.wild.speciesId).name} appeared!`, health: start },
+      {
+        text:
+          this.ownerName !== undefined
+            ? `${this.ownerName} set their ${getSpecies(this.battle.wild.speciesId).name} on you!`
+            : `A wild ${getSpecies(this.battle.wild.speciesId).name} appeared!`,
+        health: start,
+      },
       { text: `Go, ${getSpecies(this.battle.player.speciesId).name}!`, health: start },
     ]);
 
@@ -187,7 +203,7 @@ export class BattleScene extends Phaser.Scene {
     const health = { ...before };
     const messages: Message[] = [];
     for (const event of events) {
-      const lines = describeEvent(event, this.battle);
+      const lines = describeEvent(event, this.battle, this.ownerName !== undefined);
       if (event.kind === 'attack' && event.hit) {
         // Show the damage on the bar at the same time as the "took N damage" line.
         lines.slice(0, -1).forEach((text) => messages.push({ text, health: { ...health } }));
@@ -242,7 +258,7 @@ export class BattleScene extends Phaser.Scene {
     const rows = this.options.map((option, i) => {
       const food = foodOf(option);
       const label =
-        option === RUN ? 'Run' : option === FOOD_MENU ? 'Offer food' : option === BACK ? 'Back' : food === 'scraps' ? 'Offer scraps' : food ? `${ITEMS[food].name} x${this.foods[food] ?? 0}` : getMove(option).name;
+        option === RUN ? (this.ownerName !== undefined ? 'Back down' : 'Run') : option === FOOD_MENU ? 'Offer food' : option === BACK ? 'Back' : food === 'scraps' ? 'Offer scraps' : food ? `${ITEMS[food].name} x${this.foods[food] ?? 0}` : getMove(option).name;
       const isSelected = i === this.selected;
       return this.add.text(28, PANEL_TOP + 14 + i * 16, `${isSelected ? '▶' : ' '} ${label}`, {
         fontFamily: FONT,
@@ -266,7 +282,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private describeOption(option: string): string {
-    if (option === RUN) return 'Get away from the battle.';
+    if (option === RUN) return this.ownerName !== undefined ? 'Back down, and leave them be.' : 'Get away from the battle.';
     if (option === BACK) return 'Back to your moves.';
     if (option === FOOD_MENU) {
       if (!this.canRecruit) return 'Your party is full.';
@@ -307,7 +323,7 @@ export class BattleScene extends Phaser.Scene {
     const species = getSpecies(creature.speciesId);
     this.add.rectangle(x, y, 240, 58, 0x10141c, 0.9).setOrigin(0).setStrokeStyle(2, 0xe8f5d0);
     this.add.rectangle(x + 10, y + 12, 8, 8, TYPE_COLORS[species.type]).setOrigin(0);
-    const name = side === 'wild' ? `Wild ${species.name}` : species.name;
+    const name = side === 'wild' && this.ownerName === undefined ? `Wild ${species.name}` : species.name;
     this.add.text(x + 24, y + 8, name, { fontFamily: FONT, fontSize: '14px', fontStyle: 'bold', color: '#ffffff' });
     this.add
       .text(x + 230, y + 9, `Lv ${creature.level}`, { fontFamily: FONT, fontSize: '12px', color: '#f2e35c' })

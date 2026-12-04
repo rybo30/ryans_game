@@ -86,7 +86,7 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
 - **The player's businesses:** not guarded in step 5 (the user, 2026-12-04); they work as before, and your party is never at risk. Defending them by hand may come with step 6.
 - **Fights between NPCs are real battles**, with the same moves and type matchups, settled in an instant by the simulation. The player sees them on the street when nearby.
 - **The player can battle NPCs' creatures in three ways:**
-  - **Threatening** someone who has a creature starts a battle against it. Win, and they give in.
+  - **Threatening** someone who has a creature starts a battle against it. Win, and they give in. *Decided (the user, 2026-12-04):* **every threat** (rob, extort, demand a job, demand a cut, force a sale); at a business its guard fights first, otherwise the owner's strongest pet; **one each** (your first creature standing against theirs; running means backing down); **lose and you walk away** with nothing (no creature or coins lost), but your name for crime still grows, since you tried.
   - **Street challenges:** a duel with anyone who has a creature, for a stake of coins.
   - **Fighting pits**, as above.
 - Only **gangs** steal creatures, and only a guard that loses. The player can't steal by threat.
@@ -109,11 +109,15 @@ One step at a time, each tested in the world runner (money only changes hands, h
       **Two fixes on the way:** the first version let the gang send its single strongest beast to every collection, and counted damage past the loser's last point of health as experience; one champion reached level 60 within a year. Now the collectors bring their own beasts, and experience counts only health taken (as in the player's battles). Also fixed an older bug this exposed: someone who sold their business to a councillor was marked unemployed even when they had a job elsewhere.
       **Not yet:** creatures defending people (personal protection, the player's threats) and gang wars between creatures; the player's businesses; owners judging whether a guard stands a chance.
 6. **The player against NPCs' creatures:** threats become battles, plus street challenges for a stake.
+   1. [x] **Threats become battles** (built 2026-12-04). *Built:* `src/simulation/playerFights.ts` (`defenderAgainst`, `afterDefence`, `seenOff`, `THREAT_NOTORIETY`). In `WorldScene.threaten`, a threat is first tried on a copy of the world: if it would be refused anyway (too soon, nothing to take, same gang...) or nothing fights for the target, it plays out as before. Otherwise the battle screen opens with `ownerName` set (no food, "Back down" instead of Run, "Their Rhino used..."). Win: the threat goes ahead (a cut or a sale can still be held out against). Lose or back down: `seenOff` (the target counts as leaned on, notoriety as for the threat, a `threat` event with `seenOffBy`: "You tried to shake down Marta's shop, but Marta's Dragon saw you off."). With no creature standing, the player backs off without a battle. Their creature stays hurt (NPCs go to the vet) and learns from a win. Not yet tried in the browser by Claude (no browser tooling in the project): the user to play-test.
+   2. **Street challenges** (to discuss): how they differ from threats, see below.
 7. **Fighting pits**, with betting.
 8. **Trainers and black-market medicine.**
 9. **The roster:** about 12 species, regions, and wild creatures stronger further out. Designed with the user alongside the other steps. The kennel comes in once the party can fill up.
 
 ## Open questions (for later rounds)
+
+- **Street challenges** (step 6, part 2; the user asked, 2026-12-04, how they differ from threats): a challenge is a fair, legal duel for a stake both sides put up, which the other person may decline and the player may lose (paying out). No notoriety, no cooldown on threats. To decide: keep it, fold it into fighting pits (step 7), or drop it.
 
 
 - The species themselves: names, looks, moves, and which land each lives in. The air element's matchups.

@@ -1036,6 +1036,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       amount: asWholeNumber(e.amount, `${what}.amount`, 0),
       ...(e.gangCut === undefined ? {} : { gangCut: asWholeNumber(e.gangCut, `${what}.gangCut`, 0) }),
       ...(e.gaveIn === undefined ? {} : { gaveIn: asBoolean(e.gaveIn, `${what}.gaveIn`) }),
+      ...(e.seenOffBy === undefined ? {} : { seenOffBy: asString(e.seenOffBy, `${what}.seenOffBy`) }),
     };
   }
   if (e.type === 'killed' || e.type === 'gang-disbanded' || e.type === 'kicked-out') {

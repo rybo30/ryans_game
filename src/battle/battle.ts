@@ -118,10 +118,11 @@ function attack(attacker: Creature, moveId: string, defender: Creature, side: Si
 /**
  * The lines the battle screen shows for an event, e.g.
  * ["Wild Rhino used Mud Blitz!", "It's not very effective...", "Sharky took 3 damage."].
+ * Pass `owned` when the opponent is someone's creature, not a wild one ("Their Rhino ...").
  */
-export function describeEvent(event: BattleEvent, state: BattleState): string[] {
+export function describeEvent(event: BattleEvent, state: BattleState, owned = false): string[] {
   const playerName = getSpecies(state.player.speciesId).name;
-  const wildName = `Wild ${getSpecies(state.wild.speciesId).name}`;
+  const wildName = `${owned ? 'Their' : 'Wild'} ${getSpecies(state.wild.speciesId).name}`;
   const nameOf = (side: Side) => (side === 'player' ? playerName : wildName);
 
   switch (event.kind) {
@@ -143,6 +144,6 @@ export function describeEvent(event: BattleEvent, state: BattleState): string[] 
         : [put, `${wildName} turned its nose up at it!`];
     }
     case 'fled':
-      return ['You got away safely.'];
+      return [owned ? 'You backed down.' : 'You got away safely.'];
   }
 }

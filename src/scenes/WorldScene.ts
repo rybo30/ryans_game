@@ -2,6 +2,7 @@ import { businessWord } from '../simulation/farmSimulation';
 import * as Phaser from 'phaser';
 import { Conversation, type ChoiceOption } from '../dialogue/Conversation';
 import type { BattleState } from '../battle/battle';
+import { afterDefence, defenderAgainst, seenOff, type ThreatAct } from '../simulation/playerFights';
 import { outsideBattleMove } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { TYPE_COLORS } from '../entities/creatureArt';
@@ -1045,21 +1046,17 @@ export class WorldScene extends Phaser.Scene {
           this.showCurrentLine();
           return;
         }
-        const result = rob(this.world, id);
-        this.world = result.world;
-        reply(robReplyLines(result.outcome));
+        this.threaten('robbed', id, null, (w) => rob(w, id), robReplyLines, (o) => !o.done, reply);
         break;
       }
       case 'demand-job': {
-        const result = demandJob(this.world, choice.marketId);
-        this.world = result.world;
-        reply(demandReplyLines(result.outcome, choice.marketId));
+        const { marketId } = choice;
+        this.threaten('demanded-job', id, marketId, (w) => demandJob(w, marketId), (o) => demandReplyLines(o, marketId), (o) => !o.hired, reply);
         break;
       }
       case 'extort': {
-        const result = extort(this.world, choice.marketId);
-        this.world = result.world;
-        reply(extortReplyLines(result.outcome));
+        const { marketId } = choice;
+        this.threaten('extorted', id, marketId, (w) => extort(w, marketId), extortReplyLines, (o) => !o.done, reply);
         break;
       }
       case 'offer':
@@ -1095,15 +1092,13 @@ export class WorldScene extends Phaser.Scene {
         break;
       }
       case 'demand-cut': {
-        const result = demandCut(this.world, choice.marketId);
-        this.world = result.world;
-        reply(demandCutReplyLines(result.outcome, choice.marketId));
+        const { marketId } = choice;
+        this.threaten('demanded-cut', id, marketId, (w) => demandCut(w, marketId), (o) => demandCutReplyLines(o, marketId), (o) => 'refused' in o, reply);
         break;
       }
       case 'force-sale': {
-        const result = forceSale(this.world, choice.marketId);
-        this.world = result.world;
-        reply(forceSaleReplyLines(result.outcome, choice.marketId));
+        const { marketId } = choice;
+        this.threaten('forced-sale', id, marketId, (w) => forceSale(w, marketId), (o) => forceSaleReplyLines(o, marketId), (o) => 'refused' in o, reply);
         break;
       }
       case 'mob-up': {
@@ -1116,6 +1111,78 @@ export class WorldScene extends Phaser.Scene {
       }
     }
     if (this.world !== before) this.afterPlayerAction();
+  }
+
+  /**
+   * The player makes a threat, which the target's creature may fight first
+   * (see playerFights.ts). If the threat would be refused anyway, or nothing
+   * fights for them, it plays out as before. Otherwise a battle: win, and the
+   * threat goes ahead; lose or back down, and the player walks away with
+   * nothing. `refused` says whether an outcome is a refusal.
+   */
+  private threaten<O>(
+    act: ThreatAct,
+    ownerId: string,
+    marketId: string | null,
+    attempt: (world: WorldState) => { world: WorldState; outcome: O },
+    lines: (outcome: O) => string[],
+    refused: (outcome: O) => boolean,
+    reply: (lines: string[]) => void,
+  ): void {
+    const trial = attempt(this.world);
+    const defender = refused(trial.outcome) ? null : defenderAgainst(this.world, ownerId, marketId);
+    if (!defender) {
+      this.world = trial.world;
+      reply(lines(trial.outcome));
+      return;
+    }
+    const owner = this.shortNameOf(ownerId);
+    const beast = getSpecies(defender.creature.speciesId).name;
+    const whose = defender.kind === 'guard' ? 'the guard' : `their ${beast}`;
+    const index = fighterIndex(this.playerState);
+    if (index < 0) {
+      this.world = seenOff(this.world, act, ownerId, marketId, defender.creature).world;
+      reply([`${owner} whistles, and ${whose} ${defender.kind === 'guard' ? `${beast} ` : ''}bares its teeth. You've nothing on its feet to answer it with.`, 'You back off. Not today.']);
+      return;
+    }
+    const fighter = this.playerState.party[index];
+    this.inBattle = true;
+    this.directionInput.clear();
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.ui.hideChoices();
+    this.ui.hideDialogue();
+    const data: BattleSceneData = {
+      player: fighter,
+      wild: defender.creature,
+      canRecruit: false,
+      foods: {},
+      ownerName: owner,
+      onEnd: (state) => {
+        this.learnFromBattle(index, state, defender.creature.health);
+        this.world = afterDefence(this.world, defender, state.wild, state.outcome === 'lost', fighter.health - state.player.health);
+        let said: string[];
+        if (state.outcome === 'won') {
+          const done = attempt(this.world);
+          this.world = done.world;
+          said = lines(done.outcome);
+        } else {
+          this.world = seenOff(this.world, act, ownerId, marketId, defender.creature).world;
+          said =
+            state.outcome === 'fled'
+              ? ['Changed your mind, did you? Off you go.', 'You walk away with nothing.']
+              : [`Good ${beast}! Who's a good ${beast}? Now get lost, and take your sorry creature with you.`, 'You walk away with nothing.'];
+        }
+        this.directionInput.clear();
+        this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
+        this.inBattle = false;
+        this.scene.resume();
+        reply(said);
+        this.afterPlayerAction();
+      },
+    };
+    this.scene.pause();
+    this.scene.launch('BattleScene', data);
   }
 
   /** After the player changes the world: the corner, the townsfolk's clothes, today's gang visits and the save catch up. */
@@ -1755,22 +1822,7 @@ export class WorldScene extends Phaser.Scene {
   private endBattle(wild: WildCreatureSprite, index: number, state: BattleState, wildHealthAtStart: number, foodsUsed: readonly FoodId[]): void {
     // Store foods put out are gone, eaten or not.
     for (const food of foodsUsed) this.world = usedItem(this.world, food);
-    // The winner learns from the fight: 30% of the damage it did (see experience.ts).
-    let fighter = state.player;
-    if (state.outcome === 'won') {
-      const grown = gainExperience(fighter, experienceFor(wildHealthAtStart - state.wild.health));
-      fighter = grown.creature;
-      const name = getSpecies(fighter.speciesId).name;
-      if (grown.gained > 0) {
-        this.ui.showNotice(
-          grown.levelsGained > 0
-            ? `${name} gained ${grown.gained} experience and grew to level ${fighter.level}!`
-            : `${name} gained ${grown.gained} experience (${fighter.exp ?? 0}/${experienceToLevel(fighter.level)} to level ${fighter.level + 1}).`,
-          5000,
-        );
-      }
-    }
-    this.playerState = updatePartyCreature(this.playerState, index, fighter);
+    this.learnFromBattle(index, state, wildHealthAtStart);
     if (state.outcome === 'recruited') {
       // It joins as it is, hurt and all.
       this.playerState = addToParty(this.playerState, state.wild);
@@ -1787,6 +1839,29 @@ export class WorldScene extends Phaser.Scene {
     this.inBattle = false;
     this.scene.resume();
     this.saveNow();
+  }
+
+  /**
+   * The party creature at `index` comes back from a battle as it ended; if it
+   * won, it learns from the fight: 30% of the health it took (see experience.ts).
+   */
+  private learnFromBattle(index: number, state: BattleState, opponentHealthAtStart: number): void {
+    let fighter = state.player;
+    if (state.outcome === 'won') {
+      const grown = gainExperience(fighter, experienceFor(opponentHealthAtStart - state.wild.health));
+      fighter = grown.creature;
+      const name = getSpecies(fighter.speciesId).name;
+      if (grown.gained > 0) {
+        this.ui.showNotice(
+          grown.levelsGained > 0
+            ? `${name} gained ${grown.gained} experience and grew to level ${fighter.level}!`
+            : `${name} gained ${grown.gained} experience (${fighter.exp ?? 0}/${experienceToLevel(fighter.level)} to level ${fighter.level + 1}).`,
+          5000,
+        );
+      }
+    }
+    this.playerState = updatePartyCreature(this.playerState, index, fighter);
+    this.refreshParty();
   }
 
   private refreshParty(): void {

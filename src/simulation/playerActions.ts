@@ -167,7 +167,7 @@ export function jobAnswer(world: WorldState, marketId: string, personId: string 
 }
 
 /** Adds events to the world's history, keeping only the most recent. */
-function record(world: WorldState, events: readonly WorldEvent[]): WorldState {
+export function record(world: WorldState, events: readonly WorldEvent[]): WorldState {
   return events.length === 0 ? world : { ...world, events: [...world.events, ...events].slice(-MAX_EVENTS) };
 }
 
@@ -304,7 +304,7 @@ function threatenedLately(world: WorldState, personId: string): boolean {
 }
 
 /** Someone the player has just threatened: they remember the day, and they've been leaned on once more. */
-function leanedOn(person: PersonState, day: number): PersonState {
+export function leanedOn(person: PersonState, day: number): PersonState {
   return { ...person, threatenedDay: day, timesThreatened: (person.timesThreatened ?? 0) + 1 };
 }
 

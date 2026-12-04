@@ -566,6 +566,8 @@ export interface ThreatEvent {
   gangCut?: number;
   /** For a demanded cut or a forced sale, whether the owner gave in (missing for the others, which always work). */
   gaveIn?: boolean;
+  /** The kind of creature that fought for the target and saw the threatener off (see playerFights.ts); the threat failed. */
+  seenOffBy?: string;
 }
 
 /** The player bought a share of a business's profit from its owner. */
@@ -4059,6 +4061,19 @@ function describeThreat(event: ThreatEvent, nameOf: (npcId: string) => string): 
   const victim = nameOf(event.ownerId);
   const place = event.marketId ? businessWord(event.marketId) : '';
   const cut = event.gangCut ? ` (${coins(event.gangCut)} of it to the gang)` : '';
+  if (event.seenOffBy) {
+    const beast = getSpecies(event.seenOffBy).name;
+    const tried: Record<ThreatEvent['act'], string> = {
+      robbed: `tried to rob ${victim}`,
+      extorted: `tried to shake down ${victim}'s ${place}`,
+      'demanded-job': `tried to bully ${victim} into a job at the ${place}`,
+      'demanded-cut': `demanded a share of ${victim}'s ${place}`,
+      'forced-sale': `tried to force ${victim} to sell the ${place}`,
+      wrecked: `came for ${victim}'s ${place}`,
+    };
+    const them = who === 'you' ? 'you' : 'them';
+    return `${capitalise(who)} ${tried[event.act]}, but ${victim}'s ${beast} saw ${them} off.`;
+  }
   switch (event.act) {
     case 'robbed':
       return `${who} robbed ${victim} of ${coins(event.amount)}${cut}.`;
