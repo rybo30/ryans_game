@@ -26,17 +26,33 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
 
 **Keeping and growing**
 - **No upkeep.** A creature costs nothing to keep.
-- **Growth comes from experience in fights**: battles with wild creatures, street fights and gang fights raise level and attack over time. A veteran beast is scary, and worth more.
-- **Losing** knocks a creature out until it heals (as now). A gang that beats a guard creature **may steal it**, and it joins the gang. Creatures never die.
-- **The player keeps a party plus a kennel.** A small party travels with them. The rest board at a kennel, a business that charges a daily fee. The kennel is a choice, not upkeep.
+- **Growth comes from experience in fights** (the user, 2026-12-03, "start simple"):
+  - **Levels run from 1 to 99.**
+  - **Experience:** the winner of a fight gets **30% of the HP damage it did**. Two level 50 creatures: the winner did 50 damage, so it gets 15 experience.
+  - **Levelling up** from level L to L + 1 takes **L experience** (50 to go from 50 to 51).
+  - A veteran beast is scary, and worth more.
+- **Losing** knocks a creature out until it's healed or revived (as now).
+- **Theft:** only a **guard creature that loses** its fight with a gang may be stolen. No creature is ever taken from any other fight, whether a wild battle, a street duel or a fighting pit.
+- **Death:** only from black-market medicine (below). A dead creature never recovers and leaves its owner's party.
+- **Gang creatures belong to individual members**, not to the gang. When a gang member dies, their creatures pass to another member of the gang.
+- **The player's party stays at 6**, plus a kennel. The rest board at a kennel, a business that charges a daily fee. The kennel is a choice, not upkeep.
 
 **Creature businesses** (all ordinary businesses anyone can open)
-- **Vets** heal a hurt creature fast, for a fee. Otherwise it heals slowly on its own.
-- **Bait shops** sell better food, which raises the chance a wild creature joins you. Free food scraps stay weak.
+- **Vets** (the user, 2026-12-03):
+  - **In every town**, each a private business that anyone can open.
+  - **Healing:** **2 coins heals every creature you have, fully.** A vet can heal as many as come in a day.
+  - **Costs:** no supplier, so its only costs are rent and an employee if it needs one.
+  - **The player uses a vet from a panel, only while standing in a town.** I propose a separate creatures panel, **C** (your party, and the vet when you're in town), since B is for businesses.
+  - **Out of town there's no vet**, which is why creature medicine exists.
+- **Creature stores** (replacing "bait shops"; the user, 2026-12-03):
+  - **4 creature foods**, one per element, for winning over wild creatures (each works best on its own type).
+  - **Medicine** to heal creatures in the wild.
+  - **Revives** to bring a knocked-out creature back.
+- **Black-market medicine**, sold at gang-run shops: illegal medicine that claims to raise a creature's stats or level, or teach it a new move. **It fails 25% of the time, and the creature dies**: gone for good, out of the party. (Assumed until the user says otherwise: the other 75% of the time it does what it claims.)
 - **Breeders** raise young creatures and sell them, priced by species and level.
 - **Trainers** teach new moves, swapping one of a creature's 4 for another. They don't sell levels: those come from fighting.
 - **Fighting pits:** an arena where creatures fight and people bet, and the owner takes a cut.
-- **A creature market:** creatures change hands between people, priced by species and level, like businesses and buildings.
+- **A creature market:** creatures change hands between people, like businesses and buildings. **A creature's price is set by its abilities: its level, its type and the moves it knows.**
 
 **Crime and fights**
 - **Guards: fight, winner decides.** When an owner refuses a gang and the gang punishes, the gang's creature must first beat the shop's guard creature. A guard that wins stops the robbery or wrecking. Gangs learn to avoid shops with strong guards, or bring stronger beasts.
@@ -45,25 +61,27 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
   - **Threatening** someone who has a creature starts a battle against it. Win, and they give in.
   - **Street challenges:** a duel with anyone who has a creature, for a stake of coins.
   - **Fighting pits**, as above.
-- Only **gangs** steal creatures, after beating a guard. The player can't steal by threat.
+- Only **gangs** steal creatures, and only a guard that loses. The player can't steal by threat.
 
-## Proposed build order (to agree with the user)
+## Build order (agreed 2026-12-03, revised with the user's answers)
 
 One step at a time, each tested in the world runner (money only changes hands, health checks clean).
 
-1. **Creatures in the world.** Creatures move into the world state with an owner (anyone, the player included), so the simulation can see them. The player's party and kennel come from there. Add experience from fights, and slow healing over the days. Nothing else changes yet.
-2. **Catchers, breeders and the creature market.** NPCs catch wild creatures and breed them, and people buy them. Where NPC creatures come from.
-3. **Guards and gang muscle.** Shop owners buy guards, gangs bring creatures on collections, fights are real battles, and gangs steal beaten guards. **Vets** come with this, since fights make injuries.
-4. **The player against NPCs' creatures.** Threatening someone becomes a battle, plus street challenges for a stake.
-5. **Fighting pits**, with betting.
-6. **Trainers and bait shops.**
-7. **The roster:** about 12 species, regions, and wild creatures stronger further out. This can be designed with the user alongside the other steps.
+1. **Creatures in the world.** Creatures move into the world state with an owner (anyone, the player included), so the simulation can see them. The player's party (6) comes from there. Add experience and levels 1 to 99 by the rule above, and gang members' creatures passing on when they die.
+2. **Vets** in every town, and the creatures panel (C) with the vet while you're in town.
+3. **Creature stores:** the 4 foods, medicine and revives.
+4. **Catchers, breeders and the creature market**, priced by level, type and moves. This is where NPCs get their creatures.
+5. **Guards and gang muscle:** shop owners buy guards, gangs bring creatures, fights are real battles, and gangs steal guards that lose.
+6. **The player against NPCs' creatures:** threats become battles, plus street challenges for a stake.
+7. **Fighting pits**, with betting.
+8. **Trainers and black-market medicine.**
+9. **The roster:** about 12 species, regions, and wild creatures stronger further out. Designed with the user alongside the other steps. The kennel comes in once the party can fill up.
 
 ## Open questions (for later rounds)
 
 - The species themselves: names, looks, moves, and which land each lives in. The air element's matchups.
-- How fast creatures level up, and whether there's a level cap.
-- What a creature is worth: the market's pricing rule.
-- How big the player's travelling party is (6 now).
-- How a gang chooses which creature to bring, and whether gang members own creatures or the gang does.
-- Whether healing on your own takes days, and where the player's free healing spot fits once vets exist.
+- Does attack grow with levels, and by how much? (Today attack is a separate stat.)
+- What one level, type or move is worth on the market.
+- How a gang member chooses which creature to bring.
+- What the 4 foods, medicine and revives cost, and how much better a matching food is.
+- What black-market medicine does when it works (assumed: exactly what it claims).
