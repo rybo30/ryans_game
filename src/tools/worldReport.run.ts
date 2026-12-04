@@ -68,6 +68,7 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['stores closed', (s) => s.storesClosed, 1],
     ['breeders', (s) => s.breeders, 1],
     ['penned', (s) => s.penned, 1],
+    ['catchers', (s) => s.catchers, 1],
     ['shops', (s) => s.shops, 1],
     ['farms', (s) => s.farms, 1],
     ['gangs', (s) => s.gangs, 1],

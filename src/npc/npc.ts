@@ -102,6 +102,7 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
     case 'shop-opened':
       return 'shop-opened';
     case 'joined-gang':
+    case 'catcher':
     case 'gang-formed':
     case 'released':
     case 'moved-away':

@@ -48,6 +48,7 @@ describe('people', () => {
 
   it('the starting cast has someone in every career, and people looking for work, but nobody employed yet', () => {
     const roles = new Set(Object.values(createStartingPeople()).map((p) => p.role));
-    expect([...roles].sort()).toEqual(ROLES.filter((r) => r !== 'worker').sort());
+    // (Catchers come later: catching needs a breeder in town to sell to.)
+    expect([...roles].sort()).toEqual(ROLES.filter((r) => r !== 'worker' && r !== 'catcher').sort());
   });
 });

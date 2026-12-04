@@ -13,9 +13,10 @@ import type { Inventory } from '../creatures/items';
 
 import { POLITICS_RULES } from './politicsSimulation';
 
-export type Role = 'unemployed' | 'worker' | 'shop-owner' | 'gang-member' | 'officer' | 'politician';
+/** A catcher makes a living catching wild creatures and selling them to breeders (see catcherSimulation.ts). */
+export type Role = 'unemployed' | 'worker' | 'shop-owner' | 'gang-member' | 'officer' | 'politician' | 'catcher';
 
-export const ROLES: readonly Role[] = ['unemployed', 'worker', 'shop-owner', 'gang-member', 'officer', 'politician'];
+export const ROLES: readonly Role[] = ['unemployed', 'worker', 'shop-owner', 'gang-member', 'officer', 'politician', 'catcher'];
 
 /**
  * Someone's personality: fixed for life, each from 0 to 1. Two people in

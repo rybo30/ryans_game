@@ -453,6 +453,16 @@ The user's design (see CREATURES.md): storefront shops that buy and sell creatur
 - **Closing:** its creatures go home with whoever owns it at the time.
 - **For now** only the player trades with breeders (C, then S to sell or P to buy). Catchers (part 2) will fill the pens, and NPCs buying pets (part 3) will empty them. In 2 generated worlds over 2 years, about 13 breeders stood. Health checks clean.
 
+## Catchers (creatures step 4, part 2, 2026-12-04)
+
+The user's design (see CREATURES.md): catching wild creatures is a self-employed career, like joining a gang. The numbers are in `CATCHER_RULES` (`src/simulation/catcherSimulation.ts`).
+
+- **Taking it up:** someone out of work and nearly broke weighs it beside looking for work, crime and moving away, if their town has a breeder to sell to and fewer than 4 catchers. The bold like it best.
+- **A day's catching:** two trips. For each they buy one of the four creature foods at their town's creature store (1 coin) if they can afford it, or use scraps. A trip with food catches something 40% of the time, with scraps 20%: a level 4 wild creature, any species.
+- **Selling:** to their town's breeder at half the list price (10 coins for a level 4), while its pens have room and it can pay (till first, then its owner's pocket). Unsold creatures they keep, up to 3; with 3 they stay home.
+- **Giving up:** only when they can't afford even one food, 20% a day; back to looking for work, keeping what they hadn't sold.
+- **What it earns:** about 0.8 creatures a day, so about 6 coins after food, roughly a day's living. In 2 generated worlds over 2 years there were 3 or 4 catchers a world at a time (few people stay out of work long), and the breeders' pens held about 15 to 20 creatures between them, waiting for NPC buyers (part 3). Health checks clean.
+
 ## Media companies (Phase D, 2026-12-03)
 
 The user's idea: instead of fines, a bad name stays (fading a little each day), and "anyone with a bad name (the player, gang members, anyone) can pay a media company to clean up their image, so people will work with them again". The numbers are in `MEDIA_RULES` (`src/simulation/mediaSimulation.ts`).

@@ -1148,6 +1148,17 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     const change = asOneOf(e.change, ['hired', 'fired'], `${what}.change`) as 'hired' | 'fired';
     return { type: 'council-job', ...common, change, wage: asWholeNumber(e.wage, `${what}.wage`, 0) };
   }
+  if (e.type === 'catcher') {
+    if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
+    return {
+      type: 'catcher',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      townId: asTown(e.townId, `${what}.townId`),
+      change: asOneOf(e.change, ['started', 'gave-up'], `${what}.change`) as 'started' | 'gave-up',
+    };
+  }
   if (e.type === 'released') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
     return {

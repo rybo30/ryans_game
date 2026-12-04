@@ -69,6 +69,8 @@ export function occupationFor(id: string, world: WorldState): string {
       return 'Police officer';
     case 'politician':
       return 'Councillor';
+    case 'catcher':
+      return 'Creature catcher';
     case 'unemployed':
       return person.homeless ? 'Sleeping rough' : 'Out of work';
   }
@@ -76,6 +78,11 @@ export function occupationFor(id: string, world: WorldState): string {
 
 /** What people in each role say. Each person gets one of these, picked by their id. */
 const LINES: Record<Role, readonly (readonly string[])[]> = {
+  catcher: [
+    ['Caught a Rhino this morning. Well, it caught me first, then I caught it.'],
+    ["Ten coins a creature at the breeder. Doesn't sound like much till you've done it twice."],
+    ['Earth food for the Rhinos, fire food for the Dragons. Sharkies eat anything, including fingers.'],
+  ],
   'shop-owner': [
     ["Come by the shop sometime. Prices are fair, mostly."],
     ['Rent goes up, customers go down. Funny how that works.'],

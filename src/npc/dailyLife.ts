@@ -135,6 +135,12 @@ export function nextStop(
       const target = random() < 0.6 ? choose(owned, random) : (person.homeId ?? undefined);
       return target ? near(target, 6, 14) : wander(4, 10);
     }
+    case 'catcher': {
+      // Off to the creature store or the breeder in town, or out about the streets.
+      const trade = markets.filter((m) => (m.kind === 'creatureStore' || m.kind === 'breeder') && town && buildingById(m.buildingId).townId === town).map((m) => m.buildingId);
+      const target = random() < 0.5 ? choose(trade, random) : undefined;
+      return target ? near(target, 4, 10) : wander(6, 14);
+    }
     case 'unemployed': {
       // Mostly wandering; sometimes asking around the shops for work.
       const shops = markets.filter((m) => town && buildingById(m.buildingId).townId === town).map((m) => m.buildingId);

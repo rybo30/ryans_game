@@ -124,7 +124,9 @@ import { businessValue } from './politicsSimulation';
 import { passOnCreatures } from './creatureOwnership';
 import { createVet, healedAll, needsVet, rested, VET_RULES, VET_STAFF, vetHands } from './vetSimulation';
 import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatureStoreSimulation';
-import { BREEDER_STAFF, breederHands, createBreeder } from './breederSimulation';
+import { BREEDER_RULES, BREEDER_STAFF, breederHands, breederOffer, createBreeder } from './breederSimulation';
+import { caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
+import { ITEMS } from '../creatures/items';
 import { campaignsToday, cleaned, createMedia, MEDIA_RULES, MEDIA_STAFF, mediaPrice, nextMediaPrice, wantsCleaning } from './mediaSimulation';
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice, nextLuxuryPrice } from './luxurySimulation';
 import {
@@ -182,6 +184,7 @@ import {
   warehouseReserve,
 } from './distributorSimulation';
 import { cartWorkload, createDepot, DEPOT_STAFF, depotBuyPrice, depotReserve, restockDepot, startCartDay } from './depotSimulation';
+import type { Creature } from '../creatures/creature';
 import { buyStock, emptySupplyChain, type SupplyChain } from './supplyChain';
 import { MAX_PARTY_SIZE } from '../player/playerState';
 
@@ -490,6 +493,17 @@ export interface JobEvent {
   wage: number;
   /** For a farm's truck driver. */
   duty?: 'driver';
+}
+
+/** Someone took up catching wild creatures for a living, or gave it up (see catcherSimulation.ts). */
+export interface CatcherEvent {
+  type: 'catcher';
+  day: number;
+  marketId: null;
+  /** The catcher. */
+  ownerId: string;
+  townId: string;
+  change: 'started' | 'gave-up';
 }
 
 /** Someone with no money and no work joined a gang. */
@@ -913,6 +927,7 @@ export type WorldEvent =
   | BuildingAbandonedEvent
   | JobEvent
   | JoinedGangEvent
+  | CatcherEvent
   | GangFormedEvent
   | ShopClaimedEvent;
 
@@ -1713,20 +1728,86 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     settleAndStaff(practice, profit, { short: seen > vetHands(vet), idle: Math.max(0, vetHands(vet) - seen) });
   }
 
-  // Creature stores (see creatureStoreSimulation.ts): what the player bought
-  // went straight into the till, so a store only pays its rent and staff
-  // here. Nobody else buys until NPCs own creatures (catchers, step 4).
-  // Breeders (see breederSimulation.ts) work the same way for now: the
-  // player's trades went straight through the till and pens.
+  // Catchers (see catcherSimulation.ts): each goes out up to twice, buying a
+  // creature food at their town's creature store for each trip (or making
+  // do with scraps), then sells what they caught to their town's breeder,
+  // which pays from its till and then its owner's pocket. What doesn't sell
+  // they keep, and with their hands full they stay home. A catcher who is
+  // nearly broke may give it up.
+  const openIn = (kind: 'creatureStore' | 'breeder', townId: string): string | null =>
+    Object.keys(world.markets)
+      .sort()
+      .find((id) => world.markets[id].kind === kind && !world.markets[id].wrecked && townOfBuilding(world.markets[id].buildingId) === townId) ?? null;
+  const foodTakings: Record<string, number> = {};
+  const foodCustomers: Record<string, number> = {};
+  const penned: Record<string, Creature[]> = {};
+  const paidFromTill: Record<string, number> = {};
+  const sellers: Record<string, number> = {};
+  for (const id of Object.keys(people).sort()) {
+    const person = people[id];
+    if (person.role !== 'catcher' || isPlayer(id) || isJailed(person)) continue;
+    const storeId = openIn('creatureStore', person.townId);
+    const breederId = openIn('breeder', person.townId);
+    let bank = person.bank;
+    let kept: Creature[] = [...(person.creatures ?? [])];
+    for (let trip = 0; trip < CATCHER_RULES.tripsPerDay && kept.length < CATCHER_RULES.maxKept; trip++) {
+      const price = ITEMS[foodForTrip(roll)].price;
+      const withFood = storeId !== null && bank >= price;
+      if (withFood && storeId) {
+        bank -= price;
+        foodTakings[storeId] = (foodTakings[storeId] ?? 0) + price;
+        if (trip === 0) foodCustomers[storeId] = (foodCustomers[storeId] ?? 0) + 1;
+      }
+      if (catchesSomething(withFood, roll)) kept.push(caughtCreature(roll));
+    }
+    const breeder = breederId ? world.markets[breederId] : null;
+    if (breederId && breeder && breeder.ownerId !== id && kept.length > 0) {
+      const unsold: Creature[] = [];
+      for (const creature of kept) {
+        const price = breederOffer(creature);
+        const till = Math.max(0, breeder.cash - (paidFromTill[breederId] ?? 0));
+        const pocket = Math.max(0, people[breeder.ownerId].bank);
+        if ((breeder.pens?.length ?? 0) + (penned[breederId]?.length ?? 0) >= BREEDER_RULES.pens || till + pocket < price) {
+          unsold.push(creature);
+          continue;
+        }
+        const fromTill = Math.min(till, price);
+        paidFromTill[breederId] = (paidFromTill[breederId] ?? 0) + fromTill;
+        people[breeder.ownerId] = { ...people[breeder.ownerId], bank: people[breeder.ownerId].bank - (price - fromTill) };
+        penned[breederId] = [...(penned[breederId] ?? []), creature];
+        bank += price;
+      }
+      if (unsold.length < kept.length) sellers[breederId] = (sellers[breederId] ?? 0) + 1;
+      kept = unsold;
+    }
+    // (They took it up nearly broke, so only being unable to buy even one food makes them think again.)
+    const givesUp = bank < CATCHER_RULES.giveUpBelowCoins && roll() * 100 < CATCHER_RULES.giveUpChancePercent;
+    people[id] = { ...people[id], bank, creatures: kept, ...(givesUp ? { role: 'unemployed' as const } : {}) };
+    if (givesUp) events.push({ type: 'catcher', day: world.day, marketId: null, ownerId: id, townId: person.townId, change: 'gave-up' });
+  }
+
+  // Creature stores (see creatureStoreSimulation.ts) and breeders (see
+  // breederSimulation.ts): what the player bought or sold went straight
+  // through the till and pens; the catchers' trade comes in here. Each pays
+  // its rent and staff, and takes on or lets go a hand by how busy it was.
   for (const id of Object.keys(world.markets).sort()) {
     const store = world.markets[id];
     if (store.kind !== 'creatureStore' && store.kind !== 'breeder') continue;
     const wages = wageBill(store);
-    let shop: FoodMarketState = { ...store, cash: store.cash - store.rent - wages, regulars: 0 };
+    const takings = foodTakings[id] ?? 0;
+    const customers = store.kind === 'breeder' ? (sellers[id] ?? 0) : (foodCustomers[id] ?? 0);
+    let shop: FoodMarketState = {
+      ...store,
+      cash: store.cash + takings - (paidFromTill[id] ?? 0) - store.rent - wages,
+      regulars: customers,
+      ...(store.kind === 'breeder' ? { pens: [...(store.pens ?? []), ...(penned[id] ?? [])] } : {}),
+    };
     payRent(shop.buildingId, shop.rent);
     payWorkers(shop);
     shop = repairIfWrecked(shop);
-    settleAndStaff(shop, -store.rent - wages, { short: false, idle: store.kind === 'breeder' ? breederHands(store) : storeHands(store) });
+    // The day's profit: sales less rent and wages (creatures bought in are stock, not a loss).
+    const hands = store.kind === 'breeder' ? breederHands(store) : storeHands(store);
+    settleAndStaff(shop, takings - store.rent - wages, { short: customers > hands, idle: Math.max(0, hands - customers) });
   }
 
   // The factories settle up: what the stores paid comes in, they fill their
@@ -3095,11 +3176,22 @@ function runCareers(
 
   const turning: string[] = [];
   const leaving: string[] = [];
+  // Catching needs a breeder in town to sell to, and room for one more catcher.
+  const breederTowns = new Set(Object.values(markets).filter((m) => m.kind === 'breeder').map((m) => townOfBuilding(m.buildingId)));
+  const catchersIn = new Map<string, number>();
+  for (const p of Object.values(people)) if (p.role === 'catcher') catchersIn.set(p.townId, (catchersIn.get(p.townId) ?? 0) + 1);
   for (const id of Object.keys(people).sort()) {
     if (isPlayer(id) || !isStruggling(people[id]) || roll() * 100 >= CAREER_RULES.rethinkChancePercent) continue;
-    const choice = pickByScore(scoreCareerChoice(people[id]), roll);
+    const town = people[id].townId;
+    const canCatch = breederTowns.has(town) && (catchersIn.get(town) ?? 0) < CATCHER_RULES.maxPerTown;
+    const choice = pickByScore(scoreCareerChoice(people[id], canCatch), roll);
     if (choice === 'turn-to-crime') turning.push(id);
     if (choice === 'move-town') leaving.push(id);
+    if (choice === 'go-catching') {
+      people[id] = { ...people[id], role: 'catcher' };
+      catchersIn.set(town, (catchersIn.get(town) ?? 0) + 1);
+      events.push({ type: 'catcher', day, marketId: null, ownerId: id, townId: town, change: 'started' });
+    }
   }
 
   const unclaimed = () => {
@@ -3598,6 +3690,10 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     }
     case 'job':
       return describeJob(event, nameOf);
+    case 'catcher':
+      return event.change === 'started'
+        ? `${nameOf(event.ownerId)}, out of work and out of money, took a net and a bag of creature food and set out to catch wild creatures for a living.`
+        : `${nameOf(event.ownerId)} gave up catching creatures. "The grass bites back."`;
     case 'joined-gang':
       if (event.invitedById) return `${nameOf(event.invitedById)} talked ${nameOf(event.ownerId)} into joining ${event.gangName}.`;
       if (isPlayer(event.ownerId)) return `${nameOf(event.ownerId)} joined ${event.gangName}.`;
