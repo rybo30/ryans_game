@@ -89,6 +89,12 @@ In order, one at a time. The user may add or reorder.
 - Health, injury and hospitals; courts.
 - **An advertising industry** (the user's idea, 2026-12-04): businesses pay ad firms, and advertising nudges people's willingness to spend and so a business's revenue. Parked until the Colosseum is in; kept small and tested in the world report, since money still only moves between people.
 - **A politician career** (the user's idea, 2026-12-04), after advertising. The Presidential building sits in the centre of the city, with the Council and its politicians. Anyone (the player or an NPC) who meets the standard can become a politician by going there. Politicians are told when a business is in trouble and can buy businesses for dirt-cheap prices. The cost: their notoriety can't rise past 40, so they rely on gangs to do their dirty work, such as damaging shops that then become easier to buy.
-- **Redesign the biggest city around its two landmarks** (the user's idea, 2026-12-04): the Presidential building at the centre, the Colosseum just below it at dead centre (bigger and funnier), and the streets and blocks built around them. Replaces the shop count the Colosseum took (about six), so no storefronts are lost.
+- **Redesign the biggest city around its two landmarks** (the user's idea, 2026-12-04, approved): the Presidential building at the centre (about 80% of the Colosseum's size, roughly 53×11) with a two-tile ring road round it; the Colosseum just south, with its own ring road; buildings on every side of both rings; the grid of streets and plots carries on unchanged. The Colosseum moves off the corner. Every shop the Colosseum took comes back on the grid.
+- **Colosseum upgrades** (the user's ideas, 2026-12-04, not urgent):
+  - Fight nights twice a week, not once.
+  - Ten workers, about one per 50 customers. Lose customers and they lose workers.
+  - Ticket prices of $10, $50 and $100 by tier (up from the 1×, 2× and 5× of the pit's price). The user's wording: "$10-50-100".
+  - More demand, so people really want to be entertained and the Colosseum is the best entertainment in the game.
+  - Lower pits stay good too, but charge less and pay out less than the Colosseum.
 - Creature breeding, trading and new abilities.
 - A longer day (night is about 18 seconds of a 2-minute day).
