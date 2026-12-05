@@ -85,7 +85,7 @@ import { countOf, FOOD_IDS, type FoodId } from '../creatures/items';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
 import { businessMenu, cutMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
-import { hireByHand, letGoByHand, setCut, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
+import { advertise, hireByHand, letGoByHand, setCut, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
 import {
   approachChoices,
   approachLine,
@@ -1864,6 +1864,9 @@ export class WorldScene extends Phaser.Scene {
         break;
       case 'manager-staffs':
         ({ world: this.world, outcome } = staffByManager(this.world, choice.marketId));
+        break;
+      case 'advertise':
+        ({ world: this.world, outcome } = advertise(this.world, choice.marketId));
         break;
     }
     if (this.world !== before) this.afterPlayerAction();

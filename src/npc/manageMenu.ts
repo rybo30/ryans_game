@@ -8,7 +8,8 @@
 
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { businessWord } from '../simulation/farmSimulation';
-import { canSetCut, canSetPrice, costPerPiece, MANAGE_RULES, PIT_CUT_CHOICES, priceOptions, usualPrice, type ManageOutcome } from '../simulation/management';
+import { canAdvertise, canSetCut, canSetPrice, costPerPiece, MANAGE_RULES, PIT_CUT_CHOICES, priceOptions, usualPrice, type ManageOutcome } from '../simulation/management';
+import { campaignCost } from '../simulation/advertisingSimulation';
 import { PIT_RULES } from '../simulation/pitSimulation';
 import { knownAs, PLAYER_ID } from '../simulation/people';
 import { hiringRules } from '../simulation/playerActions';
@@ -28,6 +29,7 @@ export type ManageChoice =
   | { kind: 'hire'; marketId: string }
   | { kind: 'let-go'; marketId: string }
   | { kind: 'manager-staffs'; marketId: string }
+  | { kind: 'advertise'; marketId: string }
   | { kind: 'back'; marketId: string }
   | { kind: 'done' };
 
@@ -69,6 +71,7 @@ export function readManageChoice(id: string): ManageChoice | null {
     case 'hire':
     case 'let-go':
     case 'manager-staffs':
+    case 'advertise':
     case 'back':
       return { kind, marketId };
     default:
@@ -121,6 +124,7 @@ export function businessMenu(world: WorldState, marketId: string): { line: strin
   if (m.workers.length < hiringRules(m).room) choices.push({ id: choiceId({ kind: 'hire', marketId }), label: 'Hire someone' });
   if (m.workers.length > 0) choices.push({ id: choiceId({ kind: 'let-go', marketId }), label: 'Let someone go' });
   if (m.staffByHand) choices.push({ id: choiceId({ kind: 'manager-staffs', marketId }), label: 'Let the manager do the hiring' });
+  if (canAdvertise(m)) choices.push({ id: choiceId({ kind: 'advertise', marketId }), label: `Buy an advertising campaign (${coins(campaignCost(m))}, a week)` });
   choices.push({ id: choiceId({ kind: 'done' }), label: 'Done' });
   return { line: businessLine(world, marketId), choices };
 }
@@ -198,6 +202,16 @@ export function manageReply(world: WorldState, choice: ManageChoice, outcome: Ma
         return 'Nobody in town is out of work and hireable right now. Lucky them.';
       case 'nobody-to-let-go':
         return "There's nobody to let go. It's just you.";
+      case 'not-a-shop':
+        return 'Campaigns are for shops. Pits fight it out on admission for now.';
+      case 'wrecked':
+        return "It's wrecked. Fix it first, then advertise.";
+      case 'already-running':
+        return "There's already a campaign running for it.";
+      case 'no-media':
+        return "There's no media company in the county to run one.";
+      case 'cannot-afford':
+        return "You can't cover a campaign from your savings.";
     }
   }
   const person = outcome.personId ? world.people[outcome.personId] : undefined;
@@ -215,6 +229,8 @@ export function manageReply(world: WorldState, choice: ManageChoice, outcome: Ma
       return `You let ${who} go. "Fine. I hear the gangs are hiring."`;
     case 'manager-staffs':
       return 'The manager does the hiring and firing again.';
+    case 'advertise':
+      return `The campaign cost ${coins(outcome.cost ?? 0)} and runs until day ${outcome.until}. Let's see who walks in.`;
     default:
       return '';
   }

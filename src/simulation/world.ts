@@ -552,6 +552,11 @@ export interface PitNightEvent {
   bouts: PitBout[];
   /** What the pit took: admissions and its cut of the betting. */
   takings: number;
+  /** How many bets were placed that night, and the biggest (for the world report; not saved). */
+  bettors?: number;
+  biggestBet?: number;
+  /** Who bet that night (for the world report; not saved). */
+  bettorIds?: string[];
   /** The player's part, if they bet on the card: what they staked on it, and what came back. */
   player?: { staked: number; won: number };
 }
@@ -2185,6 +2190,9 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         crowd,
         bouts: results,
         takings,
+        bettors: bets.reduce((n, b) => n + b.length, 0),
+        biggestBet: Math.max(0, ...bets.flat().map((b) => b.amount)),
+        bettorIds: bets.flat().map((b) => b.personId),
         ...(staked > 0 ? { player: { staked, won } } : {}),
       });
     };

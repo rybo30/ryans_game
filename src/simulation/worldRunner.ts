@@ -126,6 +126,12 @@ export interface WorldSnapshot {
   topCreatureLevel: number;
   /** Owners of creatures (fighters, and anyone with a creature) by rung of the fighters' ladder: bottom, middle, top. */
   fighterRungs: number[];
+  /** Over the period: bets placed at the pits, and the biggest single bet. */
+  bets: number;
+  biggestBet: number;
+  /** Everyone who had bet at a pit by the end of the snapshot's period, in all (the run so far), and how many people there are who never have. */
+  bettorsSoFar: number;
+  neverBet: number;
   /** Businesses open on the day of the snapshot, by kind (see BusinessKind). */
   businesses: Record<string, number>;
   /** Businesses that closed for good since the last snapshot, by kind. */
@@ -222,6 +228,10 @@ export function snapshot(world: WorldState): WorldSnapshot {
   return {
     opened: {},
     closed: {},
+    bets: 0,
+    biggestBet: 0,
+    bettorsSoFar: 0,
+    neverBet: Object.keys(world.people).length,
     fighterRungs: [0, 1, 2].map((rung) => Object.values(world.people).filter((p) => (p.creatures?.length ?? 0) > 0 && (p.pitRung ?? 0) === rung).length),
     topCreatureLevel: Math.max(
       0,
@@ -382,7 +392,9 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
   let opened: Record<string, number> = {};
   let closed: Record<string, number> = {};
   const guardFights = { guard: 0, gang: 0, 'no-beast': 0 };
-  const pitStats = { nights: 0, crowd: 0, bet: 0, takings: 0, closed: 0 };
+  const pitStats = { nights: 0, crowd: 0, bet: 0, takings: 0, closed: 0, bets: 0, biggestBet: 0 };
+  /** Everyone who has ever bet at a pit in this run (people who die or leave are never removed, so this only grows). */
+  const everBet = new Set<string>();
   for (let i = 1; i <= days; i++) {
     const savingsBefore = savingsByPerson(world);
     const wagesBefore = wagesOwed(world);
@@ -439,14 +451,17 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
         pitStats.crowd += e.crowd;
         pitStats.bet += e.bouts.reduce((n, b) => n + b.pot, 0);
         pitStats.takings += e.takings;
+        pitStats.bets += e.bettors ?? 0;
+        pitStats.biggestBet = Math.max(pitStats.biggestBet, e.biggestBet ?? 0);
+        for (const id of e.bettorIds ?? []) everBet.add(id);
       } else if (e.type === 'shop-closed' && e.marketId?.includes('-pit-')) pitStats.closed++;
     }
     for (const e of ended.events) if ((e.type === 'home-bought' || e.type === 'property-bought') && e.sellerId && world.people[e.sellerId]) resales++;
     world = ended.world;
     if (i % snapshotEvery === 0 || i === days) {
       snapshots.push(withLedgers({ ...snapshot(world), opened, closed, campaignsRunning: Object.keys(runningCampaigns(world.campaigns ?? {}, world.day)).length, resales, luxurySold, namesCleaned, vetsClosed, storesClosed, guardWins: guardFights.guard, guardLosses: guardFights.gang, noBeast: guardFights['no-beast'],
-        fightNights: pitStats.nights, avgCrowd: pitStats.nights === 0 ? 0 : pitStats.crowd / pitStats.nights, coinsBet: pitStats.bet, pitTakings: pitStats.takings, pitsClosed: pitStats.closed }));
-      pitStats.nights = pitStats.crowd = pitStats.bet = pitStats.takings = pitStats.closed = 0;
+        bets: pitStats.bets, biggestBet: pitStats.biggestBet, bettorsSoFar: everBet.size, neverBet: Object.keys(world.people).filter((id) => !everBet.has(id)).length, fightNights: pitStats.nights, avgCrowd: pitStats.nights === 0 ? 0 : pitStats.crowd / pitStats.nights, coinsBet: pitStats.bet, pitTakings: pitStats.takings, pitsClosed: pitStats.closed }));
+      pitStats.nights = pitStats.crowd = pitStats.bet = pitStats.takings = pitStats.closed = pitStats.bets = pitStats.biggestBet = 0;
       guardFights.guard = guardFights.gang = guardFights['no-beast'] = 0;
       vetsClosed = 0;
       storesClosed = 0;

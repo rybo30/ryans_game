@@ -20,6 +20,10 @@
  */
 
 import { mediaPrice } from './mediaSimulation';
+import { AD_RULES, campaignCost } from './advertisingSimulation';
+import { countyOf } from '../world/worldMap';
+import { savingsOf } from './bankSimulation';
+import { intoPocket } from './playerActions';
 import { PIT_RULES } from './pitSimulation';
 import { KENNEL_RULES } from './kennelSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
@@ -75,9 +79,58 @@ export function priceOptions(market: FoodMarketState): number[] {
 }
 
 /** Why the player can't do something to a business: it isn't theirs (outright), its price follows the market, or nobody can be hired or let go. */
-export type ManageRefusal = 'not-yours' | 'price-fixed-by-market' | 'not-a-pit' | 'no-room' | 'nobody-looking' | 'nobody-to-let-go';
+export type ManageRefusal =
+  | 'not-yours'
+  | 'price-fixed-by-market'
+  | 'not-a-pit'
+  | 'no-room'
+  | 'nobody-looking'
+  | 'nobody-to-let-go'
+  | 'not-a-shop'
+  | 'wrecked'
+  | 'already-running'
+  | 'no-media'
+  | 'cannot-afford';
 
-export type ManageOutcome = { done: true; personId?: string; wage?: number } | { done: false; reason: ManageRefusal };
+export type ManageOutcome = { done: true; personId?: string; wage?: number; until?: number; cost?: number } | { done: false; reason: ManageRefusal };
+
+/** Whether a shop can buy an advertising campaign by the player's choice: shops only for now (crowds don't yet compete between pits, so a pit's campaign would do nothing). */
+export function canAdvertise(market: FoodMarketState): boolean {
+  return market.kind === 'shop';
+}
+
+/**
+ * The player buys a week's campaign for their shop (the user's call, 2026-12-05,
+ * the same terms as an NPC's: the cheapest open media company in the county,
+ * paid from savings, lifting the shop's share of its town while it runs).
+ * It starts today.
+ */
+export function advertise(world: WorldState, marketId: string): { world: WorldState; outcome: ManageOutcome } {
+  const shop = ownBusiness(world, marketId);
+  if (!shop) return { world, outcome: { done: false, reason: 'not-yours' } };
+  if (!canAdvertise(shop)) return { world, outcome: { done: false, reason: 'not-a-shop' } };
+  if (shop.wrecked) return { world, outcome: { done: false, reason: 'wrecked' } };
+  const today = world.day;
+  if ((world.campaigns?.[marketId]?.until ?? -1) >= today) return { world, outcome: { done: false, reason: 'already-running' } };
+  const county = countyOf(townOfBuilding(shop.buildingId));
+  const company = Object.values(world.markets)
+    .filter((m) => m.kind === 'media' && !m.wrecked && countyOf(townOfBuilding(m.buildingId)) === county)
+    .sort((a, b) => a.price - b.price || a.id.localeCompare(b.id))[0];
+  if (!company) return { world, outcome: { done: false, reason: 'no-media' } };
+  const cost = campaignCost(shop);
+  if (savingsOf(world, PLAYER_ID) < cost) return { world, outcome: { done: false, reason: 'cannot-afford' } };
+  const paid = intoPocket(world, cost);
+  const until = today + AD_RULES.days - 1;
+  return {
+    world: {
+      ...paid,
+      people: { ...paid.people, [PLAYER_ID]: { ...paid.people[PLAYER_ID], bank: paid.people[PLAYER_ID].bank - cost } },
+      markets: { ...paid.markets, [company.id]: { ...company, cash: company.cash + cost } },
+      campaigns: { ...(world.campaigns ?? {}), [marketId]: { marketId, townId: townOfBuilding(shop.buildingId), until } },
+    },
+    outcome: { done: true, cost, until },
+  };
+}
 
 /** Adds events to the world's history, keeping only the most recent. */
 function record(world: WorldState, events: readonly WorldEvent[]): WorldState {
