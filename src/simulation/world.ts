@@ -120,7 +120,7 @@ import {
   roofRent,
   type PropertyState,
 } from './propertySimulation';
-import { BANK_RULES, canLend, createVault, heldByBank, LOAN_RULES, newLoan, splitPayment, type BankVault, type BusinessLoan } from './bankSimulation';
+import { BANK_RULES, canLend, createVault, heldByBank, LOAN_RULES, newLoan, savingsOf, splitPayment, type BankVault, type BusinessLoan } from './bankSimulation';
 import { businessValue } from './politicsSimulation';
 import { passOnCreatures } from './creatureOwnership';
 import { createVet, healedAll, isHurt, needsVet, rested, VET_RULES, VET_STAFF, vetHands } from './vetSimulation';
@@ -135,6 +135,7 @@ import { fight } from '../creatures/fight';
 import { ITEMS } from '../creatures/items';
 import { campaignsToday, cleaned, createMedia, groupCleaned, groupPriceFor, MEDIA_RULES, MEDIA_STAFF, mediaPrice, nextMediaPrice, wantsCleaning } from './mediaSimulation';
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice, nextLuxuryPrice } from './luxurySimulation';
+import { advertisingRandom, buyCampaigns, campaignBoost, type AdCampaign } from './advertisingSimulation';
 import {
   createFactory,
   createMine,
@@ -259,6 +260,8 @@ export interface WorldState {
   streets?: Record<string, LaidStreet>;
   /** Loans for buying businesses or shares, by loanId (see bankSimulation.ts). Missing if none. */
   loans?: Record<string, BusinessLoan>;
+  /** Advertising campaigns running, by the advertising shop's id (see advertisingSimulation.ts). Missing if none. */
+  campaigns?: Record<string, AdCampaign>;
   /** Repairs builder firms are doing, by the wrecked business's id (see RepairJob). Missing if none. */
   repairs?: Record<string, RepairJob>;
   /** Offers people have made for the player's businesses, by offerId (see SaleOffer). Missing if none. */
@@ -1179,7 +1182,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   // Each town's food money is shared out among its open shops, by how
   // appealing each one is; what isn't spent waits for tomorrow.
   const spending: Record<string, number> = { ...world.spending };
-  const budgets = shareSpending(world.markets, spending);
+  const budgets = shareSpending(world.markets, spending, world.campaigns ?? {}, world.day);
   /** Towns where a shop wanted to hire today and found nobody. */
   const townsNeedingWorkers = new Set<string>();
 
@@ -3040,12 +3043,31 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     people[id] = { ...without, creatures: split.carried, kennel: { at, creatures: all } };
   }
 
+  // Advertising: a shop losing its town's custom may buy a campaign from a media company in its county, paid from its owner's savings. It runs from tomorrow.
+  const ads = buyCampaigns(markets, world.campaigns ?? {}, world.day + 1, advertisingRandom(world.rngSeed, world.day), {
+    townOf: (shop) => townOfBuilding(shop.buildingId),
+    pay: (ownerId, companyId, cost) => {
+      if (savingsOf({ people, banks }, ownerId) < cost) return false;
+      if (people[ownerId].bank < cost) withdrawFor(ownerId, cost - people[ownerId].bank);
+      people[ownerId] = { ...people[ownerId], bank: people[ownerId].bank - cost };
+      markets[companyId] = { ...markets[companyId], cash: markets[companyId].cash + cost };
+      return true;
+    },
+    mediaFor: (shop) => {
+      const county = countyOf(townOfBuilding(shop.buildingId));
+      const companies = Object.values(markets)
+        .filter((m) => m.kind === 'media' && !m.wrecked && countyOf(townOfBuilding(m.buildingId)) === county)
+        .sort((a, b) => a.price - b.price || a.id.localeCompare(b.id));
+      return companies[0]?.id ?? null;
+    },
+  });
+
   // Last thing: everyone puts what they have beyond their cash in hand into
   // the bank, or tops their cash back up from it.
   for (const id of Object.keys(people).sort()) settleAccount(id);
 
   // (Built and sites are left out when there are none, so they mustn't come over from yesterday.)
-  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, ...yesterday } = world;
+  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, ...yesterday } = world;
   return {
     world: {
       ...yesterday,
@@ -3068,6 +3090,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       ...(Object.keys(offers).length > 0 ? { offers } : {}),
       ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}),
       ...(Object.keys(repairs).length > 0 ? { repairs } : {}),
+      ...(Object.keys(ads.campaigns).length > 0 ? { campaigns: ads.campaigns } : {}),
       events: [...world.events, ...events].slice(-MAX_EVENTS),
     },
     events,
@@ -3485,6 +3508,8 @@ export function startingSpending(people: Readonly<Record<string, PersonState>>):
 export function shareSpending(
   markets: Readonly<Record<string, FoodMarketState>>,
   spending: Readonly<Record<string, number>>,
+  campaigns: Readonly<Record<string, AdCampaign>> = {},
+  day = 0,
 ): Record<string, number> {
   const budgets: Record<string, number> = {};
   const byTown = new Map<string, FoodMarketState[]>();
@@ -3494,8 +3519,10 @@ export function shareSpending(
     byTown.set(town, [...(byTown.get(town) ?? []), market]);
   }
   for (const [town, shops] of byTown) {
-    const total = shops.reduce((sum, m) => sum + appeal(m), 0);
-    for (const shop of shops) budgets[shop.id] = Math.floor(((spending[town] ?? 0) * appeal(shop)) / total);
+    // A shop running an advertising campaign is more appealing (see advertisingSimulation.ts).
+    const draw = (m: FoodMarketState) => appeal(m) * campaignBoost(m.id, campaigns, day);
+    const total = shops.reduce((sum, m) => sum + draw(m), 0);
+    for (const shop of shops) budgets[shop.id] = Math.floor(((spending[town] ?? 0) * draw(shop)) / total);
   }
   return budgets;
 }

@@ -13,6 +13,7 @@ import type { CouncilState } from '../simulation/councilSimulation';
 import type { PropertyState } from '../simulation/propertySimulation';
 import type { BankVault } from '../simulation/bankSimulation';
 import type { BuildingKind } from '../world/buildings';
+import type { AdCampaign } from '../simulation/advertisingSimulation';
 import { populateTowns } from '../simulation/population';
 import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
 import type { BuildingSite, LaidStreet } from '../simulation/constructionSimulation';
@@ -835,6 +836,17 @@ function asWorldState(value: unknown): WorldState {
     };
     if (!banks[loans[id].lenderId]) throw new Error(`${what} was lent by ${loans[id].lenderId}, which isn't a bank`);
   }
+  // Advertising campaigns running (none in worlds from before advertising).
+  const campaigns: Record<string, AdCampaign> = {};
+  for (const [id, raw] of Object.entries(world.campaigns === undefined ? {} : asObject(world.campaigns, 'world.campaigns'))) {
+    const what = `world.campaigns.${id}`;
+    const campaign = asObject(raw, what);
+    campaigns[id] = {
+      marketId: asString(campaign.marketId, `${what}.marketId`),
+      townId: asString(campaign.townId, `${what}.townId`),
+      until: asWholeNumber(campaign.until, `${what}.until`, 0),
+    };
+  }
   // Repairs builder firms are doing (none in worlds from before they did them).
   const repairs: Record<string, RepairJob> = {};
   for (const [id, raw] of Object.entries(world.repairs === undefined ? {} : asObject(world.repairs, 'world.repairs'))) {
@@ -945,6 +957,7 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(sites).length > 0 ? { sites } : {}),
     ...(Object.keys(streets).length > 0 ? { streets } : {}),
     ...(Object.keys(loans).length > 0 ? { loans } : {}),
+    ...(Object.keys(campaigns).length > 0 ? { campaigns } : {}),
     ...(Object.keys(offers).length > 0 ? { offers } : {}),
     ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}),
     ...(Object.keys(repairs).length > 0 ? { repairs } : {}),

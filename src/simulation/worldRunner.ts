@@ -12,6 +12,7 @@ import { endDay, type WorldState } from './world';
 import { isPlayer, townOfBuilding } from './people';
 import { rentLevels } from './propertySimulation';
 import { buildingById } from '../world/worldMap';
+import { runningCampaigns } from './advertisingSimulation';
 
 /** What a world looks like on one day. */
 export interface WorldSnapshot {
@@ -56,6 +57,8 @@ export interface WorldSnapshot {
   storesClosed: number;
   /** Businesses opened since the last snapshot, by kind (see BusinessKind). */
   opened: Record<string, number>;
+  /** Advertising campaigns running on the day of the snapshot. */
+  campaignsRunning: number;
   /** Businesses with a guard creature. */
   guarded: number;
   /** Over the period: gang visits a guard won, lost, or that ended with the gang turned away with no beast. */
@@ -151,6 +154,7 @@ export function snapshot(world: WorldState): WorldSnapshot {
   const bankMarkets = Object.values(world.markets).filter((m) => m.kind === 'bank');
   return {
     opened: {},
+    campaignsRunning: 0,
     day: world.day,
     people: people.length,
     workers: count((p) => p.role === 'worker'),
@@ -305,7 +309,7 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
     for (const e of ended.events) if ((e.type === 'home-bought' || e.type === 'property-bought') && e.sellerId && world.people[e.sellerId]) resales++;
     world = ended.world;
     if (i % snapshotEvery === 0 || i === days) {
-      snapshots.push({ ...snapshot(world), opened, resales, luxurySold, namesCleaned, vetsClosed, storesClosed, guardWins: guardFights.guard, guardLosses: guardFights.gang, noBeast: guardFights['no-beast'],
+      snapshots.push({ ...snapshot(world), opened, campaignsRunning: Object.keys(runningCampaigns(world.campaigns ?? {}, world.day)).length, resales, luxurySold, namesCleaned, vetsClosed, storesClosed, guardWins: guardFights.guard, guardLosses: guardFights.gang, noBeast: guardFights['no-beast'],
         fightNights: pitStats.nights, avgCrowd: pitStats.nights === 0 ? 0 : pitStats.crowd / pitStats.nights, coinsBet: pitStats.bet, pitTakings: pitStats.takings, pitsClosed: pitStats.closed });
       pitStats.nights = pitStats.crowd = pitStats.bet = pitStats.takings = pitStats.closed = 0;
       guardFights.guard = guardFights.gang = guardFights['no-beast'] = 0;

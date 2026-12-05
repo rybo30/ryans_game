@@ -88,6 +88,7 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['towns missing', (s) => s.townsMissing, 1],
     ['top pet lv', (s) => s.topPetLevel, 0],
     ['shops', (s) => s.shops, 1],
+    ['ad campaigns', (s) => s.campaignsRunning, 1],
     ['farms', (s) => s.farms, 1],
     ['gangs', (s) => s.gangs, 1],
     ['money', (s) => s.money, 0],
