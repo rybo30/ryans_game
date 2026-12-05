@@ -88,5 +88,7 @@ In order, one at a time. The user may add or reorder.
 - Gangs putting members who don't provide to forced labour, making black-market creature medicine, instead of killing them (needs creature goods in stores first).
 - Health, injury and hospitals; courts.
 - **An advertising industry** (the user's idea, 2026-12-04): businesses pay ad firms, and advertising nudges people's willingness to spend and so a business's revenue. Parked until the Colosseum is in; kept small and tested in the world report, since money still only moves between people.
+- **A politician career** (the user's idea, 2026-12-04), after advertising. The Presidential building sits in the centre of the city, with the Council and its politicians. Anyone (the player or an NPC) who meets the standard can become a politician by going there. Politicians are told when a business is in trouble and can buy businesses for dirt-cheap prices. The cost: their notoriety can't rise past 40, so they rely on gangs to do their dirty work, such as damaging shops that then become easier to buy.
+- **Redesign the biggest city around its two landmarks** (the user's idea, 2026-12-04): the Presidential building at the centre, the Colosseum just below it at dead centre (bigger and funnier), and the streets and blocks built around them. Replaces the shop count the Colosseum took (about six), so no storefronts are lost.
 - Creature breeding, trading and new abilities.
 - A longer day (night is about 18 seconds of a 2-minute day).
