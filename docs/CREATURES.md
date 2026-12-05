@@ -7,7 +7,7 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
 ## What exists (2026-12-03)
 
 - **Species** (`src/creatures/creatures.ts`): Dragon (fire), Sharky (water), Rhino (earth). Each starts at level 5, attack 5, with 4 moves. The player picks one as a starter.
-- **Elements** (`elements.ts`): fire, water, earth, air. Water beats fire, fire beats earth, earth beats water (200% / 50% damage). Air has no matchups and no species yet, though Tornado exists as a move.
+- **Elements** (`elements.ts`): fire, water, earth, air. Water beats fire, fire beats earth, earth beats water (200% / 50% damage). Air has no matchups (neutral against everything) but is harder to hit: attacks against it miss 15 points more often (`AIR_EVASION_POINTS`, the user's design, 2026-12-05).
 - **Moves** (`moves.ts`): each has a type, accuracy and damage percent. One move per species (Baby Nuke, Tsunami, Earthquake) is usable outside battle: it wrecks the businesses it reaches, and frightens nearby owners into paying.
 - **A creature** (`creature.ts`): species, level (also its max health), attack, health, and experience towards the next level (`exp`, since step 1).
 - **Battles** (`src/battle/battle.ts`, `BattleScene`): turn-based against wild creatures. Fight, offer food, or flee. A wild creature eats store food more readily the more hurt it is (10% at full health, up to 90%; double for food of its own element, at most 95%; half for free scraps; always below 3 health), and if it eats, it joins the party.
@@ -22,7 +22,7 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
 - **Everyone can own creatures**, just like any NPC can own a business. **Nobody starts with any** (the user, 2026-12-03): NPCs get them only by catching or buying, and the player gets their starter from Marta in the tutorial.
 - **Wild and bred.** Wild creatures roam as now. Breeders (a business) raise young ones and sell them.
 - **Regions, stronger far out.** Each kind of land (farmland, mining hills, city edges, the wilds between towns) has its own species. Wild creatures get stronger the further they are from towns.
-- **About 3 species per element**, air included, so about 12, designed together with the user.
+- **50 creatures** (the user's list, `docs/CREATURES_LIST.md`, 2026-12-05): air 12, earth 12, fire 13, water 13. Each has 10 moves: it starts with the first 4, and may learn one more at levels 10, 20, 30, 40, 50 and 60 (six in all). Above level 60 it only gains stats. Special moves (store-only or single-use) come later.
 - **Wild creatures don't act on the economy by themselves.** They don't raid farms or wander into towns. Instead there's a **catchers' trade**: some NPCs make a living catching wild creatures and selling them to breeders and the market.
 
 **Keeping and growing**

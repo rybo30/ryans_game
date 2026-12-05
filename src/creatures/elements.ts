@@ -8,7 +8,7 @@ export const ELEMENT_TYPES: readonly ElementType[] = ['fire', 'water', 'earth', 
  * the type it beats and not very effective against the type that beats it.
  *
  * Water puts out Fire, Fire scorches Earth, Earth soaks up Water.
- * Air has no matchups yet: it's neutral against everything.
+ * Air has no matchups: it's neutral against everything, but harder to hit (see AIR_EVASION_POINTS).
  */
 export const STRONG_AGAINST: Readonly<Record<ElementType, readonly ElementType[]>> = {
   water: ['fire'],
@@ -16,6 +16,13 @@ export const STRONG_AGAINST: Readonly<Record<ElementType, readonly ElementType[]
   earth: ['water'],
   air: [],
 };
+
+/**
+ * Air's evasion: attacks against an Air creature miss this many more
+ * percentage points often (the user's design, 2026-12-05). Air has no
+ * matchups: it's neutral against everything, but harder to hit.
+ */
+export const AIR_EVASION_POINTS = 15;
 
 /** Damage multiplier, as a percentage, for super effective moves. */
 export const SUPER_EFFECTIVE_PERCENT = 200;

@@ -17,10 +17,12 @@ const seeds = Number(env.WORLD_SEEDS ?? 10);
 const years = Number(env.WORLD_YEARS ?? 5);
 /** `WORLD_STORY=none` runs fully generated worlds, without the Tin Street tutorial's cast. */
 const withStory = env.WORLD_STORY !== 'none';
+/** `WORLD_GUARANTEE=1` starts every world with at least one of each storefront business kind (see guaranteedBusinesses.ts). */
+const guaranteed = env.WORLD_GUARANTEE === '1';
 
 it(`runs ${seeds} worlds for ${years} years`, () => {
   const reports = Array.from({ length: seeds }, (_, i) =>
-    runWorld(createWorldState(i + 1, withStory ? {} : { story: null }), years * 365),
+    runWorld(createWorldState(i + 1, { ...(withStory ? {} : { story: null }), guaranteed }), years * 365),
   );
   const average = (pick: (s: WorldSnapshot) => number, at: number) =>
     reports.reduce((sum, r) => sum + pick(r.snapshots[at]), 0) / reports.length;
@@ -87,6 +89,7 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['pits closed', (s) => s.pitsClosed, 1],
     ['towns missing', (s) => s.townsMissing, 1],
     ['top pet lv', (s) => s.topPetLevel, 0],
+    ['top creature', (s) => s.topCreatureLevel, 0],
     ['shops', (s) => s.shops, 1],
     ['ad campaigns', (s) => s.campaignsRunning, 1],
     ['farms', (s) => s.farms, 1],
@@ -95,7 +98,7 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['richest 10%', (s) => s.richestTenthShare * 100, 0],
   ];
   const lines = [
-    `World report: ${seeds} ${withStory ? 'worlds with the Tin Street tutorial' : 'fully generated worlds'}, ${years} years each (averages across worlds; "richest 10%" is their share of everyone's savings)`,
+    `World report: ${seeds} ${withStory ? 'worlds with the Tin Street tutorial' : 'fully generated worlds'}${guaranteed ? ', every storefront business kind guaranteed at the start' : ''}, ${years} years each (averages across worlds; "richest 10%" is their share of everyone's savings)`,
     '',
     ['year', ...columns.map(([name]) => name)].map((c) => c.padStart(13)).join(''),
   ];
@@ -107,14 +110,56 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     });
     lines.push([year, ...cells].map((c) => c.padStart(13)).join(''));
   }
-  // Businesses opened, by kind, in each year (totals across the worlds).
-  const openedKinds = [...new Set(reports.flatMap((r) => r.snapshots.flatMap((s) => Object.keys(s.opened))))].sort();
-  lines.push('', `Businesses opened in each year (total across the ${seeds} worlds):`);
-  lines.push(['kind', ...Array.from({ length: years }, (_, i) => `year ${i + 1}`)].map((c) => c.padStart(13)).join(''));
-  for (const kind of openedKinds) {
-    const cells = Array.from({ length: years }, (_, i) => reports.reduce((sum, r) => sum + (r.snapshots[i + 1]?.opened[kind] ?? 0), 0));
-    lines.push([kind, ...cells.map(String)].map((c) => c.padStart(13)).join(''));
+  // Businesses opened and closed for good, by kind, in each year (totals across the worlds), and open at the start and the end.
+  const kinds = [...new Set(reports.flatMap((r) => r.snapshots.flatMap((s) => [...Object.keys(s.opened), ...Object.keys(s.closed), ...Object.keys(s.businesses)])))].sort();
+  const yearTotal = (kind: string, at: number, field: 'opened' | 'closed') =>
+    reports.reduce((sum, r) => sum + (r.snapshots[at]?.[field][kind] ?? 0), 0);
+  const endTotal = (kind: string) => reports.reduce((sum, r) => sum + (r.snapshots[years]?.businesses[kind] ?? 0), 0);
+  const startTotal = (kind: string) => reports.reduce((sum, r) => sum + (r.snapshots[0].businesses[kind] ?? 0), 0);
+  const header = ['start', ...Array.from({ length: years }, (_, i) => `opened y${i + 1}`), ...Array.from({ length: years }, (_, i) => `closed y${i + 1}`), 'end'];
+  lines.push('', `Businesses by kind (totals across the ${seeds} worlds): open at the start, opened and closed for good in each year, open at the end:`);
+  lines.push(['kind', ...header].map((c) => c.padStart(14)).join(''));
+  for (const kind of kinds) {
+    const cells = [
+      startTotal(kind),
+      ...Array.from({ length: years }, (_, i) => yearTotal(kind, i + 1, 'opened')),
+      ...Array.from({ length: years }, (_, i) => yearTotal(kind, i + 1, 'closed')),
+      endTotal(kind),
+    ];
+    lines.push([kind, ...cells.map(String)].map((c) => c.padStart(14)).join(''));
   }
+
+  // Savings (cash plus bank account), by group: average per person, in each year, pooled across the worlds.
+  const groupNames = [...new Set(reports.flatMap((r) => r.snapshots.flatMap((s) => Object.keys(s.savingsBy))))].sort();
+  const pooled = (group: string, at: number) => {
+    const people = reports.reduce((sum, r) => sum + (r.snapshots[at]?.savingsBy[group]?.people ?? 0), 0);
+    const savings = reports.reduce((sum, r) => sum + (r.snapshots[at]?.savingsBy[group]?.savings ?? 0), 0);
+    return { people, savings, average: people === 0 ? 0 : savings / people };
+  };
+  lines.push('', 'Average savings (cash plus bank account) by group, pooled across the worlds. "people" is the average number in each world at the end:');
+  lines.push(['group', ...Array.from({ length: years + 1 }, (_, i) => `avg yr ${i}`), 'people'].map((c) => c.padStart(16)).join(''));
+  for (const group of groupNames) {
+    const cells = Array.from({ length: years + 1 }, (_, i) => Math.round(pooled(group, i).average).toString());
+    lines.push([group, ...cells, (pooled(group, years).people / seeds).toFixed(1)].map((c) => c.padStart(16)).join(''));
+  }
+
+  // The richest people in each world, at the start of each year: what they hold, and how their money came in since the start.
+  const coins = (n: number) => `${Math.round(n)}`;
+  lines.push('', 'Richest people in each world, at the start of each year (savings; what they own; income since the start of the run: wages, pit takings, sales, other net):');
+  reports.forEach((r, w) => {
+    r.snapshots.forEach((s, at) => {
+      lines.push(`  world ${w + 1}, year ${at}:`);
+      s.ranking.forEach((rich, n) => {
+        const own = rich.businesses.length > 0 ? rich.businesses.join(', ') : 'no businesses';
+        const buildings = rich.buildings > 0 ? `, ${rich.buildings} building${rich.buildings === 1 ? '' : 's'}` : '';
+        const l = rich.ledger ?? { wages: 0, pitTakings: 0, sales: 0, other: 0 };
+        lines.push(
+          `    ${n + 1}. ${rich.name} (${rich.role}, ${rich.town}): ${coins(rich.savings)} coins; ${own}${buildings}. ` +
+            `Income: wages ${coins(l.wages)}, pit takings ${coins(l.pitTakings)}, sales ${coins(l.sales)}, other net ${coins(l.other)}.`,
+        );
+      });
+    });
+  });
   const problems = reports.flatMap((r, i) => r.problems.map((p) => `world ${i + 1}, day ${p.day}: ${p.problem}`));
   const msPerDay = reports.reduce((sum, r) => sum + r.msPerDay, 0) / reports.length;
   lines.push('', `Simulating a day takes ${msPerDay.toFixed(3)} ms on average.`);

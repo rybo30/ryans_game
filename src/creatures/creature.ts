@@ -1,5 +1,5 @@
 import { getSpecies, type CreatureSpecies } from './creatures';
-import { typeEffectivenessPercent } from './elements';
+import { AIR_EVASION_POINTS, typeEffectivenessPercent, type ElementType } from './elements';
 import { getMove, type MoveDefinition } from './moves';
 
 /**
@@ -54,6 +54,12 @@ export interface MoveResult {
   defender: Creature;
 }
 
+/** How likely a move is to hit, as a percentage: its accuracy, less Air's evasion if the defender is Air (see elements.ts). */
+export function hitChancePercent(accuracyPercent: number, defenderType: ElementType): number {
+  const evasion = defenderType === 'air' ? AIR_EVASION_POINTS : 0;
+  return Math.max(0, accuracyPercent - evasion);
+}
+
 /**
  * Has `attacker` use one of its moves on `defender`.
  *
@@ -71,7 +77,7 @@ export function useMove(
     throw new Error(`${attacker.speciesId} doesn't know ${moveId}`);
   }
   const move = getMove(moveId);
-  const hit = random() * 100 < move.accuracyPercent;
+  const hit = random() * 100 < hitChancePercent(move.accuracyPercent, getSpecies(defender.speciesId).type);
   if (!hit) return { hit, damage: 0, defender };
 
   const damage = moveDamage(attacker, move, defender);

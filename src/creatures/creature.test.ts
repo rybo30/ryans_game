@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createCreature, isKnockedOut, moveDamage, outsideBattleMove, useMove, type Creature } from './creature';
+import { createCreature, hitChancePercent, isKnockedOut, moveDamage, outsideBattleMove, useMove, type Creature } from './creature';
 import { getSpecies } from './creatures';
-import { typeEffectivenessPercent } from './elements';
+import { AIR_EVASION_POINTS, typeEffectivenessPercent } from './elements';
 import { getMove } from './moves';
 
 function creature(speciesId: string, level: number, attack: number): Creature {
@@ -117,5 +117,17 @@ describe('outsideBattleMove', () => {
     expect(outsideBattleMove(creature('dragon', 5, 5))?.id).toBe('baby-nuke');
     expect(outsideBattleMove(creature('sharky', 5, 5))?.id).toBe('tsunami');
     expect(outsideBattleMove(creature('rhino', 5, 5))?.id).toBe('earthquake');
+  });
+});
+
+describe('hitChancePercent (Air evasion)', () => {
+  it('leaves accuracy alone against other elements', () => {
+    expect(hitChancePercent(75, 'fire')).toBe(75);
+    expect(hitChancePercent(75, 'earth')).toBe(75);
+  });
+
+  it('takes Air evasion off against an Air creature, and never below zero', () => {
+    expect(hitChancePercent(75, 'air')).toBe(75 - AIR_EVASION_POINTS);
+    expect(hitChancePercent(5, 'air')).toBe(0);
   });
 });

@@ -122,6 +122,46 @@ export interface WorldSnapshot {
   money: number;
   /** The share of everyone's savings (cash and bank accounts) held by the richest tenth of people, from 0 to 1. */
   richestTenthShare: number;
+  /** The highest-level creature anyone owns: in their party, a kennel, a breeder's pens, or as a guard. */
+  topCreatureLevel: number;
+  /** Businesses open on the day of the snapshot, by kind (see BusinessKind). */
+  businesses: Record<string, number>;
+  /** Businesses that closed for good since the last snapshot, by kind. */
+  closed: Record<string, number>;
+  /** The richest people by savings (cash plus bank account), with what they hold, and (in the run's snapshots) how their money came in. */
+  ranking: RankedPerson[];
+  /**
+   * People and their savings by group: each role ("role: worker"), the owners of each kind of business ("owns: shop"),
+   * and the workers at each kind ("works: vet"). Someone can be in several groups.
+   */
+  savingsBy: Record<string, { people: number; savings: number }>;
+}
+
+/** Where someone's money came from, since the start of the run, in coins. */
+export interface IncomeLedger {
+  /** Wages, at the rate they were paid each day (roughly what was paid). */
+  wages: number;
+  /** Gross takings of the fighting pits they own (before rent and wages). */
+  pitTakings: number;
+  /** Sales of businesses, buyouts, and buildings sold to them. */
+  sales: number;
+  /** Everything else on their savings, net: business profits, rents, interest, and spending (negative). */
+  other: number;
+}
+
+/** Someone in the richest ranking. */
+export interface RankedPerson {
+  id: string;
+  name: string;
+  role: string;
+  town: string;
+  savings: number;
+  /** The kinds of business they own, one entry each (e.g. "shop", "pit"). */
+  businesses: string[];
+  /** Buildings they own (homes, shops' buildings, and so on). */
+  buildings: number;
+  /** How their money came in since the start of the run. Missing in a snapshot taken without the runner's ledger. */
+  ledger?: IncomeLedger;
 }
 
 export interface WorldReport {
@@ -152,8 +192,44 @@ export function snapshot(world: WorldState): WorldSnapshot {
   const allSavings = savings.reduce((sum, b) => sum + b, 0);
   const richestTenth = savings.slice(0, Math.max(1, Math.ceil(savings.length / 10))).reduce((sum, b) => sum + b, 0);
   const bankMarkets = Object.values(world.markets).filter((m) => m.kind === 'bank');
+  const buildingsOf = new Map<string, number>();
+  for (const [, p] of Object.entries(world.property)) if (world.people[p.ownerId]) buildingsOf.set(p.ownerId, (buildingsOf.get(p.ownerId) ?? 0) + 1);
+  const ranking: RankedPerson[] = Object.keys(world.people)
+    .sort((a, b) => savingsOf(b) - savingsOf(a) || a.localeCompare(b))
+    .slice(0, 5)
+    .map((id) => ({
+      id,
+      name: world.people[id].name,
+      role: world.people[id].role,
+      town: world.people[id].townId,
+      savings: savingsOf(id),
+      businesses: Object.values(world.markets).filter((m) => m.ownerId === id).map((m) => m.kind),
+      buildings: buildingsOf.get(id) ?? 0,
+    }));
+  const groups = new Map<string, Set<string>>();
+  const join = (group: string, id: string) => {
+    if (!world.people[id]) return;
+    groups.set(group, (groups.get(group) ?? new Set<string>()).add(id));
+  };
+  for (const [id, p] of Object.entries(world.people)) join(`role: ${p.role}`, id);
+  for (const m of Object.values(world.markets)) {
+    join(`owns: ${m.kind}`, m.ownerId);
+    for (const w of m.workers) join(`works: ${m.kind}`, w.personId);
+  }
+  for (const council of Object.values(world.councils)) for (const w of council.staff) join('works: council', w.personId);
   return {
     opened: {},
+    closed: {},
+    topCreatureLevel: Math.max(
+      0,
+      ...Object.values(world.people).flatMap((p) => [...(p.creatures ?? []), ...(p.kennel?.creatures ?? [])].map((c) => c.level)),
+      ...Object.values(world.markets).flatMap((m) => [...(m.pens ?? []), ...(m.guard ? [m.guard] : [])].map((c) => c.level)),
+    ),
+    businesses: Object.values(world.markets).reduce<Record<string, number>>((counts, m) => ({ ...counts, [m.kind]: (counts[m.kind] ?? 0) + 1 }), {}),
+    ranking,
+    savingsBy: Object.fromEntries(
+      [...groups].map(([group, ids]) => [group, { people: ids.size, savings: [...ids].reduce((sum, id) => sum + savingsOf(id), 0) }]),
+    ),
     campaignsRunning: 0,
     day: world.day,
     people: people.length,
@@ -261,10 +337,33 @@ export function snapshot(world: WorldState): WorldSnapshot {
  * Runs a world for `days` days. With `checks` (the default), every day is
  * checked: the world's state, and that its money adds up.
  */
+/** Everyone's savings (cash plus bank account), by person. */
+function savingsByPerson(world: WorldState): Record<string, number> {
+  const accounts = new Map<string, number>();
+  for (const bank of Object.values(world.banks)) {
+    for (const [id, coins] of Object.entries(bank.accounts)) accounts.set(id, (accounts.get(id) ?? 0) + coins);
+  }
+  return Object.fromEntries(Object.entries(world.people).map(([id, p]) => [id, p.bank + (accounts.get(id) ?? 0)]));
+}
+
+/** The wages each worker is paid a day, by person (markets and councils). */
+function wagesOwed(world: WorldState): Record<string, number> {
+  const owed: Record<string, number> = {};
+  const staff = [...Object.values(world.markets).flatMap((m) => m.workers), ...Object.values(world.councils).flatMap((c) => c.staff)];
+  for (const w of staff) owed[w.personId] = (owed[w.personId] ?? 0) + w.wage;
+  return owed;
+}
+
 export function runWorld(start: WorldState, days: number, options: { snapshotEvery?: number; checks?: boolean } = {}): WorldReport {
   const { snapshotEvery = 365, checks = true } = options;
   let world = start;
-  const snapshots = [snapshot(world)];
+  /** How each person's money came in, since the start of the run (see IncomeLedger). */
+  const ledgers: Record<string, IncomeLedger> = {};
+  const withLedgers = (s: WorldSnapshot): WorldSnapshot => ({
+    ...s,
+    ranking: s.ranking.map((r) => ({ ...r, ledger: ledgers[r.id] ?? { wages: 0, pitTakings: 0, sales: 0, other: 0 } })),
+  });
+  const snapshots = [withLedgers(snapshot(world))];
   const problems: { day: number; problem: string }[] = [];
   const note = (day: number, problem: string) => {
     if (problems.length < MAX_PROBLEMS) problems.push({ day, problem });
@@ -278,12 +377,40 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
   let vetsClosed = 0;
   let storesClosed = 0;
   let opened: Record<string, number> = {};
+  let closed: Record<string, number> = {};
   const guardFights = { guard: 0, gang: 0, 'no-beast': 0 };
   const pitStats = { nights: 0, crowd: 0, bet: 0, takings: 0, closed: 0 };
   for (let i = 1; i <= days; i++) {
+    const savingsBefore = savingsByPerson(world);
+    const wagesBefore = wagesOwed(world);
     const started = performance.now();
     const ended = endDay(world);
     simulating += performance.now() - started;
+    // Where today's savings came from: wages, pit takings and sales are known from the day's events and wage rates; the rest is net.
+    const pitToday: Record<string, number> = {};
+    const salesToday: Record<string, number> = {};
+    for (const e of ended.events) {
+      if (e.type === 'pit-night') pitToday[e.ownerId] = (pitToday[e.ownerId] ?? 0) + e.takings;
+      else if (e.type === 'business-bought' || (e.type === 'buyout-offer' && e.accepted)) salesToday[e.ownerId] = (salesToday[e.ownerId] ?? 0) + e.price;
+      else if (e.type === 'property-bought' || e.type === 'home-bought') {
+        const seller = (e as { sellerId?: string | null }).sellerId;
+        if (seller) salesToday[seller] = (salesToday[seller] ?? 0) + e.price;
+      }
+    }
+    const savingsAfter = savingsByPerson(ended.world);
+    const wagesToday = wagesBefore;
+    for (const id of Object.keys(ended.world.people)) {
+      if (savingsBefore[id] === undefined) continue;
+      const delta = (savingsAfter[id] ?? savingsBefore[id]) - savingsBefore[id];
+      const wages = wagesToday[id] ?? 0;
+      const pit = pitToday[id] ?? 0;
+      const sales = salesToday[id] ?? 0;
+      const ledger = (ledgers[id] ??= { wages: 0, pitTakings: 0, sales: 0, other: 0 });
+      ledger.wages += wages;
+      ledger.pitTakings += pit;
+      ledger.sales += sales;
+      ledger.other += delta - wages - pit - sales;
+    }
     if (checks) {
       const money = checkMoney(world, ended.world, ended.money);
       if (money) note(world.day, money);
@@ -297,6 +424,11 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
       const kind = e.type === 'shop-opened' && e.marketId ? ended.world.markets[e.marketId]?.kind : undefined;
       if (kind) opened[kind] = (opened[kind] ?? 0) + 1;
     }
+    // A business that closed was still in the world before the day (`world`), so its kind is looked up there.
+    for (const e of ended.events) {
+      const kind = e.type === 'shop-closed' && e.marketId ? world.markets[e.marketId]?.kind : undefined;
+      if (kind) closed[kind] = (closed[kind] ?? 0) + 1;
+    }
     for (const e of ended.events) if (e.type === 'guard-fight') guardFights[e.winner]++;
     for (const e of ended.events) {
       if (e.type === 'pit-night') {
@@ -309,13 +441,14 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
     for (const e of ended.events) if ((e.type === 'home-bought' || e.type === 'property-bought') && e.sellerId && world.people[e.sellerId]) resales++;
     world = ended.world;
     if (i % snapshotEvery === 0 || i === days) {
-      snapshots.push({ ...snapshot(world), opened, campaignsRunning: Object.keys(runningCampaigns(world.campaigns ?? {}, world.day)).length, resales, luxurySold, namesCleaned, vetsClosed, storesClosed, guardWins: guardFights.guard, guardLosses: guardFights.gang, noBeast: guardFights['no-beast'],
-        fightNights: pitStats.nights, avgCrowd: pitStats.nights === 0 ? 0 : pitStats.crowd / pitStats.nights, coinsBet: pitStats.bet, pitTakings: pitStats.takings, pitsClosed: pitStats.closed });
+      snapshots.push(withLedgers({ ...snapshot(world), opened, closed, campaignsRunning: Object.keys(runningCampaigns(world.campaigns ?? {}, world.day)).length, resales, luxurySold, namesCleaned, vetsClosed, storesClosed, guardWins: guardFights.guard, guardLosses: guardFights.gang, noBeast: guardFights['no-beast'],
+        fightNights: pitStats.nights, avgCrowd: pitStats.nights === 0 ? 0 : pitStats.crowd / pitStats.nights, coinsBet: pitStats.bet, pitTakings: pitStats.takings, pitsClosed: pitStats.closed }));
       pitStats.nights = pitStats.crowd = pitStats.bet = pitStats.takings = pitStats.closed = 0;
       guardFights.guard = guardFights.gang = guardFights['no-beast'] = 0;
       vetsClosed = 0;
       storesClosed = 0;
       opened = {};
+      closed = {};
       resales = 0;
       luxurySold = 0;
       namesCleaned = 0;

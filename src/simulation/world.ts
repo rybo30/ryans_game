@@ -156,6 +156,7 @@ import {
 } from './industrySimulation';
 import { TIN_STREET_STORY } from './storySeeds';
 import { generateWorld, type StorySeed } from './worldGenerator';
+import { guaranteeBusinesses } from './guaranteedBusinesses';
 import { pickByScore, pickWeighted, SeededRandom } from './random';
 import {
   averageProfit,
@@ -1015,10 +1016,15 @@ export type WorldEvent =
  * the tutorial's people their hand-written identities; pass `story: null`
  * for a world where everyone is generated.
  */
-export function createWorldState(seed: number, options: { story?: StorySeed | null; towns?: readonly string[] } = {}): WorldState {
+export function createWorldState(
+  seed: number,
+  options: { story?: StorySeed | null; towns?: readonly string[]; guaranteed?: boolean } = {},
+): WorldState {
   const towns = [...(options.towns ?? Object.keys(TOWNS))].sort();
   for (const id of towns) if (!TOWNS[id]) throw new Error(`Unknown town: ${id}`);
   const generated = generateWorld(seed >>> 0, options.story === undefined ? TIN_STREET_STORY : options.story, towns);
+  // Experiment: at least one of each storefront business kind from the start (see guaranteedBusinesses.ts).
+  if (options.guaranteed) guaranteeBusinesses(generated, seed >>> 0, towns);
   return {
     day: 1,
     towns,
