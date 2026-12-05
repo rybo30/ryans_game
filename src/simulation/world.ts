@@ -94,7 +94,7 @@ import {
   willTakeOn,
 } from './careerSimulation';
 import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice, newShopPrices, openingCost, openShop } from './businessSimulation';
-import { arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
+import { addNotoriety, arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
 import { homeWithRoom, MIGRATION_RULES, nearestTowns, rememberDeparture, townToMoveTo, type DepartedPerson } from './migrationSimulation';
 import { countyOf } from '../world/worldMap';
 import { bestBuy, bidFor, businessReturnPercent, businessWorth, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
@@ -133,7 +133,7 @@ import { affordableBoard, arranged, cheapestKennel, createKennel, KENNEL_RULES, 
 import { gangBeast, guardFor, GUARD_RULES, guardReady } from './guardSimulation';
 import { fight } from '../creatures/fight';
 import { ITEMS } from '../creatures/items';
-import { campaignsToday, cleaned, createMedia, MEDIA_RULES, MEDIA_STAFF, mediaPrice, nextMediaPrice, wantsCleaning } from './mediaSimulation';
+import { campaignsToday, cleaned, createMedia, groupCleaned, groupPriceFor, MEDIA_RULES, MEDIA_STAFF, mediaPrice, nextMediaPrice, wantsCleaning } from './mediaSimulation';
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice, nextLuxuryPrice } from './luxurySimulation';
 import {
   createFactory,
@@ -170,6 +170,7 @@ import {
   rememberProfit,
   reviewStaffForNewOwner,
   wageBill,
+  paidOf,
   staffRoom,
   wantsToHire,
   helpTooMany,
@@ -1334,7 +1335,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     const paidUp = { ...traded.market, cash: traded.market.cash - wages - salesTax };
     for (const worker of paidUp.workers) {
       const person = personOf(people, worker.personId);
-      people[worker.personId] = { ...person, bank: person.bank + worker.wage };
+      people[worker.personId] = { ...person, bank: person.bank + paidOf(worker) };
     }
     const owner = personOf(people, paidUp.ownerId);
     const decided = decideMarketAction(paidUp, traded.sales, roll, owner.bank, repairs[id] !== undefined);
@@ -1393,7 +1394,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     payRent(depot.buildingId, depot.rent);
     for (const worker of depot.workers) {
       const person = personOf(people, worker.personId);
-      people[worker.personId] = { ...person, bank: person.bank + worker.wage };
+      people[worker.personId] = { ...person, bank: person.bank + paidOf(worker) };
     }
     // Wrecked: the owner calls in a builder firm once they can cover the repair.
     orderRepair(depot);
@@ -1425,7 +1426,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     payRent(warehouse.buildingId, warehouse.rent);
     for (const worker of warehouse.workers) {
       const person = personOf(people, worker.personId);
-      people[worker.personId] = { ...person, bank: person.bank + worker.wage };
+      people[worker.personId] = { ...person, bank: person.bank + paidOf(worker) };
     }
     // Wrecked: the owner calls in a builder firm once they can cover the repair.
     orderRepair(warehouse);
@@ -1454,7 +1455,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     payRent(farm.buildingId, farm.rent);
     for (const worker of farm.workers) {
       const person = personOf(people, worker.personId);
-      people[worker.personId] = { ...person, bank: person.bank + worker.wage };
+      people[worker.personId] = { ...person, bank: person.bank + paidOf(worker) };
     }
     // Wrecked: the owner calls in a builder firm once they can cover the repair.
     orderRepair(farm);
@@ -1483,7 +1484,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     payRent(bank.buildingId, bank.rent);
     for (const worker of bank.workers) {
       const person = personOf(people, worker.personId);
-      people[worker.personId] = { ...person, bank: person.bank + worker.wage };
+      people[worker.personId] = { ...person, bank: person.bank + paidOf(worker) };
     }
     orderRepair(bank);
     const owner = personOf(people, bank.ownerId);
@@ -1529,7 +1530,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const payWorkers = (business: FoodMarketState) => {
     for (const worker of business.workers) {
       const person = personOf(people, worker.personId);
-      people[worker.personId] = { ...person, bank: person.bank + worker.wage };
+      people[worker.personId] = { ...person, bank: person.bank + paidOf(worker) };
     }
   };
   /** A wrecked business calls in a builder firm once the till and the owner's savings can cover it (see orderRepair). */
@@ -1724,10 +1725,41 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
     const free: Record<string, number> = Object.fromEntries(mediaIds.map((id) => [id, campaignsToday(world.markets[id])]));
     const cleanedFor: Record<string, string[]> = {};
+    const takingsFor: Record<string, number> = {};
     const turnedAway: Record<string, number> = {};
+    const handled = new Set<string>();
+    const openIn = (county: string) => (mediaIn.get(county) ?? []).filter((m) => !world.markets[m].wrecked);
+    // A gang's members with bad names may buy one group campaign together, each paying the group price (the bigger the group, the less each pays).
+    for (const gang of Object.values(world.gangs).sort((a, b) => a.id.localeCompare(b.id))) {
+      const wanting = gang.memberIds.filter((id) => people[id] && people[id].jailedUntil === null && !isPlayer(id) && wantsCleaning(people[id]));
+      if (wanting.length < MEDIA_RULES.groupMinimum) continue;
+      const county = countyOf(people[wanting[0]].townId);
+      const members = wanting.filter((id) => countyOf(people[id].townId) === county);
+      const open = openIn(county);
+      if (members.length < MEDIA_RULES.groupMinimum || open.length === 0) continue;
+      const companyId = pickWeighted(open.map((m) => ({ item: m, weight: luxuryAppeal(world.markets[m].price) })), roll)!;
+      const price = groupPriceFor(world.markets[companyId].price, members.length);
+      if (roll() * 100 >= MEDIA_RULES.buyChancePercent) continue;
+      const payers = members.filter((id) => {
+        if (people[id].bank < price) withdrawFor(id, price - people[id].bank);
+        return people[id].bank >= price;
+      });
+      if (payers.length < MEDIA_RULES.groupMinimum) continue;
+      if (free[companyId] < payers.length) {
+        turnedAway[companyId] = (turnedAway[companyId] ?? 0) + payers.length;
+        continue;
+      }
+      for (const id of payers) {
+        people[id] = groupCleaned({ ...people[id], bank: people[id].bank - price });
+        handled.add(id);
+      }
+      free[companyId] -= payers.length;
+      cleanedFor[companyId] = [...(cleanedFor[companyId] ?? []), ...payers];
+      takingsFor[companyId] = (takingsFor[companyId] ?? 0) + price * payers.length;
+    }
     for (const id of Object.keys(people).sort()) {
-      if (people[id].jailedUntil !== null || isPlayer(id) || !wantsCleaning(people[id])) continue;
-      const open = (mediaIn.get(countyOf(people[id].townId)) ?? []).filter((m) => !world.markets[m].wrecked);
+      if (handled.has(id) || people[id].jailedUntil !== null || isPlayer(id) || !wantsCleaning(people[id])) continue;
+      const open = openIn(countyOf(people[id].townId));
       if (open.length === 0) continue;
       const companyId = pickWeighted(open.map((m) => ({ item: m, weight: luxuryAppeal(world.markets[m].price) })), roll)!;
       const price = world.markets[companyId].price;
@@ -1741,13 +1773,14 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       people[id] = cleaned({ ...people[id], bank: people[id].bank - price });
       free[companyId]--;
       cleanedFor[companyId] = [...(cleanedFor[companyId] ?? []), id];
+      takingsFor[companyId] = (takingsFor[companyId] ?? 0) + price;
     }
     for (const id of mediaIds) {
       const company = world.markets[id];
       const buyers = cleanedFor[id] ?? [];
       const sold = buyers.length;
       if (sold > 0) events.push({ type: 'media-sales', day: world.day, marketId: id, ownerId: company.ownerId, price: company.price, buyerIds: buyers });
-      const takings = sold * company.price;
+      const takings = takingsFor[id] ?? 0;
       const wages = wageBill(company);
       const salesTax = sold * COUNCIL_RULES.salesTaxPerItem;
       let firm: FoodMarketState = { ...company, cash: company.cash + takings - company.rent - wages - salesTax, regulars: sold };
@@ -2919,7 +2952,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
     for (const worker of ran.council.staff) {
       if (worker === ran.hired) continue;
-      people[worker.personId] = { ...people[worker.personId], bank: people[worker.personId].bank + worker.wage };
+      people[worker.personId] = { ...people[worker.personId], bank: people[worker.personId].bank + paidOf(worker) };
     }
     if (ran.hired) {
       people[ran.hired.personId] = { ...people[ran.hired.personId], role: 'worker' };
@@ -3179,7 +3212,7 @@ function runBusinesses(
   // A building that emptied today stands empty until tomorrow at least.
   const used = new Set([...Object.values(markets), ...Object.values(start.markets)].map((m) => m.buildingId));
   // Empty storefronts, farms and warehouses, waiting for someone to take them on.
-  const emptyStorefronts = towns.flatMap((t) => buildingsInWorld(t, built)).filter((b) => b.kind !== 'home' && !used.has(b.id));
+  const emptyStorefronts = towns.flatMap((t) => buildingsInWorld(t, built)).filter((b) => b.kind !== 'home' && b.kind !== 'arena' && b.kind !== 'council' && !used.has(b.id));
   /**
    * Whether an empty storefront in a town opens as a luxury store: the town
    * has fewer than its kind of town should, or those it has are all doing so
@@ -3517,14 +3550,17 @@ function investigate(
     crime: crime.punishment === 'wrecked' ? ('wrecking' as const) : ('robbery' as const),
   };
   const suspects = gang.memberIds.filter((id) => !isJailed(world.people[id]));
+  // Every crime makes its suspects notorious, caught or not (the user's call, 2026-12-05: gangs make a name for themselves, and use the media companies sooner).
+  const talked: Record<string, PersonState> = { ...world.people };
+  for (const id of suspects) talked[id] = addNotoriety(talked[id], JUSTICE_RULES.notorietyForCrime);
   const caught = suspects.length > 0 && roll() < arrestChance(officer.traits, paid);
   if (!caught) {
     const event: InvestigationEvent = { ...base, arrestedId: null, paidToLookAway: paid, fine: 0, jailed: false };
-    return { people: world.people, gangs: world.gangs, event, finePaid: 0 };
+    return { people: talked, gangs: world.gangs, event, finePaid: 0 };
   }
   const arrestedId = suspects[Math.min(suspects.length - 1, Math.floor(roll() * suspects.length))];
-  const sentenced = sentence(world.people[arrestedId]);
-  const people = { ...world.people, [arrestedId]: sentenced.person };
+  const sentenced = sentence(talked[arrestedId]);
+  const people = { ...talked, [arrestedId]: sentenced.person };
   const event: InvestigationEvent = { ...base, arrestedId, paidToLookAway: false, fine: sentenced.paid, jailed: false };
   return { people, gangs: world.gangs, event, finePaid: sentenced.paid };
 }

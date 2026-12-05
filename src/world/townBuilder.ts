@@ -118,7 +118,21 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
  * The colosseum: a massive one-of-a-kind building in the biggest city (the user's
  * design, 2026-12-04). It is as wide as the block it stands on and this many tiles tall.
  */
-export const ARENA_LAYOUT = { height: 14 } as const;
+export const ARENA_LAYOUT = { width: 66, height: 14 } as const;
+
+/** The Presidential building: the city's other landmark, about 80% of the colosseum (the user's design, 2026-12-05). */
+export const COUNCIL_LAYOUT = { width: 53, height: 11 } as const;
+/** Grass between a roundabout's building and its road, and the road's width. */
+const RING_MARGIN = 1;
+const RING_ROAD = 2;
+/** A roundabout's outer size: its building, a margin and the road, each side. */
+const ringSize = (b: { width: number; height: number }) => ({ width: b.width + 2 * (RING_MARGIN + RING_ROAD), height: b.height + 2 * (RING_MARGIN + RING_ROAD) });
+/** Rows the two roundabouts take, one under the other with one row between them. */
+const CIVIC_INNER = ringSize(COUNCIL_LAYOUT).height + 1 + ringSize(ARENA_LAYOUT).height;
+/** The civic zone's height: its two roads and the roundabouts. */
+const CIVIC_MIN_HEIGHT = CIVIC_INNER + 4;
+/** Plots each side of the avenue that the civic zone's streets move out past the zone. */
+const CIVIC_PLOTS = 4;
 
 /** At most this share of a suburb's plots are fields, so a suburb never farms like a farm town. */
 const MAX_FIELD_PLOTS_PERCENT = 10;
@@ -231,10 +245,10 @@ export function townIdFor(name: string): string {
 export function buildTown(
   seed: number,
   type: TownType,
-  options: { id?: string; name?: string; exits?: readonly Side[]; mine?: Material; factory?: Material; arena?: boolean } = {},
+  options: { id?: string; name?: string; exits?: readonly Side[]; mine?: Material; factory?: Material; civic?: boolean } = {},
 ): Town {
   if (options.mine && type !== 'rural') throw new Error(`Only a farm town can be a mining town, not a ${type} one.`);
-  if (options.arena && type !== 'urban') throw new Error(`Only a city can have the colosseum, not a ${type} town.`);
+  if (options.civic && type !== 'urban') throw new Error(`Only a city can have the civic zone, not a ${type} town.`);
   if (options.factory && type !== 'suburban') throw new Error(`Only a suburb can have a factory, not a ${type} town.`);
   const exits = options.exits ?? ['north'];
   if (exits.length === 0 || new Set(exits).size !== exits.length) throw new Error(`A town needs one to four roads out, each on a different side: ${exits.join(', ')}`);
@@ -352,7 +366,7 @@ export function buildTown(
   const decorationSeed = Math.floor(roll() * 4294967296);
   for (let ring = plan.fieldRing ? 3 : 0; ring <= 40; ring++) {
     const industry = options.mine ?? options.factory;
-    const laidOut = layOut(plan, spots, streets, plotsPerSide, ring, decorationSeed, exits, options.mine ? QUARRY_CHAR : FARMLAND_CHAR, options.arena === true);
+    const laidOut = layOut(plan, spots, streets, plotsPerSide, ring, decorationSeed, exits, options.mine ? QUARRY_CHAR : FARMLAND_CHAR, options.civic === true);
     const town: Town = { id, name, type, profile: townProfile(type), ...laidOut, ...(industry ? { industry } : {}) };
     const problems = rulesBroken(town);
     if (problems.length === 0) return town;
@@ -368,7 +382,14 @@ export function rulesBroken(town: Town): string[] {
   return problems;
 }
 
-/** Draws the town: its rows and its gate. */
+/**
+ * Draws the town: its rows and its gate. A city with `civic` has its civic
+ * zone in the middle: a two-tile road round the zone, and inside it two
+ * roundabouts joined by the avenue. The Presidential building sits in the
+ * upper one and the Colosseum in the lower one, each with a grass margin
+ * and buildings' doors facing the road. The zone's streets keep their
+ * plots by moving them out past the zone, so the city keeps its shops.
+ */
 function layOut(
   plan: TownPlan,
   spots: readonly PlotSpot[],
@@ -378,7 +399,7 @@ function layOut(
   decorationSeed: number,
   exits: readonly Side[],
   fieldChar: string,
-  arena: boolean,
+  civic: boolean,
 ): Pick<Town, 'rows' | 'gates' | 'plots' | 'growthRoads'> {
   const decoration = new SeededRandom(decorationSeed);
   const deco = () => decoration.next();
@@ -387,20 +408,44 @@ function layOut(
   const plotWidth = Math.max(...templates.map((t) => t[0].length)) + 2;
   const plotHeight = Math.max(...templates.map((t) => t.length)) + 2;
   const streetHeight = plotHeight * 2 + 2;
-  const coreWidth = plotsPerSide * plotWidth * 2 + 2;
+  const shift = civic ? CIVIC_PLOTS : 0;
+  const coreWidth = (plotsPerSide + shift) * plotWidth * 2 + 2;
   // Room for its growth streets too (laid later; meadow for now).
   const allStreets = streets + plan.growthStreets;
   const coreHeight = allStreets * streetHeight + (allStreets - 1);
   const pad = 1;
   const width = 2 + 2 * ring + 2 * pad + coreWidth;
-  // The colosseum (a city only) takes the whole block on the left of the avenue at the first street, and
-  // stands above it, with a path down from its door to the street. Its rows come before the streets.
-  const arenaRows = arena ? ARENA_LAYOUT.height + 2 : 0;
-  const height = 2 + 2 * ring + 2 * pad + coreHeight + arenaRows;
+  const height = 2 + 2 * ring + 2 * pad + coreHeight;
   const left = 1 + ring + pad;
-  const arenaTop = 1 + ring + pad;
-  const top = arenaTop + arenaRows;
-  const avenueX = left + plotsPerSide * plotWidth;
+  const top = 1 + ring + pad;
+  const avenueX = left + (plotsPerSide + shift) * plotWidth;
+
+  // The civic zone: whole street blocks, from the first block that holds the middle street, tall enough for both roundabouts.
+  let zone: { first: number; count: number; x0: number; x1: number; y0: number; y1: number } | null = null;
+  if (civic) {
+    if (plotWidth * CIVIC_PLOTS < 36) throw new Error('A city\'s plots are too narrow for its civic zone.');
+    const blockHeight = streetHeight + 1;
+    const count = Math.ceil(CIVIC_MIN_HEIGHT / blockHeight);
+    if (count > streets) throw new Error(`A city needs ${count} streets for its civic zone, not ${streets}.`);
+    const middle = Math.floor(streets / 2);
+    const first = Math.max(0, Math.min(streets - count, middle - Math.floor(count / 2)));
+    const y0 = top + first * blockHeight;
+    zone = {
+      first,
+      count,
+      x0: avenueX - CIVIC_PLOTS * plotWidth,
+      x1: avenueX + 2 + CIVIC_PLOTS * plotWidth - 1,
+      y0,
+      y1: y0 + count * blockHeight - 2,
+    };
+  }
+  const zoned = (street: number) => zone !== null && street >= zone.first && street < zone.first + zone.count;
+  // The two roundabouts: outer sizes are the building plus a grass margin and the two-tile road.
+  const outer = (b: { width: number; height: number }) => ({ width: b.width + 2 * (RING_MARGIN + RING_ROAD), height: b.height + 2 * (RING_MARGIN + RING_ROAD) });
+  const council = zone ? { ...COUNCIL_LAYOUT, ...outer(COUNCIL_LAYOUT), x: avenueX - Math.floor(outer(COUNCIL_LAYOUT).width / 2), y: zone.y0 + 2 + Math.floor((zone.y1 - zone.y0 - 3 - CIVIC_INNER) / 2) } : null;
+  const colosseum = zone && council ? { ...ARENA_LAYOUT, ...outer(ARENA_LAYOUT), x: avenueX - Math.floor(outer(ARENA_LAYOUT).width / 2), y: council.y + council.height + 1 } : null;
+  // Rows inside each roundabout (where the avenue doesn't run).
+  const insideRings = (y: number) => [council, colosseum].some((r) => r !== null && y >= r.y + RING_ROAD && y < r.y + r.height - RING_ROAD);
 
   const grid: string[][] = Array.from({ length: height }, (_, y) =>
     Array.from({ length: width }, (_, x) => {
@@ -411,14 +456,13 @@ function layOut(
   );
   const set = (x: number, y: number, ch: string) => (grid[y][x] = ch);
 
-  // Plots.
+  // Plots. The zone's streets' plots sit further out, past the zone.
   const plots: BuildPlot[] = [];
   const reserved: BuildPlot[] = [];
   for (const spot of spots) {
-    // The colosseum's block is its own: no plots on it.
-    if (arena && spot.street === 0 && spot.side < 0 && spot.above) continue;
+    const push = zoned(spot.street) ? CIVIC_PLOTS : 0;
     const streetTop = top + spot.street * (streetHeight + 1);
-    const x0 = spot.side < 0 ? avenueX - (spot.index + 1) * plotWidth : avenueX + 2 + spot.index * plotWidth;
+    const x0 = spot.side < 0 ? avenueX - (spot.index + 1 + push) * plotWidth : avenueX + 2 + (spot.index + push) * plotWidth;
     const y0 = spot.above ? streetTop : streetTop + plotHeight + 2;
     const { plot } = spot;
     if (plot.kind === 'field') {
@@ -433,34 +477,65 @@ function layOut(
       drawBuilding(set, x0, y0, plotWidth, plotHeight, spot.above, plot.template, plot.use);
     }
   }
-  // The colosseum: one block of walls, its door in the bottom wall, and a path down to the first street.
-  if (arena) {
-    const arenaWidth = avenueX - left;
-    for (let y = arenaTop; y < arenaTop + ARENA_LAYOUT.height; y++) for (let x = left; x < left + arenaWidth; x++) set(x, y, '#');
-    const doorX = left + Math.floor(arenaWidth / 2);
-    set(doorX, arenaTop + ARENA_LAYOUT.height - 1, 'a');
-    for (let y = arenaTop + ARENA_LAYOUT.height; y < top + plotHeight; y++) set(doorX, y, '=');
-  }
 
   // Streets; the middle one runs out of town to the east and west, if there are roads that way.
+  // A street in the civic zone stops at the zone's road (its middle is the roundabouts').
   const streetY = (s: number) => top + s * (streetHeight + 1) + plotHeight;
   const middleY = streetY(Math.floor(streets / 2));
   for (let s = 0; s < streets; s++) {
     const y = streetY(s);
     const from = y === middleY && exits.includes('west') ? 0 : left;
     const to = y === middleY && exits.includes('east') ? width - 1 : left + coreWidth - 1;
-    for (let x = from; x <= to; x++) {
-      set(x, y, '=');
-      set(x, y + 1, '=');
+    const spans: [number, number][] = zone && zoned(s) ? [[from, zone.x0 - 1], [zone.x1 + 1, to]] : [[from, to]];
+    for (const [a, b] of spans) {
+      for (let x = a; x <= b; x++) {
+        set(x, y, '=');
+        set(x, y + 1, '=');
+      }
     }
+  }
+  // The civic zone's road: round the zone, joining every street that runs into it.
+  if (zone) {
+    for (let y = zone.y0; y <= zone.y1; y++) for (const x of [zone.x0, zone.x0 + 1, zone.x1 - 1, zone.x1]) set(x, y, '=');
+    for (let x = zone.x0; x <= zone.x1; x++) for (const y of [zone.y0, zone.y0 + 1, zone.y1 - 1, zone.y1]) set(x, y, '=');
   }
   // The avenue joins the streets, and runs out of town to the north and south, if there are roads that way.
   const avenueTop = exits.includes('north') ? 0 : streetY(0);
   const avenueBottom = exits.includes('south') ? height - 1 : streetY(streets - 1) + 1;
-  for (let y = avenueTop; y <= avenueBottom; y++) for (const x of [avenueX, avenueX + 1]) set(x, y, '=');
+  for (let y = avenueTop; y <= avenueBottom; y++) {
+    if (insideRings(y)) continue;
+    for (const x of [avenueX, avenueX + 1]) set(x, y, '=');
+  }
 
-  // The growth streets' roads, laid later: each street, and (if the avenue
-  // doesn't already run on south out of town) the avenue down to it.
+  // The two roundabouts, their buildings and their doors.
+  for (const r of [council, colosseum]) {
+    if (!r) continue;
+    for (let y = r.y; y < r.y + r.height; y++) {
+      for (let x = r.x; x < r.x + r.width; x++) {
+        const edge = x - r.x < RING_ROAD || r.x + r.width - 1 - x < RING_ROAD || y - r.y < RING_ROAD || r.y + r.height - 1 - y < RING_ROAD;
+        if (edge) set(x, y, '=');
+      }
+    }
+  }
+  if (council && colosseum) {
+    const bx = council.x + RING_ROAD + RING_MARGIN;
+    const by = council.y + RING_ROAD + RING_MARGIN;
+    for (let y = by; y < by + COUNCIL_LAYOUT.height; y++) for (let x = bx; x < bx + COUNCIL_LAYOUT.width; x++) set(x, y, '#');
+    // Its door in the bottom wall, facing the road below it.
+    set(bx + Math.floor(COUNCIL_LAYOUT.width / 2), by + COUNCIL_LAYOUT.height - 1, 'p');
+    set(bx + Math.floor(COUNCIL_LAYOUT.width / 2), by + COUNCIL_LAYOUT.height, '=');
+
+    const ax = colosseum.x + RING_ROAD + RING_MARGIN;
+    const ay = colosseum.y + RING_ROAD + RING_MARGIN;
+    for (let y = ay; y < ay + ARENA_LAYOUT.height; y++) for (let x = ax; x < ax + ARENA_LAYOUT.width; x++) set(x, y, '#');
+    // Its door in the top wall, facing the road above it.
+    set(ax + Math.floor(ARENA_LAYOUT.width / 2), ay, 'a');
+    set(ax + Math.floor(ARENA_LAYOUT.width / 2), ay - 1, '=');
+  }
+
+  // Room to grow: meadow for its growth streets below its last street, and
+  // their plots (no rolls, so the town is otherwise exactly as without).
+  // (The growth roads are laid later; see the growth streets below.)
   const growthRoads: { x: number; y: number }[][] = [];
   for (let g = 1; g <= plan.growthStreets; g++) {
     const road: { x: number; y: number }[] = [];

@@ -106,6 +106,14 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     });
     lines.push([year, ...cells].map((c) => c.padStart(13)).join(''));
   }
+  // Businesses opened, by kind, in each year (totals across the worlds).
+  const openedKinds = [...new Set(reports.flatMap((r) => r.snapshots.flatMap((s) => Object.keys(s.opened))))].sort();
+  lines.push('', `Businesses opened in each year (total across the ${seeds} worlds):`);
+  lines.push(['kind', ...Array.from({ length: years }, (_, i) => `year ${i + 1}`)].map((c) => c.padStart(13)).join(''));
+  for (const kind of openedKinds) {
+    const cells = Array.from({ length: years }, (_, i) => reports.reduce((sum, r) => sum + (r.snapshots[i + 1]?.opened[kind] ?? 0), 0));
+    lines.push([kind, ...cells.map(String)].map((c) => c.padStart(13)).join(''));
+  }
   const problems = reports.flatMap((r, i) => r.problems.map((p) => `world ${i + 1}, day ${p.day}: ${p.problem}`));
   const msPerDay = reports.reduce((sum, r) => sum + r.msPerDay, 0) / reports.length;
   lines.push('', `Simulating a day takes ${msPerDay.toFixed(3)} ms on average.`);

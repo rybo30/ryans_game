@@ -119,6 +119,8 @@ describe('justice across whole worlds', () => {
         arrests++;
         const id = arrest.arrestedId!;
         const after = states[arrest.day];
+        // (The pack can kill an arrested member the same day: nobody left to check.)
+        if (!after.people[id]) continue;
         expect(arrest.jailed).toBe(false);
         expect(arrest.fine).toBeLessThanOrEqual(JUSTICE_RULES.fine);
         expect(isJailed(after.people[id])).toBe(false);

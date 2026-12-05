@@ -29,6 +29,8 @@ export const JUSTICE_RULES = {
   jailDays: 10,
   /** Notoriety from joining a gang. */
   notorietyForJoining: 20,
+  /** Notoriety from every crime a gang commits, to each member who could have done it (caught or not). */
+  notorietyForCrime: 5,
   /** Notoriety from being arrested. */
   notorietyForArrest: 40,
   /** Notoriety fades by this much a day for anyone not in a gang. */

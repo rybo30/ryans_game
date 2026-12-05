@@ -34,6 +34,14 @@ export const MEDIA_RULES = {
   priceMultiple: 12,
   /** Each campaign takes this much notoriety off a name. */
   notorietyCleaned: 40,
+  /** A gang's members with bad names may buy a group campaign together, from this many of them. */
+  groupMinimum: 2,
+  /** A group campaign takes this much notoriety off each member (more than a single campaign does). */
+  groupNotorietyCleaned: 60,
+  /** Each member of a group pays this much less for each member beyond the first, in percent... */
+  groupDiscountPerExtraPercent: 10,
+  /** ...up to this much off. */
+  groupMaxDiscountPercent: 60,
   /** People want their names cleaned from this much notoriety: as much as stops a shop owner hiring them. */
   wantsCleaningFrom: JUSTICE_RULES.unhireableFrom,
   /** The chance, in percent, that someone who wants their name cleaned and can afford it pays for it today. */
@@ -83,6 +91,17 @@ export function campaignsToday(company: FoodMarketState): number {
 /** Whether someone wants their name cleaned: too notorious to be hired. */
 export function wantsCleaning(person: PersonState): boolean {
   return person.notoriety >= MEDIA_RULES.wantsCleaningFrom;
+}
+
+/** What each member of a group campaign pays, for a group of this size (the user's call, 2026-12-05: the bigger the group, the cheaper each one's share). */
+export function groupPriceFor(price: number, size: number): number {
+  const discount = Math.min(MEDIA_RULES.groupMaxDiscountPercent, (size - 1) * MEDIA_RULES.groupDiscountPerExtraPercent);
+  return Math.max(1, Math.ceil((price * (100 - discount)) / 100));
+}
+
+/** Someone's name after a group campaign. */
+export function groupCleaned(person: PersonState): PersonState {
+  return { ...person, notoriety: Math.max(0, person.notoriety - MEDIA_RULES.groupNotorietyCleaned) };
 }
 
 /** Someone's name after a campaign. */

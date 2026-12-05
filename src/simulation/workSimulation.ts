@@ -98,9 +98,15 @@ export function averageProfit(market: FoodMarketState): number {
   return Math.floor(history.reduce((sum, p) => sum + p, 0) / history.length);
 }
 
+/** Extra a driver is paid each day on top of the wage (the user's call, 2026-12-05, for the long hauls). */
+export const DRIVER_BONUS = 2;
+
+/** What a worker is paid each day: their wage, and a driver's bonus. */
+export const paidOf = (worker: Worker): number => worker.wage + (worker.duty === 'driver' ? DRIVER_BONUS : 0);
+
 /** What the business pays its workers each day. */
 export function wageBill(market: FoodMarketState): number {
-  return market.workers.reduce((sum, w) => sum + w.wage, 0);
+  return market.workers.reduce((sum, w) => sum + paidOf(w), 0);
 }
 
 // --- hiring ---

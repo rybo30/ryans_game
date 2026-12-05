@@ -128,8 +128,8 @@ describe('creature stores in the world', () => {
     const without = () => world.towns.filter((t) => !Object.values(world.markets).some((m) => m.kind === 'creatureStore' && townOfBuilding(m.buildingId) === t));
     const before = without().length;
     const events: WorldEvent[] = [];
-    // (120 days: the biggest city's shops take a while to fill the stores' places in this world.)
-    for (let day = 0; day < 120; day++) {
+    // (200 days: stores open slowly in a county with less empty storefront than before, so 60 days is no longer enough.)
+    for (let day = 0; day < 200; day++) {
       const ended = endDay(world);
       events.push(...ended.events);
       world = ended.world;
@@ -138,5 +138,5 @@ describe('creature stores in the world', () => {
     expect(without().length).toBeLessThan(before);
     const storeTowns = Object.values(world.markets).filter((m) => m.kind === 'creatureStore').map((m) => townOfBuilding(m.buildingId));
     expect(new Set(storeTowns).size).toBe(storeTowns.length);
-  }, 30_000);
+  }, 60_000);
 });

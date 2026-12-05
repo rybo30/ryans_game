@@ -71,7 +71,9 @@ describe("a dead gang member's creatures", () => {
         if (killed?.heirId) {
           const had = world.people[killed.ownerId].creatures!;
           const heirBefore = creaturesOf(world, killed.heirId);
-          expect(creaturesOf(ended.world, killed.heirId)).toEqual([...heirBefore, ...had]);
+          // (Compared by species and level: their health can change in a day's fights or at the vet.)
+          const shape = (cs: readonly { speciesId: string; level: number }[]) => cs.map((c) => `${c.speciesId}:${c.level}`);
+          expect(shape(creaturesOf(ended.world, killed.heirId))).toEqual(shape([...heirBefore, ...had]));
           expect(ended.world.departed[killed.ownerId]).not.toHaveProperty('creatures');
           expect(checkWorld(ended.world)).toEqual([]);
           return;

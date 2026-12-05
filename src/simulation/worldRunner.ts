@@ -54,6 +54,8 @@ export interface WorldSnapshot {
   penned: number;
   /** Creature stores that closed for good since the last snapshot. */
   storesClosed: number;
+  /** Businesses opened since the last snapshot, by kind (see BusinessKind). */
+  opened: Record<string, number>;
   /** Businesses with a guard creature. */
   guarded: number;
   /** Over the period: gang visits a guard won, lost, or that ended with the gang turned away with no beast. */
@@ -148,6 +150,7 @@ export function snapshot(world: WorldState): WorldSnapshot {
   const richestTenth = savings.slice(0, Math.max(1, Math.ceil(savings.length / 10))).reduce((sum, b) => sum + b, 0);
   const bankMarkets = Object.values(world.markets).filter((m) => m.kind === 'bank');
   return {
+    opened: {},
     day: world.day,
     people: people.length,
     workers: count((p) => p.role === 'worker'),
@@ -270,6 +273,7 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
   let namesCleaned = 0;
   let vetsClosed = 0;
   let storesClosed = 0;
+  let opened: Record<string, number> = {};
   const guardFights = { guard: 0, gang: 0, 'no-beast': 0 };
   const pitStats = { nights: 0, crowd: 0, bet: 0, takings: 0, closed: 0 };
   for (let i = 1; i <= days; i++) {
@@ -285,6 +289,10 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
     for (const e of ended.events) if (e.type === 'media-sales') namesCleaned += e.buyerIds.length;
     for (const e of ended.events) if (e.type === 'shop-closed' && e.marketId?.includes('-vet-')) vetsClosed++;
     for (const e of ended.events) if (e.type === 'shop-closed' && e.marketId?.includes('-creature-store-')) storesClosed++;
+    for (const e of ended.events) {
+      const kind = e.type === 'shop-opened' && e.marketId ? ended.world.markets[e.marketId]?.kind : undefined;
+      if (kind) opened[kind] = (opened[kind] ?? 0) + 1;
+    }
     for (const e of ended.events) if (e.type === 'guard-fight') guardFights[e.winner]++;
     for (const e of ended.events) {
       if (e.type === 'pit-night') {
@@ -297,12 +305,13 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
     for (const e of ended.events) if ((e.type === 'home-bought' || e.type === 'property-bought') && e.sellerId && world.people[e.sellerId]) resales++;
     world = ended.world;
     if (i % snapshotEvery === 0 || i === days) {
-      snapshots.push({ ...snapshot(world), resales, luxurySold, namesCleaned, vetsClosed, storesClosed, guardWins: guardFights.guard, guardLosses: guardFights.gang, noBeast: guardFights['no-beast'],
+      snapshots.push({ ...snapshot(world), opened, resales, luxurySold, namesCleaned, vetsClosed, storesClosed, guardWins: guardFights.guard, guardLosses: guardFights.gang, noBeast: guardFights['no-beast'],
         fightNights: pitStats.nights, avgCrowd: pitStats.nights === 0 ? 0 : pitStats.crowd / pitStats.nights, coinsBet: pitStats.bet, pitTakings: pitStats.takings, pitsClosed: pitStats.closed });
       pitStats.nights = pitStats.crowd = pitStats.bet = pitStats.takings = pitStats.closed = 0;
       guardFights.guard = guardFights.gang = guardFights['no-beast'] = 0;
       vetsClosed = 0;
       storesClosed = 0;
+      opened = {};
       resales = 0;
       luxurySold = 0;
       namesCleaned = 0;

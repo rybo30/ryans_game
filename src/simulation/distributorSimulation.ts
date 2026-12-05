@@ -34,8 +34,8 @@ import type { MovingStaff, Worker, Workload } from './workSimulation';
 export const DISTRIBUTOR_RULES = {
   /** What a warehouse pays a farm per item: 20% of its base price (shops pay 25% of theirs). */
   farmGatePercent: 20,
-  /** Tiles of road one driver covers in a day (800 until 2026-12-02, when towns' land to grow into made the map about a fifth bigger). */
-  roadPerDriverPerDay: 1000,
+  /** Tiles of road one driver covers in a day (800 until 2026-12-02, when towns' land to grow into made the map about a fifth bigger; 1000 until 2026-12-05, when the trucks were sped up by half). */
+  roadPerDriverPerDay: 1500,
   /** Items one truck carries on one run. */
   truckLoad: 100,
   /** A run that stays in the warehouse's own town, there and back, in tiles. */

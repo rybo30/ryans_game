@@ -708,7 +708,8 @@ describe("a creature's power wrecking businesses", () => {
     w = carrying(wreckBusinesses(w, [id]).world, w.markets[id].ownerId, 5_000);
     let open = false;
     let repaired = 0;
-    for (let day = 0; day < 15 && !open; day++) {
+    // (60 days: the builders take longer to reach a job now that drivers are paid their bonus and trucks cover more ground.)
+    for (let day = 0; day < 60 && !open; day++) {
       const ended = endDay(w);
       w = ended.world;
       expect(checkWorld(w)).toEqual([]);

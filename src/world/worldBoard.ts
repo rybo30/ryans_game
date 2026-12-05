@@ -299,7 +299,7 @@ export function buildBoard(seed: number, options: BoardOptions): Board {
   const build = (at: string, name: string, factory?: Material, arena?: boolean) => {
     const [col, row] = at.split(',').map(Number);
     const townSeed = Math.imul(seed + 1, 73856093) ^ Math.imul(col + 1, 19349663) ^ Math.imul(row + 1, 83492791);
-    return buildTown(townSeed >>> 0, plan.types[at], { name, exits: roadSides(plan, { col, row }), mine: mineOf.get(at), factory, arena });
+    return buildTown(townSeed >>> 0, plan.types[at], { name, exits: roadSides(plan, { col, row }), mine: mineOf.get(at), factory, civic: arena });
   };
   for (let row = 0; row < plan.rows; row++) {
     for (let col = 0; col < plan.cols; col++) {
