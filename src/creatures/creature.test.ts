@@ -44,24 +44,23 @@ describe('moveDamage', () => {
     const dragon = creature('dragon', 10, 10);
     const target = creature('dragon', 10, 10); // same type: neutral
     expect(moveDamage(dragon, getMove('baby-nuke'), target)).toBe(10);
-    expect(moveDamage(dragon, getMove('flamethrower'), target)).toBe(6);
-    expect(moveDamage(dragon, getMove('fire-slice'), target)).toBe(5);
-    expect(moveDamage(dragon, getMove('flare-gun'), target)).toBe(2);
+    expect(moveDamage(dragon, getMove('flamethrower'), target)).toBe(7); // 6.5
+    expect(moveDamage(dragon, getMove('fire-slice'), target)).toBe(6); // 5.5
   });
 
   it('rounds partial damage up', () => {
     const dragon = creature('dragon', 7, 7);
     const target = creature('dragon', 7, 7);
-    expect(moveDamage(dragon, getMove('flamethrower'), target)).toBe(5); // 4.2
-    expect(moveDamage(dragon, getMove('flare-gun'), target)).toBe(2); // 1.4
+    expect(moveDamage(dragon, getMove('flamethrower'), target)).toBe(5); // 4.55
+    expect(moveDamage(dragon, getMove('fire-slice'), target)).toBe(4); // 3.85
   });
 
   it('doubles on a super effective hit and halves on a weak one', () => {
     const sharky = creature('sharky', 10, 10);
     const dragon = creature('dragon', 10, 10);
     const rhino = creature('rhino', 10, 10);
-    expect(moveDamage(sharky, getMove('water-blast'), dragon)).toBe(12); // 6 x 2
-    expect(moveDamage(sharky, getMove('water-blast'), rhino)).toBe(3); // 6 / 2
+    expect(moveDamage(sharky, getMove('bubble-bazooka'), dragon)).toBe(12); // 6 x 2
+    expect(moveDamage(sharky, getMove('bubble-bazooka'), rhino)).toBe(3); // 6 / 2
   });
 
   it('always does at least 1 damage', () => {
@@ -91,9 +90,9 @@ describe('useMove', () => {
 
   it('hits based on accuracy', () => {
     const a = creature('dragon', 10, 10);
-    // Baby Nuke is 50% accurate: rolls below 0.5 hit, 0.5 and above miss.
-    expect(useMove(a, 'baby-nuke', a, () => 0.49).hit).toBe(true);
-    expect(useMove(a, 'baby-nuke', a, () => 0.5).hit).toBe(false);
+    // Baby Nuke is 80% accurate: rolls below 0.8 hit, 0.8 and above miss.
+    expect(useMove(a, 'baby-nuke', a, () => 0.79).hit).toBe(true);
+    expect(useMove(a, 'baby-nuke', a, () => 0.8).hit).toBe(false);
   });
 
   it("never takes health below zero", () => {
@@ -103,7 +102,7 @@ describe('useMove', () => {
 
   it("doesn't change the original creature", () => {
     const target = creature('dragon', 10, 10);
-    useMove(creature('dragon', 10, 10), 'flare-gun', target, ALWAYS_HIT);
+    useMove(creature('dragon', 10, 10), 'fire-slice', target, ALWAYS_HIT);
     expect(target.health).toBe(10);
   });
 

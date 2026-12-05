@@ -219,6 +219,9 @@ const MAP_COLORS: Record<TileId, number> = {
   [TILE.FARMLAND]: 0x9c8a3e,
   [TILE.QUARRY]: 0x8c8c8c,
   [TILE.FENCE]: 0x9a7a4a,
+  [TILE.LAVA]: 0xd9441f,
+  [TILE.CLIFF]: 0x6f6a63,
+  [TILE.WATERFALL]: 0x6fb8e0,
 };
 
 /** Keys that open and close the town news panel. */

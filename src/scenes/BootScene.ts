@@ -98,6 +98,19 @@ export class BootScene extends Phaser.Scene {
     for (const px of [1, 5, 9, 13]) g.fillRect(at(TILE.FENCE) + px, 2, 2, 13);
     g.fillStyle(0x6b4a2b).fillRect(at(TILE.FENCE), 5, S, 2).fillRect(at(TILE.FENCE), 11, S, 2);
 
+    // Lava: orange with yellow hot spots.
+    g.fillStyle(0xd9441f).fillRect(at(TILE.LAVA), 0, S, S);
+    g.fillStyle(0xffb13b);
+    for (const [px, py] of [[3, 3], [10, 6], [5, 11], [12, 13]]) g.fillRect(at(TILE.LAVA) + px, py, 2, 2);
+    // Cliff: grey rock with cracks.
+    g.fillStyle(0x6f6a63).fillRect(at(TILE.CLIFF), 0, S, S);
+    g.fillStyle(0x4f4a45);
+    for (const [px, py, w, h] of [[0, 5, 7, 1], [8, 9, 1, 5], [2, 12, 6, 1], [11, 2, 1, 4]]) g.fillRect(at(TILE.CLIFF) + px, py, w, h);
+    // Waterfall: pale blue with white streaks down the tile.
+    g.fillStyle(0x6fb8e0).fillRect(at(TILE.WATERFALL), 0, S, S);
+    g.fillStyle(0xe6f6ff);
+    for (const px of [2, 7, 12]) g.fillRect(at(TILE.WATERFALL) + px, 0, 1, S);
+
     g.generateTexture(TILESET_KEY, S * TILE_COUNT, S);
     g.destroy();
   }

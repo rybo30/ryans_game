@@ -21,6 +21,12 @@ export const TILE = {
   QUARRY: 9,
   /** A wooden hoarding round a building site. */
   FENCE: 10,
+  /** Molten rock in a volcano's crater (solid: no walking in it). */
+  LAVA: 11,
+  /** Rock face: a volcano's slopes, a cliff, or a quarry's crag (solid). */
+  CLIFF: 12,
+  /** Water falling over a rim into a lagoon (solid). */
+  WATERFALL: 13,
 } as const;
 
 export type TileId = (typeof TILE)[keyof typeof TILE];
@@ -32,7 +38,7 @@ export const TILE_COUNT = Object.keys(TILE).length;
 export const TILE_SIZE = 16;
 
 /** Tiles the player cannot walk through. */
-export const SOLID_TILES: readonly TileId[] = [TILE.TREE, TILE.WATER, TILE.WALL, TILE.FENCE];
+export const SOLID_TILES: readonly TileId[] = [TILE.TREE, TILE.WATER, TILE.WALL, TILE.FENCE, TILE.LAVA, TILE.CLIFF, TILE.WATERFALL];
 
 const CHAR_TO_TILE: Record<string, TileId> = {
   '.': TILE.GRASS,
@@ -46,6 +52,9 @@ const CHAR_TO_TILE: Record<string, TileId> = {
   f: TILE.FARMLAND,
   q: TILE.QUARRY,
   F: TILE.FENCE,
+  L: TILE.LAVA,
+  C: TILE.CLIFF,
+  W: TILE.WATERFALL,
 };
 
 /**

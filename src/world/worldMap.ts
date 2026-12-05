@@ -19,6 +19,7 @@ import { buildBoard, COUNTY, type Board } from './worldBoard';
 import { plotWithBuilding, type BuildPlot, type PlotUse } from './townBuilder';
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from './templates/buildingTemplates';
 import { TIN_STREET } from './towns/tinStreet';
+import { placeReserves } from './reserves';
 
 export interface Town {
   /** Stable unique id, e.g. "tin-street". */
@@ -160,8 +161,15 @@ export function composeWorld(pieces: readonly MapPiece[], roadTiles: readonly { 
   return grid.map((row) => row.join(''));
 }
 
+/**
+ * The reserves and the east coast, laid into the forest between the towns
+ * (see reserves.ts). They are not towns, so they are kept out of WORLD_LAYOUT.
+ */
+const RESERVED = placeReserves(composeWorld(WORLD_LAYOUT, WORLD_BOARD.roadTiles), WORLD_LAYOUT, WORLD_BOARD.roadTiles);
+export const RESERVE_LAYOUT: readonly MapPiece[] = RESERVED.pieces;
+
 /** The whole world as text. */
-export const WORLD_MAP: readonly string[] = composeWorld(WORLD_LAYOUT, WORLD_BOARD.roadTiles);
+export const WORLD_MAP: readonly string[] = composeWorld([...WORLD_LAYOUT, ...RESERVE_LAYOUT], [...WORLD_BOARD.roadTiles, ...RESERVED.roadTiles]);
 
 /** A short fingerprint of a map's text: any change to the map changes it. */
 export function mapFingerprint(rows: readonly string[]): string {
