@@ -22,8 +22,8 @@ export const WORK_RULES = {
   homelessLivingCost: 2,
   /** The lowest daily wage anyone may pay. Barely more than living costs. */
   minimumWage: 8,
-  /** The most an owner will pay, as a percentage of the minimum wage. */
-  maxWagePercent: 125,
+  /** The most an owner will pay, as a percentage of the minimum wage (1000%: 80 coins a day, effectively no ceiling). */
+  maxWagePercent: 1000,
   /** A shop has room for one worker for every this many tiles of floor (its building's width times height)... */
   floorTilesPerWorker: 12,
   /** ...but always room for at least one, and never more than this many. */
