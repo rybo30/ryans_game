@@ -128,7 +128,7 @@ import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatur
 import { BREEDER_RULES, BREEDER_STAFF, breederHands, breederOffer, createBreeder } from './breederSimulation';
 import { catcherEarnings, caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
 import { creaturesWanted, PET_RULES, scuffled } from './petSimulation';
-import { ARENA_RULES, arenaTierFor, attendChance, backingChance, createPit, fighterOf, findFighter, isFightNight, nextStreak, pairBouts, PIT_RULES, PIT_STAFF, pitHands, settlePool, stakeFor, type ArenaTier, type Bet, type CardFighter, type Entrant, type PitCard } from './pitSimulation';
+import { ARENA_RULES, arenaTierFor, attendChance, backingChance, createPit, fighterOf, findFighter, isFightNight, ladderAfterBout, ladderReach, LADDER_RULES, nextStreak, pairBouts, pitSeats, PIT_RULES, PIT_STAFF, pitHands, settlePool, stakeFor, type ArenaTier, type Bet, type CardFighter, type Entrant, type PitCard } from './pitSimulation';
 import { affordableBoard, arranged, cheapestKennel, createKennel, KENNEL_RULES, KENNEL_STAFF, kennelHands, kennelOpen, openKennels, reviewedFee } from './kennelSimulation';
 import { gangBeast, guardFor, GUARD_RULES, guardReady } from './guardSimulation';
 import { fight } from '../creatures/fight';
@@ -2020,6 +2020,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const pitTakings: Record<string, number> = {};
   const pitCrowds: Record<string, number> = {};
   const nextCards: Record<string, PitCard> = {};
+  const bookedTomorrow = new Set<string>();
   {
     let byTown: Map<string, string[]> | null = null;
     const peopleIn = (townId: string): string[] => {
@@ -2032,6 +2033,32 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       }
       return byTown.get(townId) ?? [];
     };
+    /** Where a fighter on a rung draws from: their town and its nearest towns (see LADDER_RULES). */
+    const reachMemoLadder = new Map<string, Set<string>>();
+    const fighterReach = (townId: string, rung: number): Set<string> => {
+      const key = `${townId}|${rung}`;
+      if (!reachMemoLadder.has(key)) {
+        reachMemoLadder.set(key, new Set([townId, ...nearestTowns(townId, world.towns).slice(0, ladderReach(rung))]));
+      }
+      return reachMemoLadder.get(key)!;
+    };
+    /**
+     * The people who may fight at a pit tonight: anyone whose rung reaches its
+     * town. The Colosseum takes only the top rung, unless there are too few
+     * of them, then anyone in the county (by level, as the card pairs them).
+     */
+    const fightersAt = (pitId: string): string[] => {
+      const pit = world.markets[pitId];
+      const town = townOfBuilding(pit.buildingId);
+      const eligible = (id: string) => !isPlayer(id) && !isJailed(people[id]);
+      const rungOf = (id: string) => people[id].pitRung ?? 0;
+      const everyone = Object.keys(people).sort().filter(eligible);
+      if (buildingById(pit.buildingId).kind === 'arena') {
+        const top = everyone.filter((id) => rungOf(id) === LADDER_RULES.topRung);
+        return top.length >= LADDER_RULES.colosseumMinimum ? top : everyone;
+      }
+      return everyone.filter((id) => fighterReach(people[id].townId, rungOf(id)).has(town));
+    };
     /** Draws `amount` into someone's pocket and takes it; false if they can't. */
     const pay = (id: string, amount: number): boolean => {
       if (people[id].bank < amount) withdrawFor(id, amount - people[id].bank);
@@ -2040,14 +2067,11 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       return true;
     };
     /** A night's card: the owners who'll enter, paired by strength. No money moves. */
-    const drawCard = (pitId: string, night: number): PitCard => {
-      const pit = world.markets[pitId];
-      const locals = reachOf(townOfBuilding(pit.buildingId))
-        .slice(0, 1 + PIT_RULES.nearbyTowns)
-        .flatMap(peopleIn);
-      // Who enters: owners of a creature on its feet who can afford it, the bolder more readily.
+    const drawCard = (pitId: string, night: number, booked: Set<string>): PitCard => {
+      // Who enters: owners of a creature on its feet who can afford it, the bolder more readily. Nobody is booked at two pits on one night.
       const entrants: Entrant[] = [];
-      for (const id of locals) {
+      for (const id of fightersAt(pitId)) {
+        if (booked.has(id)) continue;
         const person = people[id];
         const standing = (person.creatures ?? []).map((creature, index) => ({ creature, index })).filter((c) => c.creature.health > 0);
         if (standing.length === 0) continue;
@@ -2055,13 +2079,14 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         if (creatureRoll() * 100 >= PIT_RULES.enterChancePercent * (0.5 + person.traits.nerve)) continue;
         const best = standing.reduce((x, y) => (y.creature.level * 1000 + y.creature.health > x.creature.level * 1000 + x.creature.health ? y : x));
         entrants.push({ personId: id, index: best.index, creature: best.creature });
+        booked.add(id);
       }
       return { night, bouts: pairBouts(entrants).map(([a, b]) => ({ a: fighterOf(a), b: fighterOf(b) })), bets: [] };
     };
     /** Tonight's fights, on the card made for it (or made now, for a pit with no card). */
     const fightNight = (pitId: string): void => {
       const pit = world.markets[pitId];
-      const card = pit.card?.night === world.day ? pit.card : drawCard(pitId, world.day);
+      const card = pit.card?.night === world.day ? pit.card : drawCard(pitId, world.day, new Set());
       const locals = reachOf(townOfBuilding(pit.buildingId))
         .slice(0, 1 + PIT_RULES.nearbyTowns)
         .flatMap(peopleIn);
@@ -2101,7 +2126,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       // The colosseum seats its crowd in tiers (see arenaTierFor); a pit's crowd is anyone comfortable.
       const colosseum = buildingById(pit.buildingId).kind === 'arena';
       const taken: Record<ArenaTier, number> = { standing: 0, seats: 0, boxes: 0 };
+      // A pit's seats are its crowd's limit (the Colosseum's tiers have their own).
+      const seats = pitSeats(townOfBuilding(pit.buildingId), TOWNS[townOfBuilding(pit.buildingId)].type);
       for (const id of locals) {
+        if (!colosseum && crowd >= seats) break;
         if (fighting.has(id)) continue;
         const savings = people[id].bank + inTheBank(id);
         const tier = colosseum ? arenaTierFor(savings, taken) : null;
@@ -2130,7 +2158,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         }
         const winnerId = result.winner === 'a' ? a.personId : b.personId;
         people[winnerId] = { ...people[winnerId], bank: people[winnerId].bank + 2 * PIT_RULES.entryFee };
-        const pool = settlePool(bets[i], result.winner, pit.cutPercent ?? PIT_RULES.cutPercent);
+        const pool = settlePool(bets[i], result.winner, PIT_RULES.cutPercent);
         for (const [id, paid] of Object.entries(pool.payouts)) people[id] = { ...people[id], bank: people[id].bank + paid };
         // Each NPC's record moves with the result (the player picks their own stakes, so theirs isn't kept).
         for (const bet of bets[i]) {
@@ -2139,6 +2167,12 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         }
         won += pool.payouts[PLAYER_ID] ?? 0;
         takings += pool.house;
+        // The fighters' ladder: each fighter's record moves with the bout (the player's own fights aren't on it).
+        for (const [id, fought] of [[a.personId, result.winner === 'a'], [b.personId, result.winner === 'b']] as const) {
+          if (isPlayer(id)) continue;
+          const rec = ladderAfterBout({ rung: people[id].pitRung ?? 0, wins: people[id].pitWins ?? 0, losses: people[id].pitLosses ?? 0 }, fought);
+          people[id] = { ...people[id], pitRung: rec.rung, pitWins: rec.wins, pitLosses: rec.losses };
+        }
         results.push({ aId: a.personId, a: a.creature, bId: b.personId, b: b.creature, winner: result.winner, pot: bets[i].reduce((n, bet) => n + bet.amount, 0) });
       });
       pitTakings[pitId] = takings;
@@ -2158,7 +2192,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const pit = world.markets[pitId];
       if (pit.kind !== 'pit' || pit.wrecked) continue;
       if (isFightNight(pitId, world.day)) fightNight(pitId);
-      if (isFightNight(pitId, world.day + 1)) nextCards[pitId] = drawCard(pitId, world.day + 1);
+      if (isFightNight(pitId, world.day + 1)) nextCards[pitId] = drawCard(pitId, world.day + 1, bookedTomorrow);
     }
   }
 

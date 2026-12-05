@@ -78,6 +78,10 @@ export interface PersonState {
    * It sets how much they stake (see pitSimulation.ts). Missing means an even record.
    */
   pitStreak?: number;
+  /** Their place on the fighters' ladder (see LADDER_RULES in pitSimulation.ts): rung, and the run of wins or losses. Missing means the bottom rung, no run. */
+  pitRung?: number;
+  pitWins?: number;
+  pitLosses?: number;
   /** The creature foods, medicine and revives they carry (see creatures/items.ts). Missing means none. */
   items?: Inventory;
   /** Creatures boarded at a kennel, beyond the 6 carried (see kennelSimulation.ts). */

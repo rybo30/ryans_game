@@ -124,6 +124,8 @@ export interface WorldSnapshot {
   richestTenthShare: number;
   /** The highest-level creature anyone owns: in their party, a kennel, a breeder's pens, or as a guard. */
   topCreatureLevel: number;
+  /** Owners of creatures (fighters, and anyone with a creature) by rung of the fighters' ladder: bottom, middle, top. */
+  fighterRungs: number[];
   /** Businesses open on the day of the snapshot, by kind (see BusinessKind). */
   businesses: Record<string, number>;
   /** Businesses that closed for good since the last snapshot, by kind. */
@@ -220,6 +222,7 @@ export function snapshot(world: WorldState): WorldSnapshot {
   return {
     opened: {},
     closed: {},
+    fighterRungs: [0, 1, 2].map((rung) => Object.values(world.people).filter((p) => (p.creatures?.length ?? 0) > 0 && (p.pitRung ?? 0) === rung).length),
     topCreatureLevel: Math.max(
       0,
       ...Object.values(world.people).flatMap((p) => [...(p.creatures ?? []), ...(p.kennel?.creatures ?? [])].map((c) => c.level)),

@@ -44,20 +44,77 @@ export const PIT_RULES = {
   enterChancePercent: 30,
   /** The most bouts on one fight night. */
   boutsPerNight: 4,
-  /** The pit's cut of every betting pool, in percent. */
-  cutPercent: 10,
+  /** The pit's cut of every betting pool, in percent: always 5 (the user's call, 2026-12-05). Pits earn from admission and tickets. */
+  cutPercent: 5,
   /** The chance, in percent, someone with spare savings comes to watch. */
   attendChancePercent: 25,
   /** Fighters and crowds come from the pit's town and this many nearest. */
   nearbyTowns: 2,
-  /** A town gets a pit only with at least this many people owning a creature. */
-  ownersToOpen: 30,
+  /** A town gets a pit only with at least this many people owning a creature (0: any town may open one, the user's call 2026-12-05). */
+  ownersToOpen: 0,
   /** Spectators one pair of hands sees to on a fight night before the pit wants help. */
   crowdPerHand: 30,
   maxStaff: 3,
   daysBetweenChanges: 7,
   idleToLetGo: 45,
 } as const;
+
+/**
+ * The fighters' ladder (the user's design, 2026-12-05). A fighter's place is
+ * a rung, from 0 (the bottom) to `topRung`. Five wins in a row raise them a
+ * rung; three losses in a row drop them one. Each rung widens where they
+ * fight: their own town and its nearest towns (`reachTowns`, the last rung
+ * is the whole county). The Colosseum takes only top-rung fighters, unless
+ * there aren't enough of them. No creature's level is needed.
+ */
+export const LADDER_RULES = {
+  winsToRise: 5,
+  lossesToFall: 3,
+  /** Nearest towns a fighter draws from, by rung (Infinity: every town). */
+  reachTowns: [2, 5, Infinity] as readonly number[],
+  topRung: 2,
+  /** The fewest top-rung fighters the Colosseum takes before it takes anyone from the county (by level). */
+  colosseumMinimum: 2,
+} as const;
+
+/** A fighter's place on the ladder: their rung, and their current run of wins or losses. */
+export interface LadderRecord {
+  rung: number;
+  wins: number;
+  losses: number;
+}
+
+/** The ladder record after a bout: a streak of wins may raise the rung, a streak of losses may drop it. */
+export function ladderAfterBout(record: LadderRecord, won: boolean): LadderRecord {
+  if (won) {
+    const wins = record.wins + 1;
+    if (wins < LADDER_RULES.winsToRise) return { rung: record.rung, wins, losses: 0 };
+    return { rung: Math.min(LADDER_RULES.topRung, record.rung + 1), wins: 0, losses: 0 };
+  }
+  const losses = record.losses + 1;
+  if (losses < LADDER_RULES.lossesToFall) return { rung: record.rung, wins: 0, losses };
+  return { rung: Math.max(0, record.rung - 1), wins: 0, losses: 0 };
+}
+
+/** How many nearest towns a fighter on a rung draws from (Infinity: every town). */
+export function ladderReach(rung: number): number {
+  return LADDER_RULES.reachTowns[Math.min(rung, LADDER_RULES.reachTowns.length - 1)];
+}
+
+/** A rung's seats: rural pits 50, suburbs 100 to 300 (a fixed number per town, see pitSeats), other city pits 300. */
+export const PIT_SEATS = { rural: 50, suburbanMin: 100, suburbanMax: 300, city: 300 } as const;
+
+/**
+ * How many people a pit's crowd can hold. A suburb's number is fixed by its
+ * name, so each suburb has its own size between the two limits.
+ */
+export function pitSeats(townId: string, townType: 'rural' | 'suburban' | 'urban'): number {
+  if (townType === 'rural') return PIT_SEATS.rural;
+  if (townType === 'urban') return PIT_SEATS.city;
+  let hash = 0;
+  for (let i = 0; i < townId.length; i++) hash = (hash * 31 + townId.charCodeAt(i)) >>> 0;
+  return PIT_SEATS.suburbanMin + (hash % (PIT_SEATS.suburbanMax - PIT_SEATS.suburbanMin + 1));
+}
 
 /** How a pit staffs up and down: by the size of its crowds. */
 export const PIT_STAFF: MovingStaff = {

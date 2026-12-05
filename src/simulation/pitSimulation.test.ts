@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Creature } from '../creatures/creature';
-import { attendChance, backingChance, BET_RULES, isFightNight, nextStreak, pairBouts, PIT_RULES, settlePool, stakeFor, stakeProblem, type Bet, type Entrant } from './pitSimulation';
+import { attendChance, backingChance, BET_RULES, isFightNight, ladderAfterBout, ladderReach, LADDER_RULES, nextStreak, pairBouts, PIT_RULES, pitSeats, settlePool, stakeFor, stakeProblem, type Bet, type Entrant } from './pitSimulation';
 
 const beast = (level: number, health = level): Creature => ({ speciesId: 'dragon', level, attack: level, health });
 const entrant = (personId: string, level: number): Entrant => ({ personId, index: 0, creature: beast(level) });
@@ -58,9 +58,9 @@ describe('fighting pits', () => {
       { personId: 'z', side: 'b', amount: 60 },
     ];
     const pool = settlePool(bets, 'a');
-    // Pot 100, the house cut 10, 90 shared 3:1.
-    expect(pool.payouts).toEqual({ x: 67, y: 22 });
-    expect(pool.house).toBe(11);
+    // Pot 100, the house cut 5 (the default), 95 shared 3:1, rounded down.
+    expect(pool.payouts).toEqual({ x: 71, y: 23 });
+    expect(pool.house).toBe(6);
     const won = Object.values(pool.payouts).reduce((n, v) => n + v, 0);
     expect(won + pool.house).toBe(100);
   });
@@ -68,5 +68,54 @@ describe('fighting pits', () => {
   it('keeps the whole pool when nobody backed the winner', () => {
     expect(settlePool([{ personId: 'x', side: 'a', amount: 20 }], 'b')).toEqual({ payouts: {}, house: 20 });
     expect(settlePool([], 'a')).toEqual({ payouts: {}, house: 0 });
+  });
+});
+
+describe("the fighters' ladder", () => {
+  const fresh = { rung: 0, wins: 0, losses: 0 };
+  const winAll = (r: { rung: number; wins: number; losses: number }, times: number) => {
+    let rec = r;
+    for (let i = 0; i < times; i++) rec = ladderAfterBout(rec, true);
+    return rec;
+  };
+
+  it('raises a fighter one rung after a streak of five wins', () => {
+    expect(winAll(fresh, 4)).toEqual({ rung: 0, wins: 4, losses: 0 });
+    expect(winAll(fresh, 5)).toEqual({ rung: 1, wins: 0, losses: 0 });
+  });
+
+  it('drops a fighter one rung after three losses in a row, and a win breaks the run', () => {
+    let rec = { rung: 2, wins: 0, losses: 0 };
+    rec = ladderAfterBout(rec, false);
+    rec = ladderAfterBout(rec, false);
+    expect(rec).toEqual({ rung: 2, wins: 0, losses: 2 });
+    rec = ladderAfterBout(rec, true);
+    expect(rec).toEqual({ rung: 2, wins: 1, losses: 0 });
+    rec = ladderAfterBout(ladderAfterBout(ladderAfterBout(rec, false), false), false);
+    expect(rec).toEqual({ rung: 1, wins: 0, losses: 0 });
+  });
+
+  it('never goes above the top rung or below the bottom', () => {
+    expect(winAll({ rung: LADDER_RULES.topRung, wins: 0, losses: 0 }, 10).rung).toBe(LADDER_RULES.topRung);
+    expect(ladderAfterBout({ rung: 0, wins: 0, losses: 2 }, false)).toEqual({ rung: 0, wins: 0, losses: 0 });
+  });
+
+  it("widens a fighter's reach on each rung, the last one the whole county", () => {
+    expect(ladderReach(0)).toBe(2);
+    expect(ladderReach(1)).toBe(5);
+    expect(ladderReach(LADDER_RULES.topRung)).toBe(Infinity);
+  });
+});
+
+describe('pit seats', () => {
+  it('gives rural pits 50 seats, city pits 300, and each suburb a fixed size between 100 and 300', () => {
+    expect(pitSeats('farmtown', 'rural')).toBe(50);
+    expect(pitSeats('anywhere', 'urban')).toBe(300);
+    for (const town of ['stonefield', 'crestview', 'millwick', 'larkford']) {
+      const seats = pitSeats(town, 'suburban');
+      expect(seats).toBeGreaterThanOrEqual(100);
+      expect(seats).toBeLessThanOrEqual(300);
+      expect(pitSeats(town, 'suburban')).toBe(seats);
+    }
   });
 });

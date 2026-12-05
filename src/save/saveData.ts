@@ -595,6 +595,9 @@ function asWorldState(value: unknown): WorldState {
         : { creatures: asArray(person.creatures, `world.people.${id}.creatures`).map((c, i) => asCreature(c, `world.people.${id}.creatures[${i}]`)) }),
       ...(person.items === undefined ? {} : { items: asInventory(person.items, `world.people.${id}.items`) }),
       ...(person.pitStreak === undefined ? {} : { pitStreak: asInteger(person.pitStreak, `world.people.${id}.pitStreak`) }),
+      ...(person.pitRung === undefined ? {} : { pitRung: asWholeNumber(person.pitRung, `world.people.${id}.pitRung`, 0) }),
+      ...(person.pitWins === undefined ? {} : { pitWins: asWholeNumber(person.pitWins, `world.people.${id}.pitWins`, 0) }),
+      ...(person.pitLosses === undefined ? {} : { pitLosses: asWholeNumber(person.pitLosses, `world.people.${id}.pitLosses`, 0) }),
       ...(person.kennel === undefined
         ? {}
         : {

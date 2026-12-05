@@ -40,16 +40,16 @@ export const MANAGE_RULES = {
 
 /** A pit's admission, and its cut of the betting pools in percent, that its owner can choose (the user, 2026-12-04). */
 export const PIT_ADMISSION_CHOICES = [1, 2, 3, 4, 5, 6, 8, 10] as const;
-export const PIT_CUT_CHOICES = [5, 10, 15, 20, 25] as const;
+export const PIT_CUT_CHOICES = [5] as const;
 
 /** Whether the player can set this business's price: shops, luxury stores, media companies, kennels and pits sell at their own; the rest follow the market. */
 export function canSetPrice(market: FoodMarketState): boolean {
   return market.kind === 'shop' || market.kind === 'luxury' || market.kind === 'media' || market.kind === 'kennel' || market.kind === 'pit';
 }
 
-/** Whether the owner can set a pit's cut of its betting pools. */
-export function canSetCut(market: FoodMarketState): boolean {
-  return market.kind === 'pit';
+/** Whether the owner can set a pit's cut of its betting pools. Not any more: every pit takes 5% (the user's call, 2026-12-05). */
+export function canSetCut(_market: FoodMarketState): boolean {
+  return false;
 }
 
 /** A business's usual price: a shop's base price, a luxury store's or media company's list price. */

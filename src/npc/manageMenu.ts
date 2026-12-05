@@ -105,7 +105,7 @@ export function businessLine(world: WorldState, marketId: string): string {
   const staff = m.workers.length;
   const pay = staff > 0 ? ` on ${[...new Set(m.workers.map((w) => w.wage))].join('/')}` : '';
   const price = canSetPrice(m) ? ` Price ${m.price}${m.setPrice !== undefined ? ' (yours)' : ''}, usual ${usualPrice(m)}.` : '';
-  const cut = canSetCut(m) ? ` Takes ${m.cutPercent ?? PIT_RULES.cutPercent}% of the betting${m.cutPercent !== undefined ? ' (yours)' : ''}.` : '';
+  const cut = m.kind === 'pit' ? ` Takes ${PIT_RULES.cutPercent}% of the betting.` : '';
   const yours = [...(m.setWage !== undefined ? ['pay'] : []), ...(m.staffByHand ? ['hiring'] : [])];
   const who = yours.length > 0 ? ` You set: ${yours.join(', ')}.` : '';
   return `${capitalise(nameOf(world, marketId))}: ~${coins(averageProfit(m))} a day.${price}${cut} Staff ${staff}/${hiringRules(m).room}${pay}.${who}`;

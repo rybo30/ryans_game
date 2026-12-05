@@ -28,13 +28,12 @@ describe("the player's pit", () => {
     expect(set.world.markets[id].price).toBe(5);
   });
 
-  it('sets its cut of the betting, and only a pit has one', () => {
+  it('takes a fixed 5% of the betting: no owner can change the cut', () => {
     const { world, id } = ownPit();
-    expect(canSetCut(world.markets[id])).toBe(true);
-    const cut = setCut(world, id, 20);
-    expect(cut.world.markets[id].cutPercent).toBe(20);
-    expect(setCut(cut.world, id, null).world.markets[id].cutPercent).toBeUndefined();
-    expect(PIT_CUT_CHOICES).toContain(PIT_RULES.cutPercent);
+    expect(canSetCut(world.markets[id])).toBe(false);
+    expect(setCut(world, id, 20).world.markets[id].cutPercent).toBeUndefined();
+    expect(PIT_CUT_CHOICES).toEqual([PIT_RULES.cutPercent]);
+    expect(PIT_RULES.cutPercent).toBe(5);
   });
 
   it('refuses a cut for a business that is not a pit', () => {

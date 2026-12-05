@@ -142,3 +142,11 @@ One step at a time, each tested in the world runner (money only changes hands, h
 - What a move is worth (cheap; set with trainers). Regional prices by type.
 - How a gang member chooses which creature to bring.
 - What black-market medicine does when it works (assumed: exactly what it claims).
+
+## Fighters' ladder and pit seats (the user's design, 2026-12-05)
+- **Any town may open a pit** (`PIT_RULES.ownersToOpen` is now 0).
+- **The pit's cut is 5%** of the betting (the user, 2026-12-05); owners can't change it. Pits earn from admission and tickets.
+- **Seats:** rural pits 50; suburbs 100 to 300, a fixed number per town; other city pits 300; the Colosseum 500 (tiers). A pit's crowd stops at its seats.
+- **The ladder** (`LADDER_RULES` in `pitSimulation.ts`): every fighter has a rung, from 0 to 2. Five wins in a row raise them a rung; three losses in a row drop them one. No creature level is needed. Each rung widens where they fight: their town and 2 nearest towns (rung 0), 5 nearest (rung 1), the whole county (rung 2).
+- **The Colosseum** takes only rung-2 fighters, and if there are fewer than two, anyone in the county, by level.
+- Nobody is booked on two pits on the same night. The ladder is hidden from the player; the storyline will introduce it.
