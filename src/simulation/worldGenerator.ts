@@ -18,6 +18,7 @@ import { createDistributor, DISTRIBUTOR_RULES } from './distributorSimulation';
 import { createFarm, harvest } from './farmSimulation';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import { newRacket, type GangState } from './gangSimulation';
+import { createPit } from './pitSimulation';
 import { JUSTICE_RULES } from './justiceSimulation';
 import type { PersonState, Role, Traits } from './people';
 import { inventPerson } from './population';
@@ -290,6 +291,15 @@ function generateTown(
         world.markets[factory.id] = { ...factory, stock: FACTORY_RULES.goodsPerMakerPerDay, materials: FACTORY_RULES.goodsPerMakerPerDay };
       });
   }
+
+  // The colosseum (the biggest city's): one pit, run by someone who lives there. Anyone may buy it later, like any business.
+  buildings
+    .filter((b) => b.kind === 'arena')
+    .forEach((building) => {
+      const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
+      const colosseum = createPit(`${townId}-colosseum-1`, ownerId, between(profile.basePrice), building.id);
+      world.markets[colosseum.id] = colosseum;
+    });
 
   // Farms: each run by someone who lives there, with a day's harvest already in store.
   buildings

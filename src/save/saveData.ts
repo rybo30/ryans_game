@@ -488,7 +488,7 @@ function townsWithMovedBuildings(world: WorldState): string[] {
   for (const p of Object.values(world.people)) check(p.homeId, () => livable(p.homeId));
   for (const g of Object.values(world.gangs)) check(g.homeId, () => livable(g.homeId));
   const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront', pit: 'storefront' } as const;
-  for (const m of Object.values(world.markets)) check(m.buildingId, (kind) => kind === buildingFor[m.kind ?? 'shop']);
+  for (const m of Object.values(world.markets)) check(m.buildingId, (kind) => kind === buildingFor[m.kind ?? 'shop'] || (m.kind === 'pit' && kind === 'arena'));
   return [...towns].sort();
 }
 
@@ -621,7 +621,7 @@ function asWorldState(value: unknown): WorldState {
       id,
       kind,
       ownerId: asString(market.ownerId, `${what}.ownerId`),
-      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront', pit: 'storefront' } as const)[kind]),
+      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront', pit: ['storefront', 'arena'] } as const)[kind]),
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
@@ -1430,7 +1430,7 @@ function asTraits(value: unknown, what: string): Traits {
 }
 
 /** A building on the map, by id; optionally of one kind. */
-function asBuildingId(value: unknown, what: string, kind?: BuildingKind): string {
+function asBuildingId(value: unknown, what: string, kind?: BuildingKind | readonly BuildingKind[]): string {
   const id = asString(value, what);
   let building;
   try {
@@ -1438,7 +1438,8 @@ function asBuildingId(value: unknown, what: string, kind?: BuildingKind): string
   } catch {
     throw new Error(`${what} is not a building on the map`);
   }
-  if (kind && building.kind !== kind) throw new Error(`${what} is not a ${kind}`);
+  const allowed = typeof kind === 'string' ? [kind] : kind;
+  if (allowed && !allowed.includes(building.kind)) throw new Error(`${what} is not a ${allowed.join(' or ')}`);
   return id;
 }
 

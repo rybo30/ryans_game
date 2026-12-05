@@ -16,7 +16,7 @@
  * and the game works out the rest.
  */
 
-export type BuildingKind = 'home' | 'storefront' | 'farm' | 'warehouse' | 'depot' | 'mine' | 'factory';
+export type BuildingKind = 'home' | 'storefront' | 'farm' | 'warehouse' | 'depot' | 'mine' | 'factory' | 'arena';
 
 /** Map letters for doors, and the kind of building each one marks. */
 export const DOOR_CHARS: Readonly<Record<string, BuildingKind>> = {
@@ -27,6 +27,7 @@ export const DOOR_CHARS: Readonly<Record<string, BuildingKind>> = {
   d: 'depot',
   m: 'mine',
   k: 'factory',
+  a: 'arena',
 };
 
 export interface Building {

@@ -26,6 +26,7 @@ Open a town file, change some characters and save. If `npm run dev` is running, 
 | `_` | scorched ground | yes |
 | `%` | rubble | yes |
 | `s` | **storefront door**: looks like path | yes |
+| `a` | **colosseum door** (the one massive arena in the biggest city, a pit): looks like path | yes |
 | `h` | **home door**: looks like path | yes |
 | `b` | **barn door** (a farm): looks like path | yes |
 | `w` | **warehouse door** (a distributor): looks like path | yes |

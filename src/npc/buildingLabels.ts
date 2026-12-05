@@ -18,6 +18,8 @@ export interface BuildingKindInfo {
 }
 
 const EMPTY: BuildingKindInfo = { letter: 'E', name: 'empty storefront', colour: 0xbdbdbd };
+/** The colosseum: the one building of its kind, a pit in the biggest city. */
+const COLOSSEUM: BuildingKindInfo = { letter: 'O', name: 'colosseum', colour: 0xffffff };
 
 /** Each kind of business, with its letter and its colour on the map. */
 export const BUSINESS_KINDS: Readonly<Record<BusinessKind, BuildingKindInfo>> = {
@@ -43,6 +45,7 @@ export const BUSINESS_KINDS: Readonly<Record<BusinessKind, BuildingKindInfo>> = 
  * Null for homes and anything else, which have no letter.
  */
 export function buildingLetter(building: WorldBuilding, market: FoodMarketState | undefined): BuildingKindInfo | null {
+  if (building.kind === 'arena') return COLOSSEUM;
   if (market) return BUSINESS_KINDS[market.kind] ?? null;
   if (building.kind === 'storefront') return EMPTY;
   return null;
@@ -61,5 +64,5 @@ export function isPlayersBuilding(market: FoodMarketState | undefined): boolean 
 
 /** The colour legend under the world map: every business kind and an empty storefront. */
 export function mapLegend(): { colour: number; name: string }[] {
-  return [...Object.values(BUSINESS_KINDS), EMPTY].map((info) => ({ colour: info.colour, name: info.name }));
+  return [...Object.values(BUSINESS_KINDS), EMPTY, COLOSSEUM].map((info) => ({ colour: info.colour, name: info.name }));
 }

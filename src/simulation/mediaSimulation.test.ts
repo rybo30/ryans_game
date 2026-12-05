@@ -78,13 +78,15 @@ describe('media companies in the world', () => {
       const ended = endDay(world);
       expect(checkMoney(world, ended.world, ended.money)).toBeNull();
       expect(checkWorld(ended.world)).toEqual([]);
-      sales.push(...ended.events.filter((e): e is MediaSalesEvent => e.type === 'media-sales'));
+      const todays = ended.events.filter((e): e is MediaSalesEvent => e.type === 'media-sales');
+      // Each buyer had a bad enough name that morning (the world makes more notorious people as it runs).
+      for (const s of todays) for (const id of s.buyerIds) expect(world.people[id].notoriety).toBeGreaterThanOrEqual(MEDIA_RULES.wantsCleaningFrom);
+      sales.push(...todays);
       world = ended.world;
     }
     expect(sales.length).toBeGreaterThan(0);
     expect(sales.every((s) => s.marketId === companyId)).toBe(true);
     const customers = new Set(sales.flatMap((s) => s.buyerIds));
-    for (const id of customers) expect(notorious).toContain(id);
     // Everyone it served has a name a shop would hire again (or near enough: gang life adds more).
     for (const id of notorious.filter((n) => customers.has(n))) expect(world.people[id].notoriety).toBeLessThan(70);
   });

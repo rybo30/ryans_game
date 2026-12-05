@@ -28,7 +28,8 @@ describe('telling buildings apart', () => {
 
   it('has a map legend with a colour for every entry', () => {
     const legend = mapLegend();
-    expect(legend).toHaveLength(Object.keys(BUSINESS_KINDS).length + 1);
+    // Every business kind, then an empty storefront and the colosseum.
+    expect(legend).toHaveLength(Object.keys(BUSINESS_KINDS).length + 2);
     for (const entry of legend) expect(entry.colour).toBeGreaterThanOrEqual(0);
     expect(legend.map((e) => e.name)).toContain('fighting pit');
   });

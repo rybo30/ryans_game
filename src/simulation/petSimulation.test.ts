@@ -46,7 +46,8 @@ describe('keeping creatures in the world', () => {
       expect(checkWorld(world)).toEqual([]);
     }
     expect(owners(world)).toBeGreaterThan(start);
-    expect(world.markets[breederId].pens!.length).toBeLessThan(9);
+    // A breeder has nine pens: never more.
+    expect(world.markets[breederId].pens!.length).toBeLessThanOrEqual(9);
     // Nobody carries more than 6, and none bought is above level 10.
     for (const [id, p] of Object.entries(world.people)) {
       if (id === PLAYER_ID || p.role === 'catcher') continue;

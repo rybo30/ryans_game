@@ -71,6 +71,37 @@ export function createPit(id: string, ownerId: string, basePrice: number, buildi
   return { ...createFoodMarket(id, ownerId, basePrice, buildingId, 'pit'), price: PIT_RULES.admission, stock: 0 };
 }
 
+/**
+ * The colosseum: the same fights as a pit, bigger (the user's design, 2026-12-04).
+ * 500 people in three tiers: standing room for anyone who can pay, seats
+ * for the comfortable, boxes for the rich. Each tier's admission is the
+ * pit's price times its multiple.
+ */
+export const ARENA_RULES = {
+  standing: 300,
+  seats: 150,
+  boxes: 50,
+  /** Savings needed to take a seat, and a box. */
+  seatSavings: 400,
+  boxSavings: 3000,
+  /** Admission as a multiple of the pit's price, by tier. */
+  multiple: { standing: 1, seats: 2, boxes: 5 },
+} as const;
+
+export type ArenaTier = keyof typeof ARENA_RULES.multiple;
+
+/**
+ * The tier a spectator with these savings takes: the richest tier they can
+ * afford that has room, so a rich person takes a box before a seat. Null
+ * when the arena is full.
+ */
+export function arenaTierFor(savings: number, taken: Record<ArenaTier, number>): ArenaTier | null {
+  if (savings >= ARENA_RULES.boxSavings && taken.boxes < ARENA_RULES.boxes) return 'boxes';
+  if (savings >= ARENA_RULES.seatSavings && taken.seats < ARENA_RULES.seats) return 'seats';
+  if (taken.standing < ARENA_RULES.standing) return 'standing';
+  return null;
+}
+
 /** Spectators a pit's people see to on a fight night before it wants help. */
 export function pitHands(pit: FoodMarketState): number {
   return (pit.workers.length + 1) * PIT_RULES.crowdPerHand;

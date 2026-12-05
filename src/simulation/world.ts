@@ -128,7 +128,7 @@ import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatur
 import { BREEDER_RULES, BREEDER_STAFF, breederHands, breederOffer, createBreeder } from './breederSimulation';
 import { catcherEarnings, caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
 import { creaturesWanted, PET_RULES, scuffled } from './petSimulation';
-import { attendChance, backingChance, createPit, fighterOf, findFighter, isFightNight, nextStreak, pairBouts, PIT_RULES, PIT_STAFF, pitHands, settlePool, stakeFor, type Bet, type CardFighter, type Entrant, type PitCard } from './pitSimulation';
+import { ARENA_RULES, arenaTierFor, attendChance, backingChance, createPit, fighterOf, findFighter, isFightNight, nextStreak, pairBouts, PIT_RULES, PIT_STAFF, pitHands, settlePool, stakeFor, type ArenaTier, type Bet, type CardFighter, type Entrant, type PitCard } from './pitSimulation';
 import { affordableBoard, arranged, cheapestKennel, createKennel, KENNEL_RULES, KENNEL_STAFF, kennelHands, kennelOpen, openKennels, reviewedFee } from './kennelSimulation';
 import { gangBeast, guardFor, GUARD_RULES, guardReady } from './guardSimulation';
 import { fight } from '../creatures/fight';
@@ -2056,13 +2056,20 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const fighting = new Set(bouts.flatMap(([a, b]) => [a.personId, b.personId]));
       let crowd = 0;
       let takings = 0;
+      // The colosseum seats its crowd in tiers (see arenaTierFor); a pit's crowd is anyone comfortable.
+      const colosseum = buildingById(pit.buildingId).kind === 'arena';
+      const taken: Record<ArenaTier, number> = { standing: 0, seats: 0, boxes: 0 };
       for (const id of locals) {
         if (fighting.has(id)) continue;
         const savings = people[id].bank + inTheBank(id);
-        if (savings <= LUXURY_RULES.comfortableSavings || creatureRoll() * 100 >= attendChance(people[id].traits.nerve)) continue;
-        if (!pay(id, pit.price)) continue;
+        const tier = colosseum ? arenaTierFor(savings, taken) : null;
+        if (colosseum ? tier === null : savings <= LUXURY_RULES.comfortableSavings) continue;
+        if (creatureRoll() * 100 >= attendChance(people[id].traits.nerve)) continue;
+        const price = tier ? pit.price * ARENA_RULES.multiple[tier] : pit.price;
+        if (!pay(id, price)) continue;
+        if (tier) taken[tier]++;
         crowd++;
-        takings += pit.price;
+        takings += price;
         // They bet on one bout: a stake by their savings and their recent record (see stakeFor).
         const bout = Math.floor(creatureRoll() * bouts.length);
         const [a, b] = bouts[bout];

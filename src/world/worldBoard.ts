@@ -296,10 +296,10 @@ export function buildBoard(seed: number, options: BoardOptions): Board {
   const usedNames = new Set(Object.values(fixed).map((t) => t.name));
   const usedIds = new Set(Object.values(fixed).map((t) => t.id));
   const towns: Record<string, Town> = {};
-  const build = (at: string, name: string, factory?: Material) => {
+  const build = (at: string, name: string, factory?: Material, arena?: boolean) => {
     const [col, row] = at.split(',').map(Number);
     const townSeed = Math.imul(seed + 1, 73856093) ^ Math.imul(col + 1, 19349663) ^ Math.imul(row + 1, 83492791);
-    return buildTown(townSeed >>> 0, plan.types[at], { name, exits: roadSides(plan, { col, row }), mine: mineOf.get(at), factory });
+    return buildTown(townSeed >>> 0, plan.types[at], { name, exits: roadSides(plan, { col, row }), mine: mineOf.get(at), factory, arena });
   };
   for (let row = 0; row < plan.rows; row++) {
     for (let col = 0; col < plan.cols; col++) {
@@ -314,6 +314,13 @@ export function buildBoard(seed: number, options: BoardOptions): Board {
       usedIds.add(townIdFor(name));
       towns[at] = build(at, name);
     }
+  }
+  // The biggest city (most buildings) gets the colosseum: rebuilt with it, from the same seed.
+  const cities = Object.keys(towns).filter((at) => !fixed[at] && plan.types[at] === 'urban');
+  if (cities.length > 0) {
+    const size = (at: string) => findBuildings(towns[at].rows).length;
+    const biggest = [...cities].sort((a, b) => size(b) - size(a) || a.localeCompare(b))[0];
+    towns[biggest] = build(biggest, towns[biggest].name, undefined, true);
   }
   // The smallest generated suburbs of each county (fewest buildings), one
   // for each material, get a factory, built in place of a home.

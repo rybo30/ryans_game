@@ -114,6 +114,12 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
   },
 };
 
+/**
+ * The colosseum: a massive one-of-a-kind building in the biggest city (the user's
+ * design, 2026-12-04). It is as wide as the block it stands on and this many tiles tall.
+ */
+export const ARENA_LAYOUT = { height: 14 } as const;
+
 /** At most this share of a suburb's plots are fields, so a suburb never farms like a farm town. */
 const MAX_FIELD_PLOTS_PERCENT = 10;
 
@@ -225,9 +231,10 @@ export function townIdFor(name: string): string {
 export function buildTown(
   seed: number,
   type: TownType,
-  options: { id?: string; name?: string; exits?: readonly Side[]; mine?: Material; factory?: Material } = {},
+  options: { id?: string; name?: string; exits?: readonly Side[]; mine?: Material; factory?: Material; arena?: boolean } = {},
 ): Town {
   if (options.mine && type !== 'rural') throw new Error(`Only a farm town can be a mining town, not a ${type} one.`);
+  if (options.arena && type !== 'urban') throw new Error(`Only a city can have the colosseum, not a ${type} town.`);
   if (options.factory && type !== 'suburban') throw new Error(`Only a suburb can have a factory, not a ${type} town.`);
   const exits = options.exits ?? ['north'];
   if (exits.length === 0 || new Set(exits).size !== exits.length) throw new Error(`A town needs one to four roads out, each on a different side: ${exits.join(', ')}`);
@@ -345,7 +352,7 @@ export function buildTown(
   const decorationSeed = Math.floor(roll() * 4294967296);
   for (let ring = plan.fieldRing ? 3 : 0; ring <= 40; ring++) {
     const industry = options.mine ?? options.factory;
-    const laidOut = layOut(plan, spots, streets, plotsPerSide, ring, decorationSeed, exits, options.mine ? QUARRY_CHAR : FARMLAND_CHAR);
+    const laidOut = layOut(plan, spots, streets, plotsPerSide, ring, decorationSeed, exits, options.mine ? QUARRY_CHAR : FARMLAND_CHAR, options.arena === true);
     const town: Town = { id, name, type, profile: townProfile(type), ...laidOut, ...(industry ? { industry } : {}) };
     const problems = rulesBroken(town);
     if (problems.length === 0) return town;
@@ -371,6 +378,7 @@ function layOut(
   decorationSeed: number,
   exits: readonly Side[],
   fieldChar: string,
+  arena: boolean,
 ): Pick<Town, 'rows' | 'gates' | 'plots' | 'growthRoads'> {
   const decoration = new SeededRandom(decorationSeed);
   const deco = () => decoration.next();
@@ -385,9 +393,13 @@ function layOut(
   const coreHeight = allStreets * streetHeight + (allStreets - 1);
   const pad = 1;
   const width = 2 + 2 * ring + 2 * pad + coreWidth;
-  const height = 2 + 2 * ring + 2 * pad + coreHeight;
+  // The colosseum (a city only) takes the whole block on the left of the avenue at the first street, and
+  // stands above it, with a path down from its door to the street. Its rows come before the streets.
+  const arenaRows = arena ? ARENA_LAYOUT.height + 2 : 0;
+  const height = 2 + 2 * ring + 2 * pad + coreHeight + arenaRows;
   const left = 1 + ring + pad;
-  const top = 1 + ring + pad;
+  const arenaTop = 1 + ring + pad;
+  const top = arenaTop + arenaRows;
   const avenueX = left + plotsPerSide * plotWidth;
 
   const grid: string[][] = Array.from({ length: height }, (_, y) =>
@@ -403,6 +415,8 @@ function layOut(
   const plots: BuildPlot[] = [];
   const reserved: BuildPlot[] = [];
   for (const spot of spots) {
+    // The colosseum's block is its own: no plots on it.
+    if (arena && spot.street === 0 && spot.side < 0 && spot.above) continue;
     const streetTop = top + spot.street * (streetHeight + 1);
     const x0 = spot.side < 0 ? avenueX - (spot.index + 1) * plotWidth : avenueX + 2 + spot.index * plotWidth;
     const y0 = spot.above ? streetTop : streetTop + plotHeight + 2;
@@ -418,6 +432,14 @@ function layOut(
     } else {
       drawBuilding(set, x0, y0, plotWidth, plotHeight, spot.above, plot.template, plot.use);
     }
+  }
+  // The colosseum: one block of walls, its door in the bottom wall, and a path down to the first street.
+  if (arena) {
+    const arenaWidth = avenueX - left;
+    for (let y = arenaTop; y < arenaTop + ARENA_LAYOUT.height; y++) for (let x = left; x < left + arenaWidth; x++) set(x, y, '#');
+    const doorX = left + Math.floor(arenaWidth / 2);
+    set(doorX, arenaTop + ARENA_LAYOUT.height - 1, 'a');
+    for (let y = arenaTop + ARENA_LAYOUT.height; y < top + plotHeight; y++) set(doorX, y, '=');
   }
 
   // Streets; the middle one runs out of town to the east and west, if there are roads that way.
