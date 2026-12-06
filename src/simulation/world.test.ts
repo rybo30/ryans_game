@@ -548,10 +548,12 @@ describe('the politician', () => {
       const saleDay = days.findIndex(({ events }) => events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'));
       expect(saleDay).toBeGreaterThanOrEqual(0);
       const sale = days[saleDay].events.find((e): e is BuyoutOfferEvent => e.type === 'buyout-offer' && e.marketId === 'marta-shop')!;
+      // (Whoever bought it: the politician who made the offer. Councillors can lose their seats, so it isn't always Voss.)
+      const buyer = sale.politicianId;
       const before = days[saleDay].before;
       const after = days[saleDay + 1].before;
 
-      expect(after.markets['marta-shop'].ownerId).toBe('councillor-voss');
+      expect(after.markets['marta-shop'].ownerId).toBe(buyer);
       expect(before.people.marta).toMatchObject({ homeless: false, role: 'shop-owner' });
       // She loses the home above it (she may find a room elsewhere the same day).
       expect(after.people.marta.homeId).not.toBe(before.markets['marta-shop'].buildingId);
@@ -563,18 +565,18 @@ describe('the politician', () => {
       // Voss's dealings that day: the purchase, his living costs, and settling up with the shops
       // he already owned (Marta's shop's takings that day were still hers).
       const fromHisShops = days[saleDay].events
-        .filter((e): e is MarketDayEvent => e.type === 'market-day' && e.ownerId === 'councillor-voss')
+        .filter((e): e is MarketDayEvent => e.type === 'market-day' && e.ownerId === buyer)
         .reduce((sum, e) => sum + e.banked, 0);
       // His shops may also have paid a gang or the police that day, from his savings or their tills.
       const protectionHePaid = days[saleDay].events
-        .filter((e) => e.ownerId === 'councillor-voss')
+        .filter((e) => e.ownerId === buyer)
         .reduce((sum, e) => sum + (e.type === 'protection' && e.paid ? e.demand : e.type === 'police-visit' ? e.fee : 0), 0);
-      const livingCosts = foodCost(before.people['councillor-voss']) + housingToday(before, 'councillor-voss');
-      const expected = savingsOf(before, 'councillor-voss') + fromHisShops - sale.price - livingCosts - luxurySpentIn(days[saleDay].events, 'councillor-voss');
+      const livingCosts = foodCost(before.people[buyer]) + housingToday(before, buyer);
+      const expected = savingsOf(before, buyer) + fromHisShops - sale.price - livingCosts - luxurySpentIn(days[saleDay].events, buyer);
       // (Only when all he owns is shops: a farm, warehouse or depot settles up with him without news of it, as does rent on a building of his.)
-      if (!Object.values(before.markets).some((m) => m.ownerId === 'councillor-voss' && m.kind !== 'shop') && !hasProperty(before, 'councillor-voss')) {
-        expect(savingsOf(after, 'councillor-voss')).toBeLessThanOrEqual(expected);
-        expect(savingsOf(after, 'councillor-voss')).toBeGreaterThanOrEqual(expected - protectionHePaid);
+      if (!Object.values(before.markets).some((m) => m.ownerId === buyer && m.kind !== 'shop') && !hasProperty(before, buyer)) {
+        expect(savingsOf(after, buyer)).toBeLessThanOrEqual(expected);
+        expect(savingsOf(after, buyer)).toBeGreaterThanOrEqual(expected - protectionHePaid);
         moneyChecked++;
       }
       // Marta's side: she has the price, with her shop's last day settled, less her living costs and anything she paid out.
@@ -602,27 +604,41 @@ describe('the politician', () => {
     for (const seed of SELLING_SEEDS) {
       const events = history(seed, 200).flatMap(({ events }) => events);
       const sale = events.findIndex((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop');
+      const buyer = (events[sale] as BuyoutOfferEvent).politicianId;
       // (Until he sells it on to an investor, if he does.)
       const soldOn = events.findIndex((e, i) => i > sale && e.type === 'business-bought' && e.marketId === 'marta-shop');
       // (Anyone may buy the building it trades from; that news names the buyer.)
       const later = events.slice(sale + 1, soldOn < 0 ? undefined : soldOn).filter((e) => e.marketId === 'marta-shop' && e.type !== 'property-bought');
       expect(later.length).toBeGreaterThan(0);
       expect(later.some((e) => e.type === 'buyout-offer')).toBe(false);
-      for (const e of later) expect(e.ownerId).toBe('councillor-voss');
+      for (const e of later) expect(e.ownerId).toBe(buyer);
       expect(later.some((e) => e.type === 'market-day')).toBe(true);
     }
   });
 
-  it("no money appears from nowhere: Voss's money only moves through the sale and the shop", () => {
+  it("no money appears from nowhere: the buyer's money only moves through the sale, the shop, or a bribe to a gang at an election", () => {
     for (const seed of SELLING_SEEDS) {
       const days = history(seed, 200);
+      const buyer = (days.flatMap((d) => d.events).find((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop') as BuyoutOfferEvent).politicianId;
       for (let i = 0; i + 1 < days.length; i++) {
-        const before = days[i].before.people['councillor-voss'].bank;
-        const after = days[i + 1].before.people['councillor-voss'].bank;
+        // (Savings, not the cash in hand: topping up cash for an offer, and putting it back, moves money between cash and the bank.)
+        // (Only while they're a politician: a worker's wages are paid inside the shop's news, without naming them.)
+        if (days[i].before.people[buyer].role !== 'politician') continue;
+        const before = savingsOf(days[i].before, buyer);
+        const after = savingsOf(days[i + 1].before, buyer);
         if (before - after === WORK_RULES.livingCost) continue; // Just his living costs.
-        const explained = days[i].events.some(
-          (e) => (e.type === 'buyout-offer' && e.accepted) || e.ownerId === 'councillor-voss',
-        );
+        // Every way money reaches or leaves them is in the news that day: a sale, their shops, wages, the council's allowance,
+        // or a bribe to a gang at an election (the gang is paid, and it is in the election's news).
+        const explained = days[i].events.some((e) => {
+          const paid = e as { ownerId?: string | null; workerId?: string; recipientIds?: string[] };
+          return (
+            (e.type === 'buyout-offer' && e.accepted) ||
+            paid.ownerId === buyer ||
+            paid.workerId === buyer ||
+            (paid.recipientIds ?? []).includes(buyer) ||
+            (e.type === 'council-election' && e.supervisor?.candidateId === buyer)
+          );
+        });
         expect(explained).toBe(true);
       }
     }

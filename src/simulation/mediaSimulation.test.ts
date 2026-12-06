@@ -112,7 +112,8 @@ describe('media companies in the world', () => {
     world = { ...world, people };
     const events: WorldEvent[] = [];
     const mediaOpened = (e: WorldEvent) => e.type === 'shop-opened' && !!e.marketId?.includes('-media-');
-    for (let day = 0; day < 200 && !events.some(mediaOpened); day++) {
+    // (Up to 400 days: vets and others take the empty storefronts first, so it can take a long while.)
+    for (let day = 0; day < 400 && !events.some(mediaOpened); day++) {
       const ended = endDay(world);
       events.push(...ended.events);
       world = ended.world;

@@ -88,9 +88,9 @@ describe('banks in the world', () => {
   });
 
   it('takes back the building of someone who falls too far behind, and collects its rent', () => {
-    // The first world, by seed, with a loan still being paid off after 60 days.
-    const world = [2, 3, 4, 5, 6, 7, 8].map((seed) => run(seed, 60).world).find((w) => Object.values(w.property).some((p) => p.lenderId && p.owed > 0))!;
-    const [buildingId, loan] = Object.entries(world.property).find(([, p]) => p.lenderId && p.owed > 0)!;
+    // The first world, by seed, with a loan still well short of paid off after 60 days (one nearly paid would be cleared that day, by the owner's wages).
+    const world = [2, 3, 4, 5, 6, 7, 8].map((seed) => run(seed, 60).world).find((w) => Object.values(w.property).some((p) => p.lenderId && p.owed > 50))!;
+    const [buildingId, loan] = Object.entries(world.property).find(([, p]) => p.lenderId && p.owed > 50)!;
     const bankId = loan.lenderId!;
     // One more missed payment and it's gone: a payment they can't make, and nothing in the bank.
     const broke: WorldState = {

@@ -21,7 +21,8 @@ import type { PoliticianState } from './politicsSimulation';
 import type { GangState } from './gangSimulation';
 import type { OfficerState } from './policeSimulation';
 import type { CouncilState } from './councilSimulation';
-import { countVotes, nominates, seatsFor } from './elections';
+import { countVotes, seatsFor } from './elections';
+import { candidateBids, decidesToRun, strengthsOf } from './electionDecisions';
 import { appealOf, fightStrength, pickCandidate, pickSupervisor, winsFight, type SeatBid, type Supervision } from './voting';
 import type { FoodMarketState } from './foodMarketSimulation';
 
@@ -86,8 +87,10 @@ export function runCouncilElection(input: {
   /** Gangs and the police force: a winner who was in one leaves it. */
   gangs: Readonly<Record<string, GangState>>;
   officers: Readonly<Record<string, OfficerState>>;
-  /** Bribes to gangs to supervise the vote (none unless someone makes one). */
+  /** Bribes the player makes to gangs to supervise the vote. NPCs' bids are decided here (electionDecisions.ts). */
   bids?: readonly SeatBid[];
+  /** Candidates who stand by their own choice (the player, when they put their name on the ballot). */
+  playerStands?: readonly string[];
 }): {
   people: Record<string, PersonState>;
   politicians: Record<string, PoliticianState>;
@@ -104,25 +107,31 @@ export function runCouncilElection(input: {
   const electors = Object.keys(people).filter((id) => people[id].townId === townId).sort();
   const incumbents = Object.keys(politicians).filter((id) => people[id]?.townId === townId).sort();
 
-  // Who stands: the councillors, and anyone else the placeholder nominates (the player stands only by choice).
+  // Who stands: the councillors; NPCs who decide to run (electionDecisions.ts); and anyone who stands by their own choice.
   // A police officer may stand only if another officer stays on the beat, so the town is never left unpoliced.
+  const savings = electors.map((id) => people[id].bank).sort((a, b) => a - b);
+  const medianSavings = savings.length === 0 ? 0 : savings[Math.floor((savings.length - 1) / 2)];
   const spareOfficers = electors.filter((id) => people[id].role === 'officer').length - 1;
   let officersStanding = 0;
   const nominees = electors.filter((id) => {
     const draw = roll();
-    if (incumbents.includes(id) || isPlayer(id) || !CAN_STAND.includes(people[id].role) || !nominates(people[id].traits.ambition, draw)) return false;
+    if (incumbents.includes(id) || isPlayer(id) || !CAN_STAND.includes(people[id].role) || !decidesToRun(people[id], medianSavings, draw)) return false;
     if (people[id].role !== 'officer') return true;
     if (officersStanding >= spareOfficers) return false;
     officersStanding++;
     return true;
   });
-  const candidates = [...incumbents, ...nominees];
+  const choosers = (input.playerStands ?? []).filter((id) => electors.includes(id) && !incumbents.includes(id) && !nominees.includes(id));
+  const candidates = [...incumbents, ...nominees, ...choosers];
 
   // Bribes: a gang with members in town supervises the vote if a bribe reaches it. Only bids from candidates who can pay count.
   const townMembers = (gangId: string) => electors.filter((id) => gangs[gangId].memberIds.includes(id));
   const townGangs = Object.keys(gangs).sort().map((id) => ({ id, members: townMembers(id) })).filter((g) => g.members.length > 0);
-  const bids = (input.bids ?? []).filter((b) => candidates.includes(b.candidateId) && gangs[b.gangId] !== undefined && people[b.candidateId].bank >= b.amount);
-  const supervision = candidates.length === 0 ? null : pickSupervisor(bids, townGangs.map((g) => ({ id: g.id, memberStrengths: g.members.map((id) => fightStrength(people[id])) })), roll());
+  const voteGangs = townGangs.map((g) => ({ id: g.id, memberStrengths: strengthsOf(g.members, people) }));
+  const bids = [...(input.bids ?? []), ...candidateBids(candidates, people, voteGangs, isPlayer)].filter(
+    (b) => candidates.includes(b.candidateId) && gangs[b.gangId] !== undefined && people[b.candidateId].bank >= b.amount,
+  );
+  const supervision = candidates.length === 0 ? null : pickSupervisor(bids, voteGangs, roll());
 
   // The supervising gang's members each fight one voter from outside the gang, in order. A voter who loses backs the briber.
   const backed = new Map<string, string>();

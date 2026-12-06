@@ -22,11 +22,6 @@ export const ELECTION_RULES = {
   federalCycleDay: 25,
   /** One council seat for every this many buildings in a town (at least one seat). Matches the seats the world starts with (worldGenerator.ts). */
   buildingsPerSeat: 12,
-  /**
-   * Placeholder until NPCs choose to run (see the design notes): each adult
-   * who isn't a councillor stands with this chance, times (0.5 + ambition).
-   */
-  nominatePercent: 5,
 } as const;
 
 /** The day in each cycle on which a town of this position in the sorted list votes. */
@@ -51,11 +46,6 @@ export function electionsOn(day: number, towns: readonly string[]): { federal: b
 /** How many council seats a town has, from its number of buildings (not counting the municipal building). */
 export function seatsFor(buildings: number): number {
   return Math.max(1, Math.floor(buildings / ELECTION_RULES.buildingsPerSeat));
-}
-
-/** Placeholder nomination: whether someone with this ambition (0 to 1) stands, from a roll in [0, 1). */
-export function nominates(ambition: number, roll: number): boolean {
-  return roll * 100 < ELECTION_RULES.nominatePercent * (0.5 + ambition);
 }
 
 /**
