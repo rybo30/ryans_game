@@ -3,7 +3,7 @@ import { CREATURES } from '../creatures/creatures';
 import { DRAWN_SPECIES } from './creatureArt';
 
 describe('creature drawings', () => {
-  it.each(['fire', 'water'] as const)('draws every %s creature (hand-drawn batches so far)', (type) => {
+  it.each(['fire', 'water', 'earth', 'air'] as const)('draws every %s creature', (type) => {
     const ids = CREATURES.filter((c) => c.type === type).map((c) => c.id);
     const missing = ids.filter((id) => !DRAWN_SPECIES.includes(id));
     expect(missing).toEqual([]);
