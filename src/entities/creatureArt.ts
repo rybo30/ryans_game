@@ -49,6 +49,213 @@ const DRAWINGS: Readonly<Record<string, Draw>> = {
     g.fillStyle(0xf2ead8).fillTriangle(1, 6, 2, 1, 3, 6); // horn
     g.fillStyle(EYE).fillRect(3, 7, 1, 1);
   },
+  // Fire batch (2026-12-06): the rest of the fire creatures.
+  cinderfox: (g) => {
+    g.fillStyle(0xd9533d).fillRect(5, 7, 7, 4); // body
+    g.fillRect(2, 6, 4, 4); // head
+    g.fillTriangle(2, 6, 3, 2, 4, 6); // ear
+    g.fillStyle(0xf2c45c).fillTriangle(9, 8, 15, 4, 14, 11); // flame tail
+    g.fillStyle(0x6e2a1e).fillRect(5, 11, 1, 3).fillRect(10, 11, 1, 3); // legs
+    g.fillStyle(EYE).fillRect(3, 7, 1, 1);
+  },
+  magmantis: (g) => {
+    g.fillStyle(0xd9533d).fillRect(6, 6, 3, 3); // head
+    g.fillTriangle(2, 3, 5, 6, 4, 8); // raised front arm
+    g.fillTriangle(2, 9, 5, 9, 4, 11); // claw
+    g.fillStyle(0xa33a2a).fillRect(8, 8, 6, 5); // abdomen
+    g.fillStyle(0xf2e35c).fillRect(10, 9, 1, 3).fillRect(12, 9, 1, 3); // flame stripes
+    g.fillStyle(0xa33a2a).fillRect(7, 13, 1, 2).fillRect(11, 13, 1, 2); // legs
+    g.fillStyle(EYE).fillRect(7, 7, 1, 1);
+  },
+  pyroraptor: (g) => {
+    g.fillStyle(0xd9533d).fillRect(5, 6, 6, 4); // body
+    g.fillRect(2, 4, 4, 3); // head
+    g.fillRect(1, 5, 1, 1); // beak
+    g.fillStyle(0xf2e35c).fillTriangle(3, 4, 5, 1, 6, 4); // crest
+    g.fillStyle(0xd9533d).fillRect(10, 8, 4, 2); // tail
+    g.fillStyle(0xa33a2a).fillRect(6, 10, 2, 4).fillRect(9, 10, 2, 4); // legs
+    g.fillStyle(EYE).fillRect(3, 5, 1, 1);
+  },
+  flarebadger: (g) => {
+    g.fillStyle(0x4a3b35).fillRect(3, 7, 10, 6); // body
+    g.fillRect(1, 6, 4, 5); // head
+    g.fillStyle(0xf2e8d8).fillRect(3, 7, 9, 1); // white back stripe
+    g.fillStyle(0xf2803c).fillTriangle(12, 7, 15, 3, 14, 9); // flame on the rump
+    g.fillStyle(0x2a2220).fillRect(4, 12, 2, 3).fillRect(10, 12, 2, 3); // legs
+    g.fillStyle(EYE).fillRect(2, 7, 1, 1);
+  },
+  vulcanstag: (g) => {
+    g.fillStyle(0xd9533d).fillRect(4, 7, 8, 4); // body
+    g.fillRect(2, 5, 3, 3); // neck and head
+    g.fillStyle(0xf2e35c).fillRect(3, 1, 1, 4).fillRect(1, 1, 1, 2).fillRect(5, 1, 1, 3); // antlers
+    g.fillStyle(0xa33a2a).fillRect(5, 11, 1, 4).fillRect(10, 11, 1, 4); // legs
+    g.fillStyle(EYE).fillRect(3, 6, 1, 1);
+  },
+  ashlynx: (g) => {
+    g.fillStyle(0x9a8f88).fillRect(4, 7, 9, 4); // body
+    g.fillRect(1, 5, 4, 4); // head
+    g.fillTriangle(1, 5, 2, 2, 3, 5).fillTriangle(3, 5, 4, 2, 5, 5); // ear tufts
+    g.fillRect(12, 8, 3, 1); // short tail
+    g.fillStyle(0x6b6059).fillRect(5, 11, 1, 3).fillRect(10, 11, 1, 3); // legs
+    g.fillStyle(0xf2803c).fillRect(6, 8, 1, 1).fillRect(9, 9, 1, 1); // ember spots
+    g.fillStyle(EYE).fillRect(2, 6, 1, 1);
+  },
+  embercrow: (g) => {
+    g.fillStyle(0x2b2b2b).fillRect(4, 6, 8, 5); // body
+    g.fillRect(2, 5, 3, 3); // head
+    g.fillStyle(0xf2c45c).fillTriangle(0, 6, 2, 5, 2, 7); // beak
+    g.fillStyle(0x3c3c3c).fillTriangle(5, 6, 10, 2, 11, 6); // wing
+    g.fillStyle(0xf2803c).fillTriangle(11, 7, 15, 4, 14, 10); // ember tail
+    g.fillStyle(0xf2c45c).fillRect(5, 11, 1, 2).fillRect(9, 11, 1, 2); // legs
+    g.fillStyle(EYE).fillRect(3, 6, 1, 1);
+  },
+  pyrowasp: (g) => {
+    g.fillStyle(0xf2e35c).fillRect(6, 6, 7, 4); // abdomen
+    g.fillStyle(0x1a1a1a).fillRect(8, 6, 1, 4).fillRect(11, 6, 1, 4); // stripes
+    g.fillRect(3, 5, 3, 4); // head
+    g.fillStyle(0xe0e0e0, 0.8).fillTriangle(6, 5, 8, 0, 10, 5); // wing
+    g.fillStyle(0x1a1a1a).fillTriangle(13, 7, 15, 8, 13, 9); // stinger
+    g.fillStyle(EYE).fillRect(4, 6, 1, 1);
+  },
+  flarebear: (g) => {
+    g.fillStyle(0x7a4a2e).fillRect(3, 6, 9, 7); // body
+    g.fillRect(1, 4, 5, 5); // head
+    g.fillRect(2, 3, 2, 1); // ear
+    g.fillStyle(0xf2803c).fillTriangle(5, 6, 8, 1, 10, 6); // flame on the back
+    g.fillStyle(0x4a2a18).fillRect(4, 12, 2, 2).fillRect(9, 12, 2, 2); // legs
+    g.fillStyle(EYE).fillRect(2, 5, 1, 1);
+    g.fillStyle(0x1a1a1a).fillRect(1, 7, 1, 1); // nose
+  },
+  vulcanram: (g) => {
+    g.fillStyle(0x6e5c49).fillRect(4, 7, 9, 5); // body
+    g.fillRect(1, 6, 4, 4); // head
+    g.fillStyle(0xf2e8d8).fillRect(3, 4, 3, 1).fillRect(2, 3, 1, 1); // curled horn
+    g.fillStyle(0xf2803c).fillRect(4, 5, 5, 1); // flame mane
+    g.fillStyle(0x4a3f33).fillRect(5, 12, 2, 3).fillRect(10, 12, 2, 3); // legs
+    g.fillStyle(EYE).fillRect(2, 7, 1, 1);
+  },
+  emberkomodo: (g) => {
+    g.fillStyle(0x8a3b2a).fillRect(2, 8, 11, 3); // body
+    g.fillRect(12, 9, 3, 2); // tail
+    g.fillRect(1, 7, 3, 3); // head
+    g.fillStyle(0xf2e35c).fillRect(5, 8, 1, 1).fillRect(8, 8, 1, 1); // spots
+    g.fillStyle(0xa33a2a).fillRect(4, 11, 2, 2).fillRect(9, 11, 2, 2); // legs
+    g.fillStyle(0xf2803c).fillRect(0, 8, 1, 1); // flicking tongue
+    g.fillStyle(EYE).fillRect(2, 8, 1, 1);
+  },
+  magmascorpion: (g) => {
+    g.fillStyle(0x5a2a20).fillRect(5, 8, 6, 4); // body
+    g.fillRect(1, 6, 4, 3).fillRect(1, 10, 4, 3); // pincers
+    g.fillRect(10, 5, 2, 4); // tail
+    g.fillStyle(0xf2803c).fillTriangle(10, 4, 13, 4, 11, 1); // stinger
+    g.fillStyle(0x3c1a14).fillRect(6, 12, 1, 3).fillRect(9, 12, 1, 3); // legs
+    g.fillStyle(EYE).fillRect(4, 8, 1, 1);
+  },
+  // Water batch (2026-12-06): the rest of the water creatures.
+  plesiosnap: (g) => {
+    g.fillStyle(0x2c6aa6).fillRect(5, 7, 8, 4); // body
+    g.fillRect(1, 5, 4, 3); // long neck and head
+    g.fillStyle(0x3f8fd9).fillRect(2, 4, 3, 2); // head top
+    g.fillTriangle(12, 8, 15, 6, 15, 11); // tail
+    g.fillStyle(0x3f8fd9).fillRect(6, 4, 4, 1); // back
+    g.fillStyle(0xe8f2f8).fillRect(6, 10, 6, 1); // pale belly
+    g.fillStyle(0x1d4f85).fillTriangle(6, 11, 8, 14, 9, 11).fillTriangle(10, 11, 11, 13, 12, 11); // flippers
+    g.fillStyle(EYE).fillRect(3, 5, 1, 1);
+  },
+  narwhalrus: (g) => {
+    g.fillStyle(0x8a9aa8).fillRect(4, 7, 9, 5); // body
+    g.fillRect(2, 8, 3, 3); // head
+    g.fillStyle(0xf2f2f2).fillTriangle(0, 9, 3, 8, 3, 10); // tusk
+    g.fillStyle(0x5a6772).fillRect(9, 11, 2, 2); // flipper
+    g.fillStyle(0x8a9aa8).fillTriangle(12, 8, 15, 5, 14, 11); // tail
+    g.fillStyle(0xe8f2f8).fillRect(5, 11, 6, 1); // pale belly
+    g.fillStyle(EYE).fillRect(4, 9, 1, 1);
+  },
+  mantarayx: (g) => {
+    g.fillStyle(0x2c6aa6).fillTriangle(1, 8, 8, 4, 15, 8); // wide wings
+    g.fillTriangle(1, 8, 8, 12, 15, 8);
+    g.fillStyle(0x3f8fd9).fillRect(5, 6, 6, 4); // body
+    g.fillStyle(0x1d4f85).fillRect(7, 2, 1, 4); // tail spike
+    g.fillStyle(0xe8f2f8).fillRect(6, 8, 4, 2); // pale underside
+    g.fillStyle(EYE).fillRect(6, 6, 1, 1);
+  },
+  mosacroc: (g) => {
+    g.fillStyle(0x2b6e5f).fillRect(2, 7, 11, 4); // body
+    g.fillRect(0, 8, 3, 3); // long snout
+    g.fillStyle(0x1d4f45).fillTriangle(5, 7, 7, 4, 8, 7).fillTriangle(9, 7, 11, 5, 12, 7); // back ridges
+    g.fillStyle(0x2bb0a8).fillTriangle(12, 8, 15, 6, 15, 10); // tail
+    g.fillStyle(0xe8f2f8).fillRect(2, 10, 8, 1); // pale belly
+    g.fillStyle(0x1d4f45).fillRect(4, 11, 2, 2).fillRect(9, 11, 2, 2); // legs
+    g.fillStyle(EYE).fillRect(3, 7, 1, 1);
+  },
+  hydroctopus: (g) => {
+    g.fillStyle(0x3f8fd9).fillRect(4, 3, 8, 7); // mantle
+    g.fillStyle(0x2c6aa6).fillRect(4, 3, 8, 1); // top shade
+    g.fillStyle(0x3f8fd9).fillRect(3, 9, 2, 5).fillRect(6, 9, 2, 6).fillRect(9, 9, 2, 6).fillRect(12, 9, 2, 5); // tentacles
+    g.fillStyle(0xe8f2f8).fillRect(5, 6, 2, 2).fillRect(9, 6, 2, 2); // big eyes
+    g.fillStyle(EYE).fillRect(6, 7, 1, 1).fillRect(10, 7, 1, 1);
+  },
+  pelagiseal: (g) => {
+    g.fillStyle(0x6f8fa8).fillRect(3, 6, 10, 5); // body
+    g.fillRect(1, 7, 3, 3); // head
+    g.fillStyle(0xe8f2f8).fillRect(4, 10, 7, 1); // pale belly
+    g.fillStyle(0x4f6b82).fillTriangle(10, 6, 13, 3, 13, 6); // tail fin
+    g.fillStyle(0x4f6b82).fillRect(6, 11, 2, 2); // flipper
+    g.fillStyle(EYE).fillRect(2, 8, 1, 1);
+    g.fillStyle(0xffffff).fillRect(1, 9, 1, 1); // whiskers
+  },
+  aquacrab: (g) => {
+    g.fillStyle(0xd9533d).fillRect(4, 8, 8, 4); // shell
+    g.fillStyle(0xa33a2a).fillRect(5, 7, 6, 1); // top ridge
+    g.fillStyle(0xd9533d).fillRect(1, 5, 4, 3).fillRect(11, 5, 4, 3); // big claws
+    g.fillStyle(0xa33a2a).fillRect(2, 4, 2, 1).fillRect(12, 4, 2, 1);
+    g.fillRect(3, 12, 1, 3).fillRect(6, 12, 1, 3).fillRect(9, 12, 1, 3).fillRect(12, 12, 1, 3); // legs
+    g.fillStyle(EYE).fillRect(6, 9, 1, 1).fillRect(9, 9, 1, 1);
+  },
+  hydrodolphin: (g) => {
+    g.fillStyle(0x3f8fd9).fillRect(3, 6, 9, 4); // body
+    g.fillRect(1, 7, 3, 2); // snout
+    g.fillTriangle(6, 6, 8, 2, 9, 6); // dorsal fin
+    g.fillTriangle(11, 7, 15, 4, 14, 10); // tail
+    g.fillStyle(0xe8f2f8).fillRect(4, 9, 6, 1); // pale belly
+    g.fillStyle(0x2c6aa6).fillTriangle(5, 10, 6, 13, 7, 10); // side fin
+    g.fillStyle(EYE).fillRect(3, 7, 1, 1);
+  },
+  pelagipenguin: (g) => {
+    g.fillStyle(0x1d2b3a).fillRect(5, 4, 6, 9); // back
+    g.fillRect(4, 6, 1, 4); // wing
+    g.fillStyle(0xf2f2f2).fillRect(6, 6, 4, 6); // belly
+    g.fillStyle(0xf2c45c).fillTriangle(9, 7, 12, 8, 9, 9); // beak
+    g.fillStyle(0xf2c45c).fillRect(6, 13, 2, 1).fillRect(9, 13, 2, 1); // feet
+    g.fillStyle(EYE).fillRect(8, 6, 1, 1);
+  },
+  hydroaxolotl: (g) => {
+    g.fillStyle(0xe88fb0).fillRect(4, 6, 8, 5); // body
+    g.fillRect(2, 7, 3, 3); // head
+    g.fillStyle(0xd9533d).fillRect(0, 3, 1, 5).fillRect(2, 2, 1, 4); // frilled gills
+    g.fillStyle(0xf2b8cc).fillRect(4, 11, 2, 2).fillRect(9, 11, 2, 2); // stubby legs
+    g.fillStyle(0xe88fb0).fillTriangle(11, 7, 15, 5, 14, 11); // tail
+    g.fillStyle(EYE).fillRect(3, 8, 1, 1);
+  },
+  pelagicorca: (g) => {
+    g.fillStyle(0x1d2b3a).fillRect(3, 5, 9, 6); // black back
+    g.fillRect(2, 7, 2, 3); // head
+    g.fillStyle(0xf2f2f2).fillRect(5, 9, 6, 2); // white belly
+    g.fillRect(3, 9, 2, 1); // white chin
+    g.fillStyle(0xf2f2f2).fillRect(6, 7, 2, 1); // white eye patch
+    g.fillStyle(0x1d2b3a).fillTriangle(6, 5, 8, 1, 9, 5); // tall dorsal fin
+    g.fillTriangle(11, 6, 15, 3, 14, 9); // tail
+    g.fillStyle(EYE).fillRect(3, 7, 1, 1);
+  },
+  hydroleviathan: (g) => {
+    g.fillStyle(0x1d4f85).fillRect(2, 6, 12, 5); // long body
+    g.fillRect(0, 7, 3, 3); // head
+    g.fillStyle(0x3f8fd9).fillRect(4, 5, 8, 1); // back ridge
+    g.fillStyle(0x2c6aa6).fillTriangle(12, 7, 15, 4, 15, 11); // tail
+    g.fillStyle(0xe8f2f8).fillRect(3, 10, 9, 1); // pale belly
+    g.fillStyle(0xffffff).fillRect(0, 9, 1, 1); // teeth
+    g.fillStyle(EYE).fillRect(2, 7, 1, 1);
+  },
 };
 
 /** A simple round creature in its type's colour. */
@@ -57,6 +264,9 @@ function drawGeneric(g: Phaser.GameObjects.Graphics, type: ElementType): void {
   g.fillStyle(0xffffff, 0.35).fillCircle(6, 7, 2);
   g.fillStyle(EYE).fillRect(4, 8, 1, 1).fillRect(7, 8, 1, 1);
 }
+
+/** The species that have their own drawing (the rest get the type's blob). */
+export const DRAWN_SPECIES: readonly string[] = Object.keys(DRAWINGS);
 
 /** Creates a placeholder texture for every creature in creatures.ts. */
 export function createCreatureTextures(scene: Phaser.Scene): void {

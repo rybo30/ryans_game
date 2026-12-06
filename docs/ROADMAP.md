@@ -38,6 +38,7 @@ The simulation is the game. A world of towns and people runs by itself and never
 - Sell a business or share to the best of a few bidders, or take an offer someone made (offers last 2 days). Any loan is paid off from the price.
 - **Walking through townsfolk** (2026-12-06): the player and townspeople no longer collide, so nobody can box the player in a doorway. Townspeople still walk around the player on their own paths, and talking to them still works.
 - **Map colours and letters** (2026-12-04): each business (and empty storefront) has its name written on the building by its door in the world, and a colour dot on the world map (M), with a colour legend under it. Homes are not marked. Your own businesses are gold.
+- **Map families and town list** (2026-12-06): the world map (M) is full screen, with one colour per family (shops; farms, mines, factories, depots, warehouses; banks and media; creature businesses; builder firms; empty storefront, plus the colosseum). F shows one family at a time (then all again). Hovering a town shows its businesses, who runs each and what it makes a day. Kind names are on the buildings and in the hover panel.
 - **M**: the world map. **B**: the player's businesses, shares, loans, offers and daily cash flow (**S** there to sell, **R** to run one: price, wages, staff, **P** to buy buildings, **L** for your buildings' rents). **N**: the town news.
 
 ## Next: gameplay (Phase D)
@@ -76,7 +77,7 @@ The order is now graphics, then hierarchies and relationships, then the story (t
 - **Graphics (Phase E).** Simple 2D shapes in our own look, drawn in code. Trees, grass, flowers and the other ground and scenery stay as they are. Shops get windows and a roof. Roof colour follows what the business does: a plain shop has a grey roof, a luxury store a gold one, and so on. Creatures get their own simple shapes, one kind at a time, nothing fancy.
   - [x] Step 1, business buildings (2026-12-06): each business's walls become a roof in its kind's colour (palette in `src/entities/buildingArt.ts`), with a front row of windows. Empty storefronts get a dull grey roof; the colosseum a stone one. Homes keep their brick. Destroyed buildings lose their roof. Not yet seen in the running game.
   - [ ] Step 2: check the look in play and tune the palette and window sizes; then homes, if wanted.
-  - [ ] Step 3: creatures, one kind at a time.
+  - [ ] Step 3: creatures, one kind at a time. Batches by element (2026-12-06): fire done (all 13) and water done (all 13), in `src/entities/creatureArt.ts`; not yet seen in the running game; earth and air to do, 13 each.
 - **Hierarchies and relationships (Phase F).** Mostly political. Gangs get leaders and ranks and territory; the council becomes properly organised; a police career with corruption; council seats and a mayor that can be bought. Relationships: NPCs who love or hate each other, for fun. *The earlier decision was grudges and revenge only (2026-12-02); love and hate is wider, so the scope needs designing with the user before building.*
 - **The story (Phase G).** Built on top of the graphics and the hierarchies. The tutorial (Marta's town and the starter creature) gets rewritten to fit it.
 - **Let it run (Phase H).** Generate the full-size world, run it, watch it, tune it.

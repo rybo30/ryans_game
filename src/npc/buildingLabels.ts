@@ -10,34 +10,68 @@ import type { BusinessKind, FoodMarketState } from '../simulation/foodMarketSimu
 import { PLAYER_ID } from '../simulation/people';
 import type { WorldBuilding } from '../world/worldMap';
 
-/** What a business or an empty storefront is called, the short sign written on its building, and its colour on the map. */
+/** What a business or an empty storefront is called, and the short sign written on its building. */
 export interface BuildingKindInfo {
   sign: string;
   name: string;
-  colour: number;
 }
 
-const EMPTY: BuildingKindInfo = { sign: 'EMPTY', name: 'empty storefront', colour: 0xbdbdbd };
-/** The colosseum: the one building of its kind, a pit in the biggest city. */
-const COLOSSEUM: BuildingKindInfo = { sign: 'COLOSSEUM', name: 'colosseum', colour: 0xffffff };
+/**
+ * The map's colours, by family: fewer colours, so the map reads at a glance.
+ * Each business kind's name is still on its building by the door, and in the town list.
+ */
+export const MAP_FAMILIES = {
+  shops: { name: 'Shops', colour: 0x4caf50 },
+  supply: { name: 'Farms, mines, factories, depots, warehouses', colour: 0xff8a50 },
+  money: { name: 'Banks and media', colour: 0xfdd835 },
+  creatures: { name: 'Creature businesses', colour: 0x7e57c2 },
+  builders: { name: 'Builder firms', colour: 0x1a237e },
+  colosseum: { name: 'Colosseum', colour: 0xffffff },
+  empty: { name: 'Empty storefront', colour: 0xbdbdbd },
+} as const;
 
-/** Each kind of business, with its sign (short, so it fits by the door) and its colour on the map. */
+export type MapFamily = keyof typeof MAP_FAMILIES;
+
+/** Which map family each kind of business belongs to. */
+export const FAMILY_OF: Readonly<Record<BusinessKind, MapFamily>> = {
+  shop: 'shops',
+  luxury: 'shops',
+  farm: 'supply',
+  distributor: 'supply',
+  depot: 'supply',
+  mine: 'supply',
+  factory: 'supply',
+  builder: 'builders',
+  media: 'money',
+  bank: 'money',
+  vet: 'creatures',
+  creatureStore: 'creatures',
+  breeder: 'creatures',
+  kennel: 'creatures',
+  pit: 'creatures',
+};
+
+const EMPTY: BuildingKindInfo = { sign: 'EMPTY', name: 'empty storefront' };
+/** The colosseum: the one building of its kind, a pit in the biggest city. */
+const COLOSSEUM: BuildingKindInfo = { sign: 'COLOSSEUM', name: 'colosseum' };
+
+/** Each kind of business, with its sign (short, so it fits by the door) and its name. */
 export const BUSINESS_KINDS: Readonly<Record<BusinessKind, BuildingKindInfo>> = {
-  shop: { sign: 'SHOP', name: 'shop', colour: 0x4caf50 },
-  luxury: { sign: 'LUXURY', name: 'luxury store', colour: 0xd81b60 },
-  farm: { sign: 'FARM', name: 'farm', colour: 0x9ccc65 },
-  distributor: { sign: 'WAREHOUSE', name: 'warehouse', colour: 0x00897b },
-  depot: { sign: 'DEPOT', name: 'depot', colour: 0x78909c },
-  mine: { sign: 'MINE', name: 'mine', colour: 0x5d4037 },
-  factory: { sign: 'FACTORY', name: 'factory', colour: 0xff7043 },
-  builder: { sign: 'BUILDERS', name: 'builder firm', colour: 0x1a237e },
-  media: { sign: 'MEDIA', name: 'media company', colour: 0x42a5f5 },
-  bank: { sign: 'BANK', name: 'bank', colour: 0xffeb3b },
-  vet: { sign: 'VET', name: 'vet', colour: 0x26c6da },
-  creatureStore: { sign: 'CREATURES', name: 'creature store', colour: 0xffb300 },
-  breeder: { sign: 'BREEDER', name: 'breeder', colour: 0x8d6e63 },
-  kennel: { sign: 'KENNEL', name: 'kennel', colour: 0x7e57c2 },
-  pit: { sign: 'PIT', name: 'fighting pit', colour: 0xffffff },
+  shop: { sign: 'SHOP', name: 'shop' },
+  luxury: { sign: 'LUXURY', name: 'luxury store' },
+  farm: { sign: 'FARM', name: 'farm' },
+  distributor: { sign: 'WAREHOUSE', name: 'warehouse' },
+  depot: { sign: 'DEPOT', name: 'depot' },
+  mine: { sign: 'MINE', name: 'mine' },
+  factory: { sign: 'FACTORY', name: 'factory' },
+  builder: { sign: 'BUILDERS', name: 'builder firm' },
+  media: { sign: 'MEDIA', name: 'media company' },
+  bank: { sign: 'BANK', name: 'bank' },
+  vet: { sign: 'VET', name: 'vet' },
+  creatureStore: { sign: 'CREATURES', name: 'creature store' },
+  breeder: { sign: 'BREEDER', name: 'breeder' },
+  kennel: { sign: 'KENNEL', name: 'kennel' },
+  pit: { sign: 'PIT', name: 'fighting pit' },
 };
 
 /**
@@ -51,10 +85,18 @@ export function buildingSign(building: WorldBuilding, market: FoodMarketState | 
   return null;
 }
 
+/** A building's family on the world map, or null for one that isn't shown there (homes). */
+export function buildingFamily(building: WorldBuilding, market: FoodMarketState | undefined): MapFamily | null {
+  if (building.kind === 'arena') return 'colosseum';
+  if (market) return FAMILY_OF[market.kind] ?? null;
+  if (building.kind === 'storefront') return 'empty';
+  return null;
+}
+
 /** A building's colour on the world map, or null for one that isn't shown there (homes). */
 export function buildingColour(building: WorldBuilding, market: FoodMarketState | undefined): number | null {
-  const info = buildingSign(building, market);
-  return info ? info.colour : null;
+  const family = buildingFamily(building, market);
+  return family ? MAP_FAMILIES[family].colour : null;
 }
 
 /** Whether a building's business is the player's own, or one they're a partner in (drawn with a gold outline). */
@@ -62,7 +104,7 @@ export function isPlayersBuilding(market: FoodMarketState | undefined): boolean 
   return market !== undefined && (market.ownerId === PLAYER_ID || market.partners?.[PLAYER_ID] !== undefined);
 }
 
-/** The colour legend under the world map: every business kind and an empty storefront. */
+/** The colour legend under the world map: one swatch per family. */
 export function mapLegend(): { colour: number; name: string }[] {
-  return [...Object.values(BUSINESS_KINDS), EMPTY, COLOSSEUM].map((info) => ({ colour: info.colour, name: info.name }));
+  return Object.values(MAP_FAMILIES).map((family) => ({ colour: family.colour, name: family.name }));
 }

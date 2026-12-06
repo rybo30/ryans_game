@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildingColour, buildingSign, BUSINESS_KINDS, mapLegend } from './buildingLabels';
+import { buildingColour, buildingFamily, buildingSign, BUSINESS_KINDS, FAMILY_OF, MAP_FAMILIES, mapLegend } from './buildingLabels';
 import type { WorldBuilding } from '../world/worldMap';
 import type { FoodMarketState } from '../simulation/foodMarketSimulation';
 
@@ -7,10 +7,22 @@ const building = (kind: WorldBuilding['kind']) => ({ kind }) as WorldBuilding;
 const market = (kind: FoodMarketState['kind']) => ({ kind }) as FoodMarketState;
 
 describe('telling buildings apart', () => {
-  it('gives every business kind its own sign and colour', () => {
+  it('gives every business kind its own sign, and a map family that exists', () => {
     const infos = Object.values(BUSINESS_KINDS);
     expect(new Set(infos.map((i) => i.sign)).size).toBe(infos.length);
-    expect(new Set(infos.map((i) => i.colour)).size).toBe(infos.length);
+    for (const family of Object.values(FAMILY_OF)) expect(MAP_FAMILIES[family]).toBeDefined();
+  });
+
+  it('keeps the map to a few colours: one per family, and the families are distinct', () => {
+    const colours = Object.values(MAP_FAMILIES).map((f) => f.colour);
+    expect(new Set(colours).size).toBe(colours.length);
+    expect(colours.length).toBeLessThanOrEqual(7);
+  });
+
+  it('puts the same family colour on every business of that family', () => {
+    expect(buildingFamily(building('storefront'), market('shop'))).toBe('shops');
+    expect(buildingFamily(building('storefront'), market('luxury'))).toBe('shops');
+    expect(buildingColour(building('storefront'), market('mine'))).toBe(buildingColour(building('storefront'), market('farm')));
   });
 
   it('signs a business by its name and an empty storefront EMPTY, and gives homes no sign', () => {
@@ -21,16 +33,14 @@ describe('telling buildings apart', () => {
   });
 
   it('colours businesses and empty storefronts on the map, but not homes', () => {
-    expect(buildingColour(building('storefront'), market('pit'))).toBe(BUSINESS_KINDS.pit.colour);
+    expect(buildingColour(building('storefront'), market('pit'))).toBe(MAP_FAMILIES.creatures.colour);
     expect(buildingColour(building('storefront'), undefined)).not.toBeNull();
     expect(buildingColour(building('home'), undefined)).toBeNull();
   });
 
-  it('has a map legend with a colour for every entry', () => {
+  it('has a map legend with one swatch per family', () => {
     const legend = mapLegend();
-    // Every business kind, then an empty storefront and the colosseum.
-    expect(legend).toHaveLength(Object.keys(BUSINESS_KINDS).length + 2);
-    for (const entry of legend) expect(entry.colour).toBeGreaterThanOrEqual(0);
-    expect(legend.map((e) => e.name)).toContain('fighting pit');
+    expect(legend).toHaveLength(Object.keys(MAP_FAMILIES).length);
+    expect(legend.map((e) => e.name)).toContain('Builder firms');
   });
 });

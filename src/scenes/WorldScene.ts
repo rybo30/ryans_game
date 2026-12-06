@@ -142,7 +142,8 @@ import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
 import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readStreetId, RESERVE_LAYOUT, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { RESERVES } from '../world/reserves';
-import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, mapLegend } from '../npc/buildingLabels';
+import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, MAP_FAMILIES, mapLegend, type MapFamily } from '../npc/buildingLabels';
+import { townPanel } from '../npc/mapTownList';
 import { buildingArt, ROOF_COLOURS, type RoofKind } from '../entities/buildingArt';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
@@ -356,6 +357,8 @@ export class WorldScene extends Phaser.Scene {
   private wildRoamers: WildCreatureSprite[] = [];
   /** The town or reserve the player was last in (null on the road); undefined before the first frame. */
   private lastPlace: string | null | undefined = undefined;
+  /** The colour family the world map is showing alone (null: all of them). */
+  private mapFamily: MapFamily | null = null;
   /** Where the game is saved; null if the browser blocks storage. */
   private store: KeyValueStore | null = null;
   /** Set while starting over or importing, so the old game isn't saved again on the way out. */
@@ -867,19 +870,42 @@ export class WorldScene extends Phaser.Scene {
       inside: here.x >= piece.at.x && here.x < piece.at.x + piece.rows[0].length && here.y >= piece.at.y && here.y < piece.at.y + piece.rows.length,
     }));
     const where = towns.find((t) => t.inside)?.name;
+    // The town picked on the map (arrow keys move it); the player's own town to begin with.
     const holdings = Object.values(this.world.markets)
       .filter((m) => m.ownerId === PLAYER_ID || m.partners?.[PLAYER_ID])
       .map((m) => buildingById(m.buildingId).door);
     // Every business (and empty storefront) as a coloured dot. Homes aren't shown.
     const marketAt = new Map(Object.values(this.world.markets).map((m) => [m.buildingId, m] as const));
+    // With a colour family picked (F), only that family's businesses are drawn.
+    const shownColour = this.mapFamily ? MAP_FAMILIES[this.mapFamily].colour : null;
     const businesses = Object.keys(TOWNS).flatMap((townId) =>
       buildingsInWorld(townId, this.world.built ?? {}).flatMap((b) => {
         const market = marketAt.get(b.id);
         const colour = buildingColour(b, market);
-        return colour === null ? [] : [{ x: b.door.x, y: b.door.y, colour, owned: isPlayersBuilding(market) }];
+        if (colour === null || (shownColour !== null && colour !== shownColour)) return [];
+        return [{ x: b.door.x, y: b.door.y, colour, owned: isPlayersBuilding(market) }];
       }),
     );
-    this.ui.showMap(key, { width, height }, `World map · ${where ? `You're in ${where}` : "You're on the road"}`, towns, here, holdings, businesses, mapLegend());
+    this.ui.showMap(
+      key,
+      { width, height },
+      `World map · ${where ? `You're in ${where}` : "You're on the road"}`,
+      towns,
+      here,
+      holdings,
+      businesses,
+      mapLegend(),
+      shownColour,
+      towns.map((t) => townPanel(this.world, t.id, t.name, t.inside)),
+    );
+  }
+
+  /** F on the world map: show every colour family in turn, then all of them again. */
+  private cycleMapFamily(): void {
+    const families = Object.keys(MAP_FAMILIES) as MapFamily[];
+    const i = this.mapFamily === null ? -1 : families.indexOf(this.mapFamily);
+    this.mapFamily = i + 1 < families.length ? families[i + 1] : null;
+    this.showWorldMap();
   }
 
   /** The player's businesses, shares and loans, and what needs looking at. */
@@ -2399,6 +2425,7 @@ export class WorldScene extends Phaser.Scene {
         }
         if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
         else if (popup === 'creatures' && !event.repeat) this.onCreatureKey(event.code);
+        else if (popup === 'map' && event.code === 'KeyF' && !event.repeat) this.cycleMapFamily();
         else if (popup === 'portfolio' && SELL_KEYS.has(event.code) && !event.repeat) {
           this.ui.hidePopup();
           this.openSellMenu();
@@ -2421,7 +2448,10 @@ export class WorldScene extends Phaser.Scene {
         if (event.repeat) return;
         this.player.move(null);
         this.ui.setPrompt(null);
-        if (MAP_KEYS.has(event.code)) this.showWorldMap();
+        if (MAP_KEYS.has(event.code)) {
+          this.mapFamily = null;
+          this.showWorldMap();
+        }
         else if (CREATURE_KEYS.has(event.code)) {
           this.creatureView = 'main';
           this.showCreatures();

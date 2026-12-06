@@ -182,9 +182,11 @@ export class UIScene extends Phaser.Scene {
   }
 
   /**
-   * The world map: the whole world drawn small (a texture the world scene
-   * made, one pixel a tile), with the towns named, the player's
-   * businesses marked in gold and the player as a pulsing red dot.
+   * The world map, full screen: the whole world drawn one pixel a tile (a
+   * texture the world scene made), scaled up to fill the window, with the
+   * towns named and the player's businesses in gold. Only the businesses of
+   * one colour family are drawn when `shownColour` is set. Hovering a town
+   * shows its panel (`panels` lines up with `towns`).
    */
   showMap(
     textureKey: string,
@@ -193,54 +195,98 @@ export class UIScene extends Phaser.Scene {
     towns: readonly { x: number; y: number; name: string }[],
     player: { x: number; y: number },
     holdings: readonly { x: number; y: number }[],
-    businesses: readonly { x: number; y: number; colour: number; owned: boolean }[] = [],
-    legend: readonly { colour: number; name: string }[] = [],
+    businesses: readonly { x: number; y: number; colour: number; owned: boolean }[],
+    legend: readonly { colour: number; name: string }[],
+    shownColour: number | null,
+    panels: readonly { heading: string; lines: readonly string[] }[],
   ): void {
     this.hidePopup();
-    const scale = Math.min(1, (this.scale.height - 64) / size.height, (this.scale.width - 40) / size.width);
-    const w = Math.round(size.width * scale);
-    const h = Math.round(size.height * scale);
-    // The legend is a row of swatches, wrapped to the map's width (11 pixels a row).
-    const LEGEND_ROW = 11;
-    const items: { x: number; y: number; colour: number; name: string }[] = [];
+    const LEGEND_ROW = 14;
+    const frameW = this.scale.width - 24;
+    const frameH = this.scale.height - 24;
+    // The legend: a row of swatches under the map (wrapping onto more rows if it must), the shown colour in white.
+    const items: { x: number; y: number; colour: number; name: string; shown: boolean }[] = [];
     let cx = 0;
     let cy = 0;
     for (const entry of legend) {
-      const itemWidth = 8 + entry.name.length * 5 + 10;
-      if (cx > 0 && cx + itemWidth > w) {
+      const itemWidth = 14 + entry.name.length * 7 + 16;
+      if (cx > 0 && cx + itemWidth > frameW - 24) {
         cx = 0;
         cy += LEGEND_ROW;
       }
-      items.push({ x: cx, y: cy, colour: entry.colour, name: entry.name });
+      items.push({ x: cx, y: cy, colour: entry.colour, name: entry.name, shown: entry.colour === shownColour });
       cx += itemWidth;
     }
-    const legendHeight = legend.length > 0 ? cy + LEGEND_ROW + 4 : 0;
-    const frame = this.popupFrame(w + 16, h + 50 + legendHeight, title, 'M close');
-    const ox = frame.left + 8;
+    const legendRows = legend.length > 0 ? cy / LEGEND_ROW + 1 : 0;
+    // The room the map has: the box, less its title, the legend and a margin. Whole-pixel scale when it fits, else
+    // a fractional one, so the map never runs past the bottom of the screen.
+    const room = { w: frameW - 16, h: frameH - 30 - 10 - legendRows * LEGEND_ROW - 14 };
+    const fit = Math.min(room.w / size.width, room.h / size.height);
+    const scale = fit >= 1 ? Math.floor(fit) : fit;
+    const w = Math.floor(size.width * scale);
+    const h = Math.floor(size.height * scale);
+    const frame = this.popupFrame(frameW, frameH, title, 'F show one colour  ·  hover a town  ·  M close');
+    const ox = frame.left + Math.round((frameW - w) / 2);
     const oy = frame.top + 30;
+    const legendTop = oy + h + 10;
     const key = items.flatMap((item) => [
-      this.add.rectangle(ox + item.x, oy + h + 8 + item.y, 6, 6, item.colour).setOrigin(0, 0.5).setStrokeStyle(1, 0x000000),
-      this.add.text(ox + item.x + 8, oy + h + 8 + item.y, item.name, { fontFamily: 'monospace', fontSize: '8px', color: '#dddddd' }).setOrigin(0, 0.5),
-    ]);
-    const dots = businesses.map((b) =>
       this.add
-        .rectangle(ox + b.x * scale, oy + b.y * scale, 3, 3, b.colour)
-        .setStrokeStyle(b.owned ? 1 : 0, b.owned ? 0xf2c94c : 0x000000),
+        .rectangle(ox + item.x, legendTop + item.y, 8, 8, item.colour)
+        .setOrigin(0, 0.5)
+        .setStrokeStyle(item.shown ? 2 : 1, item.shown ? 0xffffff : 0x000000),
+      this.add
+        .text(ox + item.x + 12, legendTop + item.y, item.name, {
+          fontFamily: 'monospace',
+          fontSize: '11px',
+          color: item.shown || shownColour === null ? '#eeeeee' : '#777777',
+          fontStyle: item.shown ? 'bold' : 'normal',
+        })
+        .setOrigin(0, 0.5),
+    ]);
+
+    const dots = businesses.map((b) =>
+      this.add.rectangle(ox + b.x * scale, oy + b.y * scale, 4, 4, b.colour).setStrokeStyle(b.owned ? 1 : 0, b.owned ? 0xf2c94c : 0x000000),
     );
     const image = this.add.image(ox, oy, textureKey).setOrigin(0, 0).setScale(scale);
     const labels = towns.map((t) =>
       this.add
-        .text(ox + t.x * scale, oy + t.y * scale, t.name, { fontFamily: 'monospace', fontSize: '8px', color: '#ffffff', stroke: '#000000', strokeThickness: 2 })
+        .text(ox + t.x * scale, oy + t.y * scale, t.name, { fontFamily: 'monospace', fontSize: '11px', color: '#ffffff', stroke: '#000000', strokeThickness: 3 })
         .setOrigin(0.5, 0.5),
     );
-    const marks = holdings.map((p) => this.add.rectangle(ox + p.x * scale, oy + p.y * scale, 4, 4, 0xf2c94c).setStrokeStyle(1, 0x000000));
+    const marks = holdings.map((p) => this.add.rectangle(ox + p.x * scale, oy + p.y * scale, 6, 6, 0xf2c94c).setStrokeStyle(1, 0x000000));
     const px = ox + player.x * scale;
     const py = oy + player.y * scale;
-    const ring = this.add.circle(px, py, 5, 0xff3b30, 0.4);
-    const dot = this.add.circle(px, py, 2.5, 0xff3b30).setStrokeStyle(1, 0xffffff);
-    const you = this.add.text(px + 5, py - 12, 'You', { fontFamily: 'monospace', fontSize: '9px', fontStyle: 'bold', color: '#ff6b60', stroke: '#000000', strokeThickness: 2 });
+    const ring = this.add.circle(px, py, 7, 0xff3b30, 0.4);
+    const dot = this.add.circle(px, py, 3.5, 0xff3b30).setStrokeStyle(1, 0xffffff);
+    const you = this.add.text(px + 7, py - 16, 'You', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#ff6b60', stroke: '#000000', strokeThickness: 3 });
     this.tweens.add({ targets: ring, scale: 2, alpha: 0, duration: 900, repeat: -1 });
-    const container = this.add.container(0, 0, [...frame.parts, image, ...labels, ...dots, ...marks, ...key, ring, dot, you]).setDepth(105);
+
+    // The hover panel: the town nearest the pointer (within 40 screen pixels) and its businesses.
+    const tip = this.add
+      .text(0, 0, '', { fontFamily: 'monospace', fontSize: '11px', color: '#eeeeee', backgroundColor: '#000000e6', padding: { x: 6, y: 4 }, lineSpacing: 3 })
+      .setOrigin(0, 0)
+      .setDepth(1)
+      .setVisible(false);
+    const image2 = image.setInteractive();
+    image2.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      const near = towns
+        .map((t, i) => ({ i, d: Math.hypot(ox + t.x * scale - pointer.x, oy + t.y * scale - pointer.y) }))
+        .sort((a, b) => a.d - b.d)[0];
+      const panel = near && near.d <= 40 ? panels[near.i] : undefined;
+      if (!panel) {
+        tip.setVisible(false);
+        return;
+      }
+      tip.setText([panel.heading, ...panel.lines].join('\n')).setVisible(true);
+      const x = Math.min(pointer.x + 14, this.scale.width - tip.width - 8);
+      const y = Math.min(pointer.y + 14, this.scale.height - tip.height - 8);
+      tip.setPosition(Math.max(4, x), Math.max(4, y));
+    });
+    image2.on('pointerout', () => tip.setVisible(false));
+
+    const container = this.add
+      .container(0, 0, [...frame.parts, image, ...labels, ...dots, ...marks, ...key, ring, dot, you, tip])
+      .setDepth(105);
     this.popup = { kind: 'map', container };
   }
 
