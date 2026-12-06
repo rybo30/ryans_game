@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Creature } from '../creatures/creature';
-import { chooseWildMove, describeEvent, flee, offerFood, startBattle, takeTurn, type BattleState } from './battle';
+import { chooseWildMove, describeEvent, flee, mustSwitch, offerFood, startBattle, switchCreature, takeTurn, type BattleState } from './battle';
+import { isKnockedOut } from '../creatures/creature';
 
 function creature(speciesId: string, level: number, attack: number, health = level): Creature {
   return { speciesId, level, attack, health };
@@ -164,5 +165,65 @@ describe('describeEvent', () => {
   it('describes knockouts and fleeing', () => {
     expect(describeEvent({ kind: 'knockout', side: 'wild' }, state)).toEqual(['Wild Rhino was knocked out!']);
     expect(describeEvent({ kind: 'fled' }, state)).toEqual(['You got away safely.']);
+  });
+});
+
+describe('switching creatures', () => {
+  const lead = creature('dragon', 10, 10);
+  const second = creature('sharky', 8, 8);
+  const party = [lead, second];
+
+  it('starts with the lead creature fighting, and the whole party kept', () => {
+    const state = startBattle(lead, creature('rhino', 5, 5), party);
+    expect(state.active).toBe(0);
+    expect(state.party).toHaveLength(2);
+  });
+
+  it('sending out a creature still standing costs the turn: the wild creature attacks the new one', () => {
+    const state = startBattle(lead, creature('rhino', 10, 10), party);
+    const { state: after, events } = switchCreature(state, 1, rolls(0, MISS));
+    expect(events[0]).toEqual({ kind: 'switch', from: 'Dragon', to: 'Sharky' });
+    expect(events.some((e) => e.kind === 'attack' && e.side === 'wild')).toBe(true);
+    expect(after.active).toBe(1);
+    expect(after.player.speciesId).toBe('sharky');
+    expect(after.party[1]).toBe(after.player);
+  });
+
+  it('after a knockout, the next creature comes in for free: the wild creature does not attack', () => {
+    const knocked = { ...lead, health: 0 };
+    const state: BattleState = { ...startBattle(lead, creature('rhino', 10, 10), party), player: knocked, party: [knocked, second] };
+    expect(mustSwitch(state)).toBe(true);
+    const { state: after, events } = switchCreature(state, 1, rolls(0));
+    expect(events).toEqual([{ kind: 'switch', from: 'Dragon', to: 'Sharky' }]);
+    expect(after.outcome).toBe('ongoing');
+    expect(mustSwitch(after)).toBe(false);
+  });
+
+  it('a knockout with another creature standing does not end the fight', () => {
+    // The player misses; the wild creature's strong attack lands and knocks the lead out.
+    const weak = { ...lead, health: 1 };
+    const { state } = takeTurn(startBattle(weak, creature('rhino', 50, 50), [weak, second]), 'fire-slice', rolls(MISS, 0, HIT));
+    expect(isKnockedOut(state.player)).toBe(true);
+    expect(state.outcome).toBe('ongoing');
+    expect(mustSwitch(state)).toBe(true);
+  });
+
+  it('a knockout with no other creature standing loses the fight', () => {
+    const weak = { ...lead, health: 1 };
+    const { state } = takeTurn(startBattle(weak, creature('rhino', 50, 50)), 'fire-slice', rolls(MISS, 0, HIT));
+    expect(state.outcome).toBe('lost');
+  });
+
+  it('cannot send out a creature that is knocked out, or the one already fighting', () => {
+    const state = startBattle(lead, creature('rhino', 10, 10), [lead, { ...second, health: 0 }]);
+    expect(() => switchCreature(state, 1, rolls(0))).toThrow();
+    expect(() => switchCreature(state, 0, rolls(0))).toThrow();
+  });
+
+  it('keeps the health of each creature in the party as the fight goes on', () => {
+    const state = startBattle(lead, creature('rhino', 10, 10), party);
+    const { state: hit } = takeTurn(state, 'fire-slice', rolls(HIT, 0, MISS));
+    expect(hit.party[0].health).toBe(hit.player.health);
+    expect(hit.party[1].health).toBe(second.health);
   });
 });

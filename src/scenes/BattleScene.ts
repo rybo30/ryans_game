@@ -2,14 +2,16 @@ import * as Phaser from 'phaser';
 import {
   describeEvent,
   flee,
+  mustSwitch,
   offerFood,
   startBattle,
+  switchCreature,
   takeTurn,
   type BattleEvent,
   type BattleState,
   type Side,
 } from '../battle/battle';
-import type { Creature } from '../creatures/creature';
+import { isKnockedOut, type Creature } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { getMove } from '../creatures/moves';
 import { eatChancePercent, type Food } from '../creatures/recruit';
@@ -20,6 +22,8 @@ import { KEY_DIRECTIONS } from '../input/DirectionInput';
 /** What the world scene passes in when a battle starts. */
 export interface BattleSceneData {
   player: Creature;
+  /** The player's whole party, so the fight can send out another creature. Defaults to just `player`. */
+  party?: readonly Creature[];
   wild: Creature;
   /** False when the party is full, so the wild creature can't join. */
   canRecruit: boolean;
@@ -43,6 +47,8 @@ interface Message {
   health: Record<Side, number>;
   /** Fade out this side's creature when the message shows. */
   knockout?: Side;
+  /** The new creature comes onto the field with this message ("Go, ...!"). */
+  swap?: boolean;
 }
 
 const CONFIRM_KEYS = new Set(['Space', 'KeyE', 'Enter']);
@@ -52,6 +58,9 @@ const FOOD = 'food';
 /** Opens the list of foods to put out; BACK closes it. */
 const FOOD_MENU = 'food-menu';
 const BACK = 'back';
+/** Opens the list of the player's other creatures to send out. Each one is `SEND` plus its place in the party. */
+const SWITCH = 'switch';
+const SEND = 'send:';
 
 const PANEL_TOP = 240;
 const FONT = 'monospace';
@@ -72,6 +81,8 @@ export class BattleScene extends Phaser.Scene {
   private foodsUsed: FoodId[] = [];
   /** Whether the menu shows the foods (scraps and what the player carries) instead of the moves. */
   private foodMenu = false;
+  /** Whether the menu shows the player's other creatures. After a knockout it's the only menu (no way back). */
+  private switchMenu = false;
 
   private mode: 'messages' | 'menu' | 'done' = 'messages';
   private messages: Message[] = [];
@@ -81,6 +92,8 @@ export class BattleScene extends Phaser.Scene {
   private sprites!: Record<Side, Phaser.GameObjects.Image>;
   private hpBars!: Record<Side, Phaser.GameObjects.Graphics>;
   private hpTexts!: Record<Side, Phaser.GameObjects.Text>;
+  private nameTexts!: Record<Side, Phaser.GameObjects.Text>;
+  private levelTexts!: Record<Side, Phaser.GameObjects.Text>;
   private messageText!: Phaser.GameObjects.Text;
   private hintText!: Phaser.GameObjects.Text;
   private menu?: Phaser.GameObjects.Container;
@@ -90,7 +103,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   init(data: BattleSceneData): void {
-    this.battle = startBattle(data.player, data.wild);
+    this.battle = startBattle(data.player, data.wild, data.party);
     this.onEnd = data.onEnd;
     this.canRecruit = data.canRecruit;
     this.ownerName = data.ownerName;
@@ -98,6 +111,7 @@ export class BattleScene extends Phaser.Scene {
     this.foods = { ...data.foods };
     this.foodsUsed = [];
     this.foodMenu = false;
+    this.switchMenu = false;
     this.mode = 'messages';
     this.selected = 0;
     this.setOptions();
@@ -107,8 +121,23 @@ export class BattleScene extends Phaser.Scene {
   private setOptions(): void {
     const foods = FOOD_IDS.filter((f) => (this.foods[f] ?? 0) > 0);
     const moves = getSpecies(this.battle.player.speciesId).moveIds;
-    this.options = this.foodMenu ? [FOOD, ...foods, BACK] : this.ownerName !== undefined ? [...moves, RUN] : [...moves, FOOD_MENU, RUN];
+    const others = this.standingOthers();
+    if (this.switchMenu) {
+      // After a knockout there's no going back: a creature must be sent out.
+      this.options = [...others.map((i) => `${SEND}${i}`), ...(mustSwitch(this.battle) ? [] : [BACK])];
+    } else if (this.foodMenu) {
+      this.options = [FOOD, ...foods, BACK];
+    } else if (this.ownerName !== undefined) {
+      this.options = [...moves, RUN];
+    } else {
+      this.options = [...moves, ...(others.length > 0 ? [SWITCH] : []), FOOD_MENU, RUN];
+    }
     this.selected = Math.min(this.selected, this.options.length - 1);
+  }
+
+  /** The places in the party of the other creatures that are still standing. */
+  private standingOthers(): number[] {
+    return this.battle.party.flatMap((c, i) => (i !== this.battle.active && !isKnockedOut(c) ? [i] : []));
   }
 
   create(): void {
@@ -172,6 +201,26 @@ export class BattleScene extends Phaser.Scene {
 
   private choose(option: string): void {
     const before = this.snapshot();
+    if (option === SWITCH || (option === BACK && this.switchMenu)) {
+      // Opening or closing the list of creatures doesn't use up the turn.
+      this.switchMenu = option === SWITCH;
+      this.setOptions();
+      this.selected = this.switchMenu ? 0 : this.options.indexOf(SWITCH);
+      this.showMenu();
+      return;
+    }
+    if (option.startsWith(SEND)) {
+      const index = Number(option.slice(SEND.length));
+      // The creature coming in starts with its own health, not the one going out.
+      const incoming = { player: this.battle.party[index].health, wild: this.battle.wild.health };
+      const result = switchCreature(this.battle, index);
+      this.battle = result.state;
+      this.switchMenu = false;
+      this.setOptions();
+      this.hideMenu();
+      this.queue(this.toMessages(result.events, incoming));
+      return;
+    }
     if (option === FOOD_MENU || option === BACK) {
       // Opening or closing the food list doesn't use up the turn.
       this.foodMenu = option === FOOD_MENU;
@@ -215,6 +264,9 @@ export class BattleScene extends Phaser.Scene {
         const target: Side = event.side === 'player' ? 'wild' : 'player';
         health[target] = Math.max(0, health[target] - event.damage);
         messages.push({ text: lines[lines.length - 1], health: { ...health } });
+      } else if (event.kind === 'switch') {
+        // The new creature takes the field on its "Go, ...!" line.
+        lines.forEach((text, i) => messages.push({ text, health: { ...health }, swap: i === lines.length - 1 }));
       } else {
         const knockout = event.kind === 'knockout' ? event.side : undefined;
         lines.forEach((text) => messages.push({ text, health: { ...health }, knockout }));
@@ -236,13 +288,18 @@ export class BattleScene extends Phaser.Scene {
   private nextMessage(): void {
     const message = this.messages.shift();
     if (!message) {
-      if (this.battle.outcome === 'ongoing') this.showMenu();
-      else this.finish();
-      return;
+      if (this.battle.outcome !== 'ongoing') return this.finish();
+      if (mustSwitch(this.battle)) {
+        this.switchMenu = true;
+        this.selected = 0;
+        this.setOptions();
+      }
+      return this.showMenu();
     }
     this.messageText.setText(message.text);
     this.hintText.setText('Space ▼');
     this.drawHealth(message.health);
+    if (message.swap) this.showActive();
     if (message.knockout) {
       this.tweens.add({ targets: this.sprites[message.knockout], alpha: 0, y: '+=12', duration: 400 });
     }
@@ -254,6 +311,14 @@ export class BattleScene extends Phaser.Scene {
     this.scene.stop();
   }
 
+  /** Puts the creature now fighting on the field: its picture, name and level. */
+  private showActive(): void {
+    const { player } = this.battle;
+    this.sprites.player.setTexture(creatureTextureKey(player.speciesId)).setAlpha(1).setY(182);
+    this.nameTexts.player.setText(getSpecies(player.speciesId).name);
+    this.levelTexts.player.setText(`Lv ${player.level}`);
+  }
+
   private showMenu(): void {
     this.mode = 'menu';
     this.hideMenu();
@@ -263,7 +328,14 @@ export class BattleScene extends Phaser.Scene {
     const rows = this.options.map((option, i) => {
       const food = foodOf(option);
       const label =
-        option === RUN ? (this.ownerName !== undefined ? 'Back down' : 'Run') : option === FOOD_MENU ? 'Offer food' : option === BACK ? 'Back' : food === 'scraps' ? 'Offer scraps' : food ? `${ITEMS[food].name} x${this.foods[food] ?? 0}` : getMove(option).name;
+        option === RUN ? (this.ownerName !== undefined ? 'Back down' : 'Run')
+        : option === FOOD_MENU ? 'Offer food'
+        : option === SWITCH ? 'Switch creature'
+        : option === BACK ? 'Back'
+        : option.startsWith(SEND) ? this.partyLabel(Number(option.slice(SEND.length)))
+        : food === 'scraps' ? 'Offer scraps'
+        : food ? `${ITEMS[food].name} x${this.foods[food] ?? 0}`
+        : getMove(option).name;
       const isSelected = i === this.selected;
       return this.add.text(28, PANEL_TOP + 14 + i * 16, `${isSelected ? '▶' : ' '} ${label}`, {
         fontFamily: FONT,
@@ -286,7 +358,20 @@ export class BattleScene extends Phaser.Scene {
     this.menu = undefined;
   }
 
+  /** "Sharky Lv 8 · 5/8" for a creature in the party, in the switch list. */
+  private partyLabel(index: number): string {
+    const c = this.battle.party[index];
+    return `${getSpecies(c.speciesId).name} Lv ${c.level} · ${c.health}/${c.level}`;
+  }
+
   private describeOption(option: string): string {
+    if (option === SWITCH) return 'Send out another of your creatures. It costs your turn: the wild creature attacks the one that comes in.';
+    if (option.startsWith(SEND)) {
+      const index = Number(option.slice(SEND.length));
+      const c = this.battle.party[index];
+      const cost = mustSwitch(this.battle) ? 'Free: your creature is down, so this one comes in without a turn lost.' : 'Costs your turn: the wild creature attacks.';
+      return [`${getSpecies(c.speciesId).name}, level ${c.level}, ${c.health}/${c.level} health.`, cost].join('\n');
+    }
     if (option === RUN) return this.ownerName !== undefined ? `Back down, and pay up${this.stake > 0 ? ` (${this.stake} coins)` : ''}.` : 'Get away from the battle.';
     if (option === BACK) return 'Back to your moves.';
     if (option === FOOD_MENU) {
@@ -329,10 +414,11 @@ export class BattleScene extends Phaser.Scene {
     this.add.rectangle(x, y, 240, 58, 0x10141c, 0.9).setOrigin(0).setStrokeStyle(2, 0xe8f5d0);
     this.add.rectangle(x + 10, y + 12, 8, 8, TYPE_COLORS[species.type]).setOrigin(0);
     const name = side === 'wild' && this.ownerName === undefined ? `Wild ${species.name}` : species.name;
-    this.add.text(x + 24, y + 8, name, { fontFamily: FONT, fontSize: '14px', fontStyle: 'bold', color: '#ffffff' });
-    this.add
-      .text(x + 230, y + 9, `Lv ${creature.level}`, { fontFamily: FONT, fontSize: '12px', color: '#f2e35c' })
-      .setOrigin(1, 0);
+    this.nameTexts = { ...this.nameTexts, [side]: this.add.text(x + 24, y + 8, name, { fontFamily: FONT, fontSize: '14px', fontStyle: 'bold', color: '#ffffff' }) };
+    this.levelTexts = {
+      ...this.levelTexts,
+      [side]: this.add.text(x + 230, y + 9, `Lv ${creature.level}`, { fontFamily: FONT, fontSize: '12px', color: '#f2e35c' }).setOrigin(1, 0),
+    };
     return this.add
       .text(x + 230, y + 40, '', { fontFamily: FONT, fontSize: '11px', color: '#cfe3c0' })
       .setOrigin(1, 0);

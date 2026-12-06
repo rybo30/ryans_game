@@ -17,9 +17,13 @@ export type BattleOutcome = 'ongoing' | 'won' | 'lost' | 'fled' | 'recruited';
  * world simulation or a server.
  */
 export interface BattleState {
+  /** The player's creature in the fight: always `party[active]`, kept in step with it. */
   player: Creature;
   wild: Creature;
   outcome: BattleOutcome;
+  /** All the player's creatures in party order (the fight can switch between them). */
+  party: readonly Creature[];
+  active: number;
 }
 
 /** Something that happened during a turn, in order, for the battle screen to describe. */
@@ -34,6 +38,7 @@ export type BattleEvent =
       effectivenessPercent: number;
     }
   | { kind: 'knockout'; side: Side }
+  | { kind: 'switch'; from: string; to: string }
   | { kind: 'food'; food: Food; ate: boolean }
   | { kind: 'fled' };
 
@@ -42,9 +47,25 @@ export interface TurnResult {
   events: BattleEvent[];
 }
 
-export function startBattle(player: Creature, wild: Creature): BattleState {
+/** `party` is the player's whole party, with `player` one of its creatures (by default, the only one). */
+export function startBattle(player: Creature, wild: Creature, party: readonly Creature[] = [player]): BattleState {
   if (isKnockedOut(player)) throw new Error("The player's creature is knocked out");
-  return { player, wild, outcome: 'ongoing' };
+  return { player, wild, outcome: 'ongoing', party, active: Math.max(0, party.indexOf(player)) };
+}
+
+/** Whether the player's creature is down and another must be sent out before the fight goes on. */
+export function mustSwitch(state: BattleState): boolean {
+  return state.outcome === 'ongoing' && isKnockedOut(state.player);
+}
+
+/** The same state with `creature` as the one fighting, and the party updated to match. */
+function withActive(state: BattleState, creature: Creature): BattleState {
+  return { ...state, player: creature, party: state.party.map((c, i) => (i === state.active ? creature : c)) };
+}
+
+/** Whether a creature other than the one fighting is still standing. */
+function hasStandingReserve(state: BattleState): boolean {
+  return state.party.some((c, i) => i !== state.active && !isKnockedOut(c));
 }
 
 /**
@@ -57,14 +78,13 @@ export function startBattle(player: Creature, wild: Creature): BattleState {
 export function takeTurn(state: BattleState, moveId: string, random: () => number = Math.random): TurnResult {
   if (state.outcome !== 'ongoing') throw new Error('The battle is already over');
   const events: BattleEvent[] = [];
-  let { player, wild } = state;
 
-  const playerAttack = attack(player, moveId, wild, 'player', random);
-  wild = playerAttack.defender;
+  const playerAttack = attack(state.player, moveId, state.wild, 'player', random);
+  const wild = playerAttack.defender;
   events.push(...playerAttack.events);
-  if (isKnockedOut(wild)) return { state: { player, wild, outcome: 'won' }, events };
+  if (isKnockedOut(wild)) return { state: { ...state, wild, outcome: 'won' }, events };
 
-  return wildResponds({ player, wild, outcome: 'ongoing' }, events, random);
+  return wildResponds({ ...state, wild }, events, random);
 }
 
 /**
@@ -81,13 +101,31 @@ export function offerFood(state: BattleState, food: Food = 'scraps', random: () 
   return wildResponds(state, [{ kind: 'food', food, ate: false }], random);
 }
 
+/**
+ * Sends out another of the player's creatures. If the one fighting is still
+ * standing, the switch takes the turn, so the wild creature gets a free
+ * attack; after a knockout (`mustSwitch`), the new creature comes in for free.
+ */
+export function switchCreature(state: BattleState, index: number, random: () => number = Math.random): TurnResult {
+  if (state.outcome !== 'ongoing') throw new Error('The battle is already over');
+  const next = state.party[index];
+  if (!next || index === state.active) throw new Error('No other creature to send out');
+  if (isKnockedOut(next)) throw new Error('That creature is knocked out');
+  const events: BattleEvent[] = [
+    { kind: 'switch', from: getSpecies(state.player.speciesId).name, to: getSpecies(next.speciesId).name },
+  ];
+  const swapped: BattleState = { ...state, player: next, active: index };
+  if (isKnockedOut(state.player)) return { state: swapped, events };
+  return wildResponds(swapped, events, random);
+}
+
 /** The wild creature's half of a round: it attacks with a random move. */
 function wildResponds(state: BattleState, events: BattleEvent[], random: () => number): TurnResult {
   const wildAttack = attack(state.wild, chooseWildMove(state.wild, random), state.player, 'wild', random);
-  const player = wildAttack.defender;
+  const next = withActive(state, wildAttack.defender);
   const all = [...events, ...wildAttack.events];
-  const outcome = isKnockedOut(player) ? 'lost' : 'ongoing';
-  return { state: { ...state, player, outcome }, events: all };
+  const outcome = isKnockedOut(next.player) && !hasStandingReserve(next) ? 'lost' : 'ongoing';
+  return { state: { ...next, outcome }, events: all };
 }
 
 /** The player runs away. Always works, for now. */
@@ -137,6 +175,8 @@ export function describeEvent(event: BattleEvent, state: BattleState, owned = fa
     }
     case 'knockout':
       return [`${nameOf(event.side)} was knocked out!`];
+    case 'switch':
+      return [`Come back, ${event.from}!`, `Go, ${event.to}!`];
     case 'food': {
       const put = event.food === 'scraps' ? 'You put out some food scraps.' : `You put out some ${ITEMS[event.food].name.toLowerCase()}.`;
       return event.ate

@@ -195,6 +195,8 @@ const PROPERTY_KEYS = new Set(['KeyP']);
 const LANDLORD_KEYS = new Set(['KeyL']);
 /** The creatures panel: the party, the vet, and what the player carries. */
 const CREATURE_KEYS = new Set(['KeyC']);
+/** In the creatures panel: L, then a number, makes that creature the lead. */
+const LEAD_KEYS = new Set(['KeyL']);
 /** In the businesses and creatures panels: scroll by a line, or a page. */
 const SCROLL_KEYS: Record<string, number> = { ArrowUp: -1, ArrowDown: 1, PageUp: -10, PageDown: 10 };
 /** In the creatures panel: take the party to the vet in this town. */
@@ -342,6 +344,8 @@ export class WorldScene extends Phaser.Scene {
   /** The world simulation; advances while the game is open. */
   private world!: WorldState;
   private inBattle = false;
+  /** Waiting for a number after L in the creatures panel: which creature leads. */
+  private leadPick = false;
   /** Which page of the creatures panel is showing (see creaturePanel.ts). */
   private creatureView: CreaturePanelView = 'main';
   /** The signs on the buildings, by building id (see refreshBuildingLabels). */
@@ -955,6 +959,17 @@ export class WorldScene extends Phaser.Scene {
       return this.showCreatures();
     }
     if (this.creatureView === 'main') {
+      // After L: the next number makes that creature the lead (the first to fight).
+      if (this.leadPick) {
+        this.leadPick = false;
+        if (LEAD_KEYS.has(code)) return this.showCreatures('Cancelled.');
+        if (slot >= 0 && slot < this.playerState.party.length) return this.makeLead(slot);
+        return this.showCreatures();
+      }
+      if (LEAD_KEYS.has(code)) {
+        this.leadPick = true;
+        return this.showCreatures('Press the number of the creature to lead the next fight (L again to cancel).');
+      }
       if (KENNEL_KEYS.has(code)) {
         this.creatureView = 'kennel';
         return this.showCreatures();
@@ -990,6 +1005,16 @@ export class WorldScene extends Phaser.Scene {
       const result = buyFromBreeder(this.world, town, pick?.index ?? -1);
       this.tradeCreature(result.world, result.outcome.done, buyCreatureReply(result.outcome));
     }
+  }
+
+  /** Moves the party creature at `slot` to the front: it's the first to fight. The rest keep their order. */
+  private makeLead(slot: number): void {
+    const party = this.playerState.party;
+    const lead = party[slot];
+    this.playerState = { ...this.playerState, party: [lead, ...party.filter((_, i) => i !== slot)] };
+    this.refreshParty();
+    this.saveNow();
+    this.showCreatures(`${getSpecies(lead.speciesId).name} will lead the next fight.`);
   }
 
   /** Backs fighter `side` in bout `bout` of tonight's card at this town's pit (see playerPit.ts). */
@@ -2338,19 +2363,22 @@ export class WorldScene extends Phaser.Scene {
     const opponent = wild.toCreature();
     const data: BattleSceneData = {
       player: this.playerState.party[index],
+      party: this.playerState.party,
       wild: opponent,
       canRecruit: !isPartyFull(this.playerState) || playerKennel(this.world) !== null,
       foods: Object.fromEntries(FOOD_IDS.map((f) => [f, countOf(this.world.people[PLAYER_ID].items, f)])),
-      onEnd: (state, foodsUsed) => this.endBattle(wild, index, state, opponent.health, foodsUsed),
+      onEnd: (state, foodsUsed) => this.endBattle(wild, state, opponent.health, foodsUsed),
     };
     this.scene.pause();
     this.scene.launch('BattleScene', data);
   }
 
-  private endBattle(wild: WildCreatureSprite, index: number, state: BattleState, wildHealthAtStart: number, foodsUsed: readonly FoodId[]): void {
+  private endBattle(wild: WildCreatureSprite, state: BattleState, wildHealthAtStart: number, foodsUsed: readonly FoodId[]): void {
     // Store foods put out are gone, eaten or not.
     for (const food of foodsUsed) this.world = usedItem(this.world, food);
-    this.learnFromBattle(index, state, wildHealthAtStart);
+    // Every creature comes back as it ended the fight (any that were sent out took their knocks).
+    this.playerState = { ...this.playerState, party: [...state.party] };
+    this.learnFromBattle(state.active, state, wildHealthAtStart);
     if (state.outcome === 'recruited') {
       // It joins as it is, hurt and all.
       if (!isPartyFull(this.playerState)) this.playerState = addToParty(this.playerState, state.wild);

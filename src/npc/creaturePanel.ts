@@ -127,12 +127,12 @@ function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
     : vetId
       ? `${knownAs(world.people[world.markets[vetId].ownerId])}'s vet clinic in ${town} heals every creature you have for ${coins(VET_RULES.fee)} (V).`
       : `${town} has no vet yet. Creatures heal a little each day on their own.`;
-  const partyLines = party.map((c) => {
+  const partyLines = party.map((c, i) => {
     const species = getSpecies(c.speciesId);
     const state = c.health <= 0 ? '!! knocked out' : `HP ${c.health}/${c.level}`;
     const exp = c.level >= 99 ? 'top level' : `exp ${c.exp ?? 0}/${experienceToLevel(c.level)}`;
     const moves = species.moveIds.map((m) => getMove(m).name).join(', ');
-    return `${species.name} (${species.type}) · Lv ${c.level} · ${state} · attack ${c.attack} · ${exp} · ${moves}`;
+    return `${i + 1}. ${species.name} (${species.type}) · Lv ${c.level} · ${state} · attack ${c.attack} · ${exp} · ${moves}`;
   });
   const storeLine = !townId
     ? null
@@ -151,7 +151,7 @@ function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
     : breederId
       ? `${knownAs(world.people[world.markets[breederId].ownerId])}'s breeder in ${town} buys creatures at ¾ of list price (S) and has ${forSaleCount === 1 ? '1 creature' : `${forSaleCount} creatures`} for sale (P).`
       : `${town} has no breeder yet.`;
-  const keys = [...(vetId ? ['V vet'] : []), ...(storeId ? ['1-6 buy'] : []), ...(breederId ? ['S sell', 'P buy creatures'] : []), ...(pitIn(world, townId) ? ['F fights'] : []), 'K kennel', 'H medicine', 'R revive', 'C close'];
+  const keys = [...(vetId ? ['V vet'] : []), ...(storeId ? ['1-6 buy'] : []), ...(breederId ? ['S sell', 'P buy creatures'] : []), ...(pitIn(world, townId) ? ['F fights'] : []), 'L lead the fight (then a number)', 'K kennel', 'H medicine', 'R revive', 'C close'];
   return {
     summary: [`Party ${party.length}/${MAX_PARTY_SIZE}`, vetLine, ...(storeLine ? [storeLine] : []), ...(breederLine ? [breederLine] : []), kennelLine(world)],
     sections: [
