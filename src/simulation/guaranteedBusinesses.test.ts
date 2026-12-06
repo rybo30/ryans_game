@@ -20,7 +20,7 @@ describe('guaranteed businesses', () => {
       expect(checkWorld(start)).toEqual([]);
       expect(runWorld(start, 60).problems).toEqual([]);
     }
-  });
+  }, 120_000); // runs 60 days of two worlds: about 16 seconds, too close to Vitest's 30-second default under a full run
 
   it('leaves the default world as it was (no guarantee)', () => {
     const plain = createWorldState(3);

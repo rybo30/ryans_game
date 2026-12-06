@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { savingsOf } from './bankSimulation';
+import { businessWord } from './farmSimulation';
 import { buildingInfo } from './landlord';
 import { checkWorld, totalMoney } from './healthChecks';
 import { PLAYER_ID, townOfBuilding } from './people';
@@ -44,6 +45,18 @@ describe('the menu of kinds at an empty storefront', () => {
     const id = emptyStorefront(world, 'suburban');
     if (TOWNS[townOfBuilding(id)].type === 'rural') return;
     expect(openingOptions(world, id).map((o) => o.kind)).toHaveLength(OPENABLE_KINDS.length);
+  });
+
+  it('names every business the player opens by its kind, so the run and sell lists show it right', () => {
+    const names: Record<string, string> = { shop: 'shop', luxury: 'luxury store', media: 'media company', vet: 'vet', creatureStore: 'creature store', breeder: 'breeder', kennel: 'kennel', pit: 'fighting pit', builder: 'builder' };
+    for (const kind of OPENABLE_KINDS) {
+      const world = richPlayer();
+      const id = emptyStorefront(world, 'suburban');
+      const r = openBusiness(world, id, kind);
+      if (!r.outcome.done) continue; // e.g. a builder firm in a farm town
+      const marketId = (r.outcome as { marketId: string }).marketId;
+      expect(businessWord(marketId), kind).toBe(names[kind]);
+    }
   });
 
   it('charges the same opening cost for every kind in the town', () => {

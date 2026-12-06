@@ -167,7 +167,8 @@ export function openBusiness(world: WorldState, buildingId: string, kind: Openab
   const left = leaveJob(world);
   const paid = intoPocket(left.world, cost);
   const people = { ...paid.people, [PLAYER_ID]: { ...paid.people[PLAYER_ID], bank: paid.people[PLAYER_ID].bank - cost } };
-  const marketId = uniqueMarketId(paid.markets, `${townId}-${kind}-player`);
+  // Ids use dashes, as the other businesses' do ("creature-store", not "creatureStore").
+  const marketId = uniqueMarketId(paid.markets, `${townId}-${kind.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}-player`);
   const market = makeBusiness(kind, marketId, basePrice, buildingId, cost, paid);
   const next = record({ ...paid, people, markets: { ...paid.markets, [marketId]: market } }, left.events);
   return { world: next, outcome: { done: true, kind, cost, marketId }, events: left.events };

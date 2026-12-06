@@ -70,15 +70,17 @@ export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' |
   if (isFactoryId(marketId)) return 'factory';
   if (isWarehouseId(marketId)) return 'warehouse';
   if (isDepotId(marketId)) return 'depot';
-  if (/-bank-\d+$/.test(marketId)) return 'bank';
-  if (/-builder-\d+$/.test(marketId)) return 'builder';
-  if (/-media-\d+$/.test(marketId)) return 'media company';
-  if (/-vet-\d+$/.test(marketId)) return 'vet';
-  if (/-creature-store-\d+$/.test(marketId)) return 'creature store';
-  if (/-breeder-\d+$/.test(marketId)) return 'breeder';
-  if (/-kennel-\d+$/.test(marketId)) return 'kennel';
-  if (/-pit-\d+$/.test(marketId)) return 'fighting pit';
-  return /-luxury-\d+$/.test(marketId) ? 'luxury store' : 'shop';
+  // Businesses the player opens in a storefront are named "...-<kind>-player-<n>"; the "player-" is dropped here.
+  const id = marketId.replace(/-player-(\d+)$/, '-$1');
+  if (/-bank-\d+$/.test(id)) return 'bank';
+  if (/-builder-\d+$/.test(id)) return 'builder';
+  if (/-media-\d+$/.test(id)) return 'media company';
+  if (/-vet-\d+$/.test(id)) return 'vet';
+  if (/-creature-store-\d+$/.test(id)) return 'creature store';
+  if (/-breeder-\d+$/.test(id)) return 'breeder';
+  if (/-kennel-\d+$/.test(id)) return 'kennel';
+  if (/-pit-\d+$/.test(id)) return 'fighting pit';
+  return /-luxury-\d+$/.test(id) ? 'luxury store' : 'shop';
 }
 
 /** The farmland a farm works (or the quarry a mine works): an equal share of its town's. */
