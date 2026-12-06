@@ -1393,7 +1393,12 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     };
   }
   if (e.type === 'shop-closed') {
-    return { type: 'shop-closed', ...base, debt: asWholeNumber(e.debt, `${what}.debt`, 0) };
+    return {
+      type: 'shop-closed',
+      ...base,
+      debt: asWholeNumber(e.debt, `${what}.debt`, 0),
+      ...(typeof e.buildingId === 'string' ? { buildingId: e.buildingId } : {}),
+    };
   }
   if (e.type === 'shop-opened') {
     return {

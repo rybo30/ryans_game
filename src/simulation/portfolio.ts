@@ -17,7 +17,7 @@ import type { FoodMarketState } from './foodMarketSimulation';
 import { damageOf } from './playerActions';
 import { buildingOffersFor, buildingsOwned, buildingWord } from './landlord';
 import { knownAs, PLAYER_ID, townOfBuilding } from './people';
-import { TOWNS } from '../world/worldMap';
+import { buildingById, TOWNS } from '../world/worldMap';
 import { averageProfit } from './workSimulation';
 import type { WorldState } from './world';
 
@@ -70,10 +70,18 @@ export interface OfferLine {
 }
 
 /** A building the player owns: what it brings in, and what's still owed on it. */
+/** What an empty building is called in the panel: "Empty Storefront", "Empty Farm"... */
+export function emptyLabelOf(kind: string): string {
+  const names: Record<string, string> = { storefront: 'Storefront', farm: 'Farm', mine: 'Mine', factory: 'Factory', warehouse: 'Warehouse', depot: 'Depot' };
+  return `Empty ${names[kind] ?? 'Building'}`;
+}
+
 export interface BuildingLine {
   buildingId: string;
-  /** "shop", "home"... */
+  /** "shop", "home"... or, when empty, its "Empty Storefront" label. */
   word: string;
+  /** Stands empty: no business in it (and not a home). */
+  empty: boolean;
   townName: string;
   rent: number;
   living: number;
@@ -174,9 +182,12 @@ export function portfolioOf(world: WorldState, personId: string = PLAYER_ID): Po
   const buildings = buildingsOwned(world, personId).map((b): BuildingLine => {
     const owing = world.property[b.buildingId];
     const business = b.marketId ? world.markets[b.marketId] : null;
+    const kind = buildingById(b.buildingId).kind;
+    const empty = !business && kind !== 'home';
     return {
       buildingId: b.buildingId,
-      word: buildingWord(world, b.buildingId),
+      word: empty ? emptyLabelOf(kind) : buildingWord(world, b.buildingId),
+      empty,
       townName: TOWNS[b.townId]?.name ?? b.townId,
       rent: b.rent,
       living: b.living,
@@ -219,7 +230,7 @@ function holdingLine(h: Holding): string {
 }
 
 function buildingLine(b: BuildingLine): string {
-  const what = `${b.word[0].toUpperCase()}${b.word.slice(1)}, ${b.townName}`;
+  const what = b.empty ? `${b.word}, ${b.townName}` : `${b.word[0].toUpperCase()}${b.word.slice(1)}, ${b.townName}`;
   const note = b.yours === 'home' ? ' (you live here)' : b.yours === 'business' ? ' (your own business pays it)' : b.living > 0 ? ` (${b.living} living there)` : b.word === 'home' ? ' (empty)' : '';
   const loan = b.owed > 0 ? `; owe ${coins(b.owed)}, paying ${b.payment} a day${b.missed > 0 ? `  !! ${b.missed} missed` : ''}` : '';
   return `${what}: rent ${signed(b.rent)} a day${note}${loan}`;
@@ -253,19 +264,22 @@ export function portfolioLines(p: Portfolio): { summary: string[]; sections: { t
       lines: p.offers.map((o) => `${o.buyerName} offers ${coins(o.price)} for the ${o.place}, ${o.townName}: good until day ${o.untilDay}`),
     });
   }
-  const trouble = [...p.owned, ...p.shares].filter((h) => h.health !== 'good');
-  if (trouble.length > 0) {
-    sections.push({
-      title: 'Needs attention',
-      lines: trouble.map((h) =>
-        h.health === 'wrecked'
-          ? `The ${h.place} in ${h.townName} is wrecked: it makes nothing until the builders have repaired it, at your cost.`
-          : h.health === 'losing'
-            ? `The ${h.place} in ${h.townName} is losing ${-h.profit} a day.`
-            : `The ${h.place} in ${h.townName} makes only ${h.profit} a day.`,
-      ),
-    });
-  }
+  const trouble = [...p.owned, ...p.shares].filter((h) => h.health !== 'good').map((h) =>
+    h.health === 'wrecked'
+      ? `The ${h.place} in ${h.townName} is wrecked: it makes nothing until the builders have repaired it, at your cost.`
+      : h.health === 'losing'
+        ? `The ${h.place} in ${h.townName} is losing ${-h.profit} a day.`
+        : `The ${h.place} in ${h.townName} makes only ${h.profit} a day.`,
+  );
+  // A building that stands empty (its business closed, or never opened): open a business in it, or sell it.
+  const empty = p.buildings
+    .filter((b) => b.empty)
+    .map((b) =>
+      b.word === emptyLabelOf('storefront')
+        ? `${b.word} in ${b.townName} stands empty. Walk up to its door to open a business in it, or sell it (B, then L).`
+        : `${b.word} in ${b.townName} stands empty. Sell it (B, then L), or leave it.`,
+    );
+  if (trouble.length + empty.length > 0) sections.push({ title: 'Needs attention', lines: [...trouble, ...empty] });
   if (sections.length === 0) sections.push({ title: 'Nothing yet', lines: ['You own nothing and owe nothing. Walk up to a business owner and make an offer, or press P to buy a building.'] });
   return { summary, sections };
 }

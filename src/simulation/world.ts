@@ -773,6 +773,8 @@ export interface ShopClosedEvent {
   ownerId: string;
   /** The debt written off when it closed. */
   debt: number;
+  /** The building it was in (which stands empty now; its owner may be the player). */
+  buildingId?: string;
 }
 
 /** Someone opened a new shop in an empty storefront. */
@@ -3275,7 +3277,7 @@ function runBusinesses(
       const { [id]: _dropped, ...beats } = officers[officerId].beats;
       officers[officerId] = { ...officers[officerId], beats };
     }
-    events.push({ type: 'shop-closed', day, marketId: id, ownerId: market.ownerId, debt: -market.cash });
+    events.push({ type: 'shop-closed', day, marketId: id, ownerId: market.ownerId, debt: -market.cash, buildingId: market.buildingId });
     // Its debts die with it: the till's negative balance is written off.
     addFlow(money.in, 'debts written off', -market.cash);
   }

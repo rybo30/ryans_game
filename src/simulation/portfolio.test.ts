@@ -56,3 +56,25 @@ describe("the player's portfolio", () => {
     expect(theirs.toPlayer).toBe(Math.floor((averageProfit(w.markets[a]) * 75) / 100));
   });
 });
+
+describe('an empty building the player owns', () => {
+  it('is labelled Empty Storefront, and is listed under Needs attention', async () => {
+    const { createWorldState } = await import('./world');
+    const { buildingsInWorld } = await import('../world/worldMap');
+    const { PLAYER_ID: me } = await import('./people');
+    let world = createWorldState(3);
+    const empty = world.towns
+      .flatMap((t) => buildingsInWorld(t, world.built ?? {}))
+      .find((b) => b.kind === 'storefront' && !Object.values(world.markets).some((m) => m.buildingId === b.id));
+    if (!empty) throw new Error('no empty storefront in this world');
+    world = { ...world, property: { ...world.property, [empty.id]: { ...world.property[empty.id], ownerId: me } } };
+    const p = portfolioOf(world);
+    const line = p.buildings.find((b) => b.buildingId === empty.id);
+    expect(line?.empty).toBe(true);
+    expect(line?.word).toBe('Empty Storefront');
+    const { sections } = portfolioLines(p);
+    const attention = sections.find((s) => s.title === 'Needs attention');
+    expect(attention?.lines.some((l) => l.startsWith('Empty Storefront in'))).toBe(true);
+    expect(sections.find((s) => s.title.startsWith('Your buildings'))?.lines.some((l) => l.startsWith('Empty Storefront, '))).toBe(true);
+  });
+});

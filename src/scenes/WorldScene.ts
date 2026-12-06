@@ -147,7 +147,7 @@ import { townPanel } from '../npc/mapTownList';
 import { buildingArt, ROOF_COLOURS, type RoofKind } from '../entities/buildingArt';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
-import { portfolioLines, portfolioOf } from '../simulation/portfolio';
+import { emptyLabelOf, portfolioLines, portfolioOf } from '../simulation/portfolio';
 import { pickWildSpecies, WILD_SPAWNS, wildStats, type WildSpawn } from '../world/wildCreatures';
 import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
@@ -789,9 +789,15 @@ export class WorldScene extends Phaser.Scene {
           (e.type === 'job' && e.workerId === PLAYER_ID) ||
           (e.type === 'kicked-out' && e.ownerId === PLAYER_ID) ||
           (e.type === 'gang-disbanded' && e.memberIds.includes(PLAYER_ID)) ||
-          (e.type === 'business-loan' && e.ownerId === PLAYER_ID && e.act !== 'paid'),
+          (e.type === 'business-loan' && e.ownerId === PLAYER_ID && e.act !== 'paid') ||
+          // A tenant closed in a building the player owns: it stands empty now.
+          (e.type === 'shop-closed' && e.buildingId !== undefined && this.world.property[e.buildingId]?.ownerId === PLAYER_ID),
       )
       .at(-1);
+    if (aboutYou?.type === 'shop-closed' && aboutYou.buildingId !== undefined) {
+      const empty = emptyLabelOf(buildingById(aboutYou.buildingId).kind).toLowerCase();
+      return `Day ${this.world.day} begins. ${this.describeEvent(aboutYou)} Your ${empty} is empty now (B, then Your buildings).`;
+    }
     if (aboutYou) return `Day ${this.world.day} begins. ${this.describeEvent(aboutYou)}`;
     const savings = savingsOf(this.world, PLAYER_ID);
     const change = savings - savingsBefore;
