@@ -9,7 +9,7 @@ import type { NpcState } from '../npc/npc';
 import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
 import { DIRECTIONS, type Direction } from '../world/direction';
 import { createFoodMarket, createMartasMarket, type BusinessKind, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
-import type { CouncilState } from '../simulation/councilSimulation';
+import { POLICY_OPTIONS, type CouncilPolicies, type CouncilState } from '../simulation/councilSimulation';
 import type { PropertyState } from '../simulation/propertySimulation';
 import type { BankVault } from '../simulation/bankSimulation';
 import type { BuildingKind } from '../world/buildings';
@@ -776,10 +776,15 @@ function asWorldState(value: unknown): WorldState {
     const what = `world.councils.${townId}`;
     asTown(townId, what);
     const council = asObject(raw, what);
+    // Policies, councillors and mayor are missing in older saves: the defaults, no councillors elected yet.
+    const policies = council.policies === undefined ? undefined : asObject(council.policies, `${what}.policies`);
     councils[townId] = {
       treasury: asFiniteNumber(council.treasury, `${what}.treasury`),
       staff: asArray(council.staff, `${what}.staff`).map((w, i) => asWorker(w, `${what}.staff[${i}]`)),
       income: asArray(council.income, `${what}.income`).map((n, i) => asWholeNumber(n, `${what}.income[${i}]`, 0)),
+      ...(policies === undefined ? {} : { policies: parsePolicies(policies, `${what}.policies`) }),
+      ...(council.councillors === undefined ? {} : { councillors: asArray(council.councillors, `${what}.councillors`).map((id, i) => asString(id, `${what}.councillors[${i}]`)) }),
+      ...(council.mayor === undefined ? {} : { mayor: council.mayor === null ? null : asString(council.mayor, `${what}.mayor`) }),
     };
   }
   const property: Record<string, PropertyState> = {};
@@ -988,6 +993,21 @@ const JOB_CHANGES: readonly string[] = ['hired', 'fired', 'fired-by-new-owner', 
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);
+  if (e.type === 'council-election') {
+    const list = (key: string) => asArray(e[key], `${what}.${key}`).map((id, i) => asString(id, `${what}.${key}[${i}]`));
+    return {
+      type: 'council-election',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: null,
+      townId: asTown(e.townId, `${what}.townId`),
+      electors: asWholeNumber(e.electors, `${what}.electors`, 0),
+      candidates: list('candidates'),
+      winners: list('winners'),
+      mayor: e.mayor === null ? null : asString(e.mayor, `${what}.mayor`),
+      unseated: list('unseated'),
+    };
+  }
   if (e.type === 'election-day') {
     return {
       type: 'election-day',
@@ -1437,6 +1457,16 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     };
   }
   throw new Error(`${what}.type is not a known event type`);
+}
+
+/** A council's policies, each one one of its options (see councilSimulation.ts). */
+function parsePolicies(value: Record<string, unknown>, what: string): CouncilPolicies {
+  const read = (key: keyof CouncilPolicies) => {
+    const n = asWholeNumber(value[key], `${what}.${key}`, 0);
+    if (!POLICY_OPTIONS[key].includes(n)) throw new Error(`${what}.${key} is not one of the options`);
+    return n;
+  };
+  return { salesTaxPerItem: read('salesTaxPerItem'), residentsPerJob: read('residentsPerJob'), allowancePerDay: read('allowancePerDay') };
 }
 
 function asStringList(value: unknown, what: string): string[] {

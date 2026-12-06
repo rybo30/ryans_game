@@ -44,13 +44,65 @@ export const COUNCIL_RULES = {
   wage: WORK_RULES.minimumWage,
 } as const;
 
-/** A town council's money and the people it employs. */
+/**
+ * The policies a council can campaign on and change (the user's design,
+ * 2026-12-06): each is a number the council sets, from a short list of
+ * options. A new council starts with the defaults; an elected council
+ * enacts its platform on the day after its election (see enactPolicies).
+ */
+export interface CouncilPolicies {
+  /** Sales tax: what a shop pays its council for every item it sells. */
+  salesTaxPerItem: number;
+  /** One council job for every this many residents (fewer means more jobs). */
+  residentsPerJob: number;
+  /** The most anyone gets from the council's allowance in a day. */
+  allowancePerDay: number;
+}
+
+export const DEFAULT_POLICIES: CouncilPolicies = {
+  salesTaxPerItem: COUNCIL_RULES.salesTaxPerItem,
+  residentsPerJob: COUNCIL_RULES.residentsPerJob,
+  allowancePerDay: COUNCIL_RULES.allowancePerDay,
+};
+
+/** The options each policy can be set to (the default is always one of them). */
+export const POLICY_OPTIONS: Readonly<Record<keyof CouncilPolicies, readonly number[]>> = {
+  salesTaxPerItem: [0, 1, 2, 3],
+  residentsPerJob: [5, 10, 20],
+  allowancePerDay: [0, Math.round(COUNCIL_RULES.allowancePerDay / 2), COUNCIL_RULES.allowancePerDay, COUNCIL_RULES.allowancePerDay * 2],
+};
+
+/** A council's policies: the ones it has set, or the defaults. */
+export function policiesOf(council: CouncilState | undefined): CouncilPolicies {
+  return council?.policies ?? DEFAULT_POLICIES;
+}
+
+/**
+ * Enacts a platform: sets each policy it names to the option it asks for,
+ * if that is one of the policy's options. Anything else is left alone.
+ */
+export function enactPolicies(council: CouncilState, platform: Partial<CouncilPolicies>): CouncilState {
+  const policies = { ...policiesOf(council) };
+  for (const key of Object.keys(POLICY_OPTIONS) as (keyof CouncilPolicies)[]) {
+    const wanted = platform[key];
+    if (wanted !== undefined && POLICY_OPTIONS[key].includes(wanted)) policies[key] = wanted;
+  }
+  return { ...council, policies };
+}
+
+/** A town council's money, the people it employs, its policies and its elected councillors. */
 export interface CouncilState {
   treasury: number;
   /** Its public workers, oldest hire first. */
   staff: Worker[];
   /** What it took in (rent and payments) on each of the last few days, oldest first. */
   income: number[];
+  /** The policies it has set. Missing in worlds from before the policies: the defaults. */
+  policies?: CouncilPolicies;
+  /** Its councillors, the winners of its last election (best first). Missing if none has been elected yet. */
+  councillors?: string[];
+  /** Its mayor (the top vote-getter), or null. */
+  mayor?: string | null;
 }
 
 /** A council with nothing yet. */
@@ -64,8 +116,8 @@ export function averageIncome(council: CouncilState): number {
 }
 
 /** The most people a council employs, for a town of this many people (at least one, in a town with anyone). */
-export function councilJobs(residents: number): number {
-  return residents === 0 ? 0 : Math.max(1, Math.floor(residents / COUNCIL_RULES.residentsPerJob));
+export function councilJobs(residents: number, policies: CouncilPolicies = DEFAULT_POLICIES): number {
+  return residents === 0 ? 0 : Math.max(1, Math.floor(residents / policies.residentsPerJob));
 }
 
 /** What a council has beyond its reserve of wages: what it can spend on its town. */
@@ -126,7 +178,7 @@ export function runCouncil(
  */
 export function allowanceEach(council: CouncilState, eligible: number): number {
   if (eligible === 0) return 0;
-  return Math.min(COUNCIL_RULES.allowancePerDay, Math.floor(councilSpare(council) / eligible));
+  return Math.min(policiesOf(council).allowancePerDay, Math.floor(councilSpare(council) / eligible));
 }
 
 /**

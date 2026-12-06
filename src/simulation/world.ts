@@ -99,7 +99,7 @@ import { homeWithRoom, MIGRATION_RULES, nearestTowns, rememberDeparture, townToM
 import { countyOf } from '../world/worldMap';
 import { bestBuy, bidFor, businessReturnPercent, businessWorth, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
 import { inventPerson } from './population';
-import { allowanceEach, allowanceLine, COUNCIL_RULES, councilJobs, createCouncil, getsAllowance, runCouncil, type CouncilState } from './councilSimulation';
+import { allowanceEach, allowanceLine, councilJobs, createCouncil, getsAllowance, policiesOf, runCouncil, type CouncilState } from './councilSimulation';
 import {
   acceptsOffer,
   buyChance,
@@ -123,6 +123,7 @@ import {
 import { BANK_RULES, canLend, createVault, heldByBank, LOAN_RULES, newLoan, savingsOf, splitPayment, type BankVault, type BusinessLoan } from './bankSimulation';
 import { businessValue } from './politicsSimulation';
 import { electionsOn } from './elections';
+import { electionSeed, runCouncilElection } from './councilElections';
 import { passOnCreatures } from './creatureOwnership';
 import { createVet, healedAll, isHurt, needsVet, rested, VET_RULES, VET_STAFF, vetHands } from './vetSimulation';
 import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatureStoreSimulation';
@@ -505,6 +506,20 @@ export interface ElectionDayEvent {
 }
 
 /** An owner took someone on, let them go, or cut their pay. */
+/** A council election in a town (see councilElections.ts): who was elected, and who lost a seat. */
+export interface CouncilElectionEvent {
+  type: 'council-election';
+  day: number;
+  marketId: null;
+  ownerId: null;
+  townId: string;
+  electors: number;
+  candidates: string[];
+  winners: string[];
+  mayor: string | null;
+  unseated: string[];
+}
+
 export interface JobEvent {
   type: 'job';
   day: number;
@@ -1028,7 +1043,8 @@ export type WorldEvent =
   | PitNightEvent
   | GangFormedEvent
   | ShopClaimedEvent
-  | ElectionDayEvent;
+  | ElectionDayEvent
+  | CouncilElectionEvent;
 
 /**
  * A new world, generated from the seed: every town filled by the same
@@ -1359,7 +1375,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     payRent(traded.market.buildingId, traded.market.rent);
     const wages = wageBill(traded.market);
     // Sales tax on every item sold goes to the town council.
-    const salesTax = traded.sales.sold * COUNCIL_RULES.salesTaxPerItem;
+    const salesTax = traded.sales.sold * policiesOf(world.councils[townOfBuilding(traded.market.buildingId)]).salesTaxPerItem;
     payCouncil(townOfBuilding(traded.market.buildingId), salesTax);
     const paidUp = { ...traded.market, cash: traded.market.cash - wages - salesTax };
     for (const worker of paidUp.workers) {
@@ -1631,7 +1647,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       });
     }
     const wages = wageBill(luxury[id]);
-    const salesTax = sold * COUNCIL_RULES.salesTaxPerItem;
+    const salesTax = sold * policiesOf(world.councils[townOfBuilding(luxury[id].buildingId)]).salesTaxPerItem;
     let store: FoodMarketState = { ...luxury[id], cash: luxury[id].cash - luxury[id].rent - wages - salesTax, regulars: sold };
     payRent(store.buildingId, store.rent);
     payCouncil(townOfBuilding(store.buildingId), salesTax);
@@ -1811,7 +1827,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       if (sold > 0) events.push({ type: 'media-sales', day: world.day, marketId: id, ownerId: company.ownerId, price: company.price, buyerIds: buyers });
       const takings = takingsFor[id] ?? 0;
       const wages = wageBill(company);
-      const salesTax = sold * COUNCIL_RULES.salesTaxPerItem;
+      const salesTax = sold * policiesOf(world.councils[townOfBuilding(company.buildingId)]).salesTaxPerItem;
       let firm: FoodMarketState = { ...company, cash: company.cash + takings - company.rent - wages - salesTax, regulars: sold };
       payRent(firm.buildingId, firm.rent);
       payCouncil(townOfBuilding(firm.buildingId), salesTax);
@@ -2503,6 +2519,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   }
 
   const politicians: Record<string, PoliticianState> = { ...world.politicians };
+  // A councillor who has left the county or died holds no office any more.
+  for (const id of Object.keys(politicians)) if (!people[id]) delete politicians[id];
   for (const marketId of Object.keys(markets).sort()) {
     const reason = worstNewsToday(events, markets[marketId]);
     // Nothing wrong, or a politician owns it already (or the player, who sells only if they choose to).
@@ -3009,7 +3027,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const residents = new Map<string, number>();
   for (const p of Object.values(people)) residents.set(p.townId, (residents.get(p.townId) ?? 0) + 1);
   for (const townId of world.towns) {
-    const maxStaff = councilJobs(residents.get(townId) ?? 0);
+    const maxStaff = councilJobs(residents.get(townId) ?? 0, policiesOf(councils[townId]));
     const ran = runCouncil(council(townId), councilIncome[townId] ?? 0, stillFree, jobless.get(townId) ?? [], maxStaff, world.day, roll);
     councils[townId] = ran.council;
     for (const worker of ran.letGo) {
@@ -3136,6 +3154,26 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const electors = (townId: string | null) => Object.values(people).filter((p) => p.jailedUntil === null && (townId === null || p.townId === townId)).length;
   for (const townId of voting.towns) events.push({ type: 'election-day', day: world.day, marketId: null, ownerId: null, townId, electors: electors(townId) });
   if (voting.federal) events.push({ type: 'election-day', day: world.day, marketId: null, ownerId: null, townId: null, electors: electors(null) });
+  // Council elections in those towns: the councillors and mayor are set, and anyone voted out loses the office.
+  let electedPoliticians = politicians;
+  for (const townId of voting.towns) {
+    const ran = runCouncilElection({
+      townId,
+      day: world.day,
+      seed: electionSeed(world.rngSeed, world.day, townId),
+      people,
+      politicians: electedPoliticians,
+      council: councils[townId] ?? createCouncil(),
+      buildings: buildingsInWorld(townId, built).filter((b) => b.kind !== 'municipal').length,
+      ownsBusiness: (id) => Object.values(markets).some((m) => m.ownerId === id),
+      markets,
+    });
+    people = ran.people;
+    electedPoliticians = ran.politicians;
+    for (const id of Object.keys(ran.markets)) markets[id] = ran.markets[id];
+    councils[townId] = ran.council;
+    events.push({ type: 'council-election', marketId: null, ownerId: null, ...ran.result });
+  }
 
   return {
     world: {
@@ -3146,7 +3184,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       markets,
       gangs,
       officers,
-      politicians,
+      politicians: electedPoliticians,
       councils,
       property,
       banks,
@@ -4300,6 +4338,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeMarketDay(event, nameOf);
     case 'election-day':
       return describeElectionDay(event);
+    case 'council-election':
+      return describeCouncilElection(event, nameOf);
     case 'protection':
       return describeProtection(event, nameOf);
     case 'police-offer':
@@ -4648,6 +4688,16 @@ function describeElectionDay(event: ElectionDayEvent): string {
   const count = `${event.electors} ${event.electors === 1 ? 'person' : 'people'}`;
   if (event.townId === null) return `Federal election day: ${count} can vote for the County President and the Federal council, from anywhere.`;
   return `Election day in ${TOWNS[event.townId]?.name ?? event.townId}: ${count} in town can vote for the mayor and the council.`;
+}
+
+/** "Ashford's council: Ada Bell is mayor. Councillors: Ada Bell, Tom Reed. Voted out: Sam Lowe." */
+function describeCouncilElection(event: CouncilElectionEvent, nameOf: (npcId: string) => string): string {
+  const town = TOWNS[event.townId]?.name ?? event.townId;
+  if (event.winners.length === 0) return `Nobody was elected to the council in ${town}.`;
+  const names = event.winners.map(nameOf).join(', ');
+  const mayor = event.mayor ? `${nameOf(event.mayor)} is mayor of ${town}. ` : '';
+  const ousted = event.unseated.length > 0 ? ` Voted out: ${event.unseated.map(nameOf).join(', ')}.` : '';
+  return `${mayor}Councillors: ${names}.${ousted}`;
 }
 
 /** e.g. "Marta's shop: Sold out, turned away 3 customers. Price raised to 9 coins. Banked 20 coins." */

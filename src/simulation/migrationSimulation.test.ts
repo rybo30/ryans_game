@@ -116,8 +116,8 @@ describe('a closed world, across whole worlds', () => {
         expect(e.day % MIGRATION_RULES.comingOfAgeEveryDays).toBe(0);
         const person = states[e.day].people[e.ownerId];
         expect(person.townId).toBe(e.townId);
-        // Out of work, unless the council took them on the same day.
-        expect(['unemployed', 'worker']).toContain(person.role);
+        // Out of work, unless the council took them on, or they were elected to it, the same day.
+        expect(['unemployed', 'worker', 'politician']).toContain(person.role);
       }
       // Never more than one a time in the tutorial's one county.
       const days = cameOfAge.map((e) => e.day);

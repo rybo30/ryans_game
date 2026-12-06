@@ -524,13 +524,15 @@ describe('the politician', () => {
     expect(offers).toBeGreaterThan(0); // The scenario really happens in these worlds.
   });
 
-  it(`waits at least ${POLITICS_RULES.daysBetweenOffers} days between offers to the same shop`, () => {
+  it(`waits at least ${POLITICS_RULES.daysBetweenOffers} days between one politician's offers to the same shop`, () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) {
       const offers = history(seed, 200)
         .flatMap(({ events }) => events)
         .filter((e): e is BuyoutOfferEvent => e.type === 'buyout-offer');
-      for (const marketId of new Set(offers.map((o) => o.marketId))) {
-        const here = offers.filter((o) => o.marketId === marketId);
+      // (Each politician waits on their own; two councillors may bid for the same shop.)
+      for (const key of new Set(offers.map((o) => `${o.politicianId}|${o.marketId}`))) {
+        const [politicianId, marketId] = key.split('|');
+        const here = offers.filter((o) => o.marketId === marketId && o.politicianId === politicianId);
         for (let i = 1; i < here.length; i++) {
           expect(here[i].day - here[i - 1].day).toBeGreaterThanOrEqual(POLITICS_RULES.daysBetweenOffers);
         }

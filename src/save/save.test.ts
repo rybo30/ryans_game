@@ -179,6 +179,15 @@ describe('parseSave', () => {
     expect(parseSave(JSON.parse(JSON.stringify(validSave())))).toEqual({ ok: true, save: validSave() });
   });
 
+  it("keeps a council's policies, councillors and mayor, and refuses a policy that isn't one of its options", () => {
+    const save = structuredClone(validSave());
+    save.world.councils['tin-street'] = { ...save.world.councils['tin-street'], policies: { salesTaxPerItem: 2, residentsPerJob: 20, allowancePerDay: 12 }, councillors: [], mayor: null };
+    expect(parseSave(JSON.parse(JSON.stringify(save)))).toEqual({ ok: true, save });
+    const bad = structuredClone(save);
+    bad.world.councils['tin-street'].policies!.salesTaxPerItem = 9;
+    expect(parseSave(bad).ok).toBe(false);
+  });
+
   it('rejects things that are not saves', () => {
     for (const junk of [null, 42, 'hello', [], {}]) expect(parseSave(junk).ok).toBe(false);
   });
@@ -273,6 +282,7 @@ describe('parseSave', () => {
     const types = new Set(validSave().world.events.map((e) => e.type));
     expect([...types].sort()).toEqual([
       'buyout-offer',
+      'council-election',
       'election-day',
       'gang-formed',
       'investigation',
