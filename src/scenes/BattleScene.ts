@@ -61,6 +61,8 @@ const BACK = 'back';
 /** Opens the list of the player's other creatures to send out. Each one is `SEND` plus its place in the party. */
 const SWITCH = 'switch';
 const SEND = 'send:';
+/** The actions, which go in the right-hand column of the menu. The moves (and the lists of food and creatures) go on the left. */
+const ACTIONS = new Set([SWITCH, FOOD_MENU, RUN, BACK]);
 
 const PANEL_TOP = 240;
 const FONT = 'monospace';
@@ -325,7 +327,12 @@ export class BattleScene extends Phaser.Scene {
     this.messageText.setText('');
     this.hintText.setText('↑↓ choose · Space use');
 
+    // Two columns: the moves (or the list being chosen from) on the left, the actions on the right.
+    let leftRows = 0;
+    let rightRows = 0;
     const rows = this.options.map((option, i) => {
+      const onLeft = !ACTIONS.has(option);
+      const row = onLeft ? leftRows++ : rightRows++;
       const food = foodOf(option);
       const label =
         option === RUN ? (this.ownerName !== undefined ? 'Back down' : 'Run')
@@ -337,18 +344,19 @@ export class BattleScene extends Phaser.Scene {
         : food ? `${ITEMS[food].name} x${this.foods[food] ?? 0}`
         : getMove(option).name;
       const isSelected = i === this.selected;
-      return this.add.text(28, PANEL_TOP + 14 + i * 16, `${isSelected ? '▶' : ' '} ${label}`, {
+      return this.add.text(onLeft ? 28 : 240, PANEL_TOP + 14 + row * 16, `${isSelected ? '▶' : ' '} ${label}`, {
         fontFamily: FONT,
         fontSize: '13px',
         color: isSelected ? '#f2e35c' : '#ffffff',
       });
     });
 
-    const details = this.add.text(250, PANEL_TOP + 16, this.describeOption(this.options[this.selected]), {
+    const details = this.add.text(400, PANEL_TOP + 16, this.describeOption(this.options[this.selected]), {
       fontFamily: FONT,
       fontSize: '12px',
       color: '#cfe3c0',
       lineSpacing: 4,
+      wordWrap: { width: 216 },
     });
     this.menu = this.add.container(0, 0, [...rows, details]);
   }
