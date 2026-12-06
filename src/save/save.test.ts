@@ -273,6 +273,7 @@ describe('parseSave', () => {
     const types = new Set(validSave().world.events.map((e) => e.type));
     expect([...types].sort()).toEqual([
       'buyout-offer',
+      'election-day',
       'gang-formed',
       'investigation',
       'job',

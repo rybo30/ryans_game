@@ -162,7 +162,11 @@ describe('selling buildings', () => {
     expect(offered).toBeDefined();
     const offer = offered!;
     expect(offer.untilDay).toBe(offer.day + 2);
-    expect(offer.price * 100).toBeGreaterThanOrEqual(buildingInfo(w, offer.buildingId).value * 110);
+    // An offer is the building's value give or take the market's spread (not always above what the owner wants: the owner decides).
+    const value = buildingInfo(w, offer.buildingId).value;
+    const spread = MARKET_RULES.offerSpreadPercent / 100;
+    expect(offer.price).toBeGreaterThanOrEqual(Math.floor(value * (1 - spread)));
+    expect(offer.price).toBeLessThanOrEqual(Math.ceil(value * (1 + spread)));
     // Taken in time, it sells (if the buyer can still pay); too late, it's gone.
     const taken = takeBuildingOffer(w, offer.id);
     if (taken.outcome.done) expect(taken.world.property[offer.buildingId].ownerId).toBe(offer.buyerId);

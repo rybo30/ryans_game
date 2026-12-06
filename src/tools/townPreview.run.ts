@@ -23,11 +23,12 @@ it('prints towns', () => {
     const farms = buildings.filter((b) => b.kind === 'farm').length;
     const warehouses = buildings.filter((b) => b.kind === 'warehouse').length;
     const depots = buildings.filter((b) => b.kind === 'depot').length;
+    const municipal = buildings.filter((b) => b.kind === 'municipal').length;
     const fields = town.rows.join('').split('f').length - 1;
     const percent = Math.round((fields * 100) / (town.rows.length * town.rows[0].length));
     console.log(
       `\n${town.name} (${type}, seed ${seed}): ${town.rows[0].length} x ${town.rows.length} tiles, ` +
-        `${buildings.length} buildings (${buildings.length - shops - farms - warehouses - depots} homes, ${shops} storefronts, ${farms} farms, ${warehouses} warehouses, ${depots} depots), ${percent}% farmland\n`,
+        `${buildings.length} buildings (${buildings.length - shops - farms - warehouses - depots - municipal} homes, ${shops} storefronts, ${farms} farms, ${warehouses} warehouses, ${depots} depots, ${municipal} municipal),${percent}% farmland\n`,
     );
     console.log(town.rows.join('\n'));
   }

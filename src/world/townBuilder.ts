@@ -144,9 +144,9 @@ const NAME_STARTS = [
 const NAME_ENDS = ['ford', 'field', 'ton', 'ley', 'bury', 'wick', 'stead', 'by', 'dale', 'well', 'gate', 'moor'];
 
 /** What a building on a plot is used for, which sets its door. */
-export type PlotUse = 'home' | 'shop' | 'farm' | 'mine' | 'warehouse' | 'factory' | 'depot';
+export type PlotUse = 'home' | 'shop' | 'farm' | 'mine' | 'warehouse' | 'factory' | 'depot' | 'municipal';
 
-const DOOR_FOR: Readonly<Record<PlotUse, string>> = { home: 'h', shop: 's', farm: 'b', mine: 'm', warehouse: 'w', factory: 'k', depot: 'd' };
+const DOOR_FOR: Readonly<Record<PlotUse, string>> = { home: 'h', shop: 's', farm: 'b', mine: 'm', warehouse: 'w', factory: 'k', depot: 'd', municipal: 'c' };
 
 /**
  * An empty plot in a town (a garden), where a building could go up later
@@ -187,12 +187,12 @@ function drawBuilding(
   use: PlotUse,
 ): void {
   // The building sits against the street, its door facing it, with a path to the street.
-  const rows = BUILDING_TEMPLATES[template].rows.map((r) => r.replace(/[hsbwdmk]/, DOOR_FOR[use]));
+  const rows = BUILDING_TEMPLATES[template].rows.map((r) => r.replace(/[hsbwdmkc]/, DOOR_FOR[use]));
   const drawn = above ? rows : [...rows].reverse();
   const bx = x0 + Math.floor((plotWidth - rows[0].length) / 2);
   const by = above ? y0 + plotHeight - 1 - rows.length : y0 + 1;
   drawn.forEach((row, y) => [...row].forEach((ch, x) => set(bx + x, by + y, ch)));
-  const doorX = bx + drawn[above ? drawn.length - 1 : 0].search(/[hsbwdmk]/);
+  const doorX = bx + drawn[above ? drawn.length - 1 : 0].search(/[hsbwdmkc]/);
   set(doorX, above ? by + rows.length : by - 1, '=');
 }
 
@@ -288,11 +288,19 @@ export function buildTown(
   const farthestFirst = [...nearestFirst].reverse();
   const count = (kind: Plot['kind']) => spots.filter((s) => s.plot.kind === kind).length;
   const home = (): Plot => ({ kind: 'building', template: pick(plan.homes), use: 'home' });
+  // The municipal building (the council's hall, one in every town), set first so no shop or farm takes its place. It takes the empty
+  // garden nearest the road in; else a field nearest the road in (a small loss of farmland, so that homes stay for people to live in);
+  // else a home nearest the road in.
+  const homes = nearestFirst.filter((s) => s.plot.kind === 'building' && s.plot.use === 'home');
+  const municipalSpot =
+    nearestFirst.find((s) => s.plot.kind === 'garden') ?? nearestFirst.find((s) => s.plot.kind === 'field') ?? homes[0];
+  if (!municipalSpot) throw new Error(`No room for a municipal building in a ${type} town (seed ${seed}).`);
+  municipalSpot.plot = { kind: 'building', template: 'municipal', use: 'municipal' };
   const farms = between(plan.farmCount);
   // (No roll when there's no choice, so adding warehouses left farm towns and cities exactly as they were.)
   const warehouses = plan.warehouseCount[0] === plan.warehouseCount[1] ? plan.warehouseCount[0] : between(plan.warehouseCount);
-  // Room for the farms, the warehouses and at least one storefront.
-  const fewestBuildings = Math.max(rules.minBuildings, farms + warehouses + 1);
+  // Room for the farms, the warehouses, the municipal building and at least one storefront.
+  const fewestBuildings = Math.max(rules.minBuildings, farms + warehouses + 2);
 
   // Suburbs keep their fields few, but always have at least one.
   if (plan.fieldPlotPercent > 0 && !plan.fieldRing) {
@@ -311,10 +319,10 @@ export function buildTown(
   }
   for (const spot of farthestFirst) {
     if (count('building') <= rules.maxBuildings) break;
-    if (spot.plot.kind === 'building') spot.plot = plan.fieldRing ? { kind: 'field' } : { kind: 'garden' };
+    if (spot.plot.kind === 'building' && spot.plot.use !== 'municipal') spot.plot = plan.fieldRing ? { kind: 'field' } : { kind: 'garden' };
   }
   // Storefronts: those nearest the road in, along the first street.
-  const buildings = nearestFirst.filter((s) => s.plot.kind === 'building');
+  const buildings = nearestFirst.filter((s) => s.plot.kind === 'building' && s.plot.use !== 'municipal');
   const shops = Math.max(storefrontsRequired(buildings.length), Math.round((buildings.length * plan.shopPercent) / 100), 1);
   buildings.slice(0, shops).forEach((s) => (s.plot = { kind: 'building', template: pick(plan.shops), use: 'shop' }));
   // Farms: those farthest from the road in, out by the fields.

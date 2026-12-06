@@ -61,9 +61,9 @@ export const CRESTVIEW: Town = {
     'T....=........=........=....==....=........=........=....T',
     'T========================================================T',
     'T========================================================T',
-    'T..,...~~~~~..##b##fffffff..==..ffffffffff..####w####.,..T',
-    'T..,..~~~~~~~.#####fffffff..==..ffffffffff..#########.,..T',
-    'T..,...~~~~~..#####fffffff..==..ffffffffff..#########.,..T',
+    'T#c##..~~~~~..##b##fffffff..==..ffffffffff..####w####.,..T',
+    'T####.~~~~~~~.#####fffffff..==..ffffffffff..#########.,..T',
+    'T####..~~~~~..#####fffffff..==..ffffffffff..#########.,..T',
     'TTTTTTTTTTTTTTTTTTTTTTTTTTTT==TTTTTTTTTTTTTTTTTTTTTTTTTTTT',
   ],
 };

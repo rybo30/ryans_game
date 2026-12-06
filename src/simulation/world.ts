@@ -122,6 +122,7 @@ import {
 } from './propertySimulation';
 import { BANK_RULES, canLend, createVault, heldByBank, LOAN_RULES, newLoan, savingsOf, splitPayment, type BankVault, type BusinessLoan } from './bankSimulation';
 import { businessValue } from './politicsSimulation';
+import { electionsOn } from './elections';
 import { passOnCreatures } from './creatureOwnership';
 import { createVet, healedAll, isHurt, needsVet, rested, VET_RULES, VET_STAFF, vetHands } from './vetSimulation';
 import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatureStoreSimulation';
@@ -491,6 +492,17 @@ export interface BuyoutOfferEvent {
 
 /** What happened to someone's job. `quit` is walking out for a gang; `left` is leaving of one's own accord (the player). */
 export type JobChange = 'hired' | 'fired' | 'fired-by-new-owner' | 'pay-cut' | 'quit' | 'left';
+
+/** An election day (see elections.ts): a town votes for its mayor and council, or the county (townId null) for its President and Federal council. */
+export interface ElectionDayEvent {
+  type: 'election-day';
+  day: number;
+  marketId: null;
+  ownerId: null;
+  townId: string | null;
+  /** How many people can vote: those in the town that day (the county: everyone). Jailed people can't. */
+  electors: number;
+}
 
 /** An owner took someone on, let them go, or cut their pay. */
 export interface JobEvent {
@@ -1015,7 +1027,8 @@ export type WorldEvent =
   | KennelEvent
   | PitNightEvent
   | GangFormedEvent
-  | ShopClaimedEvent;
+  | ShopClaimedEvent
+  | ElectionDayEvent;
 
 /**
  * A new world, generated from the seed: every town filled by the same
@@ -3118,6 +3131,12 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
 
   // (Built and sites are left out when there are none, so they mustn't come over from yesterday.)
   const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, ...yesterday } = world;
+  // Election days (elections.ts): the towns that vote today, and the county if its Federal election falls today.
+  const voting = electionsOn(world.day, world.towns);
+  const electors = (townId: string | null) => Object.values(people).filter((p) => p.jailedUntil === null && (townId === null || p.townId === townId)).length;
+  for (const townId of voting.towns) events.push({ type: 'election-day', day: world.day, marketId: null, ownerId: null, townId, electors: electors(townId) });
+  if (voting.federal) events.push({ type: 'election-day', day: world.day, marketId: null, ownerId: null, townId: null, electors: electors(null) });
+
   return {
     world: {
       ...yesterday,
@@ -3285,7 +3304,7 @@ function runBusinesses(
   // A building that emptied today stands empty until tomorrow at least.
   const used = new Set([...Object.values(markets), ...Object.values(start.markets)].map((m) => m.buildingId));
   // Empty storefronts, farms and warehouses, waiting for someone to take them on.
-  const emptyStorefronts = towns.flatMap((t) => buildingsInWorld(t, built)).filter((b) => b.kind !== 'home' && b.kind !== 'arena' && b.kind !== 'council' && !used.has(b.id));
+  const emptyStorefronts = towns.flatMap((t) => buildingsInWorld(t, built)).filter((b) => b.kind !== 'home' && b.kind !== 'arena' && b.kind !== 'council' && b.kind !== 'municipal' && !used.has(b.id));
   /**
    * Whether an empty storefront in a town opens as a luxury store: the town
    * has fewer than its kind of town should, or those it has are all doing so
@@ -4279,6 +4298,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
   switch (event.type) {
     case 'market-day':
       return describeMarketDay(event, nameOf);
+    case 'election-day':
+      return describeElectionDay(event);
     case 'protection':
       return describeProtection(event, nameOf);
     case 'police-offer':
@@ -4620,6 +4641,13 @@ function describePoliceVisit(event: PoliceVisitEvent, nameOf: (npcId: string) =>
     default:
       return `${paid} ${turned}.`;
   }
+}
+
+/** "Election day in Ashford: 42 people in town can vote for the mayor and the council." */
+function describeElectionDay(event: ElectionDayEvent): string {
+  const count = `${event.electors} ${event.electors === 1 ? 'person' : 'people'}`;
+  if (event.townId === null) return `Federal election day: ${count} can vote for the County President and the Federal council, from anywhere.`;
+  return `Election day in ${TOWNS[event.townId]?.name ?? event.townId}: ${count} in town can vote for the mayor and the council.`;
 }
 
 /** e.g. "Marta's shop: Sold out, turned away 3 customers. Price raised to 9 coins. Banked 20 coins." */

@@ -124,7 +124,8 @@ function generateTown(
   const random = townRandom(seed, townId);
   const roll = () => random.next();
   const between = ([min, max]: readonly [number, number]) => min + Math.floor(roll() * (max - min + 1));
-  const buildings = buildingsIn(townId);
+  // The municipal building is the council's hall, not housing or a business, so it doesn't count toward police or council seats.
+  const buildings = buildingsIn(townId).filter((b) => b.kind !== 'municipal');
   const byDoor = (a: WorldBuilding, b: WorldBuilding) => a.door.y - b.door.y || a.door.x - b.door.x;
   const homes = buildings.filter((b) => b.kind === 'home').sort(byDoor);
   const storefronts = buildings.filter((b) => b.kind === 'storefront').sort(byDoor);

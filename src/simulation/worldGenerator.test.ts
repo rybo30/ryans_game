@@ -9,7 +9,8 @@ import { generateWorld, GENERATION_RULES } from './worldGenerator';
 import { runWorld } from './worldRunner';
 import { tutorialWorld } from './tutorialWorld';
 
-const inTown = (townId: string) => WORLD_BUILDINGS.filter((b) => b.townId === townId);
+// (The municipal building is the council's hall: it doesn't count toward police or council seats.)
+const inTown = (townId: string) => WORLD_BUILDINGS.filter((b) => b.townId === townId && b.kind !== 'municipal');
 
 /** Checks every town of a world against the generation rules and its profile. */
 function followsTheRules(world: WorldState): void {

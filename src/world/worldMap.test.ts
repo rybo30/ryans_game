@@ -49,9 +49,9 @@ describe('every town', () => {
     });
   }
 
-  it('Tin Street has two homes, one storefront and a farm', () => {
+  it('Tin Street has two homes, one storefront, a farm and its municipal building', () => {
     const kinds = findBuildings(TOWNS['tin-street'].rows).map((b) => b.kind);
-    expect(kinds.sort()).toEqual(['farm', 'home', 'home', 'storefront']);
+    expect(kinds.sort()).toEqual(['farm', 'home', 'home', 'municipal', 'storefront']);
   });
 
   it("Tin Street's storefront is Marta's shop: she stands just outside its door", () => {
@@ -65,7 +65,8 @@ describe('every town', () => {
 
   it('Crestview has 3 streets of 6 buildings, with a High Street of shops, a homestead and a warehouse', () => {
     const buildings = findBuildings(TOWNS.crestview.rows);
-    expect(buildings).toHaveLength(20);
+    expect(buildings).toHaveLength(21);
+    expect(buildings.filter((b) => b.kind === 'municipal')).toHaveLength(1);
     expect(buildings.filter((b) => b.kind === 'warehouse')).toHaveLength(1);
     expect(buildings.filter((b) => b.kind === 'storefront')).toHaveLength(6);
     expect(buildings.filter((b) => b.kind === 'farm')).toHaveLength(1);

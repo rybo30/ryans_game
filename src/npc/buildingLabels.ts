@@ -54,6 +54,8 @@ export const FAMILY_OF: Readonly<Record<BusinessKind, MapFamily>> = {
 const EMPTY: BuildingKindInfo = { sign: 'EMPTY', name: 'empty storefront' };
 /** The colosseum: the one building of its kind, a pit in the biggest city. */
 const COLOSSEUM: BuildingKindInfo = { sign: 'COLOSSEUM', name: 'colosseum' };
+/** The municipal building: the council's hall, one in every town (never a business). */
+const MUNICIPAL: BuildingKindInfo = { sign: 'TOWN HALL', name: 'municipal building' };
 
 /** Each kind of business, with its sign (short, so it fits by the door) and its name. */
 export const BUSINESS_KINDS: Readonly<Record<BusinessKind, BuildingKindInfo>> = {
@@ -80,6 +82,7 @@ export const BUSINESS_KINDS: Readonly<Record<BusinessKind, BuildingKindInfo>> = 
  */
 export function buildingSign(building: WorldBuilding, market: FoodMarketState | undefined): BuildingKindInfo | null {
   if (building.kind === 'arena') return COLOSSEUM;
+  if (building.kind === 'municipal') return MUNICIPAL;
   if (market) return BUSINESS_KINDS[market.kind] ?? null;
   if (building.kind === 'storefront') return EMPTY;
   return null;

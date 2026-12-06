@@ -60,12 +60,14 @@ function worldWithCatcher(): { world: WorldState; townId: string; storeId: strin
       [catcherId]: { ...start.people[catcherId], role: 'catcher' as const, bank: start.people[catcherId].bank + 30 },
     };
     const { [shop.id]: _replaced, ...others } = start.markets;
+    // A gang may be squeezing the shop the breeder takes over: its racket goes with the shop.
+    const gangs = Object.fromEntries(Object.entries(start.gangs).map(([id, gang]) => { const { [shop.id]: _racket, ...rackets } = gang.rackets; return [id, { ...gang, rackets }]; }));
     const markets = {
       ...others,
       [storeId]: { ...createCreatureStore(storeId, owner, 8, front.id), cash: 100 },
       [breederId]: { ...createBreeder(breederId, owner, 8, shop.buildingId), cash: 200 },
     };
-    return { world: { ...start, people, markets }, townId, storeId, breederId, catcherId };
+    return { world: { ...start, people, markets, gangs }, townId, storeId, breederId, catcherId };
   }
   throw new Error('no town with an empty storefront, a shop with no staff and someone out of work');
 }

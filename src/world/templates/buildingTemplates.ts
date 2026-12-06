@@ -39,6 +39,9 @@ export const BUILDING_TEMPLATES = {
 
   // City-block depots
   depot: { rows: ['#######', '#######', '###d###'] },
+
+  // The municipal building: the council's hall, one in every town (owned by the council, never sold)
+  municipal: { rows: ['#######', '#######', '#######', '###c###'] },
 } as const satisfies Record<string, BuildingTemplate>;
 
 export type BuildingTemplateName = keyof typeof BUILDING_TEMPLATES;

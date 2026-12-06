@@ -10,8 +10,8 @@
 import type { BusinessKind } from '../simulation/foodMarketSimulation';
 import { TILE_SIZE } from '../world/tiles';
 
-/** What a roof can be for: a business's kind, an empty storefront, or the colosseum. */
-export type RoofKind = BusinessKind | 'empty' | 'arena';
+/** What a roof can be for: a business's kind, an empty storefront, the colosseum, or the municipal building. */
+export type RoofKind = BusinessKind | 'empty' | 'arena' | 'municipal';
 
 /** Roof colours, by what the building does. A plain shop is grey; a luxury store gold; a builder firm navy, as the user asked. */
 export const ROOF_COLOURS: Readonly<Record<RoofKind, number>> = {
@@ -32,11 +32,17 @@ export const ROOF_COLOURS: Readonly<Record<RoofKind, number>> = {
   pit: 0xf5f5f5,
   empty: 0x5c5c5c,
   arena: 0xd7ccc8,
+  municipal: 0xffffff,
 };
 
 /** The front row's brick (a little darker than the walls), and its windows. */
 export const FACADE_COLOUR = 0x8a4740;
 export const WINDOW_COLOUR = 0xbfe6ff;
+
+/** The municipal building (the council's hall): white brick, a white roof with a thick gold outline (the user's design, 2026-12-06). */
+export const MUNICIPAL_FACADE_COLOUR = 0xf2f2f2;
+export const MUNICIPAL_EDGE_COLOUR = 0xd4af37;
+export const MUNICIPAL_EDGE_PX = 4;
 
 /** One rectangle to draw, in world pixels. */
 export interface ArtRect {
@@ -62,6 +68,24 @@ const ROOF_EDGE_PX = 2;
 const ROOF_EDGE_DARKEN = 0.35;
 
 /**
+ * How a roof's outline and its front look. The defaults suit a business: a
+ * darker outline and the usual brick. A building can change any of them.
+ */
+export interface RoofLook {
+  /** The outline's colour (default: the roof, darkened). */
+  edge?: number;
+  /** The outline's width in pixels (default: ROOF_EDGE_PX). */
+  edgePx?: number;
+  /** The front row's brick (default: FACADE_COLOUR). */
+  facade?: number;
+}
+
+/** The look of a roof kind: the municipal building's white brick and thick gold outline, else the usual. */
+export function roofLook(kind: RoofKind): RoofLook {
+  return kind === 'municipal' ? { edge: MUNICIPAL_EDGE_COLOUR, edgePx: MUNICIPAL_EDGE_PX, facade: MUNICIPAL_FACADE_COLOUR } : {};
+}
+
+/**
  * The roof and front of a business building. `isWall` says whether a tile is
  * still wall (a destroyed building has none, so nothing is drawn). The bottom
  * row of the box is the front: it's brick with windows, and its door (which
@@ -69,29 +93,31 @@ const ROOF_EDGE_DARKEN = 0.35;
  * solid shape, with a darker outline where it meets the outside, so no brick
  * shows through between its tiles.
  */
-export function buildingArt(box: TileBox, isWall: (x: number, y: number) => boolean, roof: number): ArtRect[] {
+export function buildingArt(box: TileBox, isWall: (x: number, y: number) => boolean, roof: number, look: RoofLook = {}): ArtRect[] {
   const rects: ArtRect[] = [];
   const S = TILE_SIZE;
   const front = box.y + box.height - 1;
   const inBox = (x: number, y: number) => x >= box.x && x < box.x + box.width && y >= box.y && y < front;
   const inRoof = (x: number, y: number) => inBox(x, y) && isWall(x, y);
-  const edge = darken(roof, ROOF_EDGE_DARKEN);
+  const edge = look.edge ?? darken(roof, ROOF_EDGE_DARKEN);
+  const edgePx = look.edgePx ?? ROOF_EDGE_PX;
+  const facade = look.facade ?? FACADE_COLOUR;
   for (let cy = box.y; cy < box.y + box.height; cy++) {
     for (let cx = box.x; cx < box.x + box.width; cx++) {
       if (!isWall(cx, cy)) continue;
       const px = cx * S;
       const py = cy * S;
       if (cy === front) {
-        rects.push({ x: px, y: py, width: S, height: S, colour: FACADE_COLOUR });
+        rects.push({ x: px, y: py, width: S, height: S, colour: facade });
         if ((cx - box.x) % WINDOW_EVERY === 1) rects.push({ x: px + 5, y: py + 4, width: 6, height: 7, colour: WINDOW_COLOUR });
         continue;
       }
       // The roof is one solid shape: each roof tile is whole, and only the outer edge is drawn darker.
       rects.push({ x: px, y: py, width: S, height: S, colour: roof });
-      if (!inRoof(cx, cy - 1)) rects.push({ x: px, y: py, width: S, height: ROOF_EDGE_PX, colour: edge });
-      if (!inRoof(cx, cy + 1)) rects.push({ x: px, y: py + S - ROOF_EDGE_PX, width: S, height: ROOF_EDGE_PX, colour: edge });
-      if (!inRoof(cx - 1, cy)) rects.push({ x: px, y: py, width: ROOF_EDGE_PX, height: S, colour: edge });
-      if (!inRoof(cx + 1, cy)) rects.push({ x: px + S - ROOF_EDGE_PX, y: py, width: ROOF_EDGE_PX, height: S, colour: edge });
+      if (!inRoof(cx, cy - 1)) rects.push({ x: px, y: py, width: S, height: edgePx, colour: edge });
+      if (!inRoof(cx, cy + 1)) rects.push({ x: px, y: py + S - edgePx, width: S, height: edgePx, colour: edge });
+      if (!inRoof(cx - 1, cy)) rects.push({ x: px, y: py, width: edgePx, height: S, colour: edge });
+      if (!inRoof(cx + 1, cy)) rects.push({ x: px + S - edgePx, y: py, width: edgePx, height: S, colour: edge });
     }
   }
   return rects;

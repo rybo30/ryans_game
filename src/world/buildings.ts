@@ -10,13 +10,14 @@
  *   d  depot door (a city block's depot, which takes in the trucks and supplies the shops nearby)
  *   m  mine head (a mining town's mine, which digs its raw material)
  *   k  factory door (a small suburb's factory, which makes fine goods from a material)
+ *   c  municipal building door (the town's council hall: owned by the council, never for sale)
  *
  * Doors look and walk like path. Keeping buildings in the map text means a
  * town is edited in one place: draw the walls, put a door letter in them,
  * and the game works out the rest.
  */
 
-export type BuildingKind = 'home' | 'storefront' | 'farm' | 'warehouse' | 'depot' | 'mine' | 'factory' | 'arena' | 'council';
+export type BuildingKind = 'home' | 'storefront' | 'farm' | 'warehouse' | 'depot' | 'mine' | 'factory' | 'arena' | 'council' | 'municipal';
 
 /** Map letters for doors, and the kind of building each one marks. */
 export const DOOR_CHARS: Readonly<Record<string, BuildingKind>> = {
@@ -29,6 +30,7 @@ export const DOOR_CHARS: Readonly<Record<string, BuildingKind>> = {
   k: 'factory',
   a: 'arena',
   p: 'council',
+  c: 'municipal',
 };
 
 export interface Building {

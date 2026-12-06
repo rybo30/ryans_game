@@ -988,6 +988,16 @@ const JOB_CHANGES: readonly string[] = ['hired', 'fired', 'fired-by-new-owner', 
 
 function asWorldEvent(value: unknown, what: string): WorldEvent {
   const e = asObject(value, what);
+  if (e.type === 'election-day') {
+    return {
+      type: 'election-day',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: null,
+      townId: e.townId === null ? null : asTown(e.townId, `${what}.townId`),
+      electors: asWholeNumber(e.electors, `${what}.electors`, 0),
+    };
+  }
   if (e.type === 'share-bought') {
     return {
       type: 'share-bought',

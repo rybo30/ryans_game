@@ -31,6 +31,7 @@ Open a town file, change some characters and save. If `npm run dev` is running, 
 | `b` | **barn door** (a farm): looks like path | yes |
 | `w` | **warehouse door** (a distributor): looks like path | yes |
 | `d` | **depot door** (a city block's depot): looks like path | yes |
+| `c` | **municipal building door** (the council's hall, one in every town): looks like path | yes |
 | `f` | farmland (fields of crops) | yes |
 
 ## Buildings
@@ -45,6 +46,8 @@ A building is a block of `#` with **exactly one door** in its wall. The door's l
 ```
 
 Put a path (`=`) outside the door so people can reach it. Leave at least one tile between buildings: walls that touch count as one building.
+
+Every town has exactly one **municipal building** (door `c`), the council's hall. It is drawn with white walls and a white roof with a thick gold outline. The council owns it, so nobody can buy, rent or run it as a business, and it doesn't count toward police officers or council seats. Hand-drawn towns place one by hand (see Tin Street and Crestview); generated towns get one from their plan (on the empty garden nearest the road in if there is one, otherwise on a field, otherwise in place of a home, so homes are kept where possible).
 
 ## Town types
 

@@ -144,7 +144,7 @@ import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, p
 import { RESERVES } from '../world/reserves';
 import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, MAP_FAMILIES, mapLegend, type MapFamily } from '../npc/buildingLabels';
 import { townPanel } from '../npc/mapTownList';
-import { buildingArt, ROOF_COLOURS, type RoofKind } from '../entities/buildingArt';
+import { buildingArt, ROOF_COLOURS, roofLook, type RoofKind } from '../entities/buildingArt';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { emptyLabelOf, portfolioLines, portfolioOf } from '../simulation/portfolio';
@@ -702,10 +702,10 @@ export class WorldScene extends Phaser.Scene {
       for (const building of buildingsInWorld(townId, this.world.built ?? {})) {
         if (building.kind === 'home' || building.kind === 'council') continue;
         const market = marketAt.get(building.id);
-        const roof: RoofKind | null = market ? market.kind : building.kind === 'storefront' ? 'empty' : building.kind === 'arena' ? 'arena' : null;
+        const roof: RoofKind | null = market ? market.kind : building.kind === 'storefront' ? 'empty' : building.kind === 'arena' ? 'arena' : building.kind === 'municipal' ? 'municipal' : null;
         if (!roof) continue;
         seen.add(building.id);
-        const rects = buildingArt(building, isWall, ROOF_COLOURS[roof]);
+        const rects = buildingArt(building, isWall, ROOF_COLOURS[roof], roofLook(roof));
         const key = rects.length === 0 ? 'gone' : roof;
         const previous = this.buildingArt.get(building.id);
         if (previous?.key === key) continue;

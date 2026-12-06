@@ -128,8 +128,8 @@ describe('creature stores in the world', () => {
     const without = () => world.towns.filter((t) => !Object.values(world.markets).some((m) => m.kind === 'creatureStore' && townOfBuilding(m.buildingId) === t));
     const before = without().length;
     const events: WorldEvent[] = [];
-    // (200 days: stores open slowly in a county with less empty storefront than before, so 60 days is no longer enough.)
-    for (let day = 0; day < 200; day++) {
+    // (250 days: stores open slowly in a county with less empty storefront than before, so 60 days is no longer enough. The municipal building's plot, and the new layouts it brings, moved the first opening to day 211.)
+    for (let day = 0; day < 250; day++) {
       const ended = endDay(world);
       events.push(...ended.events);
       world = ended.world;
