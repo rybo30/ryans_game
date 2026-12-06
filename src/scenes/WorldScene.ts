@@ -144,6 +144,8 @@ import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, p
 import { RESERVES } from '../world/reserves';
 import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, MAP_FAMILIES, mapLegend, type MapFamily } from '../npc/buildingLabels';
 import { townPanel } from '../npc/mapTownList';
+import { townStatsPanel } from '../npc/townStatsPanel';
+import { allTownStats } from '../simulation/townStats';
 import { buildingArt, ROOF_COLOURS, roofLook, type RoofKind } from '../entities/buildingArt';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
@@ -185,6 +187,8 @@ const POWER_KEYS = new Set(['KeyQ']);
 const MENU_KEYS = new Set(['Escape']);
 const MAP_KEYS = new Set(['KeyM']);
 const PORTFOLIO_KEYS = new Set(['KeyB']);
+/** The town statistics (T). */
+const STATS_KEYS = new Set(['KeyT']);
 /** In the businesses panel: put something up for sale. */
 const SELL_KEYS = new Set(['KeyS']);
 /** In the businesses panel: run one of them (price, wages, staff). */
@@ -1134,6 +1138,13 @@ export class WorldScene extends Phaser.Scene {
   private showPortfolio(): void {
     const { summary, sections } = portfolioLines(portfolioOf(this.world));
     this.ui.showPortfolio(summary, sections);
+  }
+
+  /** Every town's statistics, with the one the player is in first marked. */
+  private showStats(): void {
+    const stats = Object.values(allTownStats(this.world)).sort((a, b) => a.townId.localeCompare(b.townId));
+    const { summary, sections } = townStatsPanel(this.world, stats, this.townHere() ?? null);
+    this.ui.showStats(summary, sections);
   }
 
   private toggleNews(): void {
@@ -2440,7 +2451,7 @@ export class WorldScene extends Phaser.Scene {
           this.ui.scrollSheet(SCROLL_KEYS[event.code]);
           return;
         }
-        if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
+        if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : popup === 'stats' ? STATS_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
         else if (popup === 'creatures' && !event.repeat) this.onCreatureKey(event.code);
         else if (popup === 'map' && event.code === 'KeyF' && !event.repeat) this.cycleMapFamily();
         else if (popup === 'portfolio' && SELL_KEYS.has(event.code) && !event.repeat) {
@@ -2461,7 +2472,7 @@ export class WorldScene extends Phaser.Scene {
         }
         return;
       }
-      if ((MAP_KEYS.has(event.code) || PORTFOLIO_KEYS.has(event.code) || CREATURE_KEYS.has(event.code)) && !this.conversation && !this.ui.isNewsOpen && !this.panicking) {
+      if ((MAP_KEYS.has(event.code) || PORTFOLIO_KEYS.has(event.code) || CREATURE_KEYS.has(event.code) || STATS_KEYS.has(event.code)) && !this.conversation && !this.ui.isNewsOpen && !this.panicking) {
         if (event.repeat) return;
         this.player.move(null);
         this.ui.setPrompt(null);
@@ -2473,6 +2484,7 @@ export class WorldScene extends Phaser.Scene {
           this.creatureView = 'main';
           this.showCreatures();
         }
+        else if (STATS_KEYS.has(event.code)) this.showStats();
         else this.showPortfolio();
         return;
       }

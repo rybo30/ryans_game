@@ -217,6 +217,8 @@ export function checkWorld(world: WorldState): string[] {
   for (const [townId, c] of Object.entries(world.councils)) {
     if (!world.towns.includes(townId)) problem(`there's a council for ${townId}, which isn't in this world`);
     if (c.treasury < 0) problem(`the ${townId} council has ${c.treasury} coins`);
+    for (const id of c.councillors ?? []) if (!world.politicians[id]) problem(`${id} is a councillor for ${townId} but not a politician`);
+    if (c.mayor && !(c.councillors ?? []).includes(c.mayor)) problem(`the mayor of ${townId} isn't one of its councillors`);
     for (const w of c.staff) {
       if (!isPerson(w.personId)) problem(`the ${townId} council employs ${w.personId}, who doesn't exist`);
       else if (world.people[w.personId].role !== 'worker') problem(`${w.personId} works for the ${townId} council but is a ${world.people[w.personId].role}`);

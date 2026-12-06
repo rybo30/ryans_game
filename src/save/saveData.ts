@@ -1004,6 +1004,9 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       electors: asWholeNumber(e.electors, `${what}.electors`, 0),
       candidates: list('candidates'),
       winners: list('winners'),
+      // (Saves from before gangs and police could stand have neither list.)
+      leftGangs: e.leftGangs === undefined ? [] : list('leftGangs'),
+      leftForce: e.leftForce === undefined ? [] : list('leftForce'),
       mayor: e.mayor === null ? null : asString(e.mayor, `${what}.mayor`),
       unseated: list('unseated'),
     };

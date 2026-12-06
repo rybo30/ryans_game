@@ -518,6 +518,10 @@ export interface CouncilElectionEvent {
   winners: string[];
   mayor: string | null;
   unseated: string[];
+  /** Gang members who won seats, and so left their gangs. */
+  leftGangs: string[];
+  /** Police officers who won seats, and so left the force. */
+  leftForce: string[];
 }
 
 export interface JobEvent {
@@ -2521,6 +2525,14 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const politicians: Record<string, PoliticianState> = { ...world.politicians };
   // A councillor who has left the county or died holds no office any more.
   for (const id of Object.keys(politicians)) if (!people[id]) delete politicians[id];
+  // ...so a council forgets its councillors and mayor once they've gone.
+  for (const townId of Object.keys(councils)) {
+    const council = councils[townId];
+    const councillors = council.councillors?.filter((id) => people[id]);
+    const mayorGone = council.mayor != null && !people[council.mayor];
+    if (councillors?.length === council.councillors?.length && !mayorGone) continue;
+    councils[townId] = { ...council, councillors, mayor: mayorGone ? null : council.mayor };
+  }
   for (const marketId of Object.keys(markets).sort()) {
     const reason = worstNewsToday(events, markets[marketId]);
     // Nothing wrong, or a politician owns it already (or the player, who sells only if they choose to).
@@ -3167,10 +3179,14 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       buildings: buildingsInWorld(townId, built).filter((b) => b.kind !== 'municipal').length,
       ownsBusiness: (id) => Object.values(markets).some((m) => m.ownerId === id),
       markets,
+      gangs,
+      officers,
     });
     people = ran.people;
     electedPoliticians = ran.politicians;
     for (const id of Object.keys(ran.markets)) markets[id] = ran.markets[id];
+    gangs = ran.gangs;
+    officers = ran.officers;
     councils[townId] = ran.council;
     events.push({ type: 'council-election', marketId: null, ownerId: null, ...ran.result });
   }
@@ -4697,7 +4713,12 @@ function describeCouncilElection(event: CouncilElectionEvent, nameOf: (npcId: st
   const names = event.winners.map(nameOf).join(', ');
   const mayor = event.mayor ? `${nameOf(event.mayor)} is mayor of ${town}. ` : '';
   const ousted = event.unseated.length > 0 ? ` Voted out: ${event.unseated.map(nameOf).join(', ')}.` : '';
-  return `${mayor}Councillors: ${names}.${ousted}`;
+  const left = [
+    ...event.leftGangs.map((id) => `${nameOf(id)} left their gang`),
+    ...event.leftForce.map((id) => `${nameOf(id)} left the police`),
+  ];
+  const exits = left.length > 0 ? ` ${left.join('; ')}.` : '';
+  return `${mayor}Councillors: ${names}.${ousted}${exits}`;
 }
 
 /** e.g. "Marta's shop: Sold out, turned away 3 customers. Price raised to 9 coins. Banked 20 coins." */

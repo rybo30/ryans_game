@@ -168,7 +168,8 @@ export function runCouncil(
     hired = { personId: seekers[Math.min(seekers.length - 1, Math.floor(roll() * seekers.length))], wage: COUNCIL_RULES.wage, hiredDay: day };
     staff = [...staff, hired];
   }
-  return { council: { treasury, staff, income }, letGo, hired };
+  // (Spread from the council, so its policies, councillors and mayor are kept.)
+  return { council: { ...council, treasury, staff, income }, letGo, hired };
 }
 
 /**

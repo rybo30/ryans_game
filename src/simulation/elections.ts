@@ -11,7 +11,8 @@
  * Federal election has its own day in the cycle, so it never shares one with
  * the first 25 towns.
  *
- * Days count from 1, as the world does.
+ * Days count from 1, as the world does. No town votes before day 50: the
+ * first elections are the ones on day 50 and after.
  */
 
 export const ELECTION_RULES = {
@@ -33,9 +34,9 @@ export function townCycleDay(townIndex: number): number {
   return townIndex % ELECTION_RULES.everyDays;
 }
 
-/** Whether a day (from 1) is the one a cycle day falls on. */
+/** Whether a day is one a cycle day falls on, from the first election (day 50) on. */
 export function isCycleDay(day: number, cycleDay: number): boolean {
-  return day >= 1 && day % ELECTION_RULES.everyDays === cycleDay;
+  return day >= ELECTION_RULES.everyDays && day % ELECTION_RULES.everyDays === cycleDay;
 }
 
 /** The towns that vote on a day, and whether the county does (the Federal election). */

@@ -73,7 +73,7 @@ describe('running a town election', () => {
       council: createCouncil(),
       buildings: 12,
       ownsBusiness: (id) => id === 'shopkeeper',
-      markets: {},
+      markets: {}, gangs: {}, officers: {},
     });
     const { result } = run;
     expect(result.electors).toBe(Object.keys(people).length);
@@ -91,6 +91,15 @@ describe('running a town election', () => {
     for (const id of result.unseated) expect(run.people[id].role).toBe(id === 'shopkeeper' ? 'shop-owner' : 'unemployed');
   });
 
+  it('an officer in a town with no other officer never stands', () => {
+    const people: Record<string, PersonState> = { cop: person('town', 'officer', 1) };
+    for (let i = 0; i < 40; i++) people[`v${String(i).padStart(2, '0')}`] = person('town', 'worker', 1);
+    for (let seed = 1; seed <= 200; seed++) {
+      const run = runCouncilElection({ townId: 'town', day: 50, seed, people, politicians: {}, council: createCouncil(), buildings: 12, ownsBusiness: () => false, markets: {}, gangs: {}, officers: { cop: { id: 'cop', beats: {} } } });
+      expect(run.result.candidates).not.toContain('cop');
+    }
+  });
+
   it('a town with nobody to vote for keeps its council as it was', () => {
     const run = runCouncilElection({
       townId: 'empty',
@@ -101,7 +110,7 @@ describe('running a town election', () => {
       council: { ...createCouncil(), councillors: ['old'], mayor: 'old' },
       buildings: 3,
       ownsBusiness: () => false,
-      markets: {},
+      markets: {}, gangs: {}, officers: {},
     });
     expect(run.result.winners).toEqual([]);
     expect(run.council.mayor).toBe('old');
@@ -110,7 +119,66 @@ describe('running a town election', () => {
   it('gives the same result for the same seed', () => {
     const people: Record<string, PersonState> = {};
     for (let i = 0; i < 20; i++) people[`q${i}`] = person('t', 'worker', 0.9);
-    const input = { townId: 't', day: 3, people, politicians: {}, council: createCouncil(), buildings: 30, ownsBusiness: () => false, markets: {} };
+    const input = { townId: 't', day: 3, people, politicians: {}, council: createCouncil(), buildings: 30, ownsBusiness: () => false, markets: {}, gangs: {}, officers: {} };
     expect(runCouncilElection({ ...input, seed: 42 }).result).toEqual(runCouncilElection({ ...input, seed: 42 }).result);
+  });
+});
+
+describe('gang members and police who win leave their posts', () => {
+  const RUNS = Array.from({ length: 400 }, (_, i) => i + 1);
+
+  function town(gangMembers: string[], officer: string | null) {
+    const people: Record<string, PersonState> = {};
+    for (let i = 0; i < 40; i++) people[`v${String(i).padStart(2, '0')}`] = person('town', 'worker', 1);
+    for (const id of gangMembers) people[id] = person('town', 'gang-member', 1);
+    if (officer) people[officer] = person('town', 'officer', 1);
+    return people;
+  }
+
+  it('a gang member who wins leaves the gang, and the gang carries on without them', () => {
+    const people = town(['gangster', 'gangster-2'], null);
+    const gangs = { crew: { id: 'crew', name: 'The Crew', bank: 50, memberIds: ['gangster', 'gangster-2'], homeId: null, lastProvided: { gangster: 1, 'gangster-2': 1 }, rackets: {} } };
+    let found = 0;
+    for (const seed of RUNS) {
+      const run = runCouncilElection({ townId: 'town', day: 50, seed, people, politicians: {}, council: createCouncil(), buildings: 12, ownsBusiness: () => false, markets: {}, gangs, officers: {} });
+      if (!run.result.leftGangs.includes('gangster')) continue;
+      found++;
+      expect(run.result.winners).toContain('gangster');
+      expect(run.people.gangster.role).toBe('politician');
+      expect(run.gangs.crew.memberIds).toEqual(['gangster-2']);
+      expect(run.gangs.crew.lastProvided).toEqual({ 'gangster-2': 1 });
+      expect(run.politicians.gangster).toBeDefined();
+    }
+    expect(found).toBeGreaterThan(0); // The case really comes up in these elections.
+  });
+
+  it('a gang with one member: when that member wins, the gang breaks up and its kitty is theirs', () => {
+    const people = town(['solo'], null);
+    const gangs = { lone: { id: 'lone', name: 'The Lone Wolves', bank: 30, memberIds: ['solo'], homeId: null, lastProvided: { solo: 1 }, rackets: {} } };
+    let found = 0;
+    for (const seed of RUNS) {
+      const run = runCouncilElection({ townId: 'town', day: 50, seed, people, politicians: {}, council: createCouncil(), buildings: 12, ownsBusiness: () => false, markets: {}, gangs, officers: {} });
+      if (!run.result.leftGangs.includes('solo')) continue;
+      found++;
+      expect(run.gangs.lone).toBeUndefined();
+      expect(run.people.solo.bank).toBe(people.solo.bank + 30);
+    }
+    expect(found).toBeGreaterThan(0);
+  });
+
+  it('a police officer who wins leaves the force, and the officer record goes with them', () => {
+    const people = town([], 'cop');
+    people['cop-2'] = person('town', 'officer', 1);
+    let found = 0;
+    for (const seed of RUNS) {
+      const officers = { cop: { id: 'cop', beats: {} }, 'cop-2': { id: 'cop-2', beats: {} } };
+      const run = runCouncilElection({ townId: 'town', day: 50, seed, people, politicians: {}, council: createCouncil(), buildings: 12, ownsBusiness: () => false, markets: {}, gangs: {}, officers });
+      if (!run.result.leftForce.includes('cop')) continue;
+      found++;
+      expect(run.officers.cop).toBeUndefined();
+      expect(run.people.cop.role).toBe('politician');
+      expect(run.officers['cop-2']).toBeDefined(); // Another officer stays on the beat.
+    }
+    expect(found).toBeGreaterThan(0);
   });
 });

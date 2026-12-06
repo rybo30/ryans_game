@@ -33,6 +33,7 @@ let sample: WorldState | null = null;
  */
 function sampleWorld(): WorldState {
   if (sample) return structuredClone(sample);
+  // (Elections start on day 50, so the sample's own history has none: withElectionNews adds them.)
   const wanted = ['market-day', 'protection', 'police-offer', 'police-visit', 'buyout-offer', 'job'];
   for (let seed = 1; seed <= 500; seed++) {
     let world = tutorialWorld(seed);
@@ -52,6 +53,27 @@ function sampleWorld(): WorldState {
     }
   }
   throw new Error('No world in the first 500 seeds makes a good sample save');
+}
+
+/** Adds an election in Crestview, where a gang member and an officer win seats and leave their posts. */
+function withElectionNews(world: WorldState): WorldState {
+  const day = world.day - 1;
+  const electionDay = { type: 'election-day' as const, day, marketId: null, ownerId: null, townId: 'crestview', electors: 40 };
+  const election = {
+    type: 'council-election' as const,
+    day,
+    marketId: null,
+    ownerId: null,
+    townId: 'crestview',
+    electors: 40,
+    candidates: ['marta', 'officer-hale'],
+    winners: ['marta', 'officer-hale'],
+    mayor: 'marta',
+    unseated: [],
+    leftGangs: [],
+    leftForce: ['officer-hale'],
+  };
+  return { ...world, events: [...world.events, electionDay, election] };
 }
 
 /** Adds a new gang forming, someone joining it, and it claiming a shop. */
@@ -152,7 +174,7 @@ function validSave(): SaveData {
     npcs: { marta: { timesTalkedTo: 2 } },
     // A world a few weeks in whose history has most kinds of event, plus gang and police
     // news that only happens later in a world.
-    world: withGangNews({ ...sampleWorld(), msIntoDay: 4500 }),
+    world: withElectionNews(withGangNews({ ...sampleWorld(), msIntoDay: 4500 })),
   };
 }
 

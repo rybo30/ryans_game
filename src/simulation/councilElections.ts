@@ -17,12 +17,32 @@
 import { SeededRandom } from './random';
 import { isPlayer, type PersonState } from './people';
 import type { PoliticianState } from './politicsSimulation';
+import type { GangState } from './gangSimulation';
+import type { OfficerState } from './policeSimulation';
 import type { CouncilState } from './councilSimulation';
 import { castBallot, countVotes, nominates, seatsFor } from './elections';
 import type { FoodMarketState } from './foodMarketSimulation';
 
-/** Who may stand this time: ordinary people. Gang members and officers may stand too, once leaving their gang or force is built (see the design notes). */
-const CAN_STAND = ['unemployed', 'worker', 'shop-owner'];
+/** Who may stand: anyone with a job or none. Gang members and police may stand too: winning is a way out of the gang or the force. */
+const CAN_STAND = ['unemployed', 'worker', 'shop-owner', 'gang-member', 'officer'];
+
+/**
+ * Takes a member out of their gang. If they were its last member, the gang
+ * breaks up and its kitty goes to them. A member who slept in the gang's
+ * house is turned out of it.
+ */
+function leaveGang(gangs: Record<string, GangState>, people: Record<string, PersonState>, personId: string): void {
+  const gangId = Object.keys(gangs).find((id) => gangs[id].memberIds.includes(personId));
+  if (gangId === undefined) return;
+  const gang = gangs[gangId];
+  const { [personId]: _left, ...lastProvided } = gang.lastProvided;
+  const memberIds = gang.memberIds.filter((m) => m !== personId);
+  const sleptThere = gang.homeId !== null && people[personId].homeId === gang.homeId;
+  const bank = memberIds.length === 0 ? people[personId].bank + gang.bank : people[personId].bank;
+  people[personId] = { ...people[personId], bank, ...(sleptThere ? { homeId: null, homeless: true } : {}) };
+  if (memberIds.length === 0) delete gangs[gangId];
+  else gangs[gangId] = { ...gang, memberIds, lastProvided };
+}
 
 /** What a council election did in one town, for the news. */
 export interface CouncilElectionResult {
@@ -36,6 +56,10 @@ export interface CouncilElectionResult {
   mayor: string | null;
   /** Councillors who lost their seats. */
   unseated: string[];
+  /** Gang members who won, and so left their gang. */
+  leftGangs: string[];
+  /** Police officers who won, and so left the force. */
+  leftForce: string[];
 }
 
 /** Runs one town's council election. Returns the town's people, politicians and council after it, and the result. */
@@ -53,8 +77,19 @@ export function runCouncilElection(input: {
   ownsBusiness: (personId: string) => boolean;
   /** Every business, by id: a winner leaves any job. */
   markets: Readonly<Record<string, FoodMarketState>>;
-}): { people: Record<string, PersonState>; politicians: Record<string, PoliticianState>; markets: Record<string, FoodMarketState>; council: CouncilState; result: CouncilElectionResult } {
-  const { townId, day, people, politicians, council, markets } = input;
+  /** Gangs and the police force: a winner who was in one leaves it. */
+  gangs: Readonly<Record<string, GangState>>;
+  officers: Readonly<Record<string, OfficerState>>;
+}): {
+  people: Record<string, PersonState>;
+  politicians: Record<string, PoliticianState>;
+  markets: Record<string, FoodMarketState>;
+  gangs: Record<string, GangState>;
+  officers: Record<string, OfficerState>;
+  council: CouncilState;
+  result: CouncilElectionResult;
+} {
+  const { townId, day, people, politicians, council, markets, gangs, officers } = input;
   const random = new SeededRandom(input.seed >>> 0);
   const roll = () => random.next();
 
@@ -62,9 +97,16 @@ export function runCouncilElection(input: {
   const incumbents = Object.keys(politicians).filter((id) => people[id]?.townId === townId).sort();
 
   // Who stands: the councillors, and anyone else the placeholder nominates (the player stands only by choice).
+  // A police officer may stand only if another officer stays on the beat, so the town is never left unpoliced.
+  const spareOfficers = electors.filter((id) => people[id].role === 'officer').length - 1;
+  let officersStanding = 0;
   const nominees = electors.filter((id) => {
     const draw = roll();
-    return !incumbents.includes(id) && !isPlayer(id) && CAN_STAND.includes(people[id].role) && nominates(people[id].traits.ambition, draw);
+    if (incumbents.includes(id) || isPlayer(id) || !CAN_STAND.includes(people[id].role) || !nominates(people[id].traits.ambition, draw)) return false;
+    if (people[id].role !== 'officer') return true;
+    if (officersStanding >= spareOfficers) return false;
+    officersStanding++;
+    return true;
   });
   const candidates = [...incumbents, ...nominees];
 
@@ -72,10 +114,10 @@ export function runCouncilElection(input: {
   const ballots = candidates.length === 0 ? [] : electors.map(() => castBallot(candidates, roll()));
   const seats = seatsFor(input.buildings);
   const { winners, mayor } = countVotes(ballots, candidates, seats);
-  const base = { townId, day, electors: electors.length, candidates, winners, mayor };
+  const base = { townId, day, electors: electors.length, candidates, winners, mayor, leftGangs: [] as string[], leftForce: [] as string[] };
 
   // No one elected: the council stays as it was.
-  if (winners.length === 0) return { people: { ...people }, politicians: { ...politicians }, markets: { ...markets }, council, result: { ...base, unseated: [] } };
+  if (winners.length === 0) return { people: { ...people }, politicians: { ...politicians }, markets: { ...markets }, gangs: { ...gangs }, officers: { ...officers }, council, result: { ...base, unseated: [] } };
 
   const unseated = incumbents.filter((id) => !winners.includes(id));
   const nextPoliticians: Record<string, PoliticianState> = { ...politicians };
@@ -86,11 +128,23 @@ export function runCouncilElection(input: {
       nextPeople[id] = { ...people[id], role: input.ownsBusiness(id) ? 'shop-owner' : 'unemployed' };
     }
   }
-  // A new councillor takes the politician's role, and leaves any job.
+  // A new councillor takes the politician's role, and leaves any job, gang or force.
   const nextMarkets: Record<string, FoodMarketState> = { ...markets };
+  const nextGangs: Record<string, GangState> = { ...gangs };
+  const nextOfficers: Record<string, OfficerState> = { ...officers };
+  const leftGangs: string[] = [];
+  const leftForce: string[] = [];
   for (const id of winners) {
     if (nextPoliticians[id]) continue;
     nextPoliticians[id] = { id, offers: {} };
+    if (nextPeople[id].role === 'gang-member') {
+      leftGangs.push(id);
+      leaveGang(nextGangs, nextPeople, id);
+    }
+    if (nextPeople[id].role === 'officer') {
+      leftForce.push(id);
+      delete nextOfficers[id];
+    }
     nextPeople[id] = { ...nextPeople[id], role: 'politician' };
     for (const marketId of Object.keys(nextMarkets)) {
       const workers = nextMarkets[marketId].workers.filter((w) => w.personId !== id);
@@ -102,9 +156,11 @@ export function runCouncilElection(input: {
     people: nextPeople,
     politicians: nextPoliticians,
     markets: nextMarkets,
+    gangs: nextGangs,
+    officers: nextOfficers,
     // A winner who was one of the council's public workers leaves that job.
     council: { ...council, councillors: winners, mayor, staff: council.staff.filter((w) => !winners.includes(w.personId)) },
-    result: { ...base, unseated },
+    result: { ...base, unseated, leftGangs, leftForce },
   };
 }
 
