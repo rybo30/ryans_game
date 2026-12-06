@@ -381,7 +381,12 @@ export function scoreMarketActions(market: FoodMarketState, sales: DaySales, own
   return { restock, 'lower-price': lowerPrice, 'raise-price': raisePrice, repair: 0, 'carry-on': carryOn };
 }
 
-/** The owner weighs their options and picks one, with a bit of chance. */
+/**
+ * The owner weighs their options and picks one, with a bit of chance, unless
+ * the building is wrecked: then repairing is the owner's first priority, not a
+ * roll. They call the builders in as soon as the till and savings cover the
+ * bill, and otherwise carry on until they do.
+ */
 export function decideMarketAction(
   market: FoodMarketState,
   sales: DaySales,
@@ -389,6 +394,10 @@ export function decideMarketAction(
   ownerBank = 0,
   repairOrdered = false,
 ): MarketAction {
+  if (market.wrecked) {
+    const canRepair = !repairOrdered && !underRepair(market) && market.cash + ownerBank >= repairBill(market);
+    return canRepair ? { kind: 'repair', amount: repairBill(market) } : { kind: 'carry-on', amount: 0 };
+  }
   const scores = scoreMarketActions(market, sales, ownerBank, repairOrdered);
   const kind =
     pickWeighted(

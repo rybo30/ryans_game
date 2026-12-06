@@ -25,6 +25,7 @@
 import { buildingById, buildingsInWorld, countyOf } from '../world/worldMap';
 import { canLend, loanTerms, LOAN_RULES, newLoan, savingsOf } from './bankSimulation';
 import { usualRent } from './foodMarketSimulation';
+import { openingBasePrice } from './businessSimulation';
 import { isPlayer, PLAYER_ID, townOfBuilding } from './people';
 import { intoPocket, lenderFor, playerOf } from './playerActions';
 import { canInvest, councilPrice, commercialValue, dailyPayment, homeValue, MARKET_RULES, rentLevels, roofRent, type PropertyState } from './propertySimulation';
@@ -68,7 +69,9 @@ export function buildingInfo(world: WorldState, buildingId: string, levels: Map<
   const living = residents.length;
   // (An owner living in their own home pays no rent.)
   const rent = business ? business.rent : residents.filter((id) => id !== ownerId).length * roofRent(levels.get(townId));
-  const value = business ? commercialValue(business.rent) : homeValue(townId, levels.get(townId));
+  // An empty storefront is worth what a new business there would bring in (its base price a day), not a home's worth.
+  const emptyStorefront = !business && buildingById(buildingId).kind === 'storefront';
+  const value = business ? commercialValue(business.rent) : emptyStorefront ? commercialValue(openingBasePrice(townId)) : homeValue(townId, levels.get(townId));
   let price: number | null;
   if (ownerId === PLAYER_ID || gangs.has(buildingId)) price = null;
   else if (ownerId === null) price = councilPrice(value);

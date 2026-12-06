@@ -619,7 +619,7 @@ export function forcedPrice(world: WorldState, marketId: string): number {
 }
 
 /** Why the business can't be bought at all (by anyone), or null. */
-function unsellable(world: WorldState, marketId: string): BuyRefusal | null {
+export function unsellable(world: WorldState, marketId: string): BuyRefusal | null {
   const market = world.markets[marketId];
   if (!market) throw new Error(`Unknown business: ${marketId}`);
   if (market.ownerId === PLAYER_ID) return 'own-business';
@@ -629,7 +629,7 @@ function unsellable(world: WorldState, marketId: string): BuyRefusal | null {
 }
 
 /** Why the player can't take a share of a business (bought or demanded), or null. */
-function noShare(world: WorldState, marketId: string): BuyRefusal | null {
+export function noShare(world: WorldState, marketId: string): BuyRefusal | null {
   const refusal = unsellable(world, marketId);
   if (refusal) return refusal;
   const market = world.markets[marketId];

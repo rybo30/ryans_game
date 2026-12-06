@@ -28,6 +28,7 @@ import {
 import { knownAs } from '../simulation/people';
 import type { WorldState } from '../simulation/world';
 import { averageProfit as averageProfitOf } from '../simulation/workSimulation';
+import { hasTrackRecord } from '../simulation/investmentSimulation';
 import { TOWNS } from '../world/worldMap';
 
 /** What a choice in the building menus means. */
@@ -73,6 +74,11 @@ function choiceId(c: BuildingChoice): string {
     case 'done':
       return `${PREFIX}done`;
   }
+}
+
+/** The menu id of a purchase (cash is 100% down with no term), so other menus can offer the same buy. */
+export function buyChoiceId(buildingId: string, downPercent: number, termDays: number): string {
+  return choiceId({ kind: 'buy', buildingId, downPercent, termDays });
 }
 
 /** The choice a menu option stands for, or null if it isn't one of these. */
@@ -237,7 +243,8 @@ export function myBuildingMenu(world: WorldState, buildingId: string): { line: s
     return `${coins(o.rent)} a day (${note})${market.rent === o.rent ? ' ◀' : ''}`;
   };
   return {
-    line: `${capitalise(placeOf(world, buildingId))}: ${name} pays ${market.rent} a day (usual ${usual}), makes ~${averageProfitOf(market)} after it. Squeeze too hard: staff go, or they close.`,
+    // Until a week's takings are in, nobody can say what it makes (the same rule as buying it).
+    line: `${capitalise(placeOf(world, buildingId))}: ${name} pays ${market.rent} a day (usual ${usual}), ${hasTrackRecord(market) ? `makes ~${averageProfitOf(market)} after it` : "hasn't a week's takings yet, so nobody knows what it makes after that"}. Squeeze too hard: staff go, or they close.`,
     choices: [...rentOptions(world, tenant.marketId).map((o) => ({ id: choiceId({ kind: 'rent', buildingId, percent: o.percent }), label: label(o) })), sell, back],
   };
 }

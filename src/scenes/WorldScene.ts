@@ -29,7 +29,17 @@ import {
 } from '../player/playerState';
 import { downloadSave, pickSaveFile } from '../save/backup';
 import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveData';
-import { browserStore, deleteSave, loadGame, saveGame, type KeyValueStore } from '../save/storage';
+import {
+  archiveGame,
+  browserStore,
+  deleteSave,
+  deleteSavedGame,
+  listSavedGames,
+  loadGame,
+  readSavedGame,
+  saveGame,
+  type KeyValueStore,
+} from '../save/storage';
 import { savingsOf } from '../simulation/bankSimulation';
 import { isPlayer, knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
 import {
@@ -84,6 +94,9 @@ import { buyItem, usedItem, useOnParty } from '../simulation/playerStore';
 import { countOf, FOOD_IDS, type FoodId } from '../creatures/items';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
+import { openBusiness } from '../simulation/storefrontOpening';
+import { businessPayMenu, businessTermMenu, doorMenu, openingMenu, openingReply, readStorefrontChoice, storefrontMenu, storefrontPayMenu, type StorefrontChoice } from '../npc/storefrontMenu';
+import type { WorldBuilding } from '../world/worldMap';
 import { businessMenu, cutMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
 import { advertise, hireByHand, letGoByHand, setCut, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
 import {
@@ -127,12 +140,14 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readStreetId, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
-import { buildingColour, buildingLetter, isPlayersBuilding, mapLegend } from '../npc/buildingLabels';
+import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readStreetId, RESERVE_LAYOUT, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { RESERVES } from '../world/reserves';
+import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, mapLegend } from '../npc/buildingLabels';
+import { buildingArt, ROOF_COLOURS, type RoofKind } from '../entities/buildingArt';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { portfolioLines, portfolioOf } from '../simulation/portfolio';
-import { pickWildSpecies, WILD_SPAWNS, type WildSpawn } from '../world/wildCreatures';
+import { pickWildSpecies, WILD_SPAWNS, wildStats, type WildSpawn } from '../world/wildCreatures';
 import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
 import { planVisits } from '../npc/gangVisits';
@@ -222,6 +237,8 @@ const MAP_COLORS: Record<TileId, number> = {
   [TILE.LAVA]: 0xd9441f,
   [TILE.CLIFF]: 0x6f6a63,
   [TILE.WATERFALL]: 0x6fb8e0,
+  [TILE.SAND]: 0xe8d49a,
+  [TILE.SHALLOW]: 0x7cc4ea,
 };
 
 /** Keys that open and close the town news panel. */
@@ -326,13 +343,19 @@ export class WorldScene extends Phaser.Scene {
   private inBattle = false;
   /** Which page of the creatures panel is showing (see creaturePanel.ts). */
   private creatureView: CreaturePanelView = 'main';
-  /** The letters on the buildings, by building id (see refreshBuildingLabels). */
+  /** The signs on the buildings, by building id (see refreshBuildingLabels). */
   private buildingLabels = new Map<string, Phaser.GameObjects.Text>();
+  /** The roofs and fronts drawn on business buildings, by building id, with what they show (see refreshBuildingArt). */
+  private buildingArt = new Map<string, { key: string; graphics: Phaser.GameObjects.Graphics }>();
   /** The player's stake on a pit bout, changed with + and - on the fights page. */
   private pitStake: number = BET_RULES.minStake;
   /** Which page of boarded creatures the kennel's fetch view shows. */
   private fetchPage = 0;
   private encounterCooldownUntil = 0;
+  /** The wild creatures out in the world now (the ones beaten are removed). */
+  private wildRoamers: WildCreatureSprite[] = [];
+  /** The town or reserve the player was last in (null on the road); undefined before the first frame. */
+  private lastPlace: string | null | undefined = undefined;
   /** Where the game is saved; null if the browser blocks storage. */
   private store: KeyValueStore | null = null;
   /** Set while starting over or importing, so the old game isn't saved again on the way out. */
@@ -418,10 +441,10 @@ export class WorldScene extends Phaser.Scene {
       const remembered = save?.npcs[npc.definition.id];
       if (remembered) npc.npcState = remembered;
     }
-    this.physics.add.collider(this.player, this.npcs);
+    // The player walks through townsfolk: solid people could box the player in a doorway, with no way out.
     this.refreshNearby(true);
 
-    for (const spawn of WILD_SPAWNS) this.spawnWild(spawn);
+    for (const spawn of WILD_SPAWNS) for (const tile of spawn.tiles) this.putWild(spawn, tile);
 
     const camera = this.cameras.main;
     camera.setBounds(0, 0, map.widthInPixels, map.heightInPixels);
@@ -500,6 +523,7 @@ export class WorldScene extends Phaser.Scene {
     // The world clock runs whenever this scene does: not during battles, and
     // not while the browser tab is hidden (Phaser stops the loop then).
     this.passTime(Math.min(delta, MAX_FRAME_MS));
+    for (const wild of this.wildRoamers) wild.roam(Math.min(delta, MAX_FRAME_MS));
     const playerTile = { x: Math.floor(this.player.x / TILE_SIZE), y: Math.floor(this.player.y / TILE_SIZE) };
     this.gangVisits.update(this.time.now, Math.min(delta, MAX_FRAME_MS), this.world.msIntoDay / DAY_LENGTH_MS);
     this.dailyLife.update(
@@ -508,6 +532,8 @@ export class WorldScene extends Phaser.Scene {
       (npc) => this.conversation?.npc === npc || this.gangVisits.isBusy(npc) || this.panicking === npc,
       (tile) => tile.x === playerTile.x && tile.y === playerTile.y,
     );
+
+    this.announcePlace();
 
     if (this.conversation || this.naming || this.panicking || this.ui.isNewsOpen || this.ui.openPopup) {
       this.player.move(null);
@@ -518,7 +544,8 @@ export class WorldScene extends Phaser.Scene {
     this.player.setDepth(this.player.y);
 
     const target = this.findInteractionTarget();
-    this.ui.setPrompt(target ? `Space  Talk to ${target.definition.name}` : null);
+    const door = target ? null : this.buildingAtDoor();
+    this.ui.setPrompt(target ? `Space  Talk to ${target.definition.name}` : door ? this.doorPrompt(door) : null);
 
     if (this.time.now >= this.nextNearbyCheck) {
       this.nextNearbyCheck = this.time.now + NEARBY_CHECK_MS;
@@ -557,14 +584,13 @@ export class WorldScene extends Phaser.Scene {
     if (ids.length === 0) return [];
     const authored = new Set(NPCS.map((def) => def.id));
     const only = { ...this.world, people: Object.fromEntries(ids.map((id) => [id, this.world.people[id]])) };
-    const taken = [PLAYER_SPAWN, ...WILD_SPAWNS.map((spawn) => spawn.tile), ...this.npcs.map((npc) => npc.tile)];
+    const taken = [PLAYER_SPAWN, ...WILD_SPAWNS.flatMap((spawn) => spawn.tiles), ...this.npcs.map((npc) => npc.tile)];
     const drawn: NpcSprite[] = [];
     for (const def of townsfolkFor(only, this.grid, authored, taken)) {
       ensureCharacterTextures(this, def.id, def.appearance);
       const npc = new NpcSprite(this, { ...def, home: startAt ? startAt(def.id, def.home) : def.home });
       const remembered = this.npcStates.get(def.id);
       if (remembered) npc.npcState = remembered;
-      this.physics.add.collider(this.player, npc);
       this.npcs.push(npc);
       this.dailyLife.add(npc, this.time.now);
       drawn.push(npc);
@@ -659,20 +685,53 @@ export class WorldScene extends Phaser.Scene {
     this.previousPeople = this.world.people;
   }
 
-  /** A letter on each building for what it is (see buildingLabels.ts), kept in step with the businesses. */
+  /**
+   * Each business building's roof and front (see entities/buildingArt.ts), drawn once and
+   * redrawn only when what it is changes: a new kind of business, or a building destroyed.
+   */
+  private refreshBuildingArt(): void {
+    const marketAt = new Map(Object.values(this.world.markets).map((m) => [m.buildingId, m] as const));
+    const isWall = (x: number, y: number) => this.grid[y]?.[x] === TILE.WALL;
+    const seen = new Set<string>();
+    for (const townId of Object.keys(TOWNS)) {
+      for (const building of buildingsInWorld(townId, this.world.built ?? {})) {
+        if (building.kind === 'home' || building.kind === 'council') continue;
+        const market = marketAt.get(building.id);
+        const roof: RoofKind | null = market ? market.kind : building.kind === 'storefront' ? 'empty' : building.kind === 'arena' ? 'arena' : null;
+        if (!roof) continue;
+        seen.add(building.id);
+        const rects = buildingArt(building, isWall, ROOF_COLOURS[roof]);
+        const key = rects.length === 0 ? 'gone' : roof;
+        const previous = this.buildingArt.get(building.id);
+        if (previous?.key === key) continue;
+        previous?.graphics.destroy();
+        const graphics = this.add.graphics().setDepth(0.5);
+        for (const r of rects) graphics.fillStyle(r.colour).fillRect(r.x, r.y, r.width, r.height);
+        this.buildingArt.set(building.id, { key, graphics });
+      }
+    }
+    for (const [id, art] of this.buildingArt) {
+      if (seen.has(id)) continue;
+      art.graphics.destroy();
+      this.buildingArt.delete(id);
+    }
+  }
+
+  /** A name written on each building for what it is (see buildingLabels.ts), kept in step with the businesses. */
   private refreshBuildingLabels(): void {
+    this.refreshBuildingArt();
     const marketAt = new Map(Object.values(this.world.markets).map((m) => [m.buildingId, m] as const));
     const seen = new Set<string>();
     for (const townId of Object.keys(TOWNS)) {
       for (const building of buildingsInWorld(townId, this.world.built ?? {})) {
         const market = marketAt.get(building.id);
-        const letter = buildingLetter(building, market);
-        if (!letter) continue;
+        const sign = buildingSign(building, market);
+        if (!sign) continue;
         seen.add(building.id);
         let label = this.buildingLabels.get(building.id);
         if (!label) {
           label = this.add
-            .text(building.door.x * TILE_SIZE + TILE_SIZE / 2, building.door.y * TILE_SIZE - 2, letter.letter, {
+            .text(building.door.x * TILE_SIZE + TILE_SIZE / 2, building.door.y * TILE_SIZE - 2, sign.sign, {
               fontFamily: 'monospace',
               fontSize: '8px',
               fontStyle: 'bold',
@@ -683,7 +742,7 @@ export class WorldScene extends Phaser.Scene {
             .setDepth(900);
           this.buildingLabels.set(building.id, label);
         }
-        if (label.text !== letter.letter) label.setText(letter.letter);
+        if (label.text !== sign.sign) label.setText(sign.sign);
         label.setColor(isPlayersBuilding(market) ? '#f2c94c' : '#ffffff');
       }
     }
@@ -1053,7 +1112,13 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const npc = this.findInteractionTarget();
-    if (!npc) return;
+    if (!npc) {
+      const door = this.buildingAtDoor();
+      if (!door) return;
+      if (this.hasBusiness(door.id)) this.openDoorMenu(door.id);
+      else this.openStorefrontMenu(door.id);
+      return;
+    }
     // Anyone the world knows can be talked to, threatened or mobbed up with; anyone else just talks.
     if (this.world.people[npc.definition.id] && !isPlayer(npc.definition.id)) this.openApproach(npc);
     else this.startConversation(npc);
@@ -1147,10 +1212,12 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     if (kind === 'prop') {
-      const prop = readBuildingChoice(choice.id);
+      const store = readStorefrontChoice(choice.id);
+      const prop = store ? null : readBuildingChoice(choice.id);
       this.conversation = null;
       this.ui.hideDialogue();
-      if (prop) this.onBuildingChoice(prop);
+      if (store) this.onStorefrontChoice(store);
+      else if (prop) this.onBuildingChoice(prop);
       return;
     }
     if (kind === 'run') {
@@ -1679,6 +1746,24 @@ export class WorldScene extends Phaser.Scene {
     );
   }
 
+  /** The name of the town or reserve the player is standing in, or null on the road between them. */
+  private placeHere(): string | null {
+    const here = this.playerTile();
+    const piece = [...WORLD_LAYOUT, ...RESERVE_LAYOUT].find(
+      (p) => here.x >= p.at.x && here.x < p.at.x + p.rows[0].length && here.y >= p.at.y && here.y < p.at.y + p.rows.length,
+    );
+    if (!piece) return null;
+    return TOWNS[piece.id]?.name ?? RESERVES.find((r) => r.id === piece.id)?.name ?? null;
+  }
+
+  /** Welcomes the player on the banner when they walk into a town or reserve (once per visit). */
+  private announcePlace(): void {
+    const name = this.placeHere();
+    if (name === this.lastPlace) return;
+    this.lastPlace = name;
+    if (name) this.ui.showPlace(`Welcome to ${name}`);
+  }
+
   /** The media companies the player can pay to clean up their name, from the county they're in. */
   private openMediaMenu(note?: string): void {
     const menu = mediaMenu(this.world, this.townHere() ?? this.world.people[PLAYER_ID].townId);
@@ -1714,6 +1799,125 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** The player's buildings, a page at a time. */
+  /** The building whose door the player is at (beside it, in the town they're in): a shop, farm, warehouse or other business, or an empty storefront. Homes aren't walked up to. */
+  private buildingAtDoor(): WorldBuilding | null {
+    const town = this.townHere();
+    if (!town) return null;
+    const here = this.playerTile();
+    return (
+      buildingsInWorld(town, this.world.built ?? {}).find(
+        (b) => b.kind !== 'home' && Math.abs(b.door.x - here.x) <= 1 && Math.abs(b.door.y - here.y) <= 1 && (b.kind === 'storefront' || this.hasBusiness(b.id)),
+      ) ?? null
+    );
+  }
+
+  private hasBusiness(buildingId: string): boolean {
+    return Object.values(this.world.markets).some((m) => m.buildingId === buildingId);
+  }
+
+  /** Whether someone can be spoken to right now: drawn on screen and out of doors. */
+  private canTalkTo(personId: string): boolean {
+    const npc = this.npcs.find((n) => n.definition.id === personId);
+    return npc !== undefined && !npc.isIndoors;
+  }
+
+  /** The prompt at a building's door. */
+  private doorPrompt(building: WorldBuilding): string {
+    const market = Object.values(this.world.markets).find((m) => m.buildingId === building.id);
+    return market ? `Space  Visit the ${BUSINESS_KINDS[market.kind].name}` : 'Space  Open or buy this empty storefront';
+  }
+
+  /** The menu at an empty storefront: open a business here, or buy the building. */
+  private openStorefrontMenu(buildingId: string, note?: string): void {
+    const menu = storefrontMenu(this.world, buildingId);
+    this.openMenu('prop', 'Empty storefront', note ? `${note} ${menu.line}` : menu.line, menu.choices);
+  }
+
+  /** The menu at a business's door: talk to its owner or its building's owner, buy the building. */
+  private openDoorMenu(buildingId: string, note?: string): void {
+    const menu = doorMenu(this.world, buildingId, (personId) => this.canTalkTo(personId));
+    this.openMenu('prop', 'Business', note ? `${note} ${menu.line}` : menu.line, menu.choices);
+  }
+
+  /** The player picked something at a storefront or a business's door. */
+  private onStorefrontChoice(choice: StorefrontChoice): void {
+    switch (choice.kind) {
+      case 'done':
+        return;
+      case 'menu':
+        if (this.hasBusiness(choice.buildingId)) this.openDoorMenu(choice.buildingId);
+        else this.openStorefrontMenu(choice.buildingId);
+        return;
+      case 'talk': {
+        const npc = this.npcs.find((n) => n.definition.id === choice.personId);
+        if (npc && !npc.isIndoors) this.openApproach(npc);
+        else this.ui.showNotice(`${this.world.people[choice.personId] ? knownAs(this.world.people[choice.personId]) : 'They'} isn't out right now.`);
+        return;
+      }
+      case 'knock': {
+        const who = this.world.people[choice.personId] ? knownAs(this.world.people[choice.personId]) : 'Someone';
+        this.ui.showNotice(`${who} calls down from upstairs: "Not now. Come back later."`, 5000);
+        return;
+      }
+      case 'pay-menu': {
+        const menu = businessPayMenu(this.world, choice.marketId, choice.share);
+        this.openMenu('prop', 'Buy a business', menu.line, menu.choices);
+        return;
+      }
+      case 'term-menu': {
+        const menu = businessTermMenu(this.world, choice.marketId, choice.share, choice.downPercent);
+        this.openMenu('prop', 'Buy a business', menu.line, menu.choices);
+        return;
+      }
+      case 'cash': {
+        const result = choice.share ? buyShare(this.world, choice.marketId) : buyBusiness(this.world, choice.marketId);
+        if (result.outcome.done) {
+          this.world = result.world;
+          this.afterPlayerAction();
+        }
+        this.ui.showNotice(buyReplyLines(result.outcome, choice.marketId, choice.share).join(' '), 6000);
+        return;
+      }
+      case 'loan': {
+        const result = buyOnLoan(this.world, choice.marketId, choice.share, choice.downPercent, choice.termDays);
+        if (result.outcome.done) {
+          this.world = result.world;
+          this.afterPlayerAction();
+        }
+        this.ui.showNotice(loanReplyLines(result.outcome, choice.marketId, choice.share).join(' '), 6000);
+        return;
+      }
+      case 'pay': {
+        const menu = storefrontPayMenu(this.world, choice.buildingId);
+        if (menu) this.openMenu('prop', 'Buy a building', menu.line, menu.choices);
+        else this.ui.showNotice('That one is no longer for sale.');
+        return;
+      }
+      case 'open-menu': {
+        const menu = openingMenu(this.world, choice.buildingId);
+        this.openMenu('prop', 'Open a business', menu.line, menu.choices);
+        return;
+      }
+      case 'open': {
+        const result = openBusiness(this.world, choice.buildingId, choice.businessKind);
+        const reply = openingReply(this.world, choice.buildingId, result.outcome);
+        if (result.outcome.done) {
+          this.world = result.world;
+          this.afterPlayerAction();
+          this.ui.showNotice(reply, 6000);
+          return;
+        }
+        if (result.outcome.reason === 'not-empty') {
+          this.ui.showNotice(reply, 5000);
+          return;
+        }
+        const menu = openingMenu(this.world, choice.buildingId);
+        this.openMenu('prop', 'Open a business', `${reply} ${menu.line}`, menu.choices);
+        return;
+      }
+    }
+  }
+
   private openMyBuildings(page: number): void {
     const menu = myBuildingsMenu(this.world, page);
     if (!menu) {
@@ -1925,6 +2129,9 @@ export class WorldScene extends Phaser.Scene {
 
   private openGameMenu(): void {
     this.openMenu('menu', 'Game menu', 'Your game saves automatically. What would you like to do?', [
+      { id: 'save-copy', label: 'Keep a copy of this game' },
+      { id: 'load-menu', label: 'Load a saved game' },
+      { id: 'delete-menu', label: 'Delete a saved game' },
       { id: 'export', label: 'Export a backup file' },
       { id: 'import', label: 'Import a backup file' },
       { id: 'new-game', label: 'Start a new game' },
@@ -1932,8 +2139,71 @@ export class WorldScene extends Phaser.Scene {
     ]);
   }
 
+  /** The saved games as a menu, to load one or to delete one. */
+  private openSavedGamesMenu(action: 'load' | 'delete'): void {
+    const saved = this.store ? listSavedGames(this.store) : [];
+    const line =
+      saved.length > 0
+        ? action === 'load'
+          ? 'Load which saved game? The game you are playing now is kept first.'
+          : 'Delete which saved game? This cannot be undone.'
+        : 'There are no saved games yet. Keep a copy of this game to make one.';
+    const choices = [...saved.map((g) => ({ id: `${action}:${g.id}`, label: g.label })), { id: 'game-menu', label: 'Back' }];
+    this.openMenu('menu', 'Saved games', line, choices);
+  }
+
+  /** Keeps a copy of the game being played, without changing it. */
+  private keepCopy(): void {
+    if (!this.store) return;
+    const info = archiveGame(this.store, this.buildSave());
+    this.ui.showNotice(info ? `Kept a copy: ${info.label}.` : "The copy couldn't be kept. Your browser's storage may be full.", 5000);
+  }
+
+  /** Keeps the game being played, then starts the chosen saved game from where it was kept. */
+  private loadSavedGame(id: string): void {
+    if (!this.store) return;
+    const picked = readSavedGame(this.store, id);
+    if (picked.status !== 'loaded') {
+      this.ui.showNotice("That saved game couldn't be loaded.", 5000);
+      return;
+    }
+    // Loading must never lose progress, so the current game is kept before it is replaced.
+    if (!archiveGame(this.store, this.buildSave())) {
+      this.ui.showNotice("The game you're playing couldn't be kept, so nothing was loaded. Your browser's storage may be full.", 6000);
+      return;
+    }
+    if (!saveGame(this.store, picked.save)) {
+      this.ui.showNotice("The saved game couldn't be loaded because the browser won't store it.", 6000);
+      return;
+    }
+    this.savingDisabled = true;
+    window.location.reload();
+  }
+
   private onMenuChoice(id: string): void {
+    if (id.startsWith('load:')) {
+      this.loadSavedGame(id.slice('load:'.length));
+      return;
+    }
+    if (id.startsWith('delete:')) {
+      if (this.store) deleteSavedGame(this.store, id.slice('delete:'.length));
+      this.ui.showNotice('Deleted.', 3000);
+      this.openSavedGamesMenu('delete');
+      return;
+    }
     switch (id) {
+      case 'save-copy':
+        this.keepCopy();
+        break;
+      case 'load-menu':
+        this.openSavedGamesMenu('load');
+        break;
+      case 'delete-menu':
+        this.openSavedGamesMenu('delete');
+        break;
+      case 'game-menu':
+        this.openGameMenu();
+        break;
       case 'export':
         downloadSave(this.buildSave());
         this.ui.showNotice('Backup downloaded. Keep the file somewhere safe.');
@@ -1942,16 +2212,22 @@ export class WorldScene extends Phaser.Scene {
         void this.importBackup();
         break;
       case 'new-game':
-        this.openMenu('confirm-new-game', 'Start a new game?', 'This erases your saved game. Export a backup first if you want to keep it.', [
+        this.openMenu('confirm-new-game', 'Start a new game?', 'Your current game is kept under Saved games, so you can load it again later.', [
           { id: CANCEL, label: 'No, keep playing' },
           { id: 'confirm-new-game', label: 'Yes, start over' },
         ]);
         break;
-      case 'confirm-new-game':
+      case 'confirm-new-game': {
+        // The current game is kept first, so starting over never loses it.
+        if (this.store && !archiveGame(this.store, this.buildSave())) {
+          this.ui.showNotice("The current game couldn't be kept, so no new game was started. Your browser's storage may be full.", 6000);
+          break;
+        }
         this.savingDisabled = true;
         if (this.store) deleteSave(this.store);
         window.location.reload();
         break;
+      }
     }
   }
 
@@ -1979,11 +2255,30 @@ export class WorldScene extends Phaser.Scene {
     window.location.reload();
   }
 
-  /** Puts a new wild creature, of a randomly picked kind, at a spawn point. */
-  private spawnWild(spawn: WildSpawn): void {
-    const wild = new WildCreatureSprite(this, spawn, pickWildSpecies(spawn));
+  /**
+   * Puts a new wild creature at the free tile of a spawn farthest from the
+   * player (not the tile it was just beaten on, if it was).
+   */
+  private spawnWild(spawn: WildSpawn, avoid?: { x: number; y: number }): void {
+    const taken = new Set(this.wildRoamers.filter((w) => w.spawn.id === spawn.id).map((w) => `${w.tile.x},${w.tile.y}`));
+    const here = this.playerTile();
+    const free = spawn.tiles.filter((t) => !taken.has(`${t.x},${t.y}`) && !(avoid && t.x === avoid.x && t.y === avoid.y));
+    if (free.length === 0) return;
+    const far = free.reduce((best, t) => (Math.abs(t.x - here.x) + Math.abs(t.y - here.y) > Math.abs(best.x - here.x) + Math.abs(best.y - here.y) ? t : best));
+    this.putWild(spawn, far);
+  }
+
+  /** Puts a wild creature of a randomly picked kind, with its own level and attack, on a tile. */
+  private putWild(spawn: WildSpawn, tile: { x: number; y: number }): void {
+    const { level, attack } = wildStats(spawn);
+    const swims = spawn.swimShare > 0 && Math.random() < spawn.swimShare;
+    const wild = new WildCreatureSprite(this, spawn, pickWildSpecies(spawn), level, attack, tile, swims);
     const collider = this.physics.add.collider(this.player, wild, () => this.onBumpWild(wild));
-    wild.once(Phaser.GameObjects.Events.DESTROY, () => collider.destroy());
+    this.wildRoamers.push(wild);
+    wild.once(Phaser.GameObjects.Events.DESTROY, () => {
+      collider.destroy();
+      this.wildRoamers = this.wildRoamers.filter((w) => w !== wild);
+    });
   }
 
   private onBumpWild(wild: WildCreatureSprite): void {
@@ -2042,8 +2337,9 @@ export class WorldScene extends Phaser.Scene {
     this.refreshParty();
     if (state.outcome === 'won' || state.outcome === 'recruited') {
       const { spawn } = wild;
+      const beatenAt = wild.tile;
       wild.destroy();
-      this.time.delayedCall(spawn.respawnSeconds * 1000, () => this.spawnWild(spawn));
+      this.time.delayedCall(spawn.respawnSeconds * 1000, () => this.spawnWild(spawn, beatenAt));
     }
     // Keys released during the battle were never seen by this scene.
     this.directionInput.clear();

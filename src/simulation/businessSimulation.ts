@@ -33,6 +33,12 @@ export function newShopPrices(townId: string): readonly [number, number] {
   return TOWNS[townId]?.profile.basePrice ?? [8, 8];
 }
 
+/** The base price a new business opens at in a town (the player's choice, 2026-12-06): the middle of the town's usual range. */
+export function openingBasePrice(townId: string): number {
+  const [low, high] = newShopPrices(townId);
+  return Math.floor((low + high) / 2);
+}
+
 /**
  * The base price of a warehouse or depot in a town with these shop prices:
  * the cheapest. They don't sell to the public, so it only sets their rent

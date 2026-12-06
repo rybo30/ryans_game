@@ -9,6 +9,7 @@ import {
   decideMarketAction,
   expectedCustomers,
   FOOD_MARKET_RULES,
+  repairBill,
   repairProgress,
   maxPrice,
   minPrice,
@@ -152,6 +153,24 @@ describe('decideMarketAction', () => {
     // Only restocking and carrying on are possible here; a roll of 0 picks the first (restock).
     const m = market({ cash: 100, stock: 2, price: minPrice(market()) });
     expect(decideMarketAction(m, sales(), () => 0)).toEqual({ kind: 'restock', amount: affordableRestock(m) });
+  });
+
+  it('a wrecked shop repairs first, every time, whatever the roll says', () => {
+    const wrecked = market({ wrecked: true, cash: 10 });
+    const bill = repairBill(wrecked);
+    for (const roll of [0, 0.5, 0.999]) {
+      expect(decideMarketAction(wrecked, sales(), () => roll, bill)).toEqual({ kind: 'repair', amount: bill });
+    }
+  });
+
+  it('a wrecked shop carries on until the till and savings cover the bill', () => {
+    const wrecked = market({ wrecked: true, cash: 10 });
+    expect(decideMarketAction(wrecked, sales(), () => 0, 0)).toEqual({ kind: 'carry-on', amount: 0 });
+  });
+
+  it('a wrecked shop does not call the builders twice', () => {
+    const wrecked = market({ wrecked: true, cash: 10 });
+    expect(decideMarketAction(wrecked, sales(), () => 0, 1000, true)).toEqual({ kind: 'carry-on', amount: 0 });
   });
 });
 

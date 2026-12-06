@@ -24,6 +24,8 @@ export interface ReserveDef {
   height: number;
   /** The two towns it is joined to by road (each by its own road). */
   links: readonly [string, string];
+  /** How many wild creatures are out at once: one at each spawn point. */
+  spawnPoints: number;
   /** The tile character at (x, y) inside the reserve, counted from its top-left corner. */
   tile: (x: number, y: number, width: number, height: number) => string;
 }
@@ -47,6 +49,7 @@ export const RESERVES: readonly ReserveDef[] = [
     width: 40,
     height: 36,
     links: ['harwick', 'willowford'],
+    spawnPoints: 6,
     tile: (x, y, w, h) => {
       const d = ovalDistance(x, y, w, h);
       if (d < 0.08) return 'L';
@@ -62,6 +65,7 @@ export const RESERVES: readonly ReserveDef[] = [
     width: 44,
     height: 66,
     links: ['blackley', 'colddale'],
+    spawnPoints: 6,
     tile: (x, y, w, h) => {
       if (x < 2 || y < 2 || y >= h - 2) return 'T';
       return x >= w - 8 ? 'C' : '.';
@@ -75,16 +79,21 @@ export const RESERVES: readonly ReserveDef[] = [
     width: 36,
     height: 30,
     links: ['stonegate', 'tin-street'],
+    spawnPoints: 6,
     tile: (x, y, w, h) => {
       const d = ovalDistance(x, y, w, h);
-      if (d < 0.35) return '~';
+      const nx = ((x + 0.5) / w) * 2 - 1;
+      const ny = ((y + 0.5) / h) * 2 - 1;
+      // Deep water in the middle (the player can't wade in), shallows round it, a beach on the south side,
+      // and a rock rim on the north side where the waterfall falls in.
+      if (d < 0.25) return '~';
+      if (d < 0.45) return 'U';
       if (d < 0.6) {
-        // The waterfall: the rim at the top, where the lagoon's water falls in.
-        const nx = ((x + 0.5) / w) * 2 - 1;
-        const ny = ((y + 0.5) / h) * 2 - 1;
-        return ny < -0.2 && Math.abs(nx) < 0.3 ? 'W' : 'C';
+        if (ny < -0.2 && Math.abs(nx) < 0.3) return 'W';
+        return ny > 0 ? 'N' : 'C';
       }
-      return d <= 1 ? '.' : 'T';
+      if (d <= 1) return ny > 0 && d < 0.85 ? 'N' : '.';
+      return 'T';
     },
   },
   {
@@ -95,6 +104,7 @@ export const RESERVES: readonly ReserveDef[] = [
     width: 36,
     height: 26,
     links: ['copperton', 'westbury'],
+    spawnPoints: 6,
     tile: (x, y, w, h) => {
       const d = ovalDistance(x, y, w, h);
       if (d < 0.3) return 'C';
@@ -110,6 +120,7 @@ export const RESERVES: readonly ReserveDef[] = [
     width: 90,
     height: 60,
     links: ['stonefield', 'larkford'],
+    spawnPoints: 10,
     tile: (x, y, w, h) => {
       if (ovalDistance(x, y, w, h) > 1) return 'T';
       if ((x * 7 + y * 13) % 5 === 0) return 'T';

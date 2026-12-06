@@ -11,7 +11,7 @@ describe('townsfolk', () => {
   const world = tutorialWorld(3);
   const grid = parseAsciiMap(WORLD_MAP);
   const authored = new Set(NPCS.map((n) => n.id));
-  const taken = [PLAYER_SPAWN, ...NPCS.map((n) => n.home), ...WILD_SPAWNS.map((s) => s.tile)];
+  const taken = [PLAYER_SPAWN, ...NPCS.map((n) => n.home), ...WILD_SPAWNS.flatMap((s) => s.tiles)];
   const folk = townsfolkFor(world, grid, authored, taken);
 
   it('shows everyone the simulation tracks, apart from hand-written NPCs, even the homeless', () => {

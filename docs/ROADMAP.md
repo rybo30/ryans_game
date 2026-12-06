@@ -36,7 +36,8 @@ The simulation is the game. A world of towns and people runs by itself and never
 - Own businesses: buy one outright or buy a share, with bank loans (10/25/50% down).
 - Creature powers wreck businesses (they're shut until repaired, and wrecks sell cheap) and scare owners into paying.
 - Sell a business or share to the best of a few bidders, or take an offer someone made (offers last 2 days). Any loan is paid off from the price.
-- **Map colours and letters** (2026-12-04): each business (and empty storefront) has a letter by its door in the world, and a colour dot on the world map (M), with a colour legend under it. Homes are not marked. Your own businesses are gold.
+- **Walking through townsfolk** (2026-12-06): the player and townspeople no longer collide, so nobody can box the player in a doorway. Townspeople still walk around the player on their own paths, and talking to them still works.
+- **Map colours and letters** (2026-12-04): each business (and empty storefront) has its name written on the building by its door in the world, and a colour dot on the world map (M), with a colour legend under it. Homes are not marked. Your own businesses are gold.
 - **M**: the world map. **B**: the player's businesses, shares, loans, offers and daily cash flow (**S** there to sell, **R** to run one: price, wages, staff, **P** to buy buildings, **L** for your buildings' rents). **N**: the town news.
 
 ## Next: gameplay (Phase D)
@@ -49,7 +50,7 @@ In order, one at a time. The user may add or reorder.
    - [x] Buy from a list in the B panel (P), for cash or on a loan (2026-12-03).
    - [x] Raise the rent on businesses in your buildings (L in the B panel, up to triple; 2026-12-03).
    - [x] Sell buildings, to bidders or to an NPC's 2-day offer (L in the B panel).
-4. [ ] **Opening a new business** in an empty storefront. *On hold (the user, 2026-12-03): empty storefronts are hard to spot on today's map, so this waits until the graphics show them.*
+4. [x] **Opening a new business** in an empty storefront (2026-12-06, the user's design). Walk up to the door (the prompt says so), press Space, and choose: open a business here, or buy the building (cash or a bank loan, as from the B panel). The open list has the nine kinds that fit a storefront (no bank: banks aren't for sale), each with its opening cost, what the county's businesses of that kind average a day (best first), and a warning where the county lacks supply (a luxury store with no works making its line, a builder firm with no brickworks). It opens from the player's savings, with the cost in the till, nothing stocked on day one (the shop restocks from its supply chain at day's end). Leaves any job. Done in `src/simulation/storefrontOpening.ts` and `src/npc/storefrontMenu.ts`. Still to do: the graphics for each kind (roofs, phase E).
 5. [x] **A media company instead of fines** (2026-12-03, the user's idea): notoriety stays, and fades a little each day. Anyone with a bad name (the player, gang members, anyone) can pay a media company to clean up their image, so people will work with them again. Anyone can open one: no suppliers, so a very high margin, but its customers are the notorious people nearby. Nobody goes to jail any more, and fines are down from 60 to 15 (the user: "so that crime really pays"). The player pays from the businesses panel (I).
 6. [ ] **Creatures in the living world**: how they fit the economy and the player's life outside battles. Designed with the user on 2026-12-03; the decisions and the build order are in **CREATURES.md**.
    - [x] Step 1, creatures in the world: anyone can own them, experience and levels 1 to 99, and a dead gang member's creatures pass on (2026-12-03).
@@ -70,9 +71,14 @@ In order, one at a time. The user may add or reorder.
 
 ## Then
 
-- **The story (Phase E).** Built from whatever turns out fun while playing. The tutorial (Marta's town and the starter creature) gets rewritten to fit it.
-- **Graphics (Phase F).** Plan the look together, then replace the placeholder shapes one kind at a time: ground and roads, buildings, people, creatures. Simple retro top-down 2D, our own look.
-- **Hierarchies and relationships (Phase G).** Grudges and revenge first; then gang ranks and territory, a police career with corruption, council seats and a mayor that can be bought.
+The order is now graphics, then hierarchies and relationships, then the story (the user's decision, 2026-12-05). Each phase is built in small steps.
+
+- **Graphics (Phase E).** Simple 2D shapes in our own look, drawn in code. Trees, grass, flowers and the other ground and scenery stay as they are. Shops get windows and a roof. Roof colour follows what the business does: a plain shop has a grey roof, a luxury store a gold one, and so on. Creatures get their own simple shapes, one kind at a time, nothing fancy.
+  - [x] Step 1, business buildings (2026-12-06): each business's walls become a roof in its kind's colour (palette in `src/entities/buildingArt.ts`), with a front row of windows. Empty storefronts get a dull grey roof; the colosseum a stone one. Homes keep their brick. Destroyed buildings lose their roof. Not yet seen in the running game.
+  - [ ] Step 2: check the look in play and tune the palette and window sizes; then homes, if wanted.
+  - [ ] Step 3: creatures, one kind at a time.
+- **Hierarchies and relationships (Phase F).** Mostly political. Gangs get leaders and ranks and territory; the council becomes properly organised; a police career with corruption; council seats and a mayor that can be bought. Relationships: NPCs who love or hate each other, for fun. *The earlier decision was grudges and revenge only (2026-12-02); love and hate is wider, so the scope needs designing with the user before building.*
+- **The story (Phase G).** Built on top of the graphics and the hierarchies. The tutorial (Marta's town and the starter creature) gets rewritten to fit it.
 - **Let it run (Phase H).** Generate the full-size world, run it, watch it, tune it.
 - **Multiplayer and hosting (Phase I).** A server, shared worlds, backups, permissions.
 
@@ -85,6 +91,8 @@ In order, one at a time. The user may add or reorder.
 
 ## Ideas, not yet planned
 
+- **A business directory in the B panel** (the user's idea, 2026-12-05, not urgent): every building and business in a town, what each makes a day, and what each is for sale for, so it's easy to see what's in town.
+- **Walking up to a building** (the user's idea, 2026-12-05): done (2026-12-06). Stand at a business's door and press Space: the menu names the business, who runs it and who owns the building. Talk to whoever is out and in view; anyone else calls down from upstairs. Buy the business, a 25% share, or the building, whether or not the owner is there. Empty storefronts open a business from the same door. Homes aren't walked up to yet.
 - Gangs putting members who don't provide to forced labour, making black-market creature medicine, instead of killing them (needs creature goods in stores first).
 - Health, injury and hospitals; courts.
 - **An advertising industry** (the user's idea, 2026-12-04). Town-sized campaigns are built (2026-12-05, src/simulation/advertisingSimulation.ts): a losing shop's owner pays a media company 15× the base price from savings, for a week, to lift the shop's share of its town. Next: wider reach (several towns, the city), if this holds up. businesses pay ad firms, and advertising nudges people's willingness to spend and so a business's revenue. kept small and tested in the world report, since money still only moves between people.
@@ -99,5 +107,5 @@ In order, one at a time. The user may add or reorder.
 - Creature breeding, trading and new abilities.
 - A longer day (night is about 18 seconds of a 2-minute day).
 - **Crowds choose between pits** (the user's idea, 2026-12-05, parked): each person with spare savings picks a pit in proportion to its appeal (1 divided by its admission, times the campaign boost). Only shops' campaigns work today, so this waits until it's clearly needed. Pits' advertising for players waits on it too.
-- **Creature reserves** (the user's idea, 2026-12-05; map built 2026-12-05, see src/world/reserves.ts: the Volcano, Skyreach Cliffs with the east coast, Blue Lagoon with a waterfall, Abandoned Mine and the Great Forest Reserve, each joined by road to two towns. Still to do: wild creatures in them by element, distance-free strength, and training): natural reserves where wild creatures roam, one per element: a **volcano** (fire), a **Blue Lagoon** (water), an **abandoned mine** (earth), a **forest** (air), and one big reserve with every creature. Needs the 50 creatures' species and moves in the game, a wild encounter table per reserve, and places to train. Probably after the creature work is in the game.
+- **Creature reserves** (the user's idea, 2026-12-05; map built 2026-12-05, see src/world/reserves.ts: the Volcano, Skyreach Cliffs with the east coast, Blue Lagoon with a waterfall, Abandoned Mine and the Great Forest Reserve, each joined by road to two towns. Wild creatures now live in them (2026-12-05): 6 spawn points in each element reserve and 10 in the Great Forest; levels 5 to 20, lower levels commoner, attack equal to level; they roam their reserve, drink and eat between wanderings, and fight only when walked into; a beaten one returns on the far side of the reserve after 10 seconds. The Lagoon has a beach, shallows and deep water that some creatures swim in. Still to do: training and learning moves, and deep-water catching): natural reserves where wild creatures roam, one per element: a **volcano** (fire), a **Blue Lagoon** (water), an **abandoned mine** (earth), a **forest** (air), and one big reserve with every creature. Needs the 50 creatures' species and moves in the game, a wild encounter table per reserve, and places to train. Probably after the creature work is in the game.
 

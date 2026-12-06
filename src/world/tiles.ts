@@ -27,6 +27,10 @@ export const TILE = {
   CLIFF: 12,
   /** Water falling over a rim into a lagoon (solid). */
   WATERFALL: 13,
+  /** Sand at a lagoon's beach: walkable. */
+  SAND: 14,
+  /** Shallow water at a lagoon's edge: walkable, though it is water. */
+  SHALLOW: 15,
 } as const;
 
 export type TileId = (typeof TILE)[keyof typeof TILE];
@@ -55,6 +59,8 @@ const CHAR_TO_TILE: Record<string, TileId> = {
   L: TILE.LAVA,
   C: TILE.CLIFF,
   W: TILE.WATERFALL,
+  N: TILE.SAND,
+  U: TILE.SHALLOW,
 };
 
 /**

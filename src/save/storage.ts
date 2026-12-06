@@ -63,6 +63,84 @@ export function deleteSave(store: KeyValueStore): void {
   }
 }
 
+/**
+ * Saved games: copies of the game kept under their own keys, so the player can
+ * go back to an earlier point. The current game stays in SAVE_KEY; these are
+ * only snapshots. The index lists them, newest first.
+ */
+export const SAVED_GAME_INDEX_KEY = 'ryans-game/saved-games';
+const SAVED_GAME_PREFIX = 'ryans-game/saved-game/';
+
+export interface SavedGameInfo {
+  id: string;
+  label: string;
+  savedAt: string;
+}
+
+/** A short name for a snapshot, e.g. "Day 12, 5/12/2026, 14:03". */
+export function savedGameLabel(save: SaveData): string {
+  return `Day ${save.world.day}, ${new Date(save.savedAt).toLocaleString()}`;
+}
+
+function readIndex(store: KeyValueStore): SavedGameInfo[] {
+  try {
+    const parsed: unknown = JSON.parse(store.getItem(SAVED_GAME_INDEX_KEY) ?? '[]');
+    return Array.isArray(parsed) ? (parsed as SavedGameInfo[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The saved games, newest first. */
+export function listSavedGames(store: KeyValueStore): SavedGameInfo[] {
+  return readIndex(store);
+}
+
+/**
+ * Keeps a copy of a game under a new id. Returns null if the browser refused
+ * (e.g. storage full), in which case nothing was changed.
+ */
+export function archiveGame(store: KeyValueStore, save: SaveData): SavedGameInfo | null {
+  const index = readIndex(store);
+  let id = String(Date.now());
+  while (index.some((g) => g.id === id)) id = `${id}-`;
+  const info: SavedGameInfo = { id, label: savedGameLabel(save), savedAt: save.savedAt };
+  try {
+    store.setItem(SAVED_GAME_PREFIX + id, JSON.stringify(save));
+    store.setItem(SAVED_GAME_INDEX_KEY, JSON.stringify([info, ...index]));
+    return info;
+  } catch {
+    try {
+      store.removeItem(SAVED_GAME_PREFIX + id);
+    } catch {
+      // Nothing more to tidy up.
+    }
+    return null;
+  }
+}
+
+/** Reads a saved game back. Like loadGame, a copy that can't be read is left as it is and reported. */
+export function readSavedGame(store: KeyValueStore, id: string): LoadResult {
+  const text = store.getItem(SAVED_GAME_PREFIX + id);
+  if (text === null) return { status: 'none' };
+  try {
+    const result = parseSave(JSON.parse(text));
+    return result.ok ? { status: 'loaded', save: result.save } : { status: 'broken', error: result.error };
+  } catch {
+    return { status: 'broken', error: 'Saved game is not valid JSON' };
+  }
+}
+
+/** Removes a saved game from the list and from storage. */
+export function deleteSavedGame(store: KeyValueStore, id: string): void {
+  try {
+    store.removeItem(SAVED_GAME_PREFIX + id);
+    store.setItem(SAVED_GAME_INDEX_KEY, JSON.stringify(readIndex(store).filter((g) => g.id !== id)));
+  } catch {
+    // Storage is unavailable; the list stays as it was.
+  }
+}
+
 /** The browser's localStorage, or null where it's blocked (some private-browsing modes). */
 export function browserStore(): KeyValueStore | null {
   try {

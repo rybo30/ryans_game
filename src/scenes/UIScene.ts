@@ -55,6 +55,9 @@ export class UIScene extends Phaser.Scene {
   private partyPanel?: Phaser.GameObjects.Container;
   private notice?: Phaser.GameObjects.Text;
   private noticeTimer?: Phaser.Time.TimerEvent;
+  /** The place banner in the bottom right corner ("Welcome to Tin Street"), and when it goes. */
+  private placeText?: Phaser.GameObjects.Text;
+  private placeTimer?: Phaser.Time.TimerEvent;
   private dayText?: Phaser.GameObjects.Text;
   private newsPanel?: Phaser.GameObjects.Container;
   private textEntry?: Phaser.GameObjects.Container;
@@ -119,6 +122,17 @@ export class UIScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setVisible(false);
 
+    this.placeText = this.add
+      .text(width - 12, height - 12, '', {
+        fontFamily: 'monospace',
+        fontSize: '16px',
+        color: '#ffffff',
+        backgroundColor: '#000000cc',
+        padding: { x: 10, y: 6 },
+      })
+      .setOrigin(1, 1)
+      .setVisible(false);
+
     this.createDialogueBox();
   }
 
@@ -128,6 +142,14 @@ export class UIScene extends Phaser.Scene {
     this.notice.setText(text).setVisible(true);
     this.noticeTimer?.remove();
     this.noticeTimer = this.time.delayedCall(durationMs, () => this.notice?.setVisible(false));
+  }
+
+  /** The place banner in the bottom right corner, e.g. "Welcome to Tin Street", for three seconds. */
+  showPlace(text: string, durationMs = 3000): void {
+    if (!this.placeText) return;
+    this.placeText.setText(text).setVisible(true);
+    this.placeTimer?.remove();
+    this.placeTimer = this.time.delayedCall(durationMs, () => this.placeText?.setVisible(false));
   }
 
   /** Show the status line in the corner: the day, and how the player is getting on. */

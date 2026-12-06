@@ -305,7 +305,7 @@ export function notFoundedLines(): string[] {
   return ['Changed your mind? Suit yourself.'];
 }
 
-const BUY_REFUSALS: Record<BuyRefusal, string> = {
+export const BUY_REFUSALS: Record<BuyRefusal, string> = {
   'own-business': "It's already yours.",
   'not-for-sale': "A bank? It isn't mine to sell, friend.",
   'too-new': "I've barely opened. I couldn't tell you what it's worth yet.",

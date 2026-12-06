@@ -110,6 +110,13 @@ export class BootScene extends Phaser.Scene {
     g.fillStyle(0x6fb8e0).fillRect(at(TILE.WATERFALL), 0, S, S);
     g.fillStyle(0xe6f6ff);
     for (const px of [2, 7, 12]) g.fillRect(at(TILE.WATERFALL) + px, 0, 1, S);
+    // Sand: pale yellow with a few darker grains.
+    g.fillStyle(0xe8d49a).fillRect(at(TILE.SAND), 0, S, S);
+    g.fillStyle(0xd0b77a);
+    for (const [px, py] of [[3, 4], [10, 2], [6, 11], [13, 12]]) g.fillRect(at(TILE.SAND) + px, py, 1, 1);
+    // Shallow water: lighter blue than the deep water, with ripples.
+    g.fillStyle(0x7cc4ea).fillRect(at(TILE.SHALLOW), 0, S, S);
+    g.fillStyle(0xbfe6f7).fillRect(at(TILE.SHALLOW) + 3, 5, 5, 1).fillRect(at(TILE.SHALLOW) + 8, 11, 5, 1);
 
     g.generateTexture(TILESET_KEY, S * TILE_COUNT, S);
     g.destroy();

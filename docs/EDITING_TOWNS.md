@@ -11,7 +11,7 @@ The county pattern is text at the top of `worldBoard.ts` (`COUNTY`, with `R` far
 
 Open a town file, change some characters and save. If `npm run dev` is running, the game in your browser reloads by itself.
 
-**To see your changes, start a new game** (Esc, then "Start a new game"). A saved game keeps its own copy of the map, which is how it remembers damage, so it ignores edits to the files. The one exception is changing the world's size (see below). Export a backup first from the same menu if you want to keep your game.
+**To see your changes, start a new game** (Esc, then "Start a new game"). A saved game keeps its own copy of the map, which is how it remembers damage, so it ignores edits to the files. The one exception is changing the world's size (see below). Your current game is kept under "Load a saved game" in the same menu, so you can go back to it.
 
 ## The characters
 
