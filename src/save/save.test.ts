@@ -72,6 +72,8 @@ function withElectionNews(world: WorldState): WorldState {
     unseated: [],
     leftGangs: [],
     leftForce: ['officer-hale'],
+    supervisor: { gangId: 'tin-street-crew', candidateId: 'marta', amount: 30 },
+    lostFights: 2,
   };
   return { ...world, events: [...world.events, electionDay, election] };
 }

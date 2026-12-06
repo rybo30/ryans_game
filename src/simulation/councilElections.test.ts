@@ -182,3 +182,55 @@ describe('gang members and police who win leave their posts', () => {
     expect(found).toBeGreaterThan(0);
   });
 });
+
+describe('bribed votes', () => {
+  const RUNS = Array.from({ length: 60 }, (_, i) => i + 1);
+
+  /** A town: 30 voters, a gang of four in it, and councillors 'boss' and 'rival' who both have 500 coins. */
+  function bribeTown(bossBank = 500) {
+    const people: Record<string, PersonState> = {};
+    for (let i = 0; i < 30; i++) people[`v${String(i).padStart(2, '0')}`] = person('town', 'worker', 0);
+    for (const id of ['g1', 'g2', 'g3', 'g4']) people[id] = person('town', 'gang-member', 0);
+    people.boss = { ...person('town', 'politician', 0), bank: bossBank };
+    people.rival = { ...person('town', 'politician', 0), bank: 500 };
+    const politicians: Record<string, PoliticianState> = { boss: { id: 'boss', offers: {} }, rival: { id: 'rival', offers: {} } };
+    const gangs = { crew: { id: 'crew', name: 'The Crew', bank: 50, memberIds: ['g1', 'g2', 'g3', 'g4'], homeId: null, lastProvided: { g1: 1, g2: 1, g3: 1, g4: 1 }, rackets: {} } };
+    return { people, politicians, gangs };
+  }
+  const run = (seed: number, town: ReturnType<typeof bribeTown>, bids?: { gangId: string; candidateId: string; amount: number }[]) =>
+    runCouncilElection({ townId: 'town', day: 50, seed, people: town.people, politicians: town.politicians, council: createCouncil(), buildings: 12, ownsBusiness: () => false, markets: {}, gangs: town.gangs, officers: {}, bids });
+
+  it('the gang supervises the vote, is paid its bid by the candidate, and no money is made or lost', () => {
+    const town = bribeTown();
+    const moneyBefore = Object.values(town.people).reduce((s, p) => s + p.bank, 0) + town.gangs.crew.bank;
+    const bids = [{ gangId: 'crew', candidateId: 'boss', amount: 100 }];
+    for (const seed of RUNS) {
+      const r = run(seed, town, bids);
+      expect(r.result.supervisor).toEqual({ gangId: 'crew', candidateId: 'boss', amount: 100 });
+      expect(r.people.boss.bank).toBe(400);
+      expect(r.gangs.crew.bank).toBe(150);
+      const moneyAfter = Object.values(r.people).reduce((s, p) => s + p.bank, 0) + Object.values(r.gangs).reduce((s, g) => s + g.bank, 0);
+      expect(moneyAfter).toBe(moneyBefore);
+    }
+  });
+
+  it('a bid the candidate cannot pay is ignored: no supervisor, and nothing changes hands', () => {
+    const town = bribeTown(50);
+    const r = run(1, town, [{ gangId: 'crew', candidateId: 'boss', amount: 100 }]);
+    expect(r.result.supervisor).toBeNull();
+    expect(r.gangs.crew.bank).toBe(50);
+    expect(r.people.boss.bank).toBe(50);
+  });
+
+  it('a supervised vote leans to the candidate the gang backs: they win far more often than without the bribe', () => {
+    const town = bribeTown();
+    const bids = [{ gangId: 'crew', candidateId: 'boss', amount: 100 }];
+    const winsOf = (bidsIn?: typeof bids) => RUNS.filter((seed) => run(seed, town, bidsIn).result.winners.includes('boss')).length / RUNS.length;
+    const bought = winsOf(bids);
+    const free = winsOf();
+    expect(bought).toBeGreaterThan(0.9);
+    expect(bought).toBeGreaterThan(free);
+    // Each member fights at most one voter, so at most four voters are made to back the briber.
+    for (const seed of RUNS) expect(run(seed, town, bids).result.lostFights).toBeLessThanOrEqual(4);
+  });
+});

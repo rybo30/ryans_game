@@ -518,6 +518,10 @@ export interface CouncilElectionEvent {
   winners: string[];
   mayor: string | null;
   unseated: string[];
+  /** The gang that supervised the vote, if a bribe reached one: whom it backed and what it was paid. */
+  supervisor: { gangId: string; candidateId: string; amount: number } | null;
+  /** Voters the supervising gang fought and beat, who backed the briber. */
+  lostFights: number;
   /** Gang members who won seats, and so left their gangs. */
   leftGangs: string[];
   /** Police officers who won seats, and so left the force. */
@@ -4713,12 +4717,15 @@ function describeCouncilElection(event: CouncilElectionEvent, nameOf: (npcId: st
   const names = event.winners.map(nameOf).join(', ');
   const mayor = event.mayor ? `${nameOf(event.mayor)} is mayor of ${town}. ` : '';
   const ousted = event.unseated.length > 0 ? ` Voted out: ${event.unseated.map(nameOf).join(', ')}.` : '';
+  const bought = event.supervisor
+    ? ` A gang supervised the vote for ${nameOf(event.supervisor.candidateId)}, paid ${coins(event.supervisor.amount)}; ${event.lostFights === 1 ? '1 voter was' : `${event.lostFights} voters were`} made to back them.`
+    : '';
   const left = [
     ...event.leftGangs.map((id) => `${nameOf(id)} left their gang`),
     ...event.leftForce.map((id) => `${nameOf(id)} left the police`),
   ];
   const exits = left.length > 0 ? ` ${left.join('; ')}.` : '';
-  return `${mayor}Councillors: ${names}.${ousted}${exits}`;
+  return `${mayor}Councillors: ${names}.${ousted}${exits}${bought}`;
 }
 
 /** e.g. "Marta's shop: Sold out, turned away 3 customers. Price raised to 9 coins. Banked 20 coins." */

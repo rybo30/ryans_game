@@ -58,11 +58,6 @@ export function nominates(ambition: number, roll: number): boolean {
   return roll * 100 < ELECTION_RULES.nominatePercent * (0.5 + ambition);
 }
 
-/** Placeholder ballot: one candidate, picked by a roll in [0, 1). Candidates are in a fixed order, so the result is the same for the same rolls. */
-export function castBallot(candidates: readonly string[], roll: number): string {
-  return candidates[Math.min(candidates.length - 1, Math.floor(roll * candidates.length))];
-}
-
 /**
  * Counts the ballots. Each candidate with votes is ranked by votes (ties go
  * to the earlier name, alphabetically); the top `seats` win, and the top

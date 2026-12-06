@@ -1006,6 +1006,8 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       winners: list('winners'),
       // (Saves from before gangs and police could stand have neither list.)
       leftGangs: e.leftGangs === undefined ? [] : list('leftGangs'),
+      supervisor: e.supervisor === undefined || e.supervisor === null ? null : supervisorOf(e.supervisor, `${what}.supervisor`),
+      lostFights: e.lostFights === undefined ? 0 : asWholeNumber(e.lostFights, `${what}.lostFights`, 0),
       leftForce: e.leftForce === undefined ? [] : list('leftForce'),
       mayor: e.mayor === null ? null : asString(e.mayor, `${what}.mayor`),
       unseated: list('unseated'),
@@ -1591,6 +1593,12 @@ function asInventory(value: unknown, what: string): Inventory {
     items[id] = asWholeNumber(count, `${what}.${id}`, 1);
   }
   return items;
+}
+
+/** A council election's bribed supervisor: the gang, the candidate it backed, and the bid. */
+function supervisorOf(value: unknown, what: string): { gangId: string; candidateId: string; amount: number } {
+  const s = asObject(value, what);
+  return { gangId: asString(s.gangId, `${what}.gangId`), candidateId: asString(s.candidateId, `${what}.candidateId`), amount: asWholeNumber(s.amount, `${what}.amount`, 0) };
 }
 
 function asObject(value: unknown, what: string): Record<string, unknown> {
