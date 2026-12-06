@@ -11,13 +11,17 @@ describe('the creatures panel', () => {
     people: { ...base.people, [PLAYER_ID]: { ...base.people[PLAYER_ID], creatures: [{ speciesId: 'dragon', level: 6, attack: 6, health: 0, exp: 2 }] } },
   };
 
-  it('lists the party with health, attack, experience and moves', () => {
+  it('lists the party on one line each, with health and experience as bars', () => {
     const panel = creaturePanel(world, null);
     expect(panel.summary[0]).toBe('Party 1/6');
     const line = panel.sections[0].lines[0];
-    expect(line).toContain('Dragon (fire) · Lv 6 · !! knocked out · attack 6 · exp 2/6');
-    expect(line).toContain('Baby Nuke');
+    expect(line).toBe(`!! 1  Dragon         Lv  6  knocked out   XP ${'█'.repeat(3)}${'░'.repeat(5)} 2/6`);
     expect(panel.summary[1]).toContain('Out of town');
+  });
+
+  it('draws a healthy creature with a full health bar', () => {
+    const healthy = { ...world, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], creatures: [{ speciesId: 'dragon', level: 4, attack: 5, health: 4, exp: 0 }] } } };
+    expect(creaturePanel(healthy, null).sections[0].lines[0]).toBe(`1  Dragon         Lv  4  HP ${'█'.repeat(8)} 4/4   XP ${'░'.repeat(8)} 0/4`);
   });
 
   it('points a player with no creatures to Marta', () => {

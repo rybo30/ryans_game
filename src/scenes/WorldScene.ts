@@ -464,7 +464,6 @@ export class WorldScene extends Phaser.Scene {
     this.ui = this.scene.get('UIScene') as UIScene;
     // The UI scene finishes setting up after this one; update it once it's ready.
     this.ui.events.once(Phaser.Scenes.Events.CREATE, () => {
-      this.refreshParty();
       this.refreshStatus();
       if (!this.store) this.ui.showNotice("This browser is blocking storage, so the game can't be saved.", 6000);
       else if (loaded?.status === 'broken') {
@@ -640,7 +639,6 @@ export class WorldScene extends Phaser.Scene {
   private onDaysEnded(events: readonly WorldEvent[], savingsBefore: number): void {
     this.refreshStatus();
     // Creatures heal a little overnight.
-    this.refreshParty();
     this.comeAndGo();
     this.refreshNearby(true);
     this.dressTownsfolk();
@@ -1018,7 +1016,6 @@ export class WorldScene extends Phaser.Scene {
     const party = this.playerState.party;
     const lead = party[slot];
     this.playerState = { ...this.playerState, party: [lead, ...party.filter((_, i) => i !== slot)] };
-    this.refreshParty();
     this.saveNow();
     this.showCreatures(`${getSpecies(lead.speciesId).name} will lead the next fight.`);
   }
@@ -1074,7 +1071,6 @@ export class WorldScene extends Phaser.Scene {
         });
         this.world = settled.world;
         this.playerState = updatePartyCreature(this.playerState, index, settled.player);
-        this.refreshParty();
         this.directionInput.clear();
         this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
         this.inBattle = false;
@@ -1099,7 +1095,6 @@ export class WorldScene extends Phaser.Scene {
   private tradeCreature(world: WorldState, done: boolean, reply: string): void {
     if (done) {
       this.world = world;
-      this.refreshParty();
       this.afterPlayerAction();
     }
     this.showCreatures(reply);
@@ -1120,7 +1115,6 @@ export class WorldScene extends Phaser.Scene {
     const result = useOnParty(this.world, item);
     if (result.outcome.done) {
       this.world = result.world;
-      this.refreshParty();
       this.saveNow();
     }
     this.showCreatures(useReply(result.outcome));
@@ -1132,7 +1126,6 @@ export class WorldScene extends Phaser.Scene {
     const reply = vetReply(this.world, result.outcome);
     if (result.outcome.done) {
       this.world = result.world;
-      this.refreshParty();
       this.afterPlayerAction();
     }
     this.showCreatures(reply);
@@ -1240,7 +1233,6 @@ export class WorldScene extends Phaser.Scene {
     }
     if (heals) {
       this.playerState = healParty(this.playerState);
-      this.refreshParty();
     }
     this.conversation = null;
     this.ui.hideDialogue();
@@ -1307,7 +1299,6 @@ export class WorldScene extends Phaser.Scene {
     const offer = npc?.definition.starterOffer;
     if (!npc || !offer) return;
     this.playerState = chooseStarter(this.playerState, choice.id);
-    this.refreshParty();
     // The NPC reacts to the choice; the conversation ends after that.
     this.conversation = {
       ...this.conversation,
@@ -2394,7 +2385,6 @@ export class WorldScene extends Phaser.Scene {
         this.ui.showNotice(`Your party is full, so the ${getSpecies(state.wild.speciesId).name} went to the kennel.`, 5000);
       }
     }
-    this.refreshParty();
     if (state.outcome === 'won' || state.outcome === 'recruited') {
       const { spawn } = wild;
       const beatenAt = wild.tile;
@@ -2429,13 +2419,6 @@ export class WorldScene extends Phaser.Scene {
       }
     }
     this.playerState = updatePartyCreature(this.playerState, index, fighter);
-    this.refreshParty();
-  }
-
-  private refreshParty(): void {
-    this.ui.setParty(
-      this.playerState.party.map((c) => ({ name: getSpecies(c.speciesId).name, level: c.level, health: c.health, exp: c.exp ?? 0, toNext: experienceToLevel(c.level) })),
-    );
   }
 
   private setUpInput(): void {

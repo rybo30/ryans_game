@@ -5,7 +5,8 @@ const BOX_HEIGHT = 84;
 const BOX_PADDING = 12;
 const CHOICE_WIDTH = 170;
 const CHOICE_ROW_HEIGHT = 18;
-const PANEL_WIDTH = 150;
+/** The least space a choice menu keeps above it, to the top of the screen. */
+const CHOICE_SCREEN_MARGIN = 8;
 const NEWS_WIDTH = 500;
 const NEWS_HEIGHT = 250;
 
@@ -20,16 +21,6 @@ const HINT_TEXT: Readonly<Record<DialogueHint, string>> = {
   end: 'Space ✕',
   choose: '↑↓ choose · Space pick',
 };
-
-/** One creature as shown in the party panel. */
-export interface PartyEntry {
-  name: string;
-  level: number;
-  health: number;
-  /** Experience towards the next level, and how much that takes. */
-  exp?: number;
-  toNext?: number;
-}
 
 /**
  * Screen-space overlay drawn above the world. Kept as its own scene so it
@@ -52,7 +43,6 @@ export class UIScene extends Phaser.Scene {
   private lineText!: Phaser.GameObjects.Text;
   private continueText!: Phaser.GameObjects.Text;
   private choiceMenu?: Phaser.GameObjects.Container;
-  private partyPanel?: Phaser.GameObjects.Container;
   private notice?: Phaser.GameObjects.Text;
   private noticeTimer?: Phaser.Time.TimerEvent;
   /** The place banner in the bottom right corner ("Welcome to Tin Street"), and when it goes. */
@@ -78,8 +68,9 @@ export class UIScene extends Phaser.Scene {
       if (dy !== 0) this.scrollSheet(dy > 0 ? 3 : -3);
     });
 
-    this.add
-      .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · M map · B businesses · C creatures · Esc menu', {
+    // Two lines, so the controls fit the 640px-wide screen with a margin at each edge.
+    const controls = this.add
+      .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · M map\nB businesses · C creatures · Esc menu', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#ffffff',
@@ -89,7 +80,7 @@ export class UIScene extends Phaser.Scene {
       .setAlpha(0.85);
 
     this.dayText = this.add
-      .text(8, 28, '', {
+      .text(8, controls.y + controls.height + 4, '', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#f2e35c',
@@ -167,8 +158,11 @@ export class UIScene extends Phaser.Scene {
     this.popup = undefined;
   }
 
-  /** A popup's box, title and footer, centred; returns where its contents go. */
-  private popupFrame(width: number, height: number, title: string, footer: string): { left: number; top: number; parts: Phaser.GameObjects.GameObject[] } {
+  /**
+   * A popup's box, title and footer, centred. The footer wraps onto more
+   * lines if it must (`foot` is its text, so the contents can stop above it).
+   */
+  private popupFrame(width: number, height: number, title: string, footer: string): { left: number; top: number; foot: Phaser.GameObjects.Text; parts: Phaser.GameObjects.GameObject[] } {
     const left = Math.round((this.scale.width - width) / 2);
     const top = Math.round((this.scale.height - height) / 2);
     const bg = this.add.graphics();
@@ -176,9 +170,15 @@ export class UIScene extends Phaser.Scene {
     bg.lineStyle(2, BOX_BORDER).strokeRect(left, top, width, height);
     const heading = this.add.text(left + 12, top + 10, title, { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#f2e35c' });
     const foot = this.add
-      .text(left + width - 12, top + height - 8, footer, { fontFamily: 'monospace', fontSize: '11px', color: '#9fbf8f' })
+      .text(left + width - 12, top + height - 8, footer, {
+        fontFamily: 'monospace',
+        fontSize: '11px',
+        color: '#9fbf8f',
+        align: 'right',
+        wordWrap: { width: width - 24 },
+      })
       .setOrigin(1, 1);
-    return { left, top, parts: [bg, heading, foot] };
+    return { left, top, foot, parts: [bg, heading, foot] };
   }
 
   /**
@@ -338,7 +338,8 @@ export class UIScene extends Phaser.Scene {
     const height = this.scale.height - 24;
     const frame = this.popupFrame(width, height, sheet.title, sheet.footer);
     const parts: Phaser.GameObjects.GameObject[] = [];
-    const bottom = frame.top + height - 26;
+    // The contents stop above the footer, which may be two lines.
+    const bottom = frame.top + height - 8 - frame.foot.height - 8;
     let y = frame.top + 36;
     let shown = sheet.start;
     for (let i = sheet.start; i < sheet.rows.length; i++) {
@@ -355,9 +356,10 @@ export class UIScene extends Phaser.Scene {
       shown = i + 1;
     }
     sheet.more = shown < sheet.rows.length;
+    // The scroll hint sits in the heading's row, out of the way of the footer.
     if (sheet.start > 0 || sheet.more) {
       const hint = `${sheet.start > 0 ? '▲' : ' '}${sheet.more ? '▼' : ' '} ↑↓ scroll`;
-      parts.push(this.add.text(frame.left + 14, frame.top + height - 8, hint, { fontFamily: 'monospace', fontSize: '11px', color: '#f2e35c' }).setOrigin(0, 1));
+      parts.push(this.add.text(frame.left + width - 12, frame.top + 12, hint, { fontFamily: 'monospace', fontSize: '11px', color: '#f2e35c' }).setOrigin(1, 0));
     }
     const container = this.add.container(0, 0, [...frame.parts, ...parts]).setDepth(105);
     this.popup = { kind: sheet.kind, container };
@@ -489,23 +491,46 @@ export class UIScene extends Phaser.Scene {
     this.hideChoices();
   }
 
-  /** Show a menu of options just above the dialogue box, with one highlighted. */
+  /**
+   * Show a menu of options just above the dialogue box, with one highlighted.
+   * When there are more options than fit between the box and the top of the
+   * screen, the menu scrolls: it shows a window of them around the highlight,
+   * with a hint line underneath.
+   */
   showChoices(labels: readonly string[], selectedIndex: number): void {
     this.hideChoices();
     const { width, height } = this.scale;
-    const boxHeight = labels.length * CHOICE_ROW_HEIGHT + BOX_PADDING;
-    const top = height - BOX_MARGIN - BOX_HEIGHT - 6 - boxHeight;
+    const dialogueTop = height - BOX_MARGIN - BOX_HEIGHT;
+    // The rows that fit between the top of the screen and the box above the dialogue.
+    const fitRows = Math.floor((dialogueTop - 6 - CHOICE_SCREEN_MARGIN - BOX_PADDING) / CHOICE_ROW_HEIGHT);
+    // A scrolling menu gives up one row to its hint line.
+    const scrolls = labels.length > fitRows;
+    const capacity = scrolls ? Math.max(1, fitRows - 1) : labels.length;
+    const start = scrolls ? Math.max(0, Math.min(selectedIndex - Math.floor(capacity / 2), labels.length - capacity)) : 0;
+    const shown = labels.slice(start, start + capacity);
+    const boxHeight = (shown.length + (scrolls ? 1 : 0)) * CHOICE_ROW_HEIGHT + BOX_PADDING;
+    const top = dialogueTop - 6 - boxHeight;
 
     // Create the rows first so the box can grow to fit the longest one.
-    const rows = labels.map((label, i) => {
-      const selected = i === selectedIndex;
+    const rows = shown.map((label, j) => {
+      const selected = start + j === selectedIndex;
       const marker = selected ? '▶' : ' ';
-      return this.add.text(0, top + BOX_PADDING / 2 + 2 + i * CHOICE_ROW_HEIGHT, `${marker} ${label}`, {
+      return this.add.text(0, top + BOX_PADDING / 2 + 2 + j * CHOICE_ROW_HEIGHT, `${marker} ${label}`, {
         fontFamily: 'monospace',
         fontSize: '13px',
         color: selected ? '#f2e35c' : '#ffffff',
       });
     });
+    if (scrolls) {
+      const more = `${start > 0 ? '▲' : ' '}${start + capacity < labels.length ? '▼' : ' '} ↑↓ scroll`;
+      rows.push(
+        this.add.text(0, top + BOX_PADDING / 2 + 2 + shown.length * CHOICE_ROW_HEIGHT, more, {
+          fontFamily: 'monospace',
+          fontSize: '11px',
+          color: '#9fbf8f',
+        }),
+      );
+    }
     const boxWidth = Math.max(CHOICE_WIDTH, ...rows.map((r) => r.width + 20));
     const left = width - BOX_MARGIN - boxWidth;
     for (const row of rows) row.setX(left + 10);
@@ -519,59 +544,6 @@ export class UIScene extends Phaser.Scene {
   hideChoices(): void {
     this.choiceMenu?.destroy();
     this.choiceMenu = undefined;
-  }
-
-  /** Show the player's creatures in the top-right corner. Hidden while the party is empty. */
-  setParty(entries: readonly PartyEntry[]): void {
-    this.partyPanel?.destroy();
-    this.partyPanel = undefined;
-    if (entries.length === 0) return;
-
-    const { width } = this.scale;
-    const left = width - 8 - PANEL_WIDTH;
-    // Below the line of controls along the top, which runs under it otherwise.
-    const top = 52;
-    const panelHeight = 24 + entries.length * 30;
-
-    const bg = this.add.graphics();
-    bg.fillStyle(BOX_FILL, 0.85).fillRect(left, top, PANEL_WIDTH, panelHeight);
-    bg.lineStyle(1, BOX_BORDER, 0.8).strokeRect(left, top, PANEL_WIDTH, panelHeight);
-
-    const title = this.add.text(left + 8, top + 5, 'Party', {
-      fontFamily: 'monospace',
-      fontSize: '11px',
-      color: '#9fbf8f',
-    });
-
-    const rows = entries.flatMap((entry, i) => {
-      const y = top + 22 + i * 30;
-      const name = this.add.text(left + 8, y, entry.name, {
-        fontFamily: 'monospace',
-        fontSize: '13px',
-        fontStyle: 'bold',
-        color: '#ffffff',
-      });
-      const stats = this.add
-        .text(left + PANEL_WIDTH - 8, y + 1, `Lv ${entry.level}  HP ${entry.health}/${entry.level}`, {
-          fontFamily: 'monospace',
-          fontSize: '11px',
-          color: '#f2e35c',
-        })
-        .setOrigin(1, 0);
-      // Health bar. Level is max health.
-      const barWidth = PANEL_WIDTH - 16;
-      const fraction = entry.level > 0 ? Math.max(0, Math.min(1, entry.health / entry.level)) : 0;
-      const bar = this.add.graphics();
-      bar.fillStyle(0x3a3a48).fillRect(left + 8, y + 18, barWidth, 4);
-      bar.fillStyle(0x5cd65c).fillRect(left + 8, y + 18, Math.round(barWidth * fraction), 4);
-      // Experience bar, thinner, under the health bar.
-      const learnt = entry.toNext ? Math.max(0, Math.min(1, (entry.exp ?? 0) / entry.toNext)) : 0;
-      bar.fillStyle(0x3a3a48).fillRect(left + 8, y + 23, barWidth, 2);
-      bar.fillStyle(0x6cb4ff).fillRect(left + 8, y + 23, Math.round(barWidth * learnt), 2);
-      return [name, stats, bar];
-    });
-
-    this.partyPanel = this.add.container(0, 0, [bg, title, ...rows]);
   }
 
   private createDialogueBox(): void {

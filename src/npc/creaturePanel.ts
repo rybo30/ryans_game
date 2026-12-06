@@ -7,7 +7,6 @@
 
 import { getSpecies } from '../creatures/creatures';
 import { experienceToLevel } from '../creatures/experience';
-import { getMove } from '../creatures/moves';
 import { MAX_PARTY_SIZE } from '../player/playerState';
 import { knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { savingsOf } from '../simulation/bankSimulation';
@@ -115,6 +114,27 @@ export function kennelReply(outcome: KennelOutcome, fetched: boolean): string {
   }
 }
 
+/** A bar of `cells` blocks, filled for `part` of `whole`. */
+function bar(part: number, whole: number, cells = 8): string {
+  const filled = whole > 0 ? Math.round(cells * Math.max(0, Math.min(1, part / whole))) : 0;
+  return '█'.repeat(filled) + '░'.repeat(cells - filled);
+}
+
+/**
+ * One creature of the party on one line, its health and experience as bars:
+ * `1  Dragon         Lv  6  HP ████████ 6/6   XP ██░░░░░░ 2/6`. Knocked out, the
+ * health says so, and the line is marked for red.
+ */
+function partyLine(c: { speciesId: string; level: number; health: number; exp?: number }, i: number): string {
+  const name = getSpecies(c.speciesId).name;
+  const down = c.health <= 0;
+  const hp = down ? 'knocked out' : `HP ${bar(c.health, c.level)} ${c.health}/${c.level}`;
+  const need = experienceToLevel(c.level);
+  const xp = c.level >= 99 ? 'XP max' : `XP ${bar(c.exp ?? 0, need)} ${c.exp ?? 0}/${need}`;
+  const line = `${i + 1}  ${name.padEnd(14)} Lv ${String(c.level).padStart(2)}  ${hp}   ${xp}`;
+  return down ? `!! ${line}` : line;
+}
+
 function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
   const breederId = townId ? breederIn(world, townId) : null;
   const party = world.people[PLAYER_ID]?.creatures ?? [];
@@ -125,15 +145,9 @@ function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
   const vetLine = !townId
     ? 'Out of town: no vet out here. Creatures heal a little each day on their own.'
     : vetId
-      ? `${knownAs(world.people[world.markets[vetId].ownerId])}'s vet clinic in ${town} heals every creature you have for ${coins(VET_RULES.fee)} (V).`
+      ? `${knownAs(world.people[world.markets[vetId].ownerId])}'s vet in ${town} heals every creature for ${coins(VET_RULES.fee)} (V).`
       : `${town} has no vet yet. Creatures heal a little each day on their own.`;
-  const partyLines = party.map((c, i) => {
-    const species = getSpecies(c.speciesId);
-    const state = c.health <= 0 ? '!! knocked out' : `HP ${c.health}/${c.level}`;
-    const exp = c.level >= 99 ? 'top level' : `exp ${c.exp ?? 0}/${experienceToLevel(c.level)}`;
-    const moves = species.moveIds.map((m) => getMove(m).name).join(', ');
-    return `${i + 1}. ${species.name} (${species.type}) · Lv ${c.level} · ${state} · attack ${c.attack} · ${exp} · ${moves}`;
-  });
+  const partyLines = party.map(partyLine);
   const storeLine = !townId
     ? null
     : storeId
@@ -142,8 +156,7 @@ function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
   const carried = ITEM_IDS.filter((item) => countOf(items, item) > 0).map((item) => `${ITEMS[item].name} ×${countOf(items, item)}`);
   const inventoryLines = [
     carried.length > 0 ? carried.join(' · ') : 'Nothing yet. Creature stores sell foods, medicine and revives.',
-    "Foods: put one out in battle. Food of a creature's own element is twice as tempting; free scraps, half.",
-    `Medicine (H) heals your most hurt creature fully. A revive (R) wakes a knocked-out one at ${REVIVE_HEALTH_PERCENT}% health.`,
+    `Medicine (H) heals your most hurt creature. A revive (R) wakes a knocked-out one to ${REVIVE_HEALTH_PERCENT}%. Foods go out in battle.`,
   ];
   const forSaleCount = breederId ? saleList(world.markets[breederId]).length : 0;
   const breederLine = !townId
