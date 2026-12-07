@@ -349,7 +349,8 @@ describe('the gang, the officer and the owner', () => {
     expect(offers).toHaveLength(1);
     const firstVisit = events.findIndex((e) => e.type === 'protection');
     expect(events[firstVisit + 1]).toMatchObject({ type: 'police-offer', day: 3, fee: 40, ownerId: 'marta' });
-    expect(events.slice(0, firstVisit).some((e) => e.type.startsWith('police'))).toBe(false);
+    // (Joining, leaving and paying the force are news too, but not offers or visits.)
+    expect(events.slice(0, firstVisit).some((e) => e.type === 'police-offer' || e.type === 'police-visit')).toBe(false);
   });
 
   it("no money appears from nowhere: the gang only has what owners paid it, less bribes and its members' shares", () => {
@@ -399,7 +400,8 @@ describe('the gang, the officer and the owner', () => {
         }
         // Bribes only move money from gangs to Pike, who also pays his living costs.
         // (Luxuries are bought before living costs are paid, which take only what's left.)
-        const pikeIncome = pikeBefore + paidToPike + allBribes - luxurySpentIn(ended.events, 'officer-pike');
+        const salaryToPike = ended.events.flatMap((e) => (e.type === 'police-pay' ? e.payments : [])).filter((p) => p.personId === 'officer-pike').reduce((sum, p) => sum + p.amount, 0);
+        const pikeIncome = pikeBefore + paidToPike + allBribes + salaryToPike - luxurySpentIn(ended.events, 'officer-pike');
         if (!pikeOwns) expect(savingsOf(world, 'officer-pike')).toBe(pikeIncome - Math.min(pikeCosts, pikeIncome) + allowanceIn(ended.events, 'officer-pike'));
       }
     }
@@ -550,7 +552,7 @@ describe('the politician', () => {
       const days = history(seed, 200);
       const saleDay = days.findIndex(({ events }) => events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'));
       expect(saleDay).toBeGreaterThanOrEqual(0);
-      const sale = days[saleDay].events.find((e): e is BuyoutOfferEvent => e.type === 'buyout-offer' && e.marketId === 'marta-shop')!;
+      const sale = days[saleDay].events.find((e): e is BuyoutOfferEvent => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop')!;
       // (Whoever bought it: the politician who made the offer. Councillors can lose their seats, so it isn't always Voss.)
       const buyer = sale.politicianId;
       const before = days[saleDay].before;

@@ -67,6 +67,7 @@ import {
 } from './policeSimulation';
 import { isPlayer, knownAs, personOf, PLAYER_ID, townOfBuilding, type PersonState, type Role } from './people';
 import { clampMood, electLeader, LEADER_RULES, moodChange, replaceLostLeaders } from './gangLeaders';
+import { promoteOfficers, staffPolice } from './policeStaffing';
 import {
   offerPrice,
   readyToOffer,
@@ -999,6 +1000,27 @@ export interface KilledEvent {
   overthrown?: boolean;
 }
 
+/** An officer joined the force, left it (the council let them go), or was promoted. */
+export interface PoliceChangeEvent {
+  type: 'police-change';
+  day: number;
+  marketId: null;
+  ownerId: string;
+  townId: string;
+  change: 'joined' | 'left' | 'promoted';
+  rank: number;
+}
+
+/** The council paid its town's officers their salaries today. */
+export interface PolicePayEvent {
+  type: 'police-pay';
+  day: number;
+  marketId: null;
+  ownerId: null;
+  townId: string;
+  payments: { personId: string; amount: number }[];
+}
+
 /** A gang's leader changed: elected (the first leader, or after the old one left or died) or overthrown. */
 export interface GangLeaderEvent {
   type: 'gang-leader';
@@ -1026,6 +1048,8 @@ export interface GangDisbandedEvent {
 }
 
 export type WorldEvent =
+  | PoliceChangeEvent
+  | PolicePayEvent
   | GangLeaderEvent
   | ThreatEvent
   | ShareBoughtEvent
@@ -1239,7 +1263,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   };
   // A council clinic opens or closes at dawn (see clinicSimulation.ts), before anything else happens that day.
   const clinicDay = councilClinics(dawnWorld);
-  const world = clinicDay.world;
+  const staffed = staffPolice(clinicDay.world);
+  const world = staffed.world;
   const money = createMoneyFlows();
   const random = new SeededRandom(world.rngSeed);
   const roll = () => random.next();
@@ -1249,7 +1274,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const markets: Record<string, FoodMarketState> = {};
   let people: Record<string, PersonState> = { ...world.people };
   let gangs: Record<string, GangState> = { ...world.gangs };
-  const events: WorldEvent[] = [...clinicDay.events];
+  const events: WorldEvent[] = [...clinicDay.events, ...staffed.events];
 
   // Each town's food money is shared out among its open shops, by how
   // appealing each one is; what isn't spent waits for tomorrow.
@@ -3235,6 +3260,9 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     events.push({ type: 'council-election', marketId: null, ownerId: null, ...ran.result });
   }
 
+  const promoted = promoteOfficers(officers, people, events, world.day);
+  officers = promoted.officers;
+  events.push(...promoted.events);
   gangs = replaceLostLeaders(gangs, people, markets);
   return {
     world: {
@@ -4532,6 +4560,14 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeInvestigation(event, nameOf);
     case 'killed':
       return `${nameOf(event.ownerId)} was found dead. ${capitalise(event.gangName)} had stopped carrying anyone who didn't bring money in.${event.heirId ? ` ${nameOf(event.heirId)} took in their creatures.` : ''}`;
+    case 'police-change':
+      return event.change === 'joined'
+        ? `${nameOf(event.ownerId)} joined the police in ${TOWNS[event.townId]?.name ?? 'town'}.`
+        : event.change === 'left'
+          ? `${nameOf(event.ownerId)} left the police in ${TOWNS[event.townId]?.name ?? 'town'}: the council no longer needs them.`
+          : `${nameOf(event.ownerId)} was promoted to rank ${event.rank} in the ${TOWNS[event.townId]?.name ?? 'town'} police.`;
+    case 'police-pay':
+      return `The ${TOWNS[event.townId]?.name ?? 'town'} council paid ${event.payments.length} officer${event.payments.length === 1 ? '' : 's'}.`;
     case 'gang-leader':
       return event.reason === 'overthrown'
         ? `${capitalise(event.gangName)} overthrew ${nameOf(event.previousId ?? event.ownerId)}. ${nameOf(event.ownerId)} leads them now.`

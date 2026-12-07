@@ -719,7 +719,13 @@ function asWorldState(value: unknown): WorldState {
       }
       beats[marketId] = { fee: asWholeNumber(beat.fee, `${what}.fee`, 0), trust, bribe };
     }
-    officers[id] = { id, beats };
+    // Rank and bribes taken are missing in older saves: rank 0, no bribes.
+    officers[id] = {
+      id,
+      beats,
+      ...(officer.rank === undefined ? {} : { rank: asWholeNumber(officer.rank, `world.officers.${id}.rank`, 0) }),
+      ...(officer.bribesTaken === undefined ? {} : { bribesTaken: asWholeNumber(officer.bribesTaken, `world.officers.${id}.bribesTaken`, 0) }),
+    };
   }
 
   const politicians: Record<string, PoliticianState> = {};
@@ -1106,6 +1112,27 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       ...(e.gaveIn === undefined ? {} : { gaveIn: asBoolean(e.gaveIn, `${what}.gaveIn`) }),
       ...(e.seenOffBy === undefined ? {} : { seenOffBy: asString(e.seenOffBy, `${what}.seenOffBy`) }),
     };
+  }
+  if (e.type === 'police-change') {
+    if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
+    if (e.change !== 'joined' && e.change !== 'left' && e.change !== 'promoted') throw new Error(`${what}.change is not a known change`);
+    return {
+      type: 'police-change',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      townId: asTown(e.townId, `${what}.townId`),
+      change: e.change,
+      rank: asWholeNumber(e.rank, `${what}.rank`, 0),
+    };
+  }
+  if (e.type === 'police-pay') {
+    if (e.marketId !== null || e.ownerId !== null) throw new Error(`${what} should name no business or person`);
+    const payments = asArray(e.payments, `${what}.payments`).map((p, i) => {
+      const pay = asObject(p, `${what}.payments[${i}]`);
+      return { personId: asString(pay.personId, `${what}.payments[${i}].personId`), amount: asWholeNumber(pay.amount, `${what}.payments[${i}].amount`, 0) };
+    });
+    return { type: 'police-pay', day: asWholeNumber(e.day, `${what}.day`, 1), marketId: null, ownerId: null, townId: asTown(e.townId, `${what}.townId`), payments };
   }
   if (e.type === 'gang-leader') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);

@@ -37,6 +37,10 @@ export interface OfficerState {
   id: string;
   /** The markets the officer has offered protection to, by market id. */
   beats: Record<string, BeatState>;
+  /** The officer's rank: 0 when they join, higher after promotion (see policeStaffing.ts). Missing: 0. */
+  rank?: number;
+  /** Bribes the officer has taken in total (they count toward promotion). Missing: 0. */
+  bribesTaken?: number;
 }
 
 /** The officer's arrangement with one market and its owner. */
