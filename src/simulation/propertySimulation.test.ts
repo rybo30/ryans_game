@@ -22,7 +22,7 @@ import {
   roofRent,
   type PropertyState,
 } from './propertySimulation';
-import { allowanceEach, allowanceLine, councilJobs, councilSpare, createCouncil, getsAllowance, runCouncil, COUNCIL_RULES } from './councilSimulation';
+import { allowanceEach, allowanceLine, councilJobs, councilSpare, createCouncil, getsAllowance, runCouncil, salesTaxOn, COUNCIL_RULES } from './councilSimulation';
 import { endDay, type WorldState } from './world';
 import { tutorialWorld } from './tutorialWorld';
 import { checkWorld } from './healthChecks';
@@ -211,16 +211,15 @@ describe('sales tax and repairs', () => {
     expect(repairBill(shop)).toBe(Math.ceil((repairCost(shop) * 3) / 4));
   });
 
-  it("every item a town's shops sell pays the council a coin of sales tax", () => {
+  it("a town's shops pay the council sales tax on their takings, at the council's rate", () => {
     const world = tutorialWorld(2);
     const ended = endDay(world);
     for (const townId of world.towns) {
-      const sold = ended.events
-        .filter((e) => e.type === 'market-day' && e.marketId in world.markets && world.markets[e.marketId].buildingId.startsWith(`${townId}/`))
-        .reduce((n, e) => n + (e.type === 'market-day' ? e.sold : 0), 0);
-      expect(sold).toBeGreaterThan(0);
+      const tax = ended.events
+        .reduce((n, e) => (e.type === 'market-day' && e.marketId in world.markets && world.markets[e.marketId].kind === 'shop' && world.markets[e.marketId].buildingId.startsWith(`${townId}/`) ? n + salesTaxOn(e.takings, world.councils[townId]) : n), 0);
+      expect(tax).toBeGreaterThan(0);
       // Its income today is the tax, plus rent and payments.
-      expect(ended.world.councils[townId].income.at(-1)!).toBeGreaterThanOrEqual(sold * COUNCIL_RULES.salesTaxPerItem);
+      expect(ended.world.councils[townId].income.at(-1)!).toBeGreaterThanOrEqual(tax);
     }
   });
 });

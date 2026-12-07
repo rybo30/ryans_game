@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { countVotes, seatsFor, ELECTION_RULES } from './elections';
 import { electionSeed, runCouncilElection } from './councilElections';
-import { createCouncil, DEFAULT_POLICIES, enactPolicies, POLICY_OPTIONS, policiesOf } from './councilSimulation';
+import { createCouncil, DEFAULT_POLICIES, enactPolicies, isPolicyValue, policiesOf } from './councilSimulation';
 import type { PersonState } from './people';
 import type { PoliticianState } from './politicsSimulation';
 
@@ -40,15 +40,30 @@ describe('council seats', () => {
 describe('council policies', () => {
   it('a new council has the default policies', () => {
     expect(policiesOf(createCouncil())).toEqual(DEFAULT_POLICIES);
-    expect(Object.keys(POLICY_OPTIONS)).toHaveLength(3);
-    for (const key of Object.keys(DEFAULT_POLICIES) as (keyof typeof DEFAULT_POLICIES)[]) {
-      expect(POLICY_OPTIONS[key]).toContain(DEFAULT_POLICIES[key]);
-    }
+    expect(Object.keys(DEFAULT_POLICIES).sort()).toEqual(['allowancePerDay', 'freeHealthcare', 'salesTaxPercent']);
+    expect(DEFAULT_POLICIES.allowancePerDay).toBe(6);
+    expect(isPolicyValue('salesTaxPercent', DEFAULT_POLICIES.salesTaxPercent)).toBe(true);
+    expect(isPolicyValue('allowancePerDay', DEFAULT_POLICIES.allowancePerDay)).toBe(true);
+  });
+
+  it('only whole numbers in range are legal for the number policies, and yes or no for healthcare', () => {
+    expect(isPolicyValue('salesTaxPercent', 1)).toBe(true);
+    expect(isPolicyValue('salesTaxPercent', 10)).toBe(true);
+    expect(isPolicyValue('salesTaxPercent', 0)).toBe(false);
+    expect(isPolicyValue('salesTaxPercent', 11)).toBe(false);
+    expect(isPolicyValue('salesTaxPercent', 2.5)).toBe(false);
+    expect(isPolicyValue('allowancePerDay', 0)).toBe(true);
+    expect(isPolicyValue('allowancePerDay', 20)).toBe(true);
+    expect(isPolicyValue('allowancePerDay', 21)).toBe(false);
+    expect(isPolicyValue('freeHealthcare', true)).toBe(true);
+    expect(isPolicyValue('freeHealthcare', 'yes')).toBe(false);
   });
 
   it('enacting a platform sets only the policies it asks for, and only to their options', () => {
-    const council = enactPolicies(createCouncil(), { salesTaxPerItem: 3, residentsPerJob: 7 });
-    expect(policiesOf(council)).toEqual({ ...DEFAULT_POLICIES, salesTaxPerItem: 3 });
+    const council = enactPolicies(createCouncil(), { salesTaxPercent: 3, allowancePerDay: 11, freeHealthcare: true });
+    expect(policiesOf(council)).toEqual({ ...DEFAULT_POLICIES, salesTaxPercent: 3, allowancePerDay: 11, freeHealthcare: true });
+    const refused = enactPolicies(createCouncil(), { salesTaxPercent: 12, allowancePerDay: 21 });
+    expect(policiesOf(refused)).toEqual(DEFAULT_POLICIES);
   });
 });
 
@@ -232,5 +247,30 @@ describe('bribed votes', () => {
     expect(bought).toBeGreaterThan(free);
     // Each member fights at most one voter, so at most four voters are made to back the briber.
     for (const seed of RUNS) expect(run(seed, town, bids).result.lostFights).toBeLessThanOrEqual(4);
+  });
+});
+
+describe("the council enacts its mayor's platform", () => {
+  it("after an election, its policies are the mayor's platform", () => {
+    const people: Record<string, PersonState> = {};
+    for (let i = 0; i < 40; i++) people[`p${String(i).padStart(2, "0")}`] = person("town", "worker", 0);
+    people["councillor-a"] = person("town", "politician", 0);
+    const politicians: Record<string, PoliticianState> = { "councillor-a": { id: "councillor-a", offers: {} } };
+    const run = runCouncilElection({
+      townId: "town",
+      day: 50,
+      seed: electionSeed(1, 50, "town"),
+      people,
+      politicians,
+      council: createCouncil(),
+      buildings: 12,
+      ownsBusiness: () => false,
+      markets: {},
+      gangs: {},
+      officers: {},
+    });
+    // Everyone here wants 10% tax and basic income at 18, and nobody wants free healthcare: that is the platform, and it is enacted.
+    expect(run.result.mayor).toBe("councillor-a");
+    expect(policiesOf(run.council)).toEqual({ salesTaxPercent: 10, allowancePerDay: 18, freeHealthcare: false });
   });
 });

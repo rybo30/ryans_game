@@ -368,8 +368,11 @@ describe('the gang, the officer and the owner', () => {
         let paidToPike = 0;
         let bribesFromCrew = 0;
         let allBribes = 0;
+        let electionBribesToCrew = 0;
         for (const e of ended.events) {
           if (e.type === 'protection' && e.paid && e.gangId === 'tin-street-crew') paidToGang += e.demand;
+          // A bribe to supervise a council vote is paid to the gang (see councilElections.ts).
+          if (e.type === 'council-election' && e.supervisor?.gangId === 'tin-street-crew') electionBribesToCrew += e.supervisor.amount;
           if (e.type === 'police-visit') {
             const bribe = e.lookedAway || e.gangReaction === 'bribe-accepted' ? e.bribe : 0;
             if (e.gangId === 'tin-street-crew') bribesFromCrew += bribe;
@@ -388,7 +391,7 @@ describe('the gang, the officer and the owner', () => {
             e.gangId === 'tin-street-crew',
         );
         if (!lostSomeone && before && world.gangs['tin-street-crew']) {
-          const sharedToday = before.bank + paidToGang - bribesFromCrew - after;
+          const sharedToday = before.bank + paidToGang + electionBribesToCrew - bribesFromCrew - after;
           expect(sharedToday).toBeGreaterThanOrEqual(0);
           expect(sharedToday % before.memberIds.length).toBe(0);
           if (sharedToday > 0) expect(after - CAREER_RULES.reserve).toBeLessThan(before.memberIds.length);
@@ -572,7 +575,9 @@ describe('the politician', () => {
         .filter((e) => e.ownerId === buyer)
         .reduce((sum, e) => sum + (e.type === 'protection' && e.paid ? e.demand : e.type === 'police-visit' ? e.fee : 0), 0);
       const livingCosts = foodCost(before.people[buyer]) + housingToday(before, buyer);
-      const expected = savingsOf(before, buyer) + fromHisShops - sale.price - livingCosts - luxurySpentIn(days[saleDay].events, buyer);
+      // (Living costs take only what he has left, when he is short.)
+      const left = savingsOf(before, buyer) + fromHisShops - sale.price - luxurySpentIn(days[saleDay].events, buyer);
+      const expected = left - Math.min(livingCosts, Math.max(0, left)) + allowanceIn(days[saleDay].events, buyer);
       // (Only when all he owns is shops: a farm, warehouse or depot settles up with him without news of it, as does rent on a building of his.)
       if (!Object.values(before.markets).some((m) => m.ownerId === buyer && m.kind !== 'shop') && !hasProperty(before, buyer)) {
         expect(savingsOf(after, buyer)).toBeLessThanOrEqual(expected);
@@ -620,13 +625,18 @@ describe('the politician', () => {
     for (const seed of SELLING_SEEDS) {
       const days = history(seed, 200);
       const buyer = (days.flatMap((d) => d.events).find((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop') as BuyoutOfferEvent).politicianId;
+      // The buyer is in the town by the day of the sale (a person who isn't there yet has no money to count).
+      const saleDay = days.findIndex((d) => d.events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'));
+      expect(days[saleDay].before.people[buyer]).toBeDefined();
       for (let i = 0; i + 1 < days.length; i++) {
         // (Savings, not the cash in hand: topping up cash for an offer, and putting it back, moves money between cash and the bank.)
         // (Only while they're a politician: a worker's wages are paid inside the shop's news, without naming them.)
-        if (days[i].before.people[buyer].role !== 'politician') continue;
+        if (days[i].before.people[buyer]?.role !== 'politician') continue;
         const before = savingsOf(days[i].before, buyer);
         const after = savingsOf(days[i + 1].before, buyer);
-        if (before - after === WORK_RULES.livingCost) continue; // Just his living costs.
+        // Just his living costs: all of them, or (when he is short) whatever he had.
+        const cost = days[i].before.people[buyer].homeless ? WORK_RULES.homelessLivingCost : WORK_RULES.livingCost;
+        if (before - after === Math.min(before, cost)) continue;
         // Every way money reaches or leaves them is in the news that day: a sale, their shops, wages, the council's allowance,
         // or a bribe to a gang at an election (the gang is paid, and it is in the election's news).
         const explained = days[i].events.some((e) => {
@@ -729,6 +739,9 @@ describe('jobs and living costs', () => {
               Object.values(after.markets).some((m) => m.id !== fired.marketId && m.workers.some((w) => w.personId === fired.workerId)) ||
               Object.values(after.councils).some((c) => c.staff.some((w) => w.personId === fired.workerId));
             expect(elsewhere).toBe(true);
+          } else if (role === 'politician') {
+            // Voted onto the council the same day (the vote is at the day's end).
+            expect(after.politicians[fired.workerId]).toBeDefined();
           } else expect(['unemployed', 'shop-owner', 'gang-member']).toContain(role);
           // (The shop may have closed for good the same day.)
           expect(after.markets[fired.marketId]?.workers.some((w) => w.personId === fired.workerId) ?? false).toBe(false);
@@ -743,7 +756,7 @@ describe('jobs and living costs', () => {
     // one on the minimum keeps it as it is, or loses it.
     let cuts = 0;
     let firings = 0;
-    for (const seed of sellingSeeds(24)) {
+    for (const seed of sellingSeeds(60)) {
       const days = history(seed, 200);
       const i = days.findIndex(({ events }) =>
         events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'),

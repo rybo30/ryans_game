@@ -53,7 +53,7 @@ describe('election days in the world', () => {
 
   it('a council keeps its policies, councillors and mayor from one day to the next', () => {
     const world = tutorialWorld(1);
-    const policies = { salesTaxPerItem: 3, residentsPerJob: 20, allowancePerDay: 12 };
+    const policies = { salesTaxPercent: 3, allowancePerDay: 12, freeHealthcare: true };
     const set = { ...world, councils: { ...world.councils, crestview: { ...world.councils.crestview, policies, councillors: ['marta'], mayor: 'marta' } } };
     const after = runDays(set, 3).councils.crestview;
     expect(after.policies).toEqual(policies);

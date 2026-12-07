@@ -205,11 +205,13 @@ describe('parseSave', () => {
 
   it("keeps a council's policies, councillors and mayor, and refuses a policy that isn't one of its options", () => {
     const save = structuredClone(validSave());
-    save.world.councils['tin-street'] = { ...save.world.councils['tin-street'], policies: { salesTaxPerItem: 2, residentsPerJob: 20, allowancePerDay: 12 }, councillors: [], mayor: null };
+    save.world.councils['tin-street'] = { ...save.world.councils['tin-street'], policies: { salesTaxPercent: 2, allowancePerDay: 12, freeHealthcare: true }, councillors: [], mayor: null };
     expect(parseSave(JSON.parse(JSON.stringify(save)))).toEqual({ ok: true, save });
     const bad = structuredClone(save);
-    bad.world.councils['tin-street'].policies!.salesTaxPerItem = 9;
-    expect(parseSave(bad).ok).toBe(false);
+    bad.world.councils['tin-street'].policies!.salesTaxPercent = 11;
+    const read = parseSave(bad);
+    expect(read.ok).toBe(true);
+    if (read.ok) expect(read.save.world.councils['tin-street'].policies!.salesTaxPercent).toBe(5);
   });
 
   it('rejects things that are not saves', () => {

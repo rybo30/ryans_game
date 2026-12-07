@@ -327,12 +327,17 @@ describe('careers across whole worlds', () => {
           events.filter((e) => e.type === 'investigation' && e.day === day).map((e) => (e.type === 'investigation' ? e.arrestedId : null)),
         );
         const opened = new Set(events.filter((e) => e.type === 'shop-opened' && e.day === day).map((e) => e.ownerId));
-        // (Leaving out anyone fined, killed or gone today, anyone who opened a business today, and anyone with a home of their own, paying for it or renting it out.)
+        // Members who paid a bribe to supervise a vote, or won a seat and left the gang, today: their money moves for other reasons.
+        const voted = new Set(
+          events.flatMap((e) => (e.type === 'council-election' && e.day === day ? [e.supervisor?.candidateId, ...e.leftGangs] : [])),
+        );
+        // (Leaving out anyone fined, killed or gone today, anyone who opened a business today, anyone who voted with money or left the gang today, and anyone with a home of their own, paying for it or renting it out.)
         const atHome = crew.memberIds.filter(
           (id) =>
             before.people[id].homeId === crew.homeId &&
             !fined.has(id) &&
             !opened.has(id) &&
+            !voted.has(id) &&
             states[day].people[id] !== undefined &&
             !hasProperty(before, id) &&
             !hasProperty(states[day], id) &&

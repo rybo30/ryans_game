@@ -8,6 +8,7 @@ import { withPlayer } from './playerActions';
 import { healAtVet, vetIn } from './playerVet';
 import { createVet, healedAll, isHurt, needsVet, rested, VET_RULES } from './vetSimulation';
 import { createWorldState, endDay, type WorldEvent, type WorldState } from './world';
+import { COUNCIL_RULES, DEFAULT_POLICIES } from './councilSimulation';
 
 const hurt = (level: number, health: number): Creature => ({ speciesId: 'rhino', level, attack: level, health });
 
@@ -120,5 +121,37 @@ describe('the player at the vet', () => {
     const ended = endDay({ ...world, markets });
     expect(needsVet(ended.world.people[patient])).toBe(true);
     expect(ended.world.people[patient].creatures![0].health).toBe(2);
+  });
+});
+
+describe('a council that pays for healthcare', () => {
+  /** The same world, with the town's council on the given treasury, and free healthcare or not. */
+  function withCouncil(world: WorldState, townId: string, treasury: number, freeHealthcare: boolean): WorldState {
+    const policies = { ...DEFAULT_POLICIES, freeHealthcare };
+    return { ...world, councils: { ...world.councils, [townId]: { treasury, staff: [], income: [], policies } } };
+  }
+
+  it("pays the town's vet the subsidy, and the patient pays nothing, while the treasury can pay it", () => {
+    const { world, townId, patient } = worldWithVet();
+    const paying = endDay(withCouncil(world, townId, 1000, true));
+    const charged = endDay(withCouncil(world, townId, 1000, false));
+    expect(paying.world.people[patient].creatures!.every((c) => c.health === c.level)).toBe(true);
+    // The patient keeps the fee that the charged run takes from them.
+    expect(savingsOf(paying.world, patient)).toBe(savingsOf(charged.world, patient) + VET_RULES.fee);
+    // The council pays the subsidy, and nothing else differs.
+    expect(charged.world.councils[townId].treasury - paying.world.councils[townId].treasury).toBe(COUNCIL_RULES.vetSubsidyPerDay);
+    expect(checkMoney(withCouncil(world, townId, 1000, true), paying.world, paying.money)).toBeNull();
+    expect(checkWorld(paying.world)).toEqual([]);
+  });
+
+  it("pays only from the treasury's money: over several days with nothing to start on, it never goes below nothing", () => {
+    const { world, townId } = worldWithVet();
+    let now = withCouncil(world, townId, 0, true);
+    for (let day = 0; day < 5; day++) {
+      const ended = endDay(now);
+      expect(ended.world.councils[townId].treasury).toBeGreaterThanOrEqual(0);
+      expect(checkWorld(ended.world)).toEqual([]);
+      now = ended.world;
+    }
   });
 });

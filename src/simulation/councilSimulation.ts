@@ -28,8 +28,8 @@ import { WORK_RULES, wageBill, type Worker } from './workSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 
 export const COUNCIL_RULES = {
-  /** Sales tax: what a shop pays its town's council for every item it sells (out of its takings; the customer's price doesn't change). */
-  salesTaxPerItem: 1,
+  /** Sales tax: the share of a shop's takings it pays its town's council, in percent (out of its takings; the customer's price doesn't change). */
+  salesTaxPercent: 5,
   /** How many days of income a council keeps in mind. */
   incomeDays: 7,
   /** Days of wages a council keeps in reserve. */
@@ -40,6 +40,8 @@ export const COUNCIL_RULES = {
   allowanceBelowSavings: 30,
   /** The most anyone gets as an allowance in a day: a day's living costs. */
   allowancePerDay: WORK_RULES.livingCost,
+  /** What a council pays a vet clinic each day for free healthcare (see clinicSimulation.ts). */
+  vetSubsidyPerDay: 20,
   /** What a council pays: the minimum wage. */
   wage: WORK_RULES.minimumWage,
 } as const;
@@ -48,29 +50,35 @@ export const COUNCIL_RULES = {
  * The policies a council can campaign on and change (the user's design,
  * 2026-12-06): each is a number the council sets, from a short list of
  * options. A new council starts with the defaults; an elected council
- * enacts its platform on the day after its election (see enactPolicies).
+ * enacts its mayor's platform on election day (see enactPolicies and platforms.ts).
  */
 export interface CouncilPolicies {
-  /** Sales tax: what a shop pays its council for every item it sells. */
-  salesTaxPerItem: number;
-  /** One council job for every this many residents (fewer means more jobs). */
-  residentsPerJob: number;
-  /** The most anyone gets from the council's allowance in a day. */
+  /** Sales tax: the share of a shop's takings it pays its council, in percent. */
+  salesTaxPercent: number;
+  /** Universal basic income: the most anyone gets from the council in a day (the poorer half of the town). */
   allowancePerDay: number;
+  /** Whether the council pays a vet clinic to see anyone's creatures for free. */
+  freeHealthcare: boolean;
 }
 
 export const DEFAULT_POLICIES: CouncilPolicies = {
-  salesTaxPerItem: COUNCIL_RULES.salesTaxPerItem,
-  residentsPerJob: COUNCIL_RULES.residentsPerJob,
+  salesTaxPercent: COUNCIL_RULES.salesTaxPercent,
   allowancePerDay: COUNCIL_RULES.allowancePerDay,
+  freeHealthcare: false,
 };
 
-/** The options each policy can be set to (the default is always one of them). */
-export const POLICY_OPTIONS: Readonly<Record<keyof CouncilPolicies, readonly number[]>> = {
-  salesTaxPerItem: [0, 1, 2, 3],
-  residentsPerJob: [5, 10, 20],
-  allowancePerDay: [0, Math.round(COUNCIL_RULES.allowancePerDay / 2), COUNCIL_RULES.allowancePerDay, COUNCIL_RULES.allowancePerDay * 2],
-};
+/** The whole-number range each number policy can be set to, both ends included. */
+export const POLICY_RANGES = {
+  salesTaxPercent: { min: 1, max: 10 },
+  allowancePerDay: { min: 0, max: 20 },
+} as const;
+
+/** Whether a value is a legal setting for a policy. */
+export function isPolicyValue<K extends keyof CouncilPolicies>(key: K, value: unknown): value is CouncilPolicies[K] {
+  if (key === 'freeHealthcare') return typeof value === 'boolean';
+  const range = POLICY_RANGES[key as keyof typeof POLICY_RANGES];
+  return typeof value === 'number' && Number.isInteger(value) && value >= range.min && value <= range.max;
+}
 
 /** A council's policies: the ones it has set, or the defaults. */
 export function policiesOf(council: CouncilState | undefined): CouncilPolicies {
@@ -78,16 +86,20 @@ export function policiesOf(council: CouncilState | undefined): CouncilPolicies {
 }
 
 /**
- * Enacts a platform: sets each policy it names to the option it asks for,
- * if that is one of the policy's options. Anything else is left alone.
+ * Enacts a platform: sets each policy it names, if the value is a legal one for
+ * that policy. Anything else is left alone.
  */
 export function enactPolicies(council: CouncilState, platform: Partial<CouncilPolicies>): CouncilState {
-  const policies = { ...policiesOf(council) };
-  for (const key of Object.keys(POLICY_OPTIONS) as (keyof CouncilPolicies)[]) {
-    const wanted = platform[key];
-    if (wanted !== undefined && POLICY_OPTIONS[key].includes(wanted)) policies[key] = wanted;
-  }
+  const policies: CouncilPolicies = { ...policiesOf(council) };
+  if (isPolicyValue('salesTaxPercent', platform.salesTaxPercent)) policies.salesTaxPercent = platform.salesTaxPercent;
+  if (isPolicyValue('allowancePerDay', platform.allowancePerDay)) policies.allowancePerDay = platform.allowancePerDay;
+  if (isPolicyValue('freeHealthcare', platform.freeHealthcare)) policies.freeHealthcare = platform.freeHealthcare;
   return { ...council, policies };
+}
+
+/** The sales tax on a shop's takings, in whole coins (rounded down), at the council's rate. */
+export function salesTaxOn(takings: number, council: CouncilState | undefined): number {
+  return Math.floor((Math.max(0, takings) * policiesOf(council).salesTaxPercent) / 100);
 }
 
 /** A town council's money, the people it employs, its policies and its elected councillors. */
@@ -116,8 +128,8 @@ export function averageIncome(council: CouncilState): number {
 }
 
 /** The most people a council employs, for a town of this many people (at least one, in a town with anyone). */
-export function councilJobs(residents: number, policies: CouncilPolicies = DEFAULT_POLICIES): number {
-  return residents === 0 ? 0 : Math.max(1, Math.floor(residents / policies.residentsPerJob));
+export function councilJobs(residents: number): number {
+  return residents === 0 ? 0 : Math.max(1, Math.floor(residents / COUNCIL_RULES.residentsPerJob));
 }
 
 /** What a council has beyond its reserve of wages: what it can spend on its town. */

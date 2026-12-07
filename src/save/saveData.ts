@@ -9,7 +9,7 @@ import type { NpcState } from '../npc/npc';
 import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
 import { DIRECTIONS, type Direction } from '../world/direction';
 import { createFoodMarket, createMartasMarket, type BusinessKind, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
-import { POLICY_OPTIONS, type CouncilPolicies, type CouncilState } from '../simulation/councilSimulation';
+import { DEFAULT_POLICIES, isPolicyValue, type CouncilPolicies, type CouncilState } from '../simulation/councilSimulation';
 import type { PropertyState } from '../simulation/propertySimulation';
 import type { BankVault } from '../simulation/bankSimulation';
 import type { BuildingKind } from '../world/buildings';
@@ -782,7 +782,7 @@ function asWorldState(value: unknown): WorldState {
       treasury: asFiniteNumber(council.treasury, `${what}.treasury`),
       staff: asArray(council.staff, `${what}.staff`).map((w, i) => asWorker(w, `${what}.staff[${i}]`)),
       income: asArray(council.income, `${what}.income`).map((n, i) => asWholeNumber(n, `${what}.income[${i}]`, 0)),
-      ...(policies === undefined ? {} : { policies: parsePolicies(policies, `${what}.policies`) }),
+      ...(policies === undefined ? {} : { policies: parsePolicies(policies) }),
       ...(council.councillors === undefined ? {} : { councillors: asArray(council.councillors, `${what}.councillors`).map((id, i) => asString(id, `${what}.councillors[${i}]`)) }),
       ...(council.mayor === undefined ? {} : { mayor: council.mayor === null ? null : asString(council.mayor, `${what}.mayor`) }),
     };
@@ -1464,14 +1464,16 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
   throw new Error(`${what}.type is not a known event type`);
 }
 
-/** A council's policies, each one one of its options (see councilSimulation.ts). */
-function parsePolicies(value: Record<string, unknown>, what: string): CouncilPolicies {
-  const read = (key: keyof CouncilPolicies) => {
-    const n = asWholeNumber(value[key], `${what}.${key}`, 0);
-    if (!POLICY_OPTIONS[key].includes(n)) throw new Error(`${what}.${key} is not one of the options`);
-    return n;
+/**
+ * A council's policies (see councilSimulation.ts). A setting that is missing
+ * or not a legal value (an older save's, say) falls back to its default.
+ */
+function parsePolicies(value: Record<string, unknown>): CouncilPolicies {
+  const read = <K extends keyof CouncilPolicies>(key: K): CouncilPolicies[K] => {
+    const v = value[key];
+    return isPolicyValue(key, v) ? v : DEFAULT_POLICIES[key];
   };
-  return { salesTaxPerItem: read('salesTaxPerItem'), residentsPerJob: read('residentsPerJob'), allowancePerDay: read('allowancePerDay') };
+  return { salesTaxPercent: read('salesTaxPercent'), allowancePerDay: read('allowancePerDay'), freeHealthcare: read('freeHealthcare') };
 }
 
 function asStringList(value: unknown, what: string): string[] {

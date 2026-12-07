@@ -20,10 +20,11 @@ import { isPlayer, type PersonState } from './people';
 import type { PoliticianState } from './politicsSimulation';
 import type { GangState } from './gangSimulation';
 import type { OfficerState } from './policeSimulation';
-import type { CouncilState } from './councilSimulation';
+import { enactPolicies, type CouncilState } from './councilSimulation';
+import { ballotFor, platformFor } from './platforms';
 import { countVotes, seatsFor } from './elections';
 import { candidateBids, decidesToRun, strengthsOf } from './electionDecisions';
-import { appealOf, fightStrength, pickCandidate, pickSupervisor, winsFight, type SeatBid, type Supervision } from './voting';
+import { appealOf, fightStrength, pickSupervisor, winsFight, type SeatBid, type Supervision } from './voting';
 import type { FoodMarketState } from './foodMarketSimulation';
 
 /** Who may stand: anyone with a job or none. Gang members and police may stand too: winning is a way out of the gang or the force. */
@@ -148,9 +149,9 @@ export function runCouncilElection(input: {
     }
   }
 
-  // Every elector votes: for the candidate they were made to back, or else a pick weighted by appeal.
-  const appeal = candidates.map((id) => appealOf(people[id]));
-  const ballots = candidates.length === 0 ? [] : electors.map((id) => backed.get(id) ?? pickCandidate(candidates, appeal, roll()));
+  // Every elector votes: for the candidate they were made to back, or else for the candidate whose platform is closest to their own (platforms.ts).
+  const field = candidates.map((id) => ({ id, platform: platformFor(people[id], council), appeal: appealOf(people[id]) }));
+  const ballots = candidates.length === 0 ? [] : electors.map((id) => backed.get(id) ?? ballotFor(people[id], field, roll()));
   const seats = seatsFor(input.buildings);
   const { winners, mayor } = countVotes(ballots, candidates, seats);
   const base = { townId, day, electors: electors.length, candidates, winners, mayor, supervisor: supervision, lostFights, leftGangs: [] as string[], leftForce: [] as string[] };
@@ -203,7 +204,8 @@ export function runCouncilElection(input: {
     gangs: nextGangs,
     officers: nextOfficers,
     // A winner who was one of the council's public workers leaves that job.
-    council: { ...council, councillors: winners, mayor, staff: council.staff.filter((w) => !winners.includes(w.personId)) },
+    // The council enacts its mayor's platform (the top vote-getter's).
+    council: enactPolicies({ ...council, councillors: winners, mayor, staff: council.staff.filter((w) => !winners.includes(w.personId)) }, mayor ? field.find((c) => c.id === mayor)!.platform : {}),
     result: { ...base, unseated, leftGangs, leftForce },
   };
 }

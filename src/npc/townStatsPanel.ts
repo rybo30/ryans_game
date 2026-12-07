@@ -38,7 +38,7 @@ export function townStatsPanel(world: WorldState, stats: readonly TownStats[], i
         `Prices: shops about ${coins(s.averageShopPrice)}, rent about ${coins(s.averageRent)}, wages about ${coins(s.averageWage)}.`,
         `Gangs: ${s.gangs}.`,
         `Council: treasury ${coins(s.councilTreasury)}, ${s.councilJobs} public jobs, takes about ${coins(s.councilAverageIncome)} a day. ${mayor}; ${council}.`,
-        `Policies: sales tax ${coins(s.policies.salesTaxPerItem)} per item, ${s.policies.residentsPerJob} residents per council job, allowance ${coins(s.policies.allowancePerDay)} a day.`,
+        `Policies: sales tax ${s.policies.salesTaxPercent}% of takings, basic income ${coins(s.policies.allowancePerDay)} a day, healthcare ${s.policies.freeHealthcare ? 'free (council-paid vet)' : 'not subsidised'}.`,
       ],
     };
   });

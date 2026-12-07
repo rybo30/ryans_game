@@ -99,7 +99,7 @@ import { homeWithRoom, MIGRATION_RULES, nearestTowns, rememberDeparture, townToM
 import { countyOf } from '../world/worldMap';
 import { bestBuy, bidFor, businessReturnPercent, businessWorth, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
 import { inventPerson } from './population';
-import { allowanceEach, allowanceLine, councilJobs, createCouncil, getsAllowance, policiesOf, runCouncil, type CouncilState } from './councilSimulation';
+import { allowanceEach, allowanceLine, COUNCIL_RULES, councilJobs, createCouncil, getsAllowance, policiesOf, runCouncil, salesTaxOn, type CouncilState } from './councilSimulation';
 import {
   acceptsOffer,
   buyChance,
@@ -1383,7 +1383,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     payRent(traded.market.buildingId, traded.market.rent);
     const wages = wageBill(traded.market);
     // Sales tax on every item sold goes to the town council.
-    const salesTax = traded.sales.sold * policiesOf(world.councils[townOfBuilding(traded.market.buildingId)]).salesTaxPerItem;
+    const salesTax = salesTaxOn(traded.sales.takings, world.councils[townOfBuilding(traded.market.buildingId)]);
     payCouncil(townOfBuilding(traded.market.buildingId), salesTax);
     const paidUp = { ...traded.market, cash: traded.market.cash - wages - salesTax };
     for (const worker of paidUp.workers) {
@@ -1655,7 +1655,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       });
     }
     const wages = wageBill(luxury[id]);
-    const salesTax = sold * policiesOf(world.councils[townOfBuilding(luxury[id].buildingId)]).salesTaxPerItem;
+    const salesTax = salesTaxOn(sold * luxury[id].price, world.councils[townOfBuilding(luxury[id].buildingId)]);
     let store: FoodMarketState = { ...luxury[id], cash: luxury[id].cash - luxury[id].rent - wages - salesTax, regulars: sold };
     payRent(store.buildingId, store.rent);
     payCouncil(townOfBuilding(store.buildingId), salesTax);
@@ -1835,7 +1835,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       if (sold > 0) events.push({ type: 'media-sales', day: world.day, marketId: id, ownerId: company.ownerId, price: company.price, buyerIds: buyers });
       const takings = takingsFor[id] ?? 0;
       const wages = wageBill(company);
-      const salesTax = sold * policiesOf(world.councils[townOfBuilding(company.buildingId)]).salesTaxPerItem;
+      const salesTax = salesTaxOn(takings, world.councils[townOfBuilding(company.buildingId)]);
       let firm: FoodMarketState = { ...company, cash: company.cash + takings - company.rent - wages - salesTax, regulars: sold };
       payRent(firm.buildingId, firm.rent);
       payCouncil(townOfBuilding(firm.buildingId), salesTax);
@@ -1862,11 +1862,25 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     const town = townOfBuilding(world.markets[id].buildingId);
     if (!world.markets[id].wrecked && !vetIn.has(town)) vetIn.set(town, id);
   }
+  // Free healthcare (the council's policy, see platforms.ts): while its treasury can pay the subsidy, a town's vet is paid it
+  // by the council each day and sees patients for nothing. When the treasury can't pay, the subsidy stops and fees come back.
+  const subsidisedTowns = new Set<string>();
+  for (const town of [...vetIn.keys()].sort()) {
+    const c = council(town);
+    if (!policiesOf(c).freeHealthcare || c.treasury < COUNCIL_RULES.vetSubsidyPerDay) continue;
+    councils[town] = { ...c, treasury: c.treasury - COUNCIL_RULES.vetSubsidyPerDay };
+    subsidisedTowns.add(town);
+  }
   const patients: Record<string, number> = {};
   for (const id of Object.keys(people).sort()) {
     const person = people[id];
     if (!person.creatures || person.creatures.length === 0) continue;
     const vetId = isPlayer(id) ? undefined : vetIn.get(person.townId);
+    if (vetId && needsVet(person) && subsidisedTowns.has(person.townId)) {
+      people[id] = { ...people[id], creatures: healedAll(person.creatures) };
+      patients[vetId] = (patients[vetId] ?? 0) + 1;
+      continue;
+    }
     if (vetId && needsVet(person)) {
       if (person.bank < VET_RULES.fee) withdrawFor(id, VET_RULES.fee - Math.max(0, person.bank));
       if (people[id].bank >= VET_RULES.fee) {
@@ -1880,7 +1894,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const id of vetIds) {
     const vet = world.markets[id];
     const seen = patients[id] ?? 0;
-    const takings = seen * VET_RULES.fee;
+    const takings = subsidisedTowns.has(townOfBuilding(vet.buildingId)) ? COUNCIL_RULES.vetSubsidyPerDay : seen * VET_RULES.fee;
     const wages = wageBill(vet);
     let practice: FoodMarketState = { ...vet, cash: vet.cash + takings - vet.rent - wages, regulars: seen, price: VET_RULES.fee };
     payRent(practice.buildingId, practice.rent);
@@ -2405,6 +2419,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const town = townOfBuilding(market.buildingId);
       if (market.guard && isHurt(market.guard)) {
         const vetId = inTown('vet', town);
+        if (vetId && subsidisedTowns.has(town)) {
+          markets[marketId] = { ...markets[marketId], guard: { ...market.guard, health: market.guard.level } };
+          continue;
+        }
         if (vetId && owner.bank < VET_RULES.fee) withdrawFor(market.ownerId, VET_RULES.fee - Math.max(0, owner.bank));
         if (vetId && people[market.ownerId].bank >= VET_RULES.fee) {
           people[market.ownerId] = { ...people[market.ownerId], bank: people[market.ownerId].bank - VET_RULES.fee };
@@ -3043,7 +3061,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const residents = new Map<string, number>();
   for (const p of Object.values(people)) residents.set(p.townId, (residents.get(p.townId) ?? 0) + 1);
   for (const townId of world.towns) {
-    const maxStaff = councilJobs(residents.get(townId) ?? 0, policiesOf(councils[townId]));
+    const maxStaff = councilJobs(residents.get(townId) ?? 0);
     const ran = runCouncil(council(townId), councilIncome[townId] ?? 0, stillFree, jobless.get(townId) ?? [], maxStaff, world.day, roll);
     councils[townId] = ran.council;
     for (const worker of ran.letGo) {
