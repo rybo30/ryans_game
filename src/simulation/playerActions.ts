@@ -34,6 +34,7 @@ import { homeWithRoom, nearestTowns } from './migrationSimulation';
 import { AVERAGE_TRAITS, createPerson, isPlayer, PLAYER_ID, townOfBuilding, type PersonState } from './people';
 import { averageProfit, hire, hiringLine, letGo, staffRoom, wageToOffer, WORK_RULES } from './workSimulation';
 import { handOverBusiness, MAX_EVENTS, type JobEvent, type SaleOffer, type WorldEvent, type WorldState } from './world';
+import { applyInteractions } from './relationships';
 import { buildingById, countyOf } from '../world/worldMap';
 
 /** The town a new player starts in: Tin Street, the tutorial's farming hamlet. */
@@ -174,7 +175,8 @@ export function jobAnswer(world: WorldState, marketId: string, personId: string 
 
 /** Adds events to the world's history, keeping only the most recent. */
 export function record(world: WorldState, events: readonly WorldEvent[]): WorldState {
-  return events.length === 0 ? world : { ...world, events: [...world.events, ...events].slice(-MAX_EVENTS) };
+  if (events.length === 0) return world;
+  return { ...world, events: [...world.events, ...events].slice(-MAX_EVENTS), relationships: applyInteractions(world.relationships ?? {}, events) };
 }
 
 /**

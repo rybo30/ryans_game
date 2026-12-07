@@ -27,6 +27,7 @@ import {
   type RacketState,
 } from '../simulation/gangSimulation';
 import { createOfficerHale, createOfficerPike, type BeatState, type Bribe, type OfficerState } from '../simulation/policeSimulation';
+import { pairKey, RELATIONSHIP_RULES, type Relationships } from '../simulation/relationships';
 import { JUSTICE_RULES } from '../simulation/justiceSimulation';
 import type { DepartedPerson } from '../simulation/migrationSimulation';
 import {
@@ -728,6 +729,7 @@ function asWorldState(value: unknown): WorldState {
     };
   }
 
+  const relationships = parseRelationships(world.relationships);
   const politicians: Record<string, PoliticianState> = {};
   for (const [id, raw] of Object.entries(asObject(world.politicians, 'world.politicians'))) {
     const politician = asObject(raw, `world.politicians.${id}`);
@@ -970,6 +972,8 @@ function asWorldState(value: unknown): WorldState {
     gangs,
     officers,
     politicians,
+    // (Relationships are missing in older saves: none yet.)
+    ...(Object.keys(relationships).length > 0 ? { relationships } : {}),
     ...(Object.keys(built).length > 0 ? { built } : {}),
     ...(Object.keys(sites).length > 0 ? { sites } : {}),
     ...(Object.keys(streets).length > 0 ? { streets } : {}),
@@ -980,6 +984,20 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(repairs).length > 0 ? { repairs } : {}),
     events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
+}
+
+/** The relationships store: each pair once, keyed by sorted ids, with a score in range. */
+function parseRelationships(raw: unknown): Relationships {
+  if (raw === undefined) return {};
+  const relationships: Relationships = {};
+  for (const [key, value] of Object.entries(asObject(raw, 'world.relationships'))) {
+    const [a, b] = key.split('|');
+    if (!a || !b || a === b || key !== pairKey(a, b)) throw new Error(`world.relationships.${key} is not a pair of ids`);
+    const score = asWholeNumber(value, `world.relationships.${key}`, RELATIONSHIP_RULES.min);
+    if (score > RELATIONSHIP_RULES.max) throw new Error(`world.relationships.${key} is out of range`);
+    relationships[key] = score;
+  }
+  return relationships;
 }
 
 /** The loan on a purchase, in news from after the banks: the lender and what's owed. */

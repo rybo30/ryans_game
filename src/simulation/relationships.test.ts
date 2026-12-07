@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyFairWages,
+  applyInteractions,
+  changePair,
+  interactionOf,
+  loveScale,
+  pairKey,
+  pruneGone,
+  RELATIONSHIP_RULES,
+  scoreBetween,
+  type Relationships,
+} from './relationships';
+import { WORK_RULES } from './workSimulation';
+import { tutorialWorld } from './tutorialWorld';
+import { endDay, type WorldEvent, type WorldState } from './world';
+
+describe('the store', () => {
+  it('a pair has one key whatever order the ids come in', () => {
+    expect(pairKey('ann', 'bob')).toBe(pairKey('bob', 'ann'));
+    expect(scoreBetween({ [pairKey('ann', 'bob')]: 30 }, 'bob', 'ann')).toBe(30);
+    expect(scoreBetween({}, 'ann', 'bob')).toBe(0);
+  });
+
+  it('a change keeps the score in range, and a pair back at zero is removed', () => {
+    expect(changePair({}, 'ann', 'bob', 500)[pairKey('ann', 'bob')]).toBe(RELATIONSHIP_RULES.max);
+    expect(changePair({}, 'ann', 'bob', -500)[pairKey('ann', 'bob')]).toBe(RELATIONSHIP_RULES.min);
+    const rel: Relationships = { [pairKey('ann', 'bob')]: 10 };
+    expect(changePair(rel, 'bob', 'ann', -10)).toEqual({});
+    expect(changePair(rel, 'ann', 'ann', 5)).toEqual(rel);
+  });
+});
+
+describe('the Love Scale', () => {
+  it('runs from 0 at hate to 10 at love, with 5 at neutral', () => {
+    expect(loveScale(-100)).toBe(0);
+    expect(loveScale(0)).toBe(5);
+    expect(loveScale(100)).toBe(10);
+    expect(loveScale(-999)).toBe(0);
+    expect(loveScale(999)).toBe(10);
+  });
+});
+
+describe('the five interactions', () => {
+  it('a firing sours the worker on the employer, and a pay cut less so', () => {
+    const fired = { type: 'job', day: 1, marketId: 'm', ownerId: 'boss', workerId: 'ann', change: 'fired', wage: 6 } as WorldEvent;
+    expect(interactionOf(fired)).toEqual({ a: 'ann', b: 'boss', delta: RELATIONSHIP_RULES.fired });
+    const cut = { ...fired, change: 'pay-cut' } as WorldEvent;
+    expect(interactionOf(cut)?.delta).toBe(RELATIONSHIP_RULES.payCut);
+    const quit = { ...fired, change: 'quit' } as WorldEvent;
+    expect(interactionOf(quit)).toBeNull();
+  });
+
+  it('each threat sours the victim on the one who made it', () => {
+    const robbed = { type: 'threat', day: 1, marketId: null, ownerId: 'marta', byId: 'gus', act: 'robbed', amount: 50 } as WorldEvent;
+    expect(interactionOf(robbed)).toEqual({ a: 'marta', b: 'gus', delta: RELATIONSHIP_RULES.threat.robbed });
+  });
+
+  it('a day adds up: applying events changes the pairs they name, and nothing else', () => {
+    const events = [
+      { type: 'threat', day: 1, marketId: null, ownerId: 'marta', byId: 'gus', act: 'robbed', amount: 50 },
+      { type: 'threat', day: 1, marketId: null, ownerId: 'marta', byId: 'gus', act: 'extorted', amount: 10 },
+    ] as WorldEvent[];
+    const rel = applyInteractions({}, events);
+    expect(scoreBetween(rel, 'marta', 'gus')).toBe(RELATIONSHIP_RULES.threat.robbed + RELATIONSHIP_RULES.threat.extorted);
+    expect(Object.keys(rel)).toEqual([pairKey('marta', 'gus')]);
+  });
+
+  it('a worker paid at least the living cost likes the employer a little more each day, and one paid less does not', () => {
+    const markets = {
+      fair: { ownerId: 'boss', workers: [{ personId: 'ann', wage: WORK_RULES.livingCost }] },
+      poor: { ownerId: 'cheap', workers: [{ personId: 'bob', wage: WORK_RULES.livingCost - 1 }] },
+    };
+    const rel = applyFairWages({}, markets);
+    expect(scoreBetween(rel, 'ann', 'boss')).toBe(RELATIONSHIP_RULES.fairWagePerDay);
+    expect(scoreBetween(rel, 'bob', 'cheap')).toBe(0);
+  });
+
+  it('pairs with someone who has gone are dropped', () => {
+    const rel: Relationships = { [pairKey('ann', 'bob')]: 5, [pairKey('ann', 'gone')]: 7 };
+    expect(pruneGone(rel, (id) => id !== 'gone')).toEqual({ [pairKey('ann', 'bob')]: 5 });
+  });
+});
+
+describe('relationships in a running world', () => {
+  it('a few weeks in the tutorial world leave valid pairs, and the store stays small', () => {
+    let world: WorldState = tutorialWorld(1);
+    for (let day = 0; day < 40; day++) world = endDay(world).world;
+    const rel = world.relationships ?? {};
+    for (const [key, score] of Object.entries(rel)) {
+      const [a, b] = key.split('|');
+      expect(a < b).toBe(true);
+      expect(score).toBeGreaterThanOrEqual(RELATIONSHIP_RULES.min);
+      expect(score).toBeLessThanOrEqual(RELATIONSHIP_RULES.max);
+      expect(score).not.toBe(0);
+      expect(world.people[a]).toBeDefined();
+      expect(world.people[b]).toBeDefined();
+    }
+    expect(Object.keys(rel).length).toBeLessThan(world.people && Object.keys(world.people).length * 10);
+  }, 60_000);
+});

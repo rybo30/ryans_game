@@ -30,6 +30,7 @@ import { isPlayer, PLAYER_ID, townOfBuilding } from './people';
 import { intoPocket, lenderFor, playerOf } from './playerActions';
 import { canInvest, councilPrice, commercialValue, dailyPayment, homeValue, MARKET_RULES, rentLevels, roofRent, type PropertyState } from './propertySimulation';
 import { MAX_EVENTS, type BuildingOffer, type WorldEvent, type WorldState } from './world';
+import { applyInteractions } from './relationships';
 
 /** A building as the player sees it in the list: who has it, what it costs, and what it brings in. */
 export interface BuildingInfo {
@@ -146,7 +147,8 @@ export type BuildingOutcome = { done: true; terms: BuildingTerms } | { done: fal
 
 /** Adds events to the world's history, keeping only the most recent. */
 function record(world: WorldState, events: readonly WorldEvent[]): WorldState {
-  return events.length === 0 ? world : { ...world, events: [...world.events, ...events].slice(-MAX_EVENTS) };
+  if (events.length === 0) return world;
+  return { ...world, events: [...world.events, ...events].slice(-MAX_EVENTS), relationships: applyInteractions(world.relationships ?? {}, events) };
 }
 
 /**

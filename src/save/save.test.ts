@@ -756,3 +756,21 @@ describe('creatures in saves', () => {
     expect(parseSave(tooHigh).ok).toBe(false);
   });
 });
+
+describe('relationships in saves', () => {
+  it('keep their pairs, and a save with a score out of range or a key that is not a sorted pair is refused', () => {
+    const good = JSON.parse(JSON.stringify(validSave()));
+    good.world.relationships = { 'marta|officer-pike': 40 };
+    const kept = parseSave(good);
+    expect(kept.ok).toBe(true);
+    if (kept.ok) expect(kept.save.world.relationships).toEqual({ 'marta|officer-pike': 40 });
+
+    const unsorted = JSON.parse(JSON.stringify(validSave()));
+    unsorted.world.relationships = { 'officer-pike|marta': 40 };
+    expect(parseSave(unsorted).ok).toBe(false);
+
+    const tooHigh = JSON.parse(JSON.stringify(validSave()));
+    tooHigh.world.relationships = { 'marta|officer-pike': 101 };
+    expect(parseSave(tooHigh).ok).toBe(false);
+  });
+});

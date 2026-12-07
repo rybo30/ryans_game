@@ -68,6 +68,7 @@ import {
 import { isPlayer, knownAs, personOf, PLAYER_ID, townOfBuilding, type PersonState, type Role } from './people';
 import { clampMood, electLeader, LEADER_RULES, moodChange, replaceLostLeaders } from './gangLeaders';
 import { promoteOfficers, staffPolice } from './policeStaffing';
+import { applyFairWages, applyInteractions, pruneGone, type Relationships } from './relationships';
 import {
   offerPrice,
   readyToOffer,
@@ -239,6 +240,8 @@ export interface WorldState {
   gangs: Record<string, GangState>;
   /** Police officers' work, by person id. */
   officers: Record<string, OfficerState>;
+  /** How people feel about each other (see relationships.ts). Missing: no relationships yet. */
+  relationships?: Relationships;
   /** Politicians' dealings, by person id. */
   politicians: Record<string, PoliticianState>;
   /** Each town's council: its treasury and public workers, by town id (see councilSimulation.ts). */
@@ -3288,6 +3291,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       ...(Object.keys(repairs).length > 0 ? { repairs } : {}),
       ...(Object.keys(ads.campaigns).length > 0 ? { campaigns: ads.campaigns } : {}),
       events: [...world.events, ...events].slice(-MAX_EVENTS),
+      relationships: pruneGone(
+        applyFairWages(applyInteractions(yesterday.relationships ?? {}, events), markets),
+        (id) => people[id] !== undefined,
+      ),
     },
     events,
     money,
