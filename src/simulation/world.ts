@@ -1003,6 +1003,21 @@ export interface KilledEvent {
   overthrown?: boolean;
 }
 
+/** The landlord set the rent a business pays (from one level to another). A rise sours the tenant on the landlord. */
+export interface RentSetEvent {
+  type: 'rent-set';
+  day: number;
+  marketId: string;
+  buildingId: string;
+  /** The tenant (the business's owner). */
+  ownerId: string;
+  /** The landlord who set it. */
+  byId: string;
+  /** The daily rent before and after. */
+  from: number;
+  to: number;
+}
+
 /** An officer joined the force, left it (the council let them go), or was promoted. */
 export interface PoliceChangeEvent {
   type: 'police-change';
@@ -1051,6 +1066,7 @@ export interface GangDisbandedEvent {
 }
 
 export type WorldEvent =
+  | RentSetEvent
   | PoliceChangeEvent
   | PolicePayEvent
   | GangLeaderEvent
@@ -4603,6 +4619,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeInvestigation(event, nameOf);
     case 'killed':
       return `${nameOf(event.ownerId)} was found dead. ${capitalise(event.gangName)} had stopped carrying anyone who didn't bring money in.${event.heirId ? ` ${nameOf(event.heirId)} took in their creatures.` : ''}`;
+    case 'rent-set':
+      return `${nameOf(event.ownerId)}'s rent ${event.to > event.from ? 'went up' : 'came down'} from ${coins(event.from)} to ${coins(event.to)} a day, set by ${nameOf(event.byId)}.`;
     case 'police-change':
       return event.change === 'joined'
         ? `${nameOf(event.ownerId)} joined the police in ${TOWNS[event.townId]?.name ?? 'town'}.`

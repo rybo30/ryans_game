@@ -183,3 +183,11 @@ describe('votes follow relationships, and a hated candidate can still win', () =
     expect(ballotFor(voter, candidates, 0, 'v', { [pairKey('v', 'a')]: -100 })).toBe('a');
   });
 });
+
+describe('rent', () => {
+  it('a rise sours the tenant on the landlord; a cut does not', () => {
+    const rise = { type: 'rent-set', day: 1, marketId: 'm', buildingId: 'b', ownerId: 'tenant', byId: 'player', from: 8, to: 10 } as WorldEvent;
+    expect(interactionOf(rise)).toEqual({ a: 'tenant', b: 'player', delta: RELATIONSHIP_RULES.rentRise });
+    expect(interactionOf({ ...rise, from: 10, to: 8 } as WorldEvent)).toBeNull();
+  });
+});

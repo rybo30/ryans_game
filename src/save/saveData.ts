@@ -1131,6 +1131,18 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       ...(e.seenOffBy === undefined ? {} : { seenOffBy: asString(e.seenOffBy, `${what}.seenOffBy`) }),
     };
   }
+  if (e.type === 'rent-set') {
+    return {
+      type: 'rent-set',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: asString(e.marketId, `${what}.marketId`),
+      buildingId: asString(e.buildingId, `${what}.buildingId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      byId: asString(e.byId, `${what}.byId`),
+      from: asWholeNumber(e.from, `${what}.from`, 0),
+      to: asWholeNumber(e.to, `${what}.to`, 0),
+    };
+  }
   if (e.type === 'police-change') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
     if (e.change !== 'joined' && e.change !== 'left' && e.change !== 'promoted') throw new Error(`${what}.change is not a known change`);

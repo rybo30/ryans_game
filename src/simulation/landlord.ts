@@ -256,7 +256,9 @@ export function setRent(world: WorldState, buildingId: string, percent: number):
   const rent = Math.max(1, Math.round((usual * percent) / 100));
   const { usualRent: _old, ...rest } = market;
   const next = rent === usual ? { ...rest, rent } : { ...rest, rent, usualRent: usual };
-  return { world: { ...world, markets: { ...world.markets, [market.id]: next } }, outcome: { done: true, rent, was: market.rent } };
+  const changed: WorldState = { ...world, markets: { ...world.markets, [market.id]: next } };
+  const event: WorldEvent = { type: 'rent-set', day: world.day, marketId: market.id, buildingId, ownerId: market.ownerId, byId: PLAYER_ID, from: market.rent, to: rent };
+  return { world: rent === market.rent ? changed : record(changed, [event]), outcome: { done: true, rent, was: market.rent } };
 }
 
 // --- selling ---

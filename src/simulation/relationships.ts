@@ -22,6 +22,8 @@ export const RELATIONSHIP_RULES = {
   fired: -20,
   /** A worker cut to a lower wage. */
   payCut: -10,
+  /** A tenant whose rent is raised by their landlord (not for a cut). */
+  rentRise: -15,
   /** Each day a worker is paid at least the living cost, they like the employer a little more. */
   fairWagePerDay: 1,
   /** How each threat act sours the victim on the one who did it. */
@@ -114,6 +116,7 @@ export function interactionOf(event: WorldEvent): { a: string; b: string; delta:
     }
     if (event.change === 'pay-cut') return { a: event.workerId, b: event.ownerId, delta: RELATIONSHIP_RULES.payCut };
   }
+  if (event.type === 'rent-set' && event.to > event.from) return { a: event.ownerId, b: event.byId, delta: RELATIONSHIP_RULES.rentRise };
   if (event.type === 'threat') {
     const delta = RELATIONSHIP_RULES.threat[event.act];
     if (delta !== undefined) return { a: event.ownerId, b: event.byId, delta };
