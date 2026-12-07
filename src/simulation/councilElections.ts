@@ -22,6 +22,7 @@ import type { GangState } from './gangSimulation';
 import type { OfficerState } from './policeSimulation';
 import { enactPolicies, type CouncilState } from './councilSimulation';
 import { ballotFor, platformFor } from './platforms';
+import type { Relationships } from './relationships';
 import { countVotes, seatsFor } from './elections';
 import { candidateBids, decidesToRun, strengthsOf } from './electionDecisions';
 import { appealOf, fightStrength, pickSupervisor, winsFight, type SeatBid, type Supervision } from './voting';
@@ -74,6 +75,8 @@ export interface CouncilElectionResult {
 export function runCouncilElection(input: {
   townId: string;
   day: number;
+  /** How people feel about each other, for how the electors see the candidates. */
+  relationships?: Relationships;
   /** A seed for this election's rolls, so the same world gives the same result. */
   seed: number;
   people: Readonly<Record<string, PersonState>>;
@@ -151,7 +154,7 @@ export function runCouncilElection(input: {
 
   // Every elector votes: for the candidate they were made to back, or else for the candidate whose platform is closest to their own (platforms.ts).
   const field = candidates.map((id) => ({ id, platform: platformFor(people[id], council), appeal: appealOf(people[id]) }));
-  const ballots = candidates.length === 0 ? [] : electors.map((id) => backed.get(id) ?? ballotFor(people[id], field, roll()));
+  const ballots = candidates.length === 0 ? [] : electors.map((id) => backed.get(id) ?? ballotFor(people[id], field, roll(), id, input.relationships ?? {}));
   const seats = seatsFor(input.buildings);
   const { winners, mayor } = countVotes(ballots, candidates, seats);
   const base = { townId, day, electors: electors.length, candidates, winners, mayor, supervisor: supervision, lostFights, leftGangs: [] as string[], leftForce: [] as string[] };

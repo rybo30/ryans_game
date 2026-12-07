@@ -38,6 +38,32 @@ export const RELATIONSHIP_RULES = {
 /** How far relationships move prices: townsfolk who love a shop's owner pay up to this much less, and those who hate it pay this much more (2026-12-06: 25%, from 10%). */
 export const PRICE_RULES = { maxShiftPercent: 25 } as const;
 
+/**
+ * How love and hate change whether a deal goes through, and how a voter sees a candidate. Love always helps a deal
+ * go through; hate never stops it, it only makes it dearer (see salePrice). (2026-12-06.)
+ */
+export const ACCEPT_RULES = {
+  /** A seller who loves the buyer accepts an offer as if it were up to this much higher (in percent). */
+  loveAcceptBoostPercent: 25,
+  /** A voter who loves a candidate sees their platform as this much closer (in platform-gap units, 0 to 3). */
+  loveVoteBonus: 0.5,
+  /** A voter who hates a candidate sees their platform as this much further away. */
+  hateVoteCost: 0.5,
+} as const;
+
+/** How much a seller's acceptance is boosted by love for the buyer: 1 for neutral or hate, more for love. */
+export function acceptanceBoost(relationships: Relationships, sellerId: string, buyerId: string): number {
+  const score = Math.max(0, scoreBetween(relationships, sellerId, buyerId));
+  return 1 + (ACCEPT_RULES.loveAcceptBoostPercent / 100) * (score / RELATIONSHIP_RULES.max);
+}
+
+/** How much closer (negative) or further (positive) a voter sees a candidate's platform, from their score toward the candidate. */
+export function voteGapAdjustment(score: number): number {
+  if (score > 0) return -ACCEPT_RULES.loveVoteBonus * (score / RELATIONSHIP_RULES.max);
+  if (score < 0) return ACCEPT_RULES.hateVoteCost * (-score / RELATIONSHIP_RULES.max);
+  return 0;
+}
+
 /** Pair key: the two ids, sorted, joined with a bar (ids never contain one). */
 export type Relationships = Record<string, number>;
 

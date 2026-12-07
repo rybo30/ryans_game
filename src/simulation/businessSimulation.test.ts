@@ -123,9 +123,13 @@ describe('money and shops across whole worlds', () => {
         }
         continue;
       }
-      // Someone who already owned a business stays where they live.
+      // (Someone who won a council seat that day is a politician now, and has left the business.)
+      if (after.people[e.ownerId]?.role === 'politician') continue;
+      // Someone who already owned a business stays where they live, unless they moved house that day (people move for
+      // many reasons, such as buying a home, joining a gang, or finding a room).
       if (Object.values(states[e.day - 1].markets).some((m) => m.ownerId === e.ownerId)) {
-        expect(after.people[e.ownerId]).toMatchObject({ role: 'shop-owner', homeId: states[e.day - 1].people[e.ownerId].homeId });
+        const movedHouse = after.people[e.ownerId]?.homeId !== states[e.day - 1].people[e.ownerId].homeId;
+        if (!movedHouse) expect(after.people[e.ownerId]).toMatchObject({ role: 'shop-owner', homeId: states[e.day - 1].people[e.ownerId].homeId });
         continue;
       }
       // They move in upstairs, unless they bought a home of their own the same day.

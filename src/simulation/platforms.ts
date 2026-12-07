@@ -18,6 +18,7 @@
 import type { PersonState } from './people';
 import { COUNCIL_RULES, POLICY_RANGES, councilWages, policiesOf, type CouncilPolicies, type CouncilState } from './councilSimulation';
 import { pickCandidate } from './voting';
+import { scoreBetween, voteGapAdjustment, type Relationships } from './relationships';
 
 export const PLATFORM_RULES = {
   /** Sales tax every candidate campaigns on when the town is short of money: this at a treasury of 0, falling to half of it at its reserve target. */
@@ -79,9 +80,12 @@ export function ballotFor(
   voter: PersonState,
   candidates: readonly { id: string; platform: CouncilPolicies; appeal: number }[],
   roll: number,
+  voterId?: string,
+  relationships: Relationships = {},
 ): string {
   const preferred = preferencesOf(voter);
-  const gaps = candidates.map((c) => platformGap(preferred, c.platform));
+  // A voter's feelings for a candidate move how close their platform seems (see relationships.ts).
+  const gaps = candidates.map((c) => platformGap(preferred, c.platform) + (voterId === undefined ? 0 : voteGapAdjustment(scoreBetween(relationships, voterId, c.id))));
   const best = Math.min(...gaps);
   const tied = candidates.filter((_, i) => gaps[i] === best);
   return pickCandidate(

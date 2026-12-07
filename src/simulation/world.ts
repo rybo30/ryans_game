@@ -68,7 +68,7 @@ import {
 import { isPlayer, knownAs, personOf, PLAYER_ID, townOfBuilding, type PersonState, type Role } from './people';
 import { clampMood, electLeader, LEADER_RULES, moodChange, replaceLostLeaders } from './gangLeaders';
 import { promoteOfficers, staffPolice } from './policeStaffing';
-import { applyFairWages, applyInteractions, goodwillOf, priceForTownsfolk, pruneGone, salePrice, type Relationships } from './relationships';
+import { acceptanceBoost, applyFairWages, applyInteractions, goodwillOf, priceForTownsfolk, pruneGone, salePrice, type Relationships } from './relationships';
 import {
   offerPrice,
   readyToOffer,
@@ -3025,7 +3025,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     const sellerId = owned?.ownerId ?? null;
     const fromBank = sellerId !== null && banks[sellerId] !== undefined;
     const fromPerson = sellerId !== null && !fromBank;
-    const price = sellerId === null ? councilPrice(value) : fromBank ? value : salePrice(offerFor(value, roll()), world.relationships ?? {}, sellerId, buyerId);
+    const rel = world.relationships ?? {};
+    const base = sellerId === null ? councilPrice(value) : fromBank ? value : offerFor(value, roll());
+    // What a person sells for, moved by the seller's feelings, and never below what they still owe the bank on it.
+    const price = sellerId === null || fromBank || owned === undefined ? base : Math.max(salePrice(base, rel, sellerId, buyerId), owned.owed);
     const payment = dailyPayment(value);
     const buyer = people[buyerId];
     const canAfford =
@@ -3035,7 +3038,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
           ? canBuyCommercial(buyer, payment)
           : canInvest(buyer, buyer.bank + inTheBank(buyerId), price, payment);
     if (!canAfford) return false;
-    if (fromPerson && !acceptsOffer(price, value, owned.owed)) return false;
+    // Acceptance is judged on the owner's own price, boosted if they like the buyer; hate doesn't stop it.
+    if (fromPerson && !acceptsOffer(base * acceptanceBoost(rel, sellerId, buyerId), value, owned.owed)) return false;
     const lender = bankFor(buyer.townId);
     if (!lender || !canLend(banks[lender], price)) return false;
     // The player's buildings are sold only when they choose to: the buyer
@@ -3254,6 +3258,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     const ran = runCouncilElection({
       townId,
       day: world.day,
+      relationships: world.relationships ?? {},
       seed: electionSeed(world.rngSeed, world.day, townId),
       people,
       politicians: electedPoliticians,
@@ -4246,14 +4251,16 @@ function runBuyoutOffer(
   if (!readyToOffer(history, day)) return null;
   const owner = personOf(parties.people, market.ownerId);
   const buyer = personOf(parties.people, politician.id);
-  // What the owner asks of this politician: their feelings for them move it (see relationships.ts).
-  const price = salePrice(offerPrice(history, usualRent(market), market.wrecked ? repairBill(market) : 0), relationships, market.ownerId, politician.id);
-  if (price <= 0 || buyer.bank < price) return null;
+  // The owner's price for this politician: their feelings for them move it (see relationships.ts). Love also makes them more
+  // likely to accept; hate only makes the price dearer.
+  const base = offerPrice(history, usualRent(market), market.wrecked ? repairBill(market) : 0);
+  const price = salePrice(base, relationships, market.ownerId, politician.id);
+  if (base <= 0 || buyer.bank < price) return null;
 
   const racket = Object.values(parties.gangs).find((gang) => gang.rackets[market.id])?.rackets[market.id];
   const beat = Object.values(parties.officers).find((officer) => officer.beats[market.id])?.beats[market.id];
   const money = owner.bank + Math.max(0, market.cash);
-  const scores = scoreSellOffer(price, {
+  const scores = scoreSellOffer(base * acceptanceBoost(relationships, market.ownerId, politician.id), {
     money,
     stuckWrecked: market.wrecked && money < repairBill(market),
     inDebt: market.cash < 0,

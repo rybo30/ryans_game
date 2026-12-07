@@ -1,3 +1,6 @@
+import { ballotFor, preferencesOf } from './platforms';
+import { DEFAULT_POLICIES } from './councilSimulation';
+import type { PersonState } from './people';
 import { describe, expect, it } from 'vitest';
 import {
   applyFairWages,
@@ -6,6 +9,8 @@ import {
   goodwillOf,
   priceForTownsfolk,
   salePrice,
+  acceptanceBoost,
+  voteGapAdjustment,
   interactionOf,
   loveScale,
   pairKey,
@@ -137,5 +142,44 @@ describe('sale prices follow the seller\'s feelings for the buyer', () => {
     expect(salePrice(1000, love, 'buyer', 'owner')).toBe(750);
     expect(salePrice(0, love, 'owner', 'buyer')).toBe(0);
     expect(salePrice(1000, love, 'owner', 'owner')).toBe(1000);
+  });
+});
+
+describe('love helps a deal go through, hate only makes it dearer', () => {
+  it('love boosts acceptance up to 25%; neutral and hate change nothing', () => {
+    expect(acceptanceBoost({ [pairKey('owner', 'buyer')]: 100 }, 'owner', 'buyer')).toBeCloseTo(1.25);
+    expect(acceptanceBoost({ [pairKey('owner', 'buyer')]: 50 }, 'owner', 'buyer')).toBeCloseTo(1.125);
+    expect(acceptanceBoost({ [pairKey('owner', 'buyer')]: -100 }, 'owner', 'buyer')).toBe(1);
+    expect(acceptanceBoost({}, 'owner', 'buyer')).toBe(1);
+  });
+
+  it('a voter who loves a candidate sees them as closer; one who hates them sees them as further', () => {
+    expect(voteGapAdjustment(100)).toBeLessThan(0);
+    expect(voteGapAdjustment(-100)).toBeGreaterThan(0);
+    expect(voteGapAdjustment(0)).toBe(0);
+  });
+});
+
+describe('votes follow relationships, and a hated candidate can still win', () => {
+  const voter = { traits: { ambition: 0.5, ruthlessness: 0.5, nerve: 0.5 } } as unknown as PersonState;
+  // The voter's own platform (closest to them), and one as far from it as the rules allow.
+  const own = preferencesOf(voter);
+  const far = { salesTaxPercent: own.salesTaxPercent > 5 ? 1 : 10, allowancePerDay: own.allowancePerDay > 10 ? 0 : 20, freeHealthcare: !own.freeHealthcare };
+
+  it('with the same platforms, a loved candidate wins the vote whatever their appeal', () => {
+    const candidates = [
+      { id: 'a', platform: DEFAULT_POLICIES, appeal: 10 },
+      { id: 'b', platform: DEFAULT_POLICIES, appeal: 1 },
+    ];
+    expect(ballotFor(voter, candidates, 0)).toBe('a');
+    expect(ballotFor(voter, candidates, 0, 'v', { [pairKey('v', 'b')]: 100 })).toBe('b');
+  });
+
+  it('a hated candidate with the closest platform still wins against one whose platform is far away', () => {
+    const candidates = [
+      { id: 'a', platform: own, appeal: 1 },
+      { id: 'b', platform: far, appeal: 10 },
+    ];
+    expect(ballotFor(voter, candidates, 0, 'v', { [pairKey('v', 'a')]: -100 })).toBe('a');
   });
 });
