@@ -103,7 +103,7 @@ import { countyOf } from '../world/worldMap';
 import { bestBuy, bidFor, businessReturnPercent, businessWorth, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
 import { inventPerson } from './population';
 import { councilClinics } from './clinicSimulation';
-import { allowanceEach, allowanceLine, COUNCIL_RULES, councilJobs, createCouncil, getsAllowance, policiesOf, runCouncil, salesTaxOn, type CouncilState } from './councilSimulation';
+import { allowanceEach, allowanceLine, COUNCIL_RULES, councilJobs, createCouncil, getsAllowance, policiesOf, runCouncil, salesTaxOn, transferTaxOn, type CouncilState } from './councilSimulation';
 import {
   acceptsOffer,
   buyChance,
@@ -1211,13 +1211,14 @@ export function handOverBusiness(
     markets: Record<string, FoodMarketState>;
     gangs: Record<string, GangState>;
     officers: Record<string, OfficerState>;
+    councils: Record<string, CouncilState>;
   },
   marketId: string,
   buyerId: string,
   price: number,
   day: number,
 ): WorldEvent[] {
-  const { people, markets, gangs, officers } = records;
+  const { people, markets, gangs, officers, councils } = records;
   const investorRoles = new Set(['unemployed', 'worker']);
   const market = markets[marketId];
   const sellerId = market.ownerId;
@@ -1230,7 +1231,11 @@ export function handOverBusiness(
   }
   const buyer = people[buyerId];
   people[buyerId] = { ...buyer, bank: buyer.bank - price, ...(investorRoles.has(buyer.role) ? { role: 'shop-owner' as const } : {}) };
-  people[sellerId] = { ...seller, bank: seller.bank + price, ...(lostHome ? { homeless: true, homeId: null } : {}) };
+  // The transfer tax: the seller's proceeds less the tax, which goes to the town's council.
+  const tax = transferTaxOn(price);
+  const town = townOfBuilding(market.buildingId);
+  people[sellerId] = { ...seller, bank: seller.bank + price - tax, ...(lostHome ? { homeless: true, homeId: null } : {}) };
+  if (tax > 0) councils[town] = { ...(councils[town] ?? createCouncil()), treasury: (councils[town]?.treasury ?? 0) + tax };
   // (The new owner runs it their own way: whatever the old one set by hand goes.)
   const { partners, setPrice: _price, setWage: _wage, cutPercent: _cut, staffByHand: _byHand, ...rest } = markets[marketId];
   const { [buyerId]: _theirs, ...others } = partners ?? {};
@@ -2481,7 +2486,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     } else if (market.ownerId === loan.borrowerId) {
       const bankOwner = markets[loan.lenderId]?.ownerId;
       if (bankOwner && people[bankOwner] && bankOwner !== loan.borrowerId) {
-        events.push(...handOverBusiness({ people, markets, gangs, officers }, loan.marketId, bankOwner, 0, world.day));
+        events.push(...handOverBusiness({ people, markets, gangs, officers, councils }, loan.marketId, bankOwner, 0, world.day));
       }
     }
   }
@@ -2738,7 +2743,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     if (people[buyerId].bank < deal.price) withdrawFor(buyerId, deal.price - people[buyerId].bank);
     if (people[buyerId].bank < deal.price) continue;
     changedHands.add(deal.marketId);
-    events.push(...handOverBusiness({ people, markets, gangs, officers }, deal.marketId, buyerId, deal.price, world.day));
+    events.push(...handOverBusiness({ people, markets, gangs, officers, councils }, deal.marketId, buyerId, deal.price, world.day));
   }
 
 
@@ -2866,9 +2871,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   let departedSoFar = world.departed;
   // Members who own a business or a building are worth more to the pack alive: it never counts them as idle.
   const holders = new Set([...Object.values(markets).map((m) => m.ownerId), ...Object.values(property).map((p) => p.ownerId)]);
-  const pack = runPack(people, gangs, world.day, money, holders, markets);
+  const pack = runPack(people, gangs, world.day, holders, markets);
   ({ people, gangs } = pack);
   events.push(...pack.events);
+  for (const { townId, coins } of pack.leftover) payCouncil(townId ?? world.towns[0], coins);
   for (const { id, person } of pack.killed) {
     departedSoFar = rememberDeparture(departedSoFar, id, { name: person.name, day: world.day, townId: person.townId, fate: 'killed' });
   }
@@ -3103,7 +3109,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         banks[loanBank] = { ...banks[loanBank], vault: banks[loanBank].vault + split.principal };
         bankIncome(loanBank, split.interest);
       } else if (owned.owed > 0) payCouncil(townOfBuilding(buildingId), owned.owed);
-      people[sellerId] = { ...people[sellerId], bank: people[sellerId].bank + price - owned.owed };
+      // The transfer tax comes out of what's left after the loan, and goes to the town's council.
+      const tax = Math.min(transferTaxOn(price), Math.max(0, price - owned.owed));
+      people[sellerId] = { ...people[sellerId], bank: people[sellerId].bank + price - owned.owed - tax };
+      if (tax > 0) payCouncil(townOfBuilding(buildingId), tax);
     }
     property[buildingId] = newLoan(buyerId, price, payment, lender);
     soldToday.add(buildingId);
@@ -3884,7 +3893,6 @@ function runPack(
   startPeople: Record<string, PersonState>,
   startGangs: Record<string, GangState>,
   day: number,
-  money: MoneyFlows,
   holders: ReadonlySet<string>,
   markets: Readonly<Record<string, FoodMarketState>>,
 ): {
@@ -3892,17 +3900,20 @@ function runPack(
   gangs: Record<string, GangState>;
   events: WorldEvent[];
   killed: { id: string; person: PersonState }[];
+  leftover: { townId: string | null; coins: number }[];
 } {
   const people = { ...startPeople };
   const gangs = { ...startGangs };
   const events: WorldEvent[] = [];
   const killed: { id: string; person: PersonState }[] = [];
+  // Kitties nobody can claim go to their gang's town's council (money is moved, not lost).
+  const leftover: { townId: string | null; coins: number }[] = [];
   for (const gangId of Object.keys(gangs).sort()) {
     let gang = gangs[gangId];
     if (gang.memberIds.length === 0) {
       // Everyone's gone (to the cells, say): the gang is no more, and nobody is left to claim its kitty.
       delete gangs[gangId];
-      addFlow(money.out, 'gang money nobody claimed', gang.bank);
+      if (gang.bank > 0) leftover.push({ townId: gang.homeId ? townOfBuilding(gang.homeId) : null, coins: gang.bank });
       continue;
     }
     const lastProvided = Object.fromEntries(
@@ -3962,7 +3973,7 @@ function runPack(
     gang = { ...gang, leaderId: elected, leaderMood: elected === leaderBefore ? mood : 0 };
     gangs[gangId] = gang;
   }
-  return { people, gangs, events, killed };
+  return { people, gangs, events, killed, leftover };
 }
 
 /**

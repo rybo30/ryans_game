@@ -684,7 +684,7 @@ function offCouncilStaff(world: WorldState, personId: string): WorldState {
 /** The player takes a business over for `price`, paid from their savings to the owner. */
 function takeOver(world: WorldState, marketId: string, price: number): { world: WorldState; events: WorldEvent[] } {
   const ready = offCouncilStaff(intoPocket(world, price), PLAYER_ID);
-  const records = { people: { ...ready.people }, markets: { ...ready.markets }, gangs: { ...ready.gangs }, officers: { ...ready.officers } };
+  const records = { people: { ...ready.people }, markets: { ...ready.markets }, gangs: { ...ready.gangs }, officers: { ...ready.officers }, councils: { ...ready.councils } };
   const events = handOverBusiness(records, marketId, PLAYER_ID, price, world.day);
   return { world: { ...ready, ...records }, events };
 }
@@ -1011,7 +1011,7 @@ function sell(world: WorldState, marketId: string, buyerId: string, price: numbe
   let events: WorldEvent[];
   const market = next.markets[marketId];
   if (stake === 100) {
-    const records = { people: { ...next.people }, markets: { ...next.markets }, gangs: { ...next.gangs }, officers: { ...next.officers } };
+    const records = { people: { ...next.people }, markets: { ...next.markets }, gangs: { ...next.gangs }, officers: { ...next.officers }, councils: { ...next.councils } };
     events = handOverBusiness(records, marketId, buyerId, price, world.day);
     next = offCouncilStaff({ ...next, ...records }, buyerId);
   } else {

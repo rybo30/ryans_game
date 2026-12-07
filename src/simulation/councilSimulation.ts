@@ -28,6 +28,8 @@ import { WORK_RULES, wageBill, type Worker } from './workSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 
 export const COUNCIL_RULES = {
+  /** Transfer tax: the share of the price of a building or business sold between people, in percent. The seller pays it, out of their proceeds, to the town's council (2026-12-06: only on a sale; not on income, gambling winnings or death). */
+  transferTaxPercent: 5,
   /** Sales tax: the share of a shop's takings it pays its town's council, in percent (out of its takings; the customer's price doesn't change). */
   salesTaxPercent: 5,
   /** How many days of income a council keeps in mind. */
@@ -95,6 +97,11 @@ export function enactPolicies(council: CouncilState, platform: Partial<CouncilPo
   if (isPolicyValue('allowancePerDay', platform.allowancePerDay)) policies.allowancePerDay = platform.allowancePerDay;
   if (isPolicyValue('freeHealthcare', platform.freeHealthcare)) policies.freeHealthcare = platform.freeHealthcare;
   return { ...council, policies };
+}
+
+/** The transfer tax on a sale of a building or business, in whole coins (rounded down), at the council's rate. */
+export function transferTaxOn(price: number): number {
+  return Math.floor((Math.max(0, price) * COUNCIL_RULES.transferTaxPercent) / 100);
 }
 
 /** The sales tax on a shop's takings, in whole coins (rounded down), at the council's rate. */

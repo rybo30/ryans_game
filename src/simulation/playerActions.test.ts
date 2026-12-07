@@ -1,3 +1,4 @@
+import { transferTaxOn } from './councilSimulation';
 import { describe, expect, it } from 'vitest';
 import { savingsOf } from './bankSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
@@ -462,7 +463,8 @@ describe('buying a business', () => {
     expect(result.world.markets[id].ownerId).toBe(PLAYER_ID);
     expect(playerOf(result.world)).toMatchObject({ role: 'shop-owner' });
     expect(savingsOf(result.world, PLAYER_ID)).toBe(100_000 - price);
-    expect(savingsOf(result.world, sellerId)).toBe(savingsOf(world, sellerId) + price);
+    // (The owner gets the price less the transfer tax, which the council takes.)
+    expect(savingsOf(result.world, sellerId)).toBe(savingsOf(world, sellerId) + price - transferTaxOn(price));
     expect(totalMoney(result.world)).toBe(totalMoney(world));
     expect(checkWorld(result.world)).toEqual([]);
   });
@@ -628,7 +630,7 @@ describe('buying on a bank loan', () => {
     expect(result.outcome).toEqual({ done: true, offer });
     expect(result.world.markets[id].ownerId).toBe(PLAYER_ID);
     expect(savingsOf(result.world, PLAYER_ID)).toBe(100_000 - offer.down);
-    expect(savingsOf(result.world, sellerId)).toBe(savingsOf(world, sellerId) + offer.price);
+    expect(savingsOf(result.world, sellerId)).toBe(savingsOf(world, sellerId) + offer.price - transferTaxOn(offer.price));
     expect(loansOf(result.world)).toEqual([expect.objectContaining({ marketId: id, share: false, owed: offer.owed, payment: offer.payment, missed: 0 })]);
     expect(totalMoney(result.world)).toBe(totalMoney(world));
     expect(checkWorld(result.world)).toEqual([]);
@@ -755,7 +757,7 @@ describe('selling a business', () => {
     const result = sellTo(world, id, best.buyerId);
     expect(result.outcome).toEqual({ done: true, buyerId: best.buyerId, price: best.price, loanPaid: 0 });
     expect(result.world.markets[id].ownerId).toBe(best.buyerId);
-    expect(savingsOf(result.world, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) + best.price);
+    expect(savingsOf(result.world, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) + best.price - transferTaxOn(best.price));
     expect(playerOf(result.world).role).toBe('unemployed');
     expect(totalMoney(result.world)).toBe(totalMoney(world));
     expect(checkWorld(result.world)).toEqual([]);

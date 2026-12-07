@@ -86,7 +86,8 @@ describe('the pack across whole worlds', () => {
       expect(after.gangs[e.gangId]).toBeUndefined();
       for (const id of e.memberIds) {
         const person = after.people[id];
-        if (person) expect(person.role).not.toBe('gang-member');
+        // (Someone who joined another gang that same day is still a gang member, of that gang.)
+        if (person && !Object.values(after.gangs).some((g) => g.memberIds.includes(id))) expect(person.role).not.toBe('gang-member');
       }
     }
   }, 60_000);
