@@ -108,15 +108,17 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
   const lines = [
     `World report: ${seeds} ${withStory ? 'worlds with the Tin Street tutorial' : 'fully generated worlds'}${guaranteed ? ', every storefront business kind guaranteed at the start' : ''}, ${years} years each (averages across worlds; "richest 10%" is their share of everyone's savings)`,
     '',
-    ['year', ...columns.map(([name]) => name)].map((c) => c.padStart(13)).join(''),
   ];
-  for (let at = 0; at < reports[0].snapshots.length; at++) {
-    const year = String(at);
-    const cells = columns.map(([name, pick, places]) => {
+  // One row per statistic and one column per year, so it fits on screen and reads down the page.
+  const yearHeaders = reports[0].snapshots.map((_, at) => `year ${at}`);
+  lines.push(['statistic'.padEnd(26), ...yearHeaders.map((h) => h.padStart(12))].join(''));
+  lines.push('-'.repeat(26 + 12 * yearHeaders.length));
+  for (const [name, pick, places] of columns) {
+    const cells = yearHeaders.map((_, at) => {
       const value = average(pick, at);
       return name === 'richest 10%' ? `${value.toFixed(places)}%` : value.toFixed(places);
     });
-    lines.push([year, ...cells].map((c) => c.padStart(13)).join(''));
+    lines.push([name.padEnd(26), ...cells.map((c) => c.padStart(12))].join(''));
   }
   // Businesses opened and closed for good, by kind, in each year (totals across the worlds), and open at the start and the end.
   const kinds = [...new Set(reports.flatMap((r) => r.snapshots.flatMap((s) => [...Object.keys(s.opened), ...Object.keys(s.closed), ...Object.keys(s.businesses)])))].sort();
