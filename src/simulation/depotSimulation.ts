@@ -36,9 +36,9 @@ export const DEPOT_RULES = {
   /** The most hands a depot takes on, besides the owner. */
   maxHands: 3,
   /** Days to wait after taking on a hand before taking on or letting go another. */
-  daysBetweenChanges: 7,
-  /** A depot whose hands left this many people's days of carting undone lets one go. */
-  idleHandsToLetGo: 2,
+  daysBetweenChanges: 30,
+  /** A depot lets a hand go only when its whole crew has been idle, not on a quiet day (2026-12-07: the rebuilt chain's rule). */
+  idleHandsToLetGo: 4,
 } as const;
 
 /** How a depot staffs up and down (see workSimulation.ts). */
@@ -46,6 +46,7 @@ export const DEPOT_STAFF: MovingStaff = {
   maxStaff: DEPOT_RULES.maxHands,
   daysBetweenChanges: DEPOT_RULES.daysBetweenChanges,
   idleToLetGo: DEPOT_RULES.idleHandsToLetGo,
+  hireWhenShort: true,
 };
 
 /** Whether a business id is a depot's: they are always named "<town>-depot-<n>". */

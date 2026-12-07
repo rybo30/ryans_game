@@ -1,6 +1,8 @@
 import type { FoodMarketState } from './foodMarketSimulation';
 import { HOMES, isPlayer, TIN_STREET_CREW_MEMBERS, type PersonState } from './people';
 import { pickByScore, pickWeighted } from './random';
+import { GANG_RULES } from '../config/economy';
+export { GANG_RULES };
 
 /**
  * The gang simulation: a gang runs a protection racket on food markets.
@@ -13,30 +15,6 @@ import { pickByScore, pickWeighted } from './random';
  * owner's bank account. Payments are made by the owner, from their savings
  * first and then the till.
  */
-
-export const GANG_RULES = {
-  /** How often the gang comes to collect from each market. */
-  collectEveryDays: 3,
-  /** The first demand made of a market: a flat fee in coins. */
-  startingDemand: 50,
-  /** How much a demand grows when the gang asks for more. */
-  raisePercent: 20,
-  /** How much a demand shrinks when the gang backs off. */
-  lowerPercent: 20,
-  /** The gang never asks for less than this. */
-  minDemand: 20,
-  /** How many members go on each collection. */
-  collectorsPerVisit: 2,
-  /** A member who hasn't done the pack's work (collected, or punished a refusal) for this many days is killed by the gang. */
-  provideWithinDays: 30,
-  /**
-   * Gangs know who's rich (the user, 2026-12-02): on each visit they reckon
-   * an owner can bear what the business made since the last visit plus
-   * this share of the owner's savings, in percent (shared out over every
-   * business of theirs being squeezed).
-   */
-  savingsSharePercent: 0.1,
-} as const;
 
 /** One gang. Its takings go into its own bank, kept apart from its members' personal money. */
 export interface GangState {

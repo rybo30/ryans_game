@@ -36,7 +36,7 @@ export const FARM_RULES = {
   /** A farm's store holds this many days of its full harvest. */
   storeDays: 3,
   /** Days to wait after taking on a hand before taking on or letting go another. */
-  daysBetweenChanges: 7,
+  daysBetweenChanges: 30,
   /** A farm with more than this many days of its harvest left unsold lets a hand go. */
   overstockedDays: 2,
   /** The most truck drivers a farm takes on. */
@@ -48,6 +48,7 @@ export const FARM_DRIVER_STAFF: MovingStaff = {
   maxStaff: FARM_RULES.maxDrivers,
   daysBetweenChanges: FARM_RULES.daysBetweenChanges,
   idleToLetGo: 2,
+  hireWhenShort: true,
 };
 
 /** Whether a worker works the fields (rather than driving the farm's truck). */
@@ -135,10 +136,10 @@ export function overstocked(farm: FoodMarketState): boolean {
 }
 
 /** Whether a farm has too many hands: it's overstocked, and its last hire has had time to settle in. */
-export function handTooMany(farm: FoodMarketState, day: number): boolean {
-  if (handsOf(farm).length === 0 || !overstocked(farm)) return false;
-  const lastHire = Math.max(...farm.workers.map((w) => w.hiredDay));
-  return day - lastHire >= FARM_RULES.daysBetweenChanges;
+export function handTooMany(_farm: FoodMarketState, _day: number): boolean {
+  // (2026-12-07, the rebuilt chain's rule) Unsold food stays in the farm's store as a buffer for the depots and shops;
+  // a farm no longer lets its hands go for being overstocked.
+  return false;
 }
 
 /** A farm after a day's harvest. */

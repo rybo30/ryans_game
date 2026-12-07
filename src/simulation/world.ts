@@ -65,7 +65,8 @@ import {
   updateBeat,
   type OfficerState,
 } from './policeSimulation';
-import { isPlayer, knownAs, personOf, PLAYER_ID, townOfBuilding, type PersonState, type Role } from './people';
+import { isPlayer, knownAs, OLD_AGE_RULES, oldestNpc, personOf, PLAYER_ID, townOfBuilding, type PersonState, type Role } from './people';
+import { guaranteeNecessityWorkers, NECESSITY_JOBS } from './necessityStaffing';
 import { clampMood, electLeader, LEADER_RULES, moodChange, replaceLostLeaders } from './gangLeaders';
 import { promoteOfficers, staffPolice } from './policeStaffing';
 import { acceptanceBoost, applyFairWages, applyInteractions, goodwillOf, priceForTownsfolk, pruneGone, salePrice, type Relationships } from './relationships';
@@ -103,7 +104,7 @@ import { countyOf } from '../world/worldMap';
 import { bestBuy, bidFor, businessReturnPercent, businessWorth, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
 import { inventPerson } from './population';
 import { councilClinics } from './clinicSimulation';
-import { allowanceEach, allowanceLine, COUNCIL_RULES, councilJobs, createCouncil, getsAllowance, policiesOf, runCouncil, salesTaxOn, transferTaxOn, type CouncilState } from './councilSimulation';
+import { allowanceEach, allowanceLine, COUNCIL_RULES, councilJobs, createCouncil, getsAllowance, policiesOf, runCouncil, salesTaxOn, transferTaxOn, luxuryTaxOn, betTaxOn, SPENDING_VALVE, WEALTH_RULES, type CouncilState } from './councilSimulation';
 import {
   acceptsOffer,
   buyChance,
@@ -862,6 +863,15 @@ export interface CameOfAgeEvent {
   townId: string;
 }
 
+/** Someone died of old age (every 20 days, the oldest NPC; their estate goes to the council). */
+export interface PassedAwayEvent {
+  type: 'passed-away';
+  day: number;
+  marketId: null;
+  ownerId: string;
+  townId: string;
+}
+
 /** A baby was born into a home with room (no money, nothing to their name). */
 export interface BornEvent {
   type: 'born';
@@ -1077,6 +1087,7 @@ export interface GangDisbandedEvent {
 export type WorldEvent =
   | RentSetEvent
   | BornEvent
+  | PassedAwayEvent
   | PoliceChangeEvent
   | PolicePayEvent
   | GangLeaderEvent
@@ -1253,7 +1264,7 @@ export function handOverBusiness(
   if (!stillOwns && seller.role === 'shop-owner') people[sellerId] = { ...people[sellerId], role: 'unemployed' };
   events.push({ type: 'business-bought', day, marketId, ownerId: sellerId, buyerId, price, lostHome });
   // The new owner reviews the staff.
-  const reviewed = reviewStaffForNewOwner(markets[marketId]);
+  const reviewed = reviewStaffForNewOwner(markets[marketId], NECESSITY_JOBS[markets[marketId].kind] !== undefined);
   markets[marketId] = reviewed.market;
   for (const change of reviewed.changes) {
     if (change.change === 'fired') people[change.personId] = { ...personOf(people, change.personId), role: 'unemployed' };
@@ -1300,6 +1311,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const staffed = staffPolice(clinicDay.world);
   const world = staffed.world;
   const money = createMoneyFlows();
+  addFlow(money.in, 'debts written off', clinicDay.writtenOff);
   const random = new SeededRandom(world.rngSeed);
   const roll = () => random.next();
   // Creatures' comings and goings (catchers, pets) draw from their own stream, so they don't shift the rest of the day's luck.
@@ -1491,7 +1503,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       chain = bought.chain;
       addSales(bought.paid);
       const inTheWorld = Object.values(bought.paid).reduce((sum, coins) => sum + coins, 0);
-      addFlow(money.out, 'supplier', restockCost(paidUp, action.amount) - inTheWorld);
+      payCouncil(townOfBuilding(paidUp.buildingId), restockCost(paidUp, action.amount) - inTheWorld);
     }
     if (action.kind === 'repair') orderRepair(paidUp, true);
     const settled = settleWithOwner(acted, owner.bank);
@@ -1745,7 +1757,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       });
     }
     const wages = wageBill(luxury[id]);
-    const salesTax = salesTaxOn(sold * luxury[id].price, world.councils[townOfBuilding(luxury[id].buildingId)]);
+    const luxuryTakings = sold * luxury[id].price;
+    const salesTax = salesTaxOn(luxuryTakings, world.councils[townOfBuilding(luxury[id].buildingId)]) + luxuryTaxOn(luxuryTakings);
     let store: FoodMarketState = { ...luxury[id], cash: luxury[id].cash - luxury[id].rent - wages - salesTax, regulars: sold };
     payRent(store.buildingId, store.rent);
     payCouncil(townOfBuilding(store.buildingId), salesTax);
@@ -2263,7 +2276,9 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       for (const bet of card.bets) {
         const at = liveAt.get(bet.bout);
         if (at === undefined || !pay(PLAYER_ID, bet.amount)) continue;
-        bets[at].push({ personId: PLAYER_ID, side: bet.side, amount: bet.amount });
+        const tax = betTaxOn(bet.amount);
+        if (tax > 0) payCouncil(townOfBuilding(pit.buildingId), tax);
+        bets[at].push({ personId: PLAYER_ID, side: bet.side, amount: bet.amount - tax });
         staked += bet.amount;
       }
       if (bouts.length === 0) return;
@@ -2294,7 +2309,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         const side = creatureRoll() < backingChance(a.creature, b.creature) ? 'a' : 'b';
         const amount = stakeFor(people[id].bank + inTheBank(id), people[id].pitStreak ?? 0);
         if (amount === null || !pay(id, amount)) continue;
-        bets[bout].push({ personId: id, side, amount });
+        // The betting tax comes out of the stake, to the town's council.
+        const tax = betTaxOn(amount);
+        if (tax > 0) payCouncil(townOfBuilding(pit.buildingId), tax);
+        bets[bout].push({ personId: id, side, amount: amount - tax });
       }
       // The fights, and the money.
       const results: PitBout[] = [];
@@ -2629,7 +2647,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const crime of events.filter((e): e is ProtectionEvent => e.type === 'protection' && e.punishment !== null)) {
     const result = investigate(crime, { people, gangs, officers, markets }, world.day, roll);
     if (!result) continue;
-    addFlow(money.out, 'fines', result.finePaid);
+    const crimeMarket = markets[crime.marketId];
+    payCouncil(crimeMarket ? townOfBuilding(crimeMarket.buildingId) : world.towns[0], result.finePaid);
     ({ people, gangs } = result);
     events.push(result.event);
   }
@@ -2672,7 +2691,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
           people[seller] = { ...personOf(people, seller), role: 'unemployed' };
         }
         // The new owner reviews the staff.
-        const reviewed = reviewStaffForNewOwner(markets[marketId]);
+        const reviewed = reviewStaffForNewOwner(markets[marketId], NECESSITY_JOBS[markets[marketId].kind] !== undefined);
         markets[marketId] = reviewed.market;
         for (const change of reviewed.changes) {
           if (change.change === 'fired') people[change.personId] = { ...personOf(people, change.personId), role: 'unemployed' };
@@ -2854,7 +2873,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     });
   }
 
-  const business = runBusinesses({ people, markets, gangs, officers }, world.day, roll, money, world.towns, { inTheBank, takeOut }, built, sites, repairs);
+  const business = runBusinesses({ people, markets, gangs, officers, councils }, world.day, roll, money, world.towns, { inTheBank, takeOut }, built, sites, repairs);
   ({ people, gangs, officers } = business);
   for (const id of Object.keys(markets)) delete markets[id];
   Object.assign(markets, business.markets);
@@ -2877,6 +2896,112 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const { townId, coins } of pack.leftover) payCouncil(townId ?? world.towns[0], coins);
   for (const { id, person } of pack.killed) {
     departedSoFar = rememberDeparture(departedSoFar, id, { name: person.name, day: world.day, townId: person.townId, fate: 'killed' });
+  }
+
+  // Necessity jobs (farm hands, depot hands, drivers, tellers) always have someone, unless the business closes.
+  guaranteeNecessityWorkers(markets, people, world.day);
+  // The food-money valve: a share of each town's food spending pool goes to its council each day.
+  for (const town of Object.keys(spending)) {
+    const drain = Math.floor(((spending[town] ?? 0) * SPENDING_VALVE.drainPercent) / 100);
+    if (drain > 0) {
+      spending[town] -= drain;
+      payCouncil(town, drain);
+    }
+  }
+  // The wealth tax: every 30 days, savings above the threshold pay their share of the rate to their town's council.
+  // Cash is taken first, then deposits (as far as the bank's vault has them).
+  if (world.day % WEALTH_RULES.everyDays === 0) {
+    for (const id of Object.keys(people).sort()) {
+      const person = people[id];
+      const deposits = Object.values(banks).reduce((n, b) => n + (b.accounts[id] ?? 0), 0);
+      const savings = person.bank + deposits;
+      const due = Math.floor((Math.max(0, savings - WEALTH_RULES.thresholdCoins) * WEALTH_RULES.percent) / 100);
+      if (due <= 0) continue;
+      const fromCash = Math.min(person.bank, due);
+      people[id] = { ...person, bank: person.bank - fromCash };
+      let left = due - fromCash;
+      for (const bankId of Object.keys(banks).sort()) {
+        if (left === 0) break;
+        const bank = banks[bankId];
+        const held = bank.accounts[id] ?? 0;
+        const take = Math.min(held, left, bank.vault);
+        if (take <= 0) continue;
+        banks[bankId] = { ...bank, vault: bank.vault - take, accounts: { ...bank.accounts, [id]: held - take } };
+        left -= take;
+      }
+      payCouncil(person.townId, due - left);
+    }
+  }
+
+  // Every 20 days the oldest NPC dies of old age. Their homes go to the council (unowned), their businesses close
+  // (the till to the council, a debt covered as far as the council can, the rest written off), and their savings go to the council.
+  if (world.day % OLD_AGE_RULES.everyDays === 0) {
+    // Bank owners aren't taken (a bank holds its depositors' vault; it has no simple closing).
+    const bankOwners = new Set(Object.values(markets).filter((m) => m.kind === 'bank').map((m) => m.ownerId));
+    const oldest = oldestNpc(people, bankOwners);
+    if (oldest !== null) {
+      const dead = people[oldest];
+      const town = dead.townId;
+      for (const m of Object.values(markets)) {
+        if (m.ownerId !== oldest) continue;
+        const businessTown = townOfBuilding(m.buildingId);
+        if (m.cash >= 0) payCouncil(businessTown, m.cash);
+        else {
+          const debt = -m.cash;
+          const covered = Math.min(council(businessTown).treasury, debt);
+          if (covered > 0) councils[businessTown] = { ...council(businessTown), treasury: council(businessTown).treasury - covered };
+          addFlow(money.in, 'debts written off', debt - covered);
+        }
+        delete markets[m.id];
+        for (const w of m.workers) if (people[w.personId]) people[w.personId] = { ...people[w.personId], role: 'unemployed' };
+        for (const g of Object.keys(gangs)) {
+          const { [m.id]: _racket, ...rackets } = gangs[g].rackets;
+          gangs[g] = { ...gangs[g], rackets };
+        }
+        for (const o of Object.keys(officers)) {
+          const { [m.id]: _beat, ...beats } = officers[o].beats;
+          officers[o] = { ...officers[o], beats };
+        }
+      }
+      for (const [b, p] of Object.entries(property)) if (p.ownerId === oldest) delete property[b];
+      // Who they worked for (in someone else's business) lets them go.
+      for (const id of Object.keys(markets)) {
+        if (!markets[id].workers.some((w) => w.personId === oldest)) continue;
+        markets[id] = { ...markets[id], workers: markets[id].workers.filter((w) => w.personId !== oldest) };
+      }
+      if (dead.bank > 0) payCouncil(town, dead.bank);
+      for (const g of Object.keys(gangs)) {
+        if (!gangs[g].memberIds.includes(oldest)) continue;
+        const { [oldest]: _gone, ...lastProvided } = gangs[g].lastProvided;
+        const remaining = gangs[g].memberIds.filter((m) => m !== oldest);
+        // A gang with nobody left is dissolved at once; its kitty goes to its town's council.
+        if (remaining.length === 0) {
+          const emptied = gangs[g];
+          if (emptied.bank > 0) payCouncil(emptied.homeId ? townOfBuilding(emptied.homeId) : town, emptied.bank);
+          delete gangs[g];
+          continue;
+        }
+        gangs[g] = { ...gangs[g], memberIds: remaining, lastProvided };
+      }
+      // Council seats: they leave the council's staff, its councillors, and its mayor's post.
+      for (const c of Object.keys(councils)) {
+        const seat = councils[c];
+        const onStaff = seat.staff.some((w) => w.personId === oldest);
+        const wasCouncillor = seat.councillors?.includes(oldest) ?? false;
+        if (!onStaff && !wasCouncillor && seat.mayor !== oldest) continue;
+        councils[c] = {
+          ...seat,
+          staff: seat.staff.filter((w) => w.personId !== oldest),
+          ...(seat.councillors ? { councillors: seat.councillors.filter((id) => id !== oldest) } : {}),
+          ...(seat.mayor === oldest ? { mayor: null } : {}),
+        };
+      }
+      delete officers[oldest];
+      delete politicians[oldest];
+      delete people[oldest];
+      departedSoFar = rememberDeparture(departedSoFar, oldest, { name: dead.name, day: world.day, townId: town, fate: 'killed' });
+      events.push({ type: 'passed-away', day: world.day, marketId: null, ownerId: oldest, townId: town });
+    }
   }
 
   const careers = runCareers(people, gangs, markets, world.day, roll, world.towns, creatureRoll);
@@ -2943,7 +3068,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
       const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
       const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', 0, homeWithRoom(townId, people, built), townId);
-      people[id] = person;
+      people[id] = { ...person, arrivedDay: world.day };
       events.push({ type: 'came-of-age', day: world.day, marketId: null, ownerId: id, townId });
     }
   }
@@ -2956,7 +3081,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
       const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
       const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', 0, homeWithRoom(townId, people, built), townId);
-      people[id] = person;
+      people[id] = { ...person, arrivedDay: world.day };
       events.push({ type: 'born', day: world.day, marketId: null, ownerId: id, townId });
     }
   }
@@ -3377,6 +3502,7 @@ function runBusinesses(
     markets: Record<string, FoodMarketState>;
     gangs: Record<string, GangState>;
     officers: Record<string, OfficerState>;
+    councils: Record<string, CouncilState>;
   },
   day: number,
   roll: () => number,
@@ -3495,7 +3621,12 @@ function runBusinesses(
     }
     events.push({ type: 'shop-closed', day, marketId: id, ownerId: market.ownerId, debt: -market.cash, buildingId: market.buildingId });
     // Its debts die with it: the till's negative balance is written off.
-    addFlow(money.in, 'debts written off', -market.cash);
+    // The council covers what it can of the debt; the rest is the debt written off.
+    const debt = -market.cash;
+    const debtTown = townOfBuilding(market.buildingId);
+    const covered = Math.min(start.councils[debtTown]?.treasury ?? 0, debt);
+    if (covered > 0) start.councils[debtTown] = { ...start.councils[debtTown], treasury: start.councils[debtTown].treasury - covered };
+    addFlow(money.in, 'debts written off', debt - covered);
   }
 
   // A building that emptied today stands empty until tomorrow at least.
@@ -3592,7 +3723,10 @@ function runBusinesses(
                       material: lineFor(storefront.townId, Object.values(markets).filter((m) => m.kind === 'luxury')),
                     }
                   : openShop(marketId, ownerId, basePrice, storefront.id);
-    addFlow(money.out, 'supplier', cost - markets[marketId].cash);
+    // The stock a new shop starts with, bought from outside the world, is paid to the town's council.
+    const outside = cost - markets[marketId].cash;
+    const townCouncil = storefront.townId;
+    start.councils[townCouncil] = { ...(start.councils[townCouncil] ?? createCouncil()), treasury: (start.councils[townCouncil]?.treasury ?? 0) + outside };
     takeOn(ownerId, storefront.id, cost);
     events.push({ type: 'shop-opened', day, marketId, ownerId, cost, formerRole: before.role });
   }
@@ -3950,7 +4084,8 @@ function runPack(
     const mood = clampMood((gang.leaderMood ?? 0) + moodChange({ bank: startOf.bank, members: startOf.memberIds.length }, { bank: gang.bank, members: gang.memberIds.length }));
     const overthrown = leaderBefore !== null && mood <= -LEADER_RULES.moodLimit && gang.memberIds.includes(leaderBefore) && gang.memberIds.length > 1 && !isPlayer(leaderBefore);
     gang = { ...gang, leaderMood: mood };
-    const victim = overthrown ? leaderBefore : idle.length > 0 ? idle[0] : null;
+    // (Idle members are no longer killed, 2026-12-07: only an overthrown leader.)
+    const victim = overthrown ? leaderBefore : null;
     if (victim !== null) {
       const { creatures: _passedOn, ...remembered } = people[victim];
       killed.push({ id: victim, person: remembered });
@@ -4201,7 +4336,11 @@ function runStaffing(
   // than it sells grows too much: it lets a hand go. A farm whose truck, a
   // warehouse whose trucks, or a depot whose hands stood idle has someone
   // too many.
-  const letGoWhich: ((w: Worker) => boolean) | null = mustLetSomeoneGo(market, personOf(people, market.ownerId).bank)
+  // A necessity business keeps its last worker (see necessityStaffing.ts): letting them go would only get them rehired.
+  const keepsLastHand = NECESSITY_JOBS[market.kind] !== undefined && market.workers.length <= 1;
+  const letGoWhich: ((w: Worker) => boolean) | null = keepsLastHand
+    ? null
+    : mustLetSomeoneGo(market, personOf(people, market.ownerId).bank)
     ? () => true
     : farm && handTooMany(market, day)
       ? worksTheFields
@@ -4711,6 +4850,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         ? `${nameOf(event.ownerId)} moved from ${from} to ${to}, where there was work.`
         : `${nameOf(event.ownerId)} packed up and moved from ${from} to ${to}, looking for a fresh start.`;
     }
+    case 'passed-away':
+      return `Someone died of old age in ${TOWNS[event.townId]?.name ?? 'town'}.`;
     case 'born':
       return `A baby was born in ${TOWNS[event.townId]?.name ?? 'town'}.`;
     case 'came-of-age':

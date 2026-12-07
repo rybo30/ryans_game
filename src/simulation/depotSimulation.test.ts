@@ -133,9 +133,10 @@ describe('depot hands', () => {
   it('takes on a hand when there was more to cart than it could, and lets one go when hands stood about', () => {
     expect(wantsHelp(doingWell, cartWorkload({ left: 0, short: true }), 30, DEPOT_STAFF)).toBe(true);
     expect(wantsHelp(doingWell, cartWorkload({ left: 0, short: false }), 30, DEPOT_STAFF)).toBe(false);
-    const staffed = hire(hire(doingWell, 'a', 8, 1), 'b', 8, 2);
+    // A depot lets a hand go only when its whole crew (the owner and three hands) has been idle.
+    const staffed = hire(hire(hire(doingWell, 'a', 8, 1), 'b', 8, 2), 'c', 8, 3);
     const quiet = startCartDay(staffed);
-    expect(helpTooMany(staffed, cartWorkload(quiet), 2 + DEPOT_RULES.daysBetweenChanges, DEPOT_STAFF)).toBe(true);
+    expect(helpTooMany(staffed, cartWorkload(quiet), 3 + DEPOT_RULES.daysBetweenChanges, DEPOT_STAFF)).toBe(true);
     expect(helpTooMany(staffed, cartWorkload({ left: DEPOT_RULES.itemsPerHandPerDay, short: false }), 30, DEPOT_STAFF)).toBe(false);
   });
 

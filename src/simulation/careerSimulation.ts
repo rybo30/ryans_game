@@ -16,25 +16,8 @@ import { addNotoriety, isHireable, isJailed, JUSTICE_RULES } from './justiceSimu
 import type { PersonState } from './people';
 import { catchingScore } from './catcherSimulation';
 import { WORK_RULES } from './workSimulation';
-
-export const CAREER_RULES = {
-  /** People out of work with less than this many days of living costs saved are struggling. */
-  strugglingBelowDaysOfLiving: 3,
-  /** The chance, in percent, that a struggling person stops to rethink their life on a given day. */
-  rethinkChancePercent: 20,
-  /** A gang can work one shop for every this many members. */
-  membersPerRacket: 3,
-  /** A gang takes on a recruit only if each member would still get at least this much a day, or the recruit lets it take on another shop. */
-  minSharePerDay: 3,
-  /** How many people it takes to start a new gang. */
-  foundersNeeded: 3,
-  /** Coins a gang keeps back (for bribes and lean days) before sharing out the rest. */
-  reserve: 100,
-  /** The chance, in percent, that someone in work weighs their wage against the gang life on a given day. */
-  temptedChancePercent: 10,
-  /** A gang's `recentShare` follows each day's share-out by this many percent of the difference. */
-  recentSharePercent: 10,
-} as const;
+import { CAREER_RULES } from '../config/economy';
+export { CAREER_RULES };
 
 // --- the decision ---
 

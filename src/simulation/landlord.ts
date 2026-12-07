@@ -31,6 +31,8 @@ import { intoPocket, lenderFor, playerOf } from './playerActions';
 import { canInvest, councilPrice, commercialValue, dailyPayment, homeValue, MARKET_RULES, rentLevels, roofRent, type PropertyState } from './propertySimulation';
 import { MAX_EVENTS, type BuildingOffer, type WorldEvent, type WorldState } from './world';
 import { applyInteractions } from './relationships';
+import { RENT_RULES, BUILDING_SALE_RULES } from '../config/economy';
+export { RENT_RULES, BUILDING_SALE_RULES };
 
 /** A building as the player sees it in the list: who has it, what it costs, and what it brings in. */
 export interface BuildingInfo {
@@ -217,18 +219,6 @@ export function buildingWord(world: WorldState, buildingId: string): string {
 
 // --- raising the rent ---
 
-/**
- * A landlord raising a business's rent (the user's choice, 2026-12-03: "let
- * me raise business rents"). The tenant pays it every day, open or not; a
- * squeezed tenant loses money, lets staff go, and may close for good,
- * leaving the storefront empty (and the next business in it pays the usual
- * rent). The building is worth more while the rent is up (30 days of it).
- */
-export const RENT_RULES = {
-  /** The rents a landlord can ask, in percent of the business's usual rent. */
-  rentPercents: [100, 125, 150, 200, 300],
-} as const;
-
 /** Why the player can't set a building's rent. */
 export type RentRefusal = 'not-yours' | 'no-business' | 'own-business';
 
@@ -262,23 +252,6 @@ export function setRent(world: WorldState, buildingId: string, percent: number):
 }
 
 // --- selling ---
-
-/**
- * Selling a building (the user's choice, 2026-12-03: like a business's).
- * The player can sell to the best of a few bidders whenever they like, or
- * take an offer someone made (good for two days). Buyers are people in the
- * building's county who could buy it to let, as the property market has
- * it: enough savings, and a bank that will lend them the whole price,
- * paid off a day's rent at a time. Any loan the player has on it is paid
- * off from the price first.
- */
-export const BUILDING_SALE_RULES = {
-  /** Bids shown when selling. */
-  bidsShown: 3,
-  /** A bidder offers this share of what it's worth, in percent, from the least ambitious to the most. */
-  lowestBidPercent: 85,
-  highestBidPercent: 115,
-} as const;
 
 /** Someone who'd buy one of the player's buildings, and what they'd pay. */
 export interface BuildingBid {

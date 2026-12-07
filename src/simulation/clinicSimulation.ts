@@ -33,7 +33,7 @@ export function councilClinicId(townId: string): string {
 }
 
 /** Makes or closes each town's council clinic for the day, from the world at dawn. */
-export function councilClinics(world: WorldState): { world: WorldState; events: WorldEvent[] } {
+export function councilClinics(world: WorldState): { world: WorldState; events: WorldEvent[]; writtenOff: number } {
   const people: Record<string, PersonState> = { ...world.people };
   const markets: Record<string, FoodMarketState> = { ...world.markets };
   const councils = { ...world.councils };
@@ -41,6 +41,8 @@ export function councilClinics(world: WorldState): { world: WorldState; events: 
   const officers = { ...world.officers };
   const events: WorldEvent[] = [];
   const day = world.day;
+  // Debts the council couldn't cover when a clinic closes in the red: written off (the money check counts them).
+  let writtenOff = 0;
 
   for (const town of [...world.towns].sort()) {
     const council = world.councils[town];
@@ -56,6 +58,13 @@ export function councilClinics(world: WorldState): { world: WorldState; events: 
       delete markets[clinicId];
       // Its till goes back to the council.
       if (clinic.cash > 0) councils[town] = { ...(council ?? createCouncil()), treasury: treasury + clinic.cash };
+      // In the red: the council covers what it can of the debt, and the rest is written off.
+      if (clinic.cash < 0) {
+        const debt = -clinic.cash;
+        const covered = Math.min(treasury, debt);
+        if (covered > 0) councils[town] = { ...(council ?? createCouncil()), treasury: treasury - covered };
+        writtenOff += debt - covered;
+      }
       // Gangs and police let go of it, as they do of any shop that closes.
       for (const gangId of Object.keys(gangs)) {
         const { [clinicId]: _dropped, ...rackets } = gangs[gangId].rackets;
@@ -98,5 +107,5 @@ export function councilClinics(world: WorldState): { world: WorldState; events: 
     events.push({ type: 'shop-opened', day, marketId: clinicId, ownerId, cost: 0, formerRole: 'unemployed' });
   }
 
-  return { world: { ...world, people, markets, councils, gangs, officers }, events };
+  return { world: { ...world, people, markets, councils, gangs, officers }, events, writtenOff };
 }

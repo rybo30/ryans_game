@@ -87,7 +87,8 @@ describe('a closed world, across whole worlds', () => {
       for (let day = 1; day < states.length; day++) {
         const today = events.filter((e) => e.day === day);
         for (const id of Object.keys(states[day - 1].people)) {
-          if (!states[day].people[id]) expect(today.some((e) => e.type === 'killed' && e.ownerId === id)).toBe(true);
+          // (Old-age deaths, which the news calls passed-away, also take people out of the world.)
+          if (!states[day].people[id]) expect(today.some((e) => (e.type === 'killed' || e.type === 'passed-away') && e.ownerId === id)).toBe(true);
         }
         for (const id of Object.keys(states[day].people)) {
           if (!states[day - 1].people[id]) expect(today.some((e) => (e.type === 'came-of-age' || e.type === 'born') && e.ownerId === id)).toBe(true);

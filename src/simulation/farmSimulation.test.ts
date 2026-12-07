@@ -45,7 +45,8 @@ describe('farms', () => {
     expect(sellingOut({ ...tin, stock: dailyHarvest(tin) })).toBe(false);
     tin = { ...tin, stock: (FARM_RULES.overstockedDays + 1) * dailyHarvest(tin) };
     expect(overstocked(tin)).toBe(true);
-    expect(handTooMany(tin, 1 + FARM_RULES.daysBetweenChanges)).toBe(true);
+    // (2026-12-07: a farm no longer lets a hand go for being overstocked; unsold food is kept as a buffer.)
+    expect(handTooMany(tin, 1 + FARM_RULES.daysBetweenChanges)).toBe(false);
     expect(handTooMany(tin, 2)).toBe(false); // The new hand gets time to settle in.
   });
 });

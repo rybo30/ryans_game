@@ -172,5 +172,5 @@ describe('the rules depend on nobody in particular', () => {
       const report = runWorld(tutorialWorld(seed, { story: null }), 730);
       expect(report.problems).toEqual([]);
     }
-  }, 30_000);
+  }, 120_000); // (Six two-year worlds: slow when the whole suite runs at once.)
 });

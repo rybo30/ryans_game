@@ -1,46 +1,121 @@
 /**
- * The town statistics screen (T): every town's figures from townStats.ts,
- * as words. The scene draws them. No Phaser code.
+ * The county statistics screen (T): every county figure from townStats.ts,
+ * one stat per line, under a few headings. The scene draws the lines. No
+ * Phaser code.
  */
 
-import { knownAs } from '../simulation/people';
-import type { TownStats } from '../simulation/townStats';
+import { BUSINESS_KINDS, countyStats, type CountyStats, type TownStats } from '../simulation/townStats';
+import type { BusinessKind } from '../simulation/foodMarketSimulation';
 import type { WorldState } from '../simulation/world';
-import { TOWNS } from '../world/worldMap';
 
 export interface StatsPanel {
   summary: string[];
   sections: { title: string; lines: string[] }[];
 }
 
-const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
+/** The names of the business kinds, as the screen shows them. */
+const KIND_LABELS: Record<BusinessKind, string> = {
+  shop: 'Shops',
+  farm: 'Farms',
+  distributor: 'Warehouses',
+  depot: 'Depots',
+  bank: 'Banks',
+  luxury: 'Luxury stores',
+  mine: 'Mines',
+  factory: 'Factories',
+  builder: 'Builders',
+  media: 'Media firms',
+  vet: 'Vets',
+  creatureStore: 'Creature stores',
+  breeder: 'Breeders',
+  kennel: 'Kennels',
+  pit: 'Fighting pits',
+};
 
-/** Someone's name, or their id if they're no longer in the world (a councillor who has died, say). */
-function nameOrId(world: WorldState, id: string): string {
-  return world.people[id] ? knownAs(world.people[id]) : id;
+const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
+const percent = (n: number) => `${n}%`;
+
+/** The county's figures under their headings, one stat to a line. */
+function countyScreen(c: CountyStats): { title: string; lines: string[] }[] {
+  return [
+    {
+      title: 'People',
+      lines: [
+        `Population: ${c.population}`,
+        `Workers: ${c.workers}`,
+        `Jobless: ${c.jobless}`,
+        `Shop owners: ${c.shopOwners}`,
+        `Gang members: ${c.gangMembers}`,
+        `Police: ${c.officers}`,
+        `Catchers: ${c.catchers}`,
+        `Councillors: ${c.councillors}`,
+        `Homeless: ${c.homeless}`,
+      ],
+    },
+    {
+      title: 'Money',
+      lines: [
+        `Money held in accounts and tills: ${coins(c.moneyHeld)}`,
+        `Food money waiting to be spent: ${coins(c.spendingPool)}`,
+        `Savings, average: ${coins(c.averageSavings)}`,
+        `Savings, median: ${coins(c.medianSavings)}`,
+        `Share of savings held by the richest tenth: ${percent(c.topTenthSavingsShare)}`,
+      ],
+    },
+    {
+      title: 'Businesses',
+      lines: [
+        `Businesses, all kinds: ${c.businesses}`,
+        ...BUSINESS_KINDS.map((k) => `${KIND_LABELS[k]}: ${c.businessesByKind[k]}`),
+        `Wrecked: ${c.wrecked}`,
+        `Empty storefronts: ${c.emptyStorefronts}`,
+        `Owners with several businesses: ${c.ownersWithSeveral}`,
+        `Gangs: ${c.gangs}`,
+      ],
+    },
+    {
+      title: 'Food',
+      lines: [
+        `Food on the shelves in shops: ${c.stockByKind.shop} items`,
+        `Food in farm stores: ${c.stockByKind.farm} items`,
+        `Food in warehouses: ${c.stockByKind.distributor} items`,
+        `Food in depots: ${c.stockByKind.depot} items`,
+      ],
+    },
+    {
+      title: 'Earnings and yields',
+      lines: [
+        `Average profit a day per business: ${coins(c.averageDailyProfit)}`,
+        `Businesses losing money: ${c.losingBusinesses} of ${c.earningBusinesses} with a record`,
+        `Profit a month as a share of building value: ${percent(c.profitYieldPercent)}`,
+        `Value of the buildings: ${coins(c.valueOfBusinesses)}`,
+        `Rent paid a day: ${coins(c.rentPerDay)}`,
+      ],
+    },
+    {
+      title: 'Prices and wages',
+      lines: [
+        `Shop price, average: ${coins(c.averageShopPrice)}`,
+        `Shop rent, average: ${coins(c.averageRent)} a day`,
+        `Wage, average: ${coins(c.averageWage)} a day`,
+      ],
+    },
+    {
+      title: 'Council',
+      lines: [
+        `Council treasuries: ${coins(c.councilTreasury)}`,
+        `Public jobs: ${c.councilJobs}`,
+        `Council income a day: ${coins(c.councilIncome)}`,
+      ],
+    },
+  ];
 }
 
-/** One section per town: its people, savings, businesses, prices, gangs, council and policies. */
-export function townStatsPanel(world: WorldState, stats: readonly TownStats[], inTownId: string | null): StatsPanel {
-  const population = stats.reduce((n, s) => n + s.population, 0);
-  const summary = [`Day ${world.day}: ${stats.length} ${stats.length === 1 ? 'town' : 'towns'} and ${population} people, as they stand now.`];
-  const sections = stats.map((s) => {
-    const name = TOWNS[s.townId]?.name ?? s.townId;
-    const here = s.townId === inTownId ? " (you're here)" : '';
-    const council = s.councillorIds.length === 0 ? 'no councillors yet' : `councillors ${s.councillorIds.map((id) => nameOrId(world, id)).join(', ')}`;
-    const mayor = s.mayor ? `mayor ${nameOrId(world, s.mayor)}` : 'no mayor';
-    return {
-      title: `${name}${here}`,
-      lines: [
-        `People: ${s.population} (${s.workers} workers, ${s.jobless} jobless, ${s.shopOwners} shop owners, ${s.gangMembers} gang members, ${s.officers} police, ${s.catchers} catchers, ${s.councillors} councillors). ${s.homeless} homeless.`,
-        `Savings: average ${coins(s.averageSavings)}, median ${coins(s.medianSavings)}.`,
-        `Businesses: ${s.businesses} (${s.shops} shops). ${s.wrecked} wrecked, ${s.emptyStorefronts} empty storefronts.`,
-        `Prices: shops about ${coins(s.averageShopPrice)}, rent about ${coins(s.averageRent)}, wages about ${coins(s.averageWage)}.`,
-        `Gangs: ${s.gangs}.`,
-        `Council: treasury ${coins(s.councilTreasury)}, ${s.councilJobs} public jobs, takes about ${coins(s.councilAverageIncome)} a day. ${mayor}; ${council}.`,
-        `Policies: sales tax ${s.policies.salesTaxPercent}% of takings, basic income ${coins(s.policies.allowancePerDay)} a day, healthcare ${s.policies.freeHealthcare ? 'free (council-paid vet)' : 'not subsidised'}.`,
-      ],
-    };
-  });
-  return { summary, sections };
+/** The county screen: a day line, then the county's figures. */
+export function townStatsPanel(world: WorldState, stats: readonly TownStats[]): StatsPanel {
+  const county = countyStats(world, stats);
+  return {
+    summary: [`Day ${world.day}: the county, ${county.towns} ${county.towns === 1 ? 'town' : 'towns'}, as it stands now.`],
+    sections: countyScreen(county),
+  };
 }

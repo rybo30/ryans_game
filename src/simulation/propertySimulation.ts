@@ -29,44 +29,9 @@ import { buildingById, buildingsInWorld, TOWNS } from '../world/worldMap';
 import type { FoodMarketState } from './foodMarketSimulation';
 import type { GangState } from './gangSimulation';
 import { townOfBuilding, type PersonState } from './people';
-import { averageProfit, hiringLine, WORK_RULES } from './workSimulation';
-
-export const HOME_RULES = {
-  /** What each person living in a home pays for their roof, a day, in a town at its usual rent (100%): the roof part of living costs. */
-  roofRent: WORK_RULES.livingCost - WORK_RULES.foodCost,
-  /** To buy, someone needs this many payments saved. */
-  paymentsToBuy: 3,
-  /** The chance each day that someone who could buy a home does (more for the ambitious, less for the content). */
-  buyChancePercent: 2,
-  /** An owner who misses this many payments in a row loses the home. */
-  missedPaymentsToLose: 7,
-  /** Each coin a town's shops make a day, on average, above the hiring line adds this percent to its rents (and each coin below takes it away), at most 50 either way. */
-  percentPerCoinOfProfit: 1,
-  /** A town whose every shop is squeezed by a gang has rents this many percent lower. */
-  gangDiscountPercent: 50,
-  /** Rents never go below or above these percentages of the usual. */
-  minRentPercent: 50,
-  maxRentPercent: 200,
-} as const;
-
-/**
- * The property market (the user's design, 2026-12-02): a building is
- * worth a number of days of the rent it brings in (which could follow the
- * market one day; fixed for now). Anyone may offer for any building; an
- * owner sells only for well over what it's worth.
- */
-export const MARKET_RULES = {
-  /** A building is worth this many days of its rent (the user: 30 days; it was a year). */
-  valueDaysOfRent: 30,
-  /** An owner sells only for at least this many percent more than a building is worth (the user's decision). */
-  sellAbovePercent: 10,
-  /** The council sells what it still owns at this share of its value (the user: prices really low). */
-  councilPricePercent: 50,
-  /** A buyer's offer for someone's building is its value, up to this many percent more or less. */
-  offerSpreadPercent: 15,
-  /** Someone buying a building to let (not to live or trade in) needs savings of at least this share of the price. */
-  investorSavingsPercent: 20,
-} as const;
+import { averageProfit, hiringLine } from './workSimulation';
+import { HOME_RULES, MARKET_RULES, COMMERCIAL_RULES } from '../config/economy';
+export { HOME_RULES, MARKET_RULES, COMMERCIAL_RULES };
 
 /**
  * A building someone has bought, and what they still owe on it. The owner
@@ -125,7 +90,7 @@ export function rentLevels(
     const inTown = shops.get(townId) ?? [];
     if (inTown.length > 0) {
       const profit = inTown.reduce((sum, s) => sum + averageProfit(s), 0) / inTown.length;
-      percent += Math.max(-50, Math.min(50, (profit - hiringLine()) * HOME_RULES.percentPerCoinOfProfit));
+      percent += Math.max(-HOME_RULES.profitRentChangeCapPercent, Math.min(HOME_RULES.profitRentChangeCapPercent, (profit - hiringLine()) * HOME_RULES.percentPerCoinOfProfit));
       percent -= (HOME_RULES.gangDiscountPercent * inTown.filter((s) => squeezed.has(s.id)).length) / inTown.length;
     }
     levels.set(townId, Math.max(HOME_RULES.minRentPercent, Math.min(HOME_RULES.maxRentPercent, percent)));
@@ -227,15 +192,6 @@ export function canBuyHome(person: PersonState, livesInOwnHome: boolean, payment
 export function buyChance(person: PersonState): number {
   return (HOME_RULES.buyChancePercent / 100) * (0.5 + person.traits.ambition);
 }
-
-export const COMMERCIAL_RULES = {
-  /** To buy, someone needs this many payments (each a day's rent) saved. */
-  paymentsToBuy: 3,
-  /** The chance each day that a business owner who could buy the building they trade from does. */
-  ownBuildingChancePercent: 1,
-  /** The chance each day that someone looks at buying a building in their town (a home or a business building) to let. */
-  investChancePercent: 0.2,
-} as const;
 
 /** What a business building is worth: `valueDaysOfRent` days of its rent. */
 export function commercialValue(rent: number): number {

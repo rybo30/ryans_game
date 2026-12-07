@@ -596,6 +596,7 @@ function asWorldState(value: unknown): WorldState {
         : { creatures: asArray(person.creatures, `world.people.${id}.creatures`).map((c, i) => asCreature(c, `world.people.${id}.creatures[${i}]`)) }),
       ...(person.items === undefined ? {} : { items: asInventory(person.items, `world.people.${id}.items`) }),
       ...(person.pitStreak === undefined ? {} : { pitStreak: asInteger(person.pitStreak, `world.people.${id}.pitStreak`) }),
+      ...(person.arrivedDay === undefined ? {} : { arrivedDay: asWholeNumber(person.arrivedDay, `world.people.${id}.arrivedDay`, 0) }),
       ...(person.pitRung === undefined ? {} : { pitRung: asWholeNumber(person.pitRung, `world.people.${id}.pitRung`, 0) }),
       ...(person.pitWins === undefined ? {} : { pitWins: asWholeNumber(person.pitWins, `world.people.${id}.pitWins`, 0) }),
       ...(person.pitLosses === undefined ? {} : { pitLosses: asWholeNumber(person.pitLosses, `world.people.${id}.pitLosses`, 0) }),
@@ -1191,7 +1192,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     if (e.type === 'kicked-out') return { type: 'kicked-out', ...common };
     return { type: 'gang-disbanded', ...common, memberIds: asStringList(e.memberIds, `${what}.memberIds`) };
   }
-  if (e.type === 'moved' || e.type === 'came-of-age' || e.type === 'born') {
+  if (e.type === 'moved' || e.type === 'came-of-age' || e.type === 'born' || e.type === 'passed-away') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
     const common = {
       day: asWholeNumber(e.day, `${what}.day`, 1),
@@ -1201,6 +1202,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     };
     if (e.type === 'came-of-age') return { type: 'came-of-age', ...common };
     if (e.type === 'born') return { type: 'born', ...common };
+    if (e.type === 'passed-away') return { type: 'passed-away', ...common };
     const reason = asOneOf(e.reason, ['work', 'fresh-start'], `${what}.reason`) as 'work' | 'fresh-start';
     return { type: 'moved', ...common, fromTownId: asTown(e.fromTownId, `${what}.fromTownId`), reason };
   }

@@ -3,6 +3,8 @@ import { pickWeighted } from './random';
 import type { Material } from '../world/industry';
 import type { Worker } from './workSimulation';
 import type { PitCard } from './pitSimulation';
+import { FOOD_MARKET_RULES } from '../config/economy';
+export { FOOD_MARKET_RULES };
 
 /**
  * The food market simulation: a small food shop run by an NPC, simulated
@@ -15,52 +17,6 @@ import type { PitCard } from './pitSimulation';
  * so a new market only needs a base price to fit in. Rent is set once, when
  * the market is created, and stays fixed after that.
  */
-
-/** The shared rules for every food market. Percentages are of the market's base price. */
-export const FOOD_MARKET_RULES = {
-  /**
-   * Daily rent for a new market: 100% = the price of the average product.
-   * Fixed after that. (It was 200% while rent left the world; halved once
-   * it went to the building's owner, the user's decision, 2026-12-02.)
-   */
-  rentPercent: 100,
-  /** What the supplier charges per item: 25%, leaving a 75% margin at the base price. */
-  supplierCostPercent: 25,
-  /** The owner never prices below this or above `maxPricePercent`. */
-  minPricePercent: 50,
-  maxPricePercent: 200,
-  /**
-   * Passing trade: customers from outside the world, bringing money from
-   * nowhere. The user's rule (2026-12-02): it's on or off, and if it's on,
-   * only the least that keeps the world afloat. Off, the world collapses
-   * today (shop takings pile up in the savings of the few, nobody spends
-   * them, and every shop and farm closes within three years); so it's on,
-   * at the least that keeps a county healthy, until money flows back down
-   * by other means (the rich spending and building, Phase C).
-   */
-  passingTradeOn: true as boolean,
-  /** With passing trade on: customers from outside on an average day at the base price. 2 (2026-12-06, cut from 3 once the loans, farms and mines carried growth): with 1 the world shrinks to about half its people in three years; with 2 it holds, with fewer shops and more of the money in the richest 10%. It was 6, then 3. */
-  baseCustomers: 2,
-  /** Each day's footfall is the expected number times a random factor in this range. */
-  moodMin: 0.6,
-  moodMax: 1.4,
-  /** How many items fit on the shelves. */
-  maxStock: 30,
-  /** How far into debt the supplier allows for stock, in days of rent. */
-  creditLimitDaysOfRent: 4,
-  /** The most items the supplier sends on credit at once. */
-  emergencyOrder: 8,
-  /** Cash the owner leaves in the till (in days of rent) on top of a full restock; the rest is banked. */
-  reserveDaysOfRent: 2,
-  /** What it costs to repair a wrecked building, in days of rent. */
-  repairDaysOfRent: 10,
-  /** A repair by a builder firm comes to about this share of `repairDaysOfRent` (the user, 2026-12-03: owners pay it all, so a quarter off). */
-  repairPricePercent: 75,
-  /** A repair takes this many days, counting the day it's paid for; the business stays shut until it's done. */
-  repairTakesDays: 3,
-  /** Each worker keeps the shop open longer, bringing in this many percent more customers. */
-  extraCustomersPerWorkerPercent: 20,
-} as const;
 
 /** One food market's business state. The owner's personal money is kept separately, in their bank account. */
 /**
@@ -159,9 +115,9 @@ export function createFoodMarket(id: string, ownerId: string, basePrice: number,
   };
 }
 
-/** Marta's corner shop: average product 8 coins, so rent is 16 and items cost 2. */
+/** Marta's corner shop: average product 15 coins, items cost about 4, and rent is set at 7 a day (the user's choice, 2026-12-07). */
 export function createMartasMarket(): FoodMarketState {
-  return createFoodMarket('marta-shop', 'marta', 8, 'tin-street/building-26-8');
+  return { ...createFoodMarket('marta-shop', 'marta', 15, 'tin-street/building-26-8'), rent: 7 };
 }
 
 // --- costs, all worked out from the base price ---
@@ -362,8 +318,9 @@ export function scoreMarketActions(market: FoodMarketState, sales: DaySales, own
 
   let restock = 0;
   if (canRestock) {
-    if (market.stock < expected) restock = 6; // Won't last tomorrow.
-    else if (market.stock < expected * 2) restock = 2;
+    // Keep a few days' sales on the shelves, not just tomorrow's.
+    if (market.stock < expected * FOOD_MARKET_RULES.stockDays) restock = 6;
+    else if (market.stock < expected * FOOD_MARKET_RULES.stockDays * 2) restock = 2;
   }
 
   let lowerPrice = 0;

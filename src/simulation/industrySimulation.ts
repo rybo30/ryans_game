@@ -38,35 +38,8 @@ import { haul, payer, runLength, startTruckDay, townOf, type TruckDay } from './
 import { createFoodMarket, dailyRent, type FoodMarketState } from './foodMarketSimulation';
 import { luxuryPrice } from './luxurySimulation';
 import type { MovingStaff, Worker } from './workSimulation';
-
-export const MINE_RULES = {
-  /** One person can work this many tiles of quarry. */
-  tilesPerMiner: 10,
-  /** Units of material one miner digs in a day: hard, slow work (the user's call, 2026-12-02, so wages are a real cost). */
-  unitsPerMinerPerDay: 1,
-  /** A mine's store holds this many days of its full dig. */
-  storeDays: 3,
-  /** What a factory pays a mine per unit: this share of the factory's own luxury price. */
-  minePricePercent: 20,
-} as const;
-
-export const FACTORY_RULES = {
-  /** Finished pieces the owner and each maker make in a day, a unit of material each. */
-  goodsPerMakerPerDay: 1,
-  /** The most makers a factory takes on. */
-  maxMakers: 24,
-  /** The most truck drivers a factory takes on. */
-  maxDrivers: 2,
-  /** A factory holds this many days of material, and this many days of finished goods, at its full pace. */
-  materialDays: 3,
-  goodsDays: 3,
-  /** A factory with more than this many days of goods unsold lets a maker go. */
-  overstockedDays: 2,
-  /** Days to wait after taking someone on before taking on or letting go another. */
-  daysBetweenChanges: 7,
-  /** What a store pays a factory per piece: this share of the store's own price. */
-  wholesalePercent: 50,
-} as const;
+import { MINE_RULES, FACTORY_RULES } from '../config/economy';
+export { MINE_RULES, FACTORY_RULES };
 
 /** What each luxury line's factories make (one is named in the news of each sale). */
 export const GOODS: Readonly<Record<LuxuryLine, readonly string[]>> = {
@@ -83,7 +56,7 @@ export const FACTORY_NAMES: Readonly<Record<Material, string>> = { gold: 'goldsm
 export const FACTORY_DRIVER_STAFF: MovingStaff = {
   maxStaff: FACTORY_RULES.maxDrivers,
   daysBetweenChanges: FACTORY_RULES.daysBetweenChanges,
-  idleToLetGo: 2,
+  idleToLetGo: FACTORY_RULES.idleDaysToLetDriverGo,
 };
 
 /** Whether a business id is a mine's or a factory's: "<town>-mine-<n>", "<town>-factory-<n>". */

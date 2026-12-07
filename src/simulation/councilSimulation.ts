@@ -24,29 +24,10 @@
  */
 
 import type { PersonState } from './people';
-import { WORK_RULES, wageBill, type Worker } from './workSimulation';
+import { wageBill, type Worker } from './workSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
-
-export const COUNCIL_RULES = {
-  /** Transfer tax: the share of the price of a building or business sold between people, in percent. The seller pays it, out of their proceeds, to the town's council (2026-12-06: only on a sale; not on income, gambling winnings or death). */
-  transferTaxPercent: 5,
-  /** Sales tax: the share of a shop's takings it pays its town's council, in percent (out of its takings; the customer's price doesn't change). */
-  salesTaxPercent: 5,
-  /** How many days of income a council keeps in mind. */
-  incomeDays: 7,
-  /** Days of wages a council keeps in reserve. */
-  reserveDays: 7,
-  /** A council employs at most one person for every this many people in its town, so it never soaks up all the jobless (the user's decision). */
-  residentsPerJob: 10,
-  /** Anyone with less than this saved (or less than the town's median, if that's higher) gets the council's daily allowance: about five days of living costs. */
-  allowanceBelowSavings: 30,
-  /** The most anyone gets as an allowance in a day: a day's living costs. */
-  allowancePerDay: WORK_RULES.livingCost,
-  /** What a council pays a vet clinic each day for free healthcare (see clinicSimulation.ts). */
-  vetSubsidyPerDay: 20,
-  /** What a council pays: the minimum wage. */
-  wage: WORK_RULES.minimumWage,
-} as const;
+import { COUNCIL_RULES, POLICY_RANGES, SPENDING_VALVE, WEALTH_RULES } from '../config/economy';
+export { COUNCIL_RULES, POLICY_RANGES, SPENDING_VALVE, WEALTH_RULES };
 
 /**
  * The policies a council can campaign on and change (the user's design,
@@ -68,12 +49,6 @@ export const DEFAULT_POLICIES: CouncilPolicies = {
   allowancePerDay: COUNCIL_RULES.allowancePerDay,
   freeHealthcare: false,
 };
-
-/** The whole-number range each number policy can be set to, both ends included. */
-export const POLICY_RANGES = {
-  salesTaxPercent: { min: 1, max: 10 },
-  allowancePerDay: { min: 0, max: 20 },
-} as const;
 
 /** Whether a value is a legal setting for a policy. */
 export function isPolicyValue<K extends keyof CouncilPolicies>(key: K, value: unknown): value is CouncilPolicies[K] {
@@ -97,6 +72,16 @@ export function enactPolicies(council: CouncilState, platform: Partial<CouncilPo
   if (isPolicyValue('allowancePerDay', platform.allowancePerDay)) policies.allowancePerDay = platform.allowancePerDay;
   if (isPolicyValue('freeHealthcare', platform.freeHealthcare)) policies.freeHealthcare = platform.freeHealthcare;
   return { ...council, policies };
+}
+
+/** The luxury tax on a luxury store's takings, in whole coins (rounded down). */
+export function luxuryTaxOn(takings: number): number {
+  return Math.floor((Math.max(0, takings) * COUNCIL_RULES.luxuryTaxPercent) / 100);
+}
+
+/** The pit bet tax on a stake, in whole coins (rounded down). */
+export function betTaxOn(stake: number): number {
+  return Math.floor((Math.max(0, stake) * COUNCIL_RULES.betTaxPercent) / 100);
 }
 
 /** The transfer tax on a sale of a building or business, in whole coins (rounded down), at the council's rate. */

@@ -9,7 +9,7 @@
 
 import { SeededRandom } from './random';
 import { isPlayer, type PersonState } from './people';
-import { WORK_RULES } from './workSimulation';
+import { POLICE_PAY } from '../config/economy';
 import type { OfficerState } from './policeSimulation';
 import { createCouncil, type CouncilState } from './councilSimulation';
 import type { WorldEvent, WorldState } from './world';
@@ -20,7 +20,7 @@ export const STAFFING_RULES = {
   /** Each day, a jobless or working person in a short town takes the job with this chance (in percent). */
   joinPercent: 3,
   /** An officer's salary a day at rank 0, paid by the council. */
-  salary: WORK_RULES.minimumWage,
+  salary: POLICE_PAY.officerSalaryPerDay,
   /** Extra salary a day for each rank above 0. */
   rankRaise: 4,
   /** The highest rank an officer can reach. */

@@ -45,7 +45,7 @@ export const DISTRIBUTOR_RULES = {
   /** The most drivers a warehouse takes on. */
   maxDrivers: 6,
   /** Days to wait after taking on a driver before taking on or letting go another. */
-  daysBetweenChanges: 7,
+  daysBetweenChanges: 30,
   /** A warehouse whose trucks left this many drivers' days of road unused lets one go. */
   idleDriversToLetGo: 2,
 } as const;
@@ -220,6 +220,7 @@ export const WAREHOUSE_STAFF: MovingStaff = {
   maxStaff: DISTRIBUTOR_RULES.maxDrivers,
   daysBetweenChanges: DISTRIBUTOR_RULES.daysBetweenChanges,
   idleToLetGo: DISTRIBUTOR_RULES.idleDriversToLetGo,
+  hireWhenShort: true,
 };
 
 /** How a warehouse's trucks got on today, for taking on or letting go a driver: drivers' days of road left unused. */

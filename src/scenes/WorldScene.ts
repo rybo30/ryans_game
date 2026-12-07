@@ -1140,10 +1140,10 @@ export class WorldScene extends Phaser.Scene {
     this.ui.showPortfolio(summary, sections);
   }
 
-  /** Every town's statistics, with the one the player is in first marked. */
+  /** The county's statistics (every town's figures added up). */
   private showStats(): void {
     const stats = Object.values(allTownStats(this.world)).sort((a, b) => a.townId.localeCompare(b.townId));
-    const { summary, sections } = townStatsPanel(this.world, stats, this.townHere() ?? null);
+    const { summary, sections } = townStatsPanel(this.world, stats);
     this.ui.showStats(summary, sections);
   }
 

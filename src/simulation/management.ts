@@ -39,8 +39,8 @@ import { applyInteractions } from './relationships';
 export const MANAGE_RULES = {
   /** The prices the player can choose, in percent of the usual price (a shop's base price, a luxury store's list price). */
   pricePercents: [70, 85, 100, 125, 150],
-  /** The wages the player can choose (the first is the minimum wage). */
-  wages: [WORK_RULES.minimumWage, 10, 12, 15],
+  /** The wages the player can choose (the first is the minimum wage; the rest must stay above it). */
+  wages: WORK_RULES.playerWageChoices,
 } as const;
 
 /** A pit's admission, and its cut of the betting pools in percent, that its owner can choose (the user, 2026-12-04). */

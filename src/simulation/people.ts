@@ -51,6 +51,8 @@ export const AVERAGE_TRAITS: Traits = { ambition: 0.5, ruthlessness: 0.5, nerve:
 
 /** What the simulation tracks about one person. Will grow as systems need it. */
 export interface PersonState {
+  /** The day they came into the world (born, or came of age). Missing: they were there from the start, aged by `ageKey`. */
+  arrivedDay?: number;
   /** Full name, e.g. "Marta Quill". */
   name: string;
   role: Role;
@@ -101,6 +103,41 @@ export function createPerson(
   townId: string = homeId ? townOfBuilding(homeId) : '',
 ): PersonState {
   return { name, role, bank, homeless: homeId === null, homeId, townId, traits, notoriety: 0, jailedUntil: null };
+}
+
+/** How often, in days, the oldest NPC dies of old age (2026-12-07: every 20 days, the user's rule). */
+export const OLD_AGE_RULES = { everyDays: 20 } as const;
+
+/** Someone who was there from the start: a made-up age from their id (18 to 80 years), so the same world always has the same ages. */
+export function startingAgeDays(id: string): number {
+  let hash = 0;
+  for (const c of id) hash = (hash * 31 + c.charCodeAt(0)) >>> 0;
+  return (18 + (hash % 63)) * 365;
+}
+
+/** A sort key for age: the day they came into the world (lower is older). */
+export function ageKey(id: string, person: PersonState): number {
+  return person.arrivedDay ?? -startingAgeDays(id);
+}
+
+/**
+ * The named story characters (2026-12-07): they don't die of old age until the storyline is set, and the tests and the tutorial rely on them.
+ */
+export const STORY_CHARACTERS: ReadonlySet<string> = new Set(['marta', 'councillor-voss', 'officer-pike']);
+
+/** The oldest NPC (never the player, a story character, nor anyone in `exclude`), by id, or null if there's no one. */
+export function oldestNpc(people: Readonly<Record<string, PersonState>>, exclude: ReadonlySet<string> = new Set()): string | null {
+  let best: string | null = null;
+  let bestKey = Infinity;
+  for (const id of Object.keys(people).sort()) {
+    if (id === PLAYER_ID || exclude.has(id) || STORY_CHARACTERS.has(id)) continue;
+    const key = ageKey(id, people[id]);
+    if (key < bestKey) {
+      best = id;
+      bestKey = key;
+    }
+  }
+  return best;
 }
 
 /** The town a building is in, from its id (e.g. "crestview/building-5-6" is in Crestview). */

@@ -14,19 +14,8 @@
 import { createFoodMarket, dailyRent, restockCost, type FoodMarketState } from './foodMarketSimulation';
 import type { PersonState } from './people';
 import { TOWNS } from '../world/worldMap';
-
-export const BUSINESS_RULES = {
-  /** A shop closes once its debt passes this many days of rent and its owner has nothing left. */
-  closeAtDebtDaysOfRent: 10,
-  /** What it costs to open a shop, in days of its rent: the first stock and money in the till. */
-  openingCostDaysOfRent: 15,
-  /** The chance, in percent, that someone takes on an empty storefront on a given day (if anyone can afford it). */
-  openChancePercent: 10,
-  /** How much more likely someone from the same town is to take a storefront than someone from elsewhere. */
-  localPreference: 3,
-  /** Items on the shelves of a newly opened shop. */
-  openingStock: 12,
-} as const;
+import { BUSINESS_RULES } from '../config/economy';
+export { BUSINESS_RULES };
 
 /** The usual price of the average product for new shops in a town (an inclusive range), from its profile. */
 export function newShopPrices(townId: string): readonly [number, number] {

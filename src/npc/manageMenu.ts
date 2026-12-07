@@ -173,7 +173,7 @@ export function wageMenu(world: WorldState, marketId: string): { line: string; c
   const m = world.markets[marketId];
   const usual = offeredWage(averageProfit(m));
   const label = (w: number) => {
-    const note = w === WORK_RULES.minimumWage ? 'the legal minimum' : w >= 15 ? 'generous' : w > usual ? 'above the usual' : 'about the usual';
+    const note = w === WORK_RULES.minimumWage ? 'the legal minimum' : w >= 30 ? 'generous' : w > usual ? 'above the usual' : 'about the usual';
     return `${w} a day (${note})${m.setWage === w ? ' ◀' : ''}`;
   };
   return {

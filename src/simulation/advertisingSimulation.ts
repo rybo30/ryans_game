@@ -23,19 +23,8 @@
 import { appeal, type FoodMarketState } from './foodMarketSimulation';
 import { PLAYER_ID } from './people';
 import { SeededRandom } from './random';
-
-export const AD_RULES = {
-  /** A campaign runs this many days, starting the day after it's bought. */
-  days: 7,
-  /** The appeal multiplier while a campaign runs. */
-  boost: 1.5,
-  /** A campaign costs this many times the shop's base price. */
-  costMultiple: 15,
-  /** The owner buys only with at least this many times the campaign's cost in savings. */
-  cashTimes: 1,
-  /** The chance, in percent, a losing shop whose owner can afford it buys a campaign on a given day. */
-  buyChancePercent: 20,
-} as const;
+import { AD_RULES } from '../config/economy';
+export { AD_RULES };
 
 /** A campaign bought for a shop. Running on days up to and including `until`. */
 export interface AdCampaign {

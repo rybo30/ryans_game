@@ -142,7 +142,7 @@ export function populateTowns(seed: number, existing: Readonly<Record<string, Pe
         const free = residents.filter((id) => people[id].role === 'unemployed');
         if (free.length > 0 && roll() * 100 < profile.startsWithWorkerPercent) {
           const worker = free[Math.floor(roll() * free.length)];
-          market = hire(market, worker, between([WORK_RULES.minimumWage, WORK_RULES.minimumWage + 2]), 1);
+          market = hire(market, worker, between([WORK_RULES.minimumWage, WORK_RULES.minimumWage + WORK_RULES.newcomerWageSpread]), 1);
           people[worker] = { ...people[worker], role: 'worker' };
         }
         markets[market.id] = market;

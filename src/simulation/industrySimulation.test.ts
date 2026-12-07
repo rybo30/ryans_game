@@ -164,8 +164,13 @@ describe('the chain in a running world', () => {
       if (sale.type !== 'luxury-sales') continue;
       const line = world.markets[sale.marketId]?.material;
       expect(sale.items).toHaveLength(sale.buyerIds.length);
-      expect(line && isLuxuryLine(line)).toBe(true);
-      if (line && isLuxuryLine(line)) for (const item of sale.items!) expect(GOODS[line]).toContain(item);
+      // (A store that has closed by the end of the run is no longer in the world: its items must still be one line's goods.)
+      if (line === undefined) {
+        for (const item of sale.items!) expect(Object.values(GOODS).some((goods) => goods.includes(item))).toBe(true);
+        continue;
+      }
+      expect(isLuxuryLine(line)).toBe(true);
+      if (isLuxuryLine(line)) for (const item of sale.items!) expect(GOODS[line]).toContain(item);
     }
     expect(checkWorld(world)).toEqual([]);
   });

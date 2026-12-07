@@ -28,15 +28,8 @@
  */
 
 import type { PropertyState } from './propertySimulation';
-
-export const BANK_RULES = {
-  /** What a loan costs: this share of the price on top (flat, the user's 15%). */
-  interestPercent: 15,
-  /** A bank keeps at least this share of its deposits in the vault; it lends only what's beyond. */
-  reservePercent: 20,
-  /** Everyone keeps this many coins to hand; the rest goes into the bank. */
-  cashOnHand: 100,
-} as const;
+import { BANK_RULES, LOAN_RULES } from '../config/economy';
+export { BANK_RULES, LOAN_RULES };
 
 /** A bank's vault and the accounts its depositors hold (the business side is its FoodMarketState). */
 export interface BankVault {
@@ -113,16 +106,6 @@ export interface BusinessLoan {
   /** Payments missed in a row. */
   missed: number;
 }
-
-/** The loan rules for buying into a business. */
-export const LOAN_RULES = {
-  /** The down payments the player can choose, in percent of the price (the user: 10% down, like the SBA). */
-  downPaymentPercents: [10, 25, 50],
-  /** How long the player can take to pay it off, in days. */
-  termDays: [30, 60, 90],
-  /** Missed payments in a row before the bank takes the business (or share) back. */
-  missedPaymentsToLose: 7,
-} as const;
 
 /** A loan's id: one borrower's loan for one business. */
 export function loanId(borrowerId: string, marketId: string): string {

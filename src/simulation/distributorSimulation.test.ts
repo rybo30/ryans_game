@@ -160,7 +160,7 @@ describe('truck drivers', () => {
     expect(wantsHelp(fresh, truckWorkload(waiting), 1, WAREHOUSE_STAFF)).toBe(true); // No profits yet, but no trucks either.
     expect(wantsHelp(fresh, truckWorkload(startTruckDay(fresh)), 1, WAREHOUSE_STAFF)).toBe(false); // Nothing waiting.
     const f = hire(farm('tin', TIN_FARM, 500), 'hand', 8, 1); // A field hand isn't a driver.
-    expect(wantsHelp(f, truckWorkload({ ...startTruckDay(f), shortOfDrivers: true }), 10, FARM_DRIVER_STAFF, 0)).toBe(true);
+    expect(wantsHelp(f, truckWorkload({ ...startTruckDay(f), shortOfDrivers: true }), 1 + FARM_DRIVER_STAFF.daysBetweenChanges, FARM_DRIVER_STAFF, 0)).toBe(true);
   });
 
   it('a warehouse doing well takes on a driver when it had more to haul than it could', () => {
@@ -168,7 +168,8 @@ describe('truck drivers', () => {
     const busy = { ...startTruckDay(doingWell), shortOfDrivers: true };
     expect(wantsDriver(doingWell, busy)).toBe(true);
     expect(wantsDriver(doingWell, startTruckDay(doingWell))).toBe(false);
-    expect(wantsDriver({ ...doingWell, profitHistory: Array(7).fill(0) }, busy)).toBe(false);
+    // A shop short of hands takes help whatever its profit (2026-12-07: food must keep moving).
+    expect(wantsDriver({ ...doingWell, profitHistory: Array(7).fill(0) }, busy)).toBe(true);
   });
 
   it('lets a driver go when two days of road went unused, once the last hire has settled in', () => {

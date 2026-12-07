@@ -88,9 +88,11 @@ describe('banks in the world', () => {
   });
 
   it('takes back the building of someone who falls too far behind, and collects its rent', () => {
-    // The first world, by seed, with a loan still well short of paid off after 60 days (one nearly paid would be cleared that day, by the owner's wages).
-    const world = [2, 3, 4, 5, 6, 7, 8].map((seed) => run(seed, 60).world).find((w) => Object.values(w.property).some((p) => p.lenderId && p.owed > 50))!;
-    const [buildingId, loan] = Object.entries(world.property).find(([, p]) => p.lenderId && p.owed > 50)!;
+    // The first world, by seed, with a home on a loan still well short of paid off after 60 days (one nearly paid would be cleared that day, by the owner's wages).
+    // (A business building is taken back under its business's own rules, so only homes are checked here.)
+    const isLoanedHome = (w: WorldState, id: string, p: { lenderId?: string; owed: number }) => p.lenderId !== undefined && p.owed > 50 && !Object.values(w.markets).some((m) => m.buildingId === id);
+    const world = [2, 3, 4, 5, 6, 7, 8].map((seed) => run(seed, 60).world).find((w) => Object.entries(w.property).some(([id, p]) => isLoanedHome(w, id, p)))!;
+    const [buildingId, loan] = Object.entries(world.property).find(([id, p]) => isLoanedHome(world, id, p))!;
     const bankId = loan.lenderId!;
     // One more missed payment and it's gone: a payment they can't make, and nothing in the bank.
     const broke: WorldState = {

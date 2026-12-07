@@ -12,43 +12,8 @@
 
 import type { FoodMarketState } from './foodMarketSimulation';
 import type { PersonState } from './people';
-
-export const WORK_RULES = {
-  /** What a day of living costs: food and a roof. */
-  livingCost: 6,
-  /** Of that, what goes on food, bought at the town's shops. The rest is the roof. */
-  foodCost: 4,
-  /** Living rough is cheaper. */
-  homelessLivingCost: 2,
-  /** The lowest daily wage anyone may pay. Barely more than living costs. */
-  minimumWage: 8,
-  /** The most an owner will pay, as a percentage of the minimum wage (1000%: 80 coins a day, effectively no ceiling). */
-  maxWagePercent: 1000,
-  /** A shop has room for one worker for every this many tiles of floor (its building's width times height)... */
-  floorTilesPerWorker: 12,
-  /** ...but always room for at least one, and never more than this many. */
-  maxWorkersPerShop: 2,
-  /** How many days of profit an owner keeps in mind when deciding. */
-  profitDaysRemembered: 7,
-  /** An owner hires once the average daily profit is at least this percentage of the minimum wage. */
-  hireAtProfitPercent: 200,
-  /** Days to wait after hiring before hiring again. */
-  daysBetweenHires: 7,
-  /** Of the average profit above the hiring line, the share an owner adds to a new worker's wage. */
-  wageShareOfExtraProfitPercent: 10,
-  /**
-   * Bidding for workers (the user's choice, 2026-12-02): an owner who wants
-   * a hand when nobody is looking for work raises the offer by this much,
-   * up to what the hand would be worth to them...
-   */
-  bidStepCoins: 1,
-  /** ...and lowers it again by the same step when hiring with at least this many looking for work. */
-  plentyOfSeekers: 3,
-  /** An owner lets someone go after this many losing days in a row... */
-  fireAfterLosingDays: 3,
-  /** ...if the business and the owner's savings together would cover the wages for fewer than this many days. */
-  fireWhenWagesLastDays: 10,
-} as const;
+import { WORK_RULES, DRIVER_BONUS } from '../config/economy';
+export { WORK_RULES, DRIVER_BONUS };
 
 /** Someone employed at a business. */
 export interface Worker {
@@ -97,9 +62,6 @@ export function averageProfit(market: FoodMarketState): number {
   if (history.length === 0) return 0;
   return Math.floor(history.reduce((sum, p) => sum + p, 0) / history.length);
 }
-
-/** Extra a driver is paid each day on top of the wage (the user's call, 2026-12-05, for the long hauls). */
-export const DRIVER_BONUS = 2;
 
 /** What a worker is paid each day: their wage, and a driver's bonus. */
 export const paidOf = (worker: Worker): number => worker.wage + (worker.duty === 'driver' ? DRIVER_BONUS : 0);
@@ -234,10 +196,11 @@ export interface StaffChange {
  * to it, and they keep only as many workers as recent profits pay for,
  * letting the newest go first.
  */
-export function reviewStaffForNewOwner(market: FoodMarketState): { market: FoodMarketState; changes: StaffChange[] } {
+export function reviewStaffForNewOwner(market: FoodMarketState, keepOne = false): { market: FoodMarketState; changes: StaffChange[] } {
   const profit = averageProfit(market);
   const wage = WORK_RULES.minimumWage;
-  const affordable = Math.max(0, Math.floor(profit / wage));
+  // A necessity business (see necessityStaffing.ts) always keeps one worker.
+  const affordable = Math.max(keepOne ? 1 : 0, Math.floor(profit / wage));
   const changes: StaffChange[] = [];
   const kept: Worker[] = [];
   market.workers.forEach((worker, i) => {
@@ -273,6 +236,8 @@ export interface MovingStaff {
   daysBetweenChanges: number;
   /** It lets someone go when this many people's worth of work went unused. */
   idleToLetGo: number;
+  /** It always takes on help when it's short of hands (2026-12-07: depots, so food keeps moving), whatever its profit. */
+  hireWhenShort?: boolean;
 }
 
 /**
@@ -285,7 +250,7 @@ export function wantsHelp(market: FoodMarketState, load: Workload, day: number, 
   if (!load.short || market.wrecked || movers >= staff.maxStaff) return false;
   const lastHire = Math.max(-Infinity, ...market.workers.map((w) => w.hiredDay));
   if (day - lastHire < staff.daysBetweenChanges) return false;
-  if (movers === 0) return true;
+  if (movers === 0 || staff.hireWhenShort) return true;
   return market.profitHistory.length >= WORK_RULES.profitDaysRemembered && averageProfit(market) >= hiringLine();
 }
 

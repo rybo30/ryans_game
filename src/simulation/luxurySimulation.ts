@@ -33,30 +33,8 @@
  */
 
 import type { Traits } from './people';
-import type { TownType } from '../world/townTypes';
-
-export const LUXURY_RULES = {
-  /** A luxury item costs this many times the town's usual food price. */
-  priceMultiple: 10,
-  /** The most a store keeps on its shelves. */
-  maxStock: 20,
-  /** People spend only from savings above this. */
-  comfortableSavings: 200,
-  /** Of their savings above that, the share someone spends on luxuries a day: from this, for the least ambitious and bold... */
-  minSpendPercent: 1,
-  /** ...to this, for the most. */
-  maxSpendPercent: 25,
-  /** A town's luxury stores all making this many times the hiring line a day on average draw a competitor into an empty storefront. */
-  competitorAtProfitMultiple: 3,
-  /** How many luxury stores each kind of town starts with (and keeps: an empty storefront opens as one while it has fewer). */
-  storesPerTown: { rural: 0, suburban: 1, urban: 2 } as Readonly<Record<TownType, number>>,
-  /** How far an owner moves the price in a day, in percent. */
-  priceStepPercent: 5,
-  /** An owner never sells below what a piece costs from the factory plus this much, in percent. */
-  minMarginPercent: 20,
-  /** Nor above this share of the list price, in percent: a store that sells out can win back a cut, but not charge more than list (with so few rivals yet, more would only be a local monopoly's windfall). */
-  maxPricePercent: 100,
-} as const;
+import { LUXURY_RULES } from '../config/economy';
+export { LUXURY_RULES };
 
 /** What a luxury item costs in a town whose usual food price is this. */
 export function luxuryPrice(foodPrice: number): number {

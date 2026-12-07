@@ -19,27 +19,8 @@
  */
 
 import type { PersonState, Traits } from './people';
-
-export const JUSTICE_RULES = {
-  /** The chance, in percent, that a perfectly honest officer arrests someone after a robbery or wrecking. */
-  arrestChancePercent: 60,
-  /** The fine for someone arrested (until 2026-12-03, 60, or the cells for anyone who couldn't pay). Anyone with less pays what they have. */
-  fine: 15,
-  /** How long people were kept in the cells, for saves from before nobody went to jail. */
-  jailDays: 10,
-  /** Notoriety from joining a gang. */
-  notorietyForJoining: 20,
-  /** Notoriety from every crime a gang commits, to each member who could have done it (caught or not). */
-  notorietyForCrime: 5,
-  /** Notoriety from being arrested. */
-  notorietyForArrest: 40,
-  /** Notoriety fades by this much a day for anyone not in a gang. */
-  notorietyFadesPerDay: 1,
-  /** Notoriety never goes above this. */
-  maxNotoriety: 100,
-  /** Shop owners won't hire anyone with at least this much notoriety. */
-  unhireableFrom: 30,
-} as const;
+import { JUSTICE_RULES } from '../config/economy';
+export { JUSTICE_RULES };
 
 /** How likely an officer is to arrest someone after a gang's robbery or wrecking (0 to 1). */
 export function arrestChance(officer: Traits, paidToLookAway: boolean): number {
