@@ -143,6 +143,15 @@ export function priceForTownsfolk(price: number, goodwill: number): number {
   return Math.max(1, Math.round((price * percent) / 100));
 }
 
+/**
+ * What a seller asks of a buyer, from a base price: the same rule as the shop prices. A seller who likes the buyer
+ * takes up to the shift less; one who hates them asks up to the shift more. Nothing to sell (price 0) stays 0.
+ */
+export function salePrice(price: number, relationships: Relationships, sellerId: string, buyerId: string): number {
+  if (price <= 0 || sellerId === buyerId) return price;
+  return priceForTownsfolk(price, scoreBetween(relationships, sellerId, buyerId));
+}
+
 /** Drops pairs with someone no longer in the world (killed, or gone from town), so the store doesn't keep their names. */
 export function pruneGone(relationships: Relationships, isAlive: (id: string) => boolean): Relationships {
   const kept: Relationships = {};

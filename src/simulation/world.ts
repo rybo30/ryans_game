@@ -68,7 +68,7 @@ import {
 import { isPlayer, knownAs, personOf, PLAYER_ID, townOfBuilding, type PersonState, type Role } from './people';
 import { clampMood, electLeader, LEADER_RULES, moodChange, replaceLostLeaders } from './gangLeaders';
 import { promoteOfficers, staffPolice } from './policeStaffing';
-import { applyFairWages, applyInteractions, goodwillOf, priceForTownsfolk, pruneGone, type Relationships } from './relationships';
+import { applyFairWages, applyInteractions, goodwillOf, priceForTownsfolk, pruneGone, salePrice, type Relationships } from './relationships';
 import {
   offerPrice,
   readyToOffer,
@@ -2627,6 +2627,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         reason,
         world.day,
         roll,
+        world.relationships ?? {},
       );
       if (!result) continue;
       politicians[politicianId] = result.politician;
@@ -2685,7 +2686,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       if (!isPlayer(market.ownerId) || market.wrecked || changedHands.has(id) || market.kind === 'bank') continue;
       // At least what it's worth to the player (without an owner's attachment): a fair price, never a lowball.
       const going = businessWorth(market, businessReturnPercent(people[PLAYER_ID].traits, risk));
-      const bid = bidFor(market, people[buyerId], savings, risk);
+      const bid = bidFor(market, people[buyerId], savings, risk, 100, undefined, buyerId, world.relationships ?? {});
       const best = Math.max(0, ...Object.values(offers).filter((o) => o.marketId === id).map((o) => o.price));
       if (going <= 0 || bid < going || bid <= best) continue;
       const untilDay = world.day + OFFER_RULES.goodForDays;
@@ -2702,7 +2703,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     // (The player's businesses are theirs to sell, never bought out from under them.)
     const near = (businessesIn.get(county) ?? []).filter((id) => !changedHands.has(id) && !isPlayer(markets[id].ownerId)).map((id) => markets[id]);
     const savings = people[buyerId].bank + inTheBank(buyerId);
-    const deal = bestBuy(buyerId, people[buyerId], savings, near, (m) => people[m.ownerId], risk);
+    const deal = bestBuy(buyerId, people[buyerId], savings, near, (m) => people[m.ownerId], risk, world.relationships ?? {});
     if (!deal) {
       // Nothing to buy outright, but the player's businesses are theirs to sell: make them an offer, if one's worth it.
       offerForPlayers(buyerId, savings, county);
@@ -3024,7 +3025,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     const sellerId = owned?.ownerId ?? null;
     const fromBank = sellerId !== null && banks[sellerId] !== undefined;
     const fromPerson = sellerId !== null && !fromBank;
-    const price = sellerId === null ? councilPrice(value) : fromBank ? value : offerFor(value, roll());
+    const price = sellerId === null ? councilPrice(value) : fromBank ? value : salePrice(offerFor(value, roll()), world.relationships ?? {}, sellerId, buyerId);
     const payment = dailyPayment(value);
     const buyer = people[buyerId];
     const canAfford =
@@ -4238,13 +4239,15 @@ function runBuyoutOffer(
   reason: BadNews,
   day: number,
   roll: () => number,
+  relationships: Relationships,
 ): (BuyoutParties & { event: BuyoutOfferEvent }) | null {
   const { politician, market } = parties;
   const history = politician.offers[market.id];
   if (!readyToOffer(history, day)) return null;
   const owner = personOf(parties.people, market.ownerId);
   const buyer = personOf(parties.people, politician.id);
-  const price = offerPrice(history, usualRent(market), market.wrecked ? repairBill(market) : 0);
+  // What the owner asks of this politician: their feelings for them move it (see relationships.ts).
+  const price = salePrice(offerPrice(history, usualRent(market), market.wrecked ? repairBill(market) : 0), relationships, market.ownerId, politician.id);
   if (price <= 0 || buyer.bank < price) return null;
 
   const racket = Object.values(parties.gangs).find((gang) => gang.rackets[market.id])?.rackets[market.id];

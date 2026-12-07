@@ -5,6 +5,7 @@ import {
   changePair,
   goodwillOf,
   priceForTownsfolk,
+  salePrice,
   interactionOf,
   loveScale,
   pairKey,
@@ -119,5 +120,22 @@ describe('prices move with relationships', () => {
     expect(priceForTownsfolk(6, 100)).toBe(5);
     expect(priceForTownsfolk(5, 100)).toBe(4);
     expect(priceForTownsfolk(5, -100)).toBe(6);
+  });
+});
+
+describe('sale prices follow the seller\'s feelings for the buyer', () => {
+  it('a seller who loves the buyer takes up to the shift less, one who hates them asks up to the shift more', () => {
+    const love: Relationships = { [pairKey('owner', 'buyer')]: 100 };
+    const hate: Relationships = { [pairKey('owner', 'buyer')]: -100 };
+    expect(salePrice(1000, love, 'owner', 'buyer')).toBe(750);
+    expect(salePrice(1000, hate, 'owner', 'buyer')).toBe(1250);
+    expect(salePrice(1000, {}, 'owner', 'buyer')).toBe(1000);
+  });
+
+  it('the pair is the same both ways, and nothing for sale stays at 0', () => {
+    const love: Relationships = { [pairKey('owner', 'buyer')]: 100 };
+    expect(salePrice(1000, love, 'buyer', 'owner')).toBe(750);
+    expect(salePrice(0, love, 'owner', 'buyer')).toBe(0);
+    expect(salePrice(1000, love, 'owner', 'owner')).toBe(1000);
   });
 });

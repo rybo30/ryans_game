@@ -576,11 +576,11 @@ export type BuyRefusal = 'own-business' | 'not-for-sale' | 'too-new' | 'wrecked'
  * worth to its owner, less the repairs still to pay for and the takings
  * lost while it's shut, and half that again, because they're desperate.
  */
-export function priceOf(world: WorldState, marketId: string): number {
+export function priceOf(world: WorldState, marketId: string, buyerId: string = PLAYER_ID): number {
   const market = world.markets[marketId];
   const owner = world.people[market.ownerId];
   const risk = marketRisk(Object.values(world.markets));
-  if (!market.wrecked) return Math.max(Math.max(0, market.cash) + PLAYER_RULES.minBusinessPrice, askingPrice(market, owner, risk));
+  if (!market.wrecked) return Math.max(Math.max(0, market.cash) + PLAYER_RULES.minBusinessPrice, askingPrice(market, owner, risk, buyerId, world.relationships ?? {}));
   return Math.max(Math.max(0, market.cash) + PLAYER_RULES.minWreckedPrice, distressedPrice(market, owner, risk, damageOf(world, marketId)!));
 }
 
@@ -961,7 +961,7 @@ export function bidsFor(world: WorldState, marketId: string): Bid[] {
   for (const id of Object.keys(world.people)) {
     const person = world.people[id];
     if (isPlayer(id) || countyOf(person.townId) !== county) continue;
-    const price = bidFor(market, person, savingsOf(world, id), risk, stake, damage);
+    const price = bidFor(market, person, savingsOf(world, id), risk, stake, damage, id, world.relationships ?? {});
     if (price > 0) bids.push({ buyerId: id, price });
   }
   return bids.sort((a, b) => b.price - a.price || a.buyerId.localeCompare(b.buyerId)).slice(0, SELL_RULES.bidsShown);
@@ -1041,7 +1041,7 @@ export function sellTo(world: WorldState, marketId: string, buyerId: string): { 
   if (playerStake(world, marketId) === 0) return { world, outcome: { done: false, reason: 'not-yours' }, events: [] };
   const market = world.markets[marketId];
   const buyer = world.people[buyerId];
-  const price = buyer && !isPlayer(buyerId) ? bidFor(market, buyer, savingsOf(world, buyerId), marketRisk(Object.values(world.markets)), playerStake(world, marketId), damageOf(world, marketId) ?? undefined) : 0;
+  const price = buyer && !isPlayer(buyerId) ? bidFor(market, buyer, savingsOf(world, buyerId), marketRisk(Object.values(world.markets)), playerStake(world, marketId), damageOf(world, marketId) ?? undefined, buyerId, world.relationships ?? {}) : 0;
   if (price <= 0) return { world, outcome: { done: false, reason: 'no-buyer' }, events: [] };
   return sell(world, marketId, buyerId, price);
 }

@@ -32,6 +32,7 @@
 import { BANK_RULES } from './bankSimulation';
 import { FOOD_MARKET_RULES, repairBill, type FoodMarketState } from './foodMarketSimulation';
 import type { PersonState, Traits } from './people';
+import { salePrice, type Relationships } from './relationships';
 import { MARKET_RULES } from './propertySimulation';
 import { averageProfit, WORK_RULES } from './workSimulation';
 
@@ -89,10 +90,12 @@ export function businessWorth(market: FoodMarketState, returnPercent: number): n
 }
 
 /** What its owner would sell it for: their own value of it, plus their attachment to it (more if they live above it). */
-export function askingPrice(market: FoodMarketState, owner: PersonState, risk: number): number {
+export function askingPrice(market: FoodMarketState, owner: PersonState, risk: number, buyerId?: string, relationships: Relationships = {}): number {
   const attachment = INVEST_RULES.attachmentPercent + (owner.homeId === market.buildingId ? INVEST_RULES.homeAttachmentPercent : 0);
   const own = businessWorth(market, businessReturnPercent(owner.traits, risk));
-  return own <= 0 ? 0 : Math.round((own * (100 + attachment)) / 100);
+  const base = own <= 0 ? 0 : Math.round((own * (100 + attachment)) / 100);
+  // Asked of a particular buyer, the owner's feelings for them move the price (see relationships.ts).
+  return buyerId === undefined ? base : salePrice(base, relationships, market.ownerId, buyerId);
 }
 
 /** The chance today that someone with these savings looks around for a business to buy. */
@@ -115,6 +118,7 @@ export function bestBuy(
   markets: readonly FoodMarketState[],
   ownerOf: (market: FoodMarketState) => PersonState | undefined,
   risk: number,
+  relationships: Relationships = {},
 ): { marketId: string; price: number } | null {
   const mine = businessReturnPercent(buyer.traits, risk);
   let best: { marketId: string; price: number; gain: number } | null = null;
@@ -122,7 +126,7 @@ export function bestBuy(
     if (market.ownerId === buyerId || market.wrecked || !hasTrackRecord(market)) continue;
     const owner = ownerOf(market);
     if (!owner) continue;
-    const price = askingPrice(market, owner, risk);
+    const price = askingPrice(market, owner, risk, buyerId, relationships);
     if (price <= 0 || savings - price < INVEST_RULES.keepAfterBuying) continue;
     const gain = businessWorth(market, mine) - price;
     if (gain <= 0) continue;
@@ -147,11 +151,15 @@ export function bidFor(
   sharePercent = 100,
   /** For a wrecked one: what's still to pay for repairs, and the days until it opens (see damageOf in playerActions.ts). */
   damage: { repairs: number; daysShut: number } = { repairs: repairBill(market), daysShut: FOOD_MARKET_RULES.repairTakesDays },
+  /** Who is bidding (their owner's feelings for them move the bid). Without it, the bid is the posted one. */
+  buyerId?: string,
+  relationships: Relationships = {},
 ): number {
   if (!hasTrackRecord(market) || savings < INVEST_RULES.minInvestorSavings || buyer.jailedUntil !== null || buyer.role === 'officer') return 0;
   let worth = businessWorth(market, businessReturnPercent(buyer.traits, risk));
   if (worth <= 0) return 0;
   if (market.wrecked) worth -= damage.repairs + Math.max(0, averageProfit(market)) * damage.daysShut;
   const bid = Math.floor((worth * (100 - INVEST_RULES.bidMarginPercent) * sharePercent) / 10000);
-  return Math.max(0, Math.min(bid, savings - INVEST_RULES.keepAfterBuying));
+  const moved = buyerId === undefined ? bid : salePrice(bid, relationships, market.ownerId, buyerId);
+  return Math.max(0, Math.min(moved, savings - INVEST_RULES.keepAfterBuying));
 }
