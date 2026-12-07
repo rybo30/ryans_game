@@ -615,7 +615,8 @@ describe('the politician', () => {
       // (Anyone may buy the building it trades from; that news names the buyer.)
       const later = events.slice(sale + 1, soldOn < 0 ? undefined : soldOn).filter((e) => e.marketId === 'marta-shop' && e.type !== 'property-bought');
       expect(later.length).toBeGreaterThan(0);
-      expect(later.some((e) => e.type === 'buyout-offer')).toBe(false);
+      // (Another politician may make an offer for it, and be refused; the buyer himself never does.)
+      expect(later.some((e) => e.type === 'buyout-offer' && e.politicianId === buyer)).toBe(false);
       for (const e of later) expect(e.ownerId).toBe(buyer);
       expect(later.some((e) => e.type === 'market-day')).toBe(true);
     }
@@ -632,6 +633,8 @@ describe('the politician', () => {
         // (Savings, not the cash in hand: topping up cash for an offer, and putting it back, moves money between cash and the bank.)
         // (Only while they're a politician: a worker's wages are paid inside the shop's news, without naming them.)
         if (days[i].before.people[buyer]?.role !== 'politician') continue;
+        // (A landlord's rent from tenants is paid to them without news of it: only a buyer who owns no property is checked.)
+        if (hasProperty(days[i].before, buyer)) continue;
         const before = savingsOf(days[i].before, buyer);
         const after = savingsOf(days[i + 1].before, buyer);
         // Just his living costs: all of them, or (when he is short) whatever he had.
@@ -742,7 +745,7 @@ describe('jobs and living costs', () => {
           } else if (role === 'politician') {
             // Voted onto the council the same day (the vote is at the day's end).
             expect(after.politicians[fired.workerId]).toBeDefined();
-          } else expect(['unemployed', 'shop-owner', 'gang-member']).toContain(role);
+          } else expect(['unemployed', 'shop-owner', 'gang-member', 'catcher']).toContain(role); // (A catcher is one who hunts creatures for a living.)
           // (The shop may have closed for good the same day.)
           expect(after.markets[fired.marketId]?.workers.some((w) => w.personId === fired.workerId) ?? false).toBe(false);
         }
@@ -751,7 +754,7 @@ describe('jobs and living costs', () => {
     expect(firings).toBeGreaterThan(0);
   }, 30_000);
 
-  it("when Voss buys the shop, he cuts the worker's pay to the minimum wage, or lets them go", () => {
+  it("when a politician buys the shop, they cut the worker's pay to the minimum wage, or let them go", () => {
     // Every worker at a sale: one paid above the minimum keeps their job at the minimum wage, or loses it;
     // one on the minimum keeps it as it is, or loses it.
     let cuts = 0;
@@ -761,9 +764,10 @@ describe('jobs and living costs', () => {
       const i = days.findIndex(({ events }) =>
         events.some((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop'),
       );
+      const buyer = (days[i].events.find((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop') as BuyoutOfferEvent).politicianId;
       for (const worker of days[i].before.markets['marta-shop'].workers) {
         const change = jobs(days[i].events).find(
-          (e) => e.ownerId === 'councillor-voss' && e.marketId === 'marta-shop' && e.workerId === worker.personId && e.change !== 'hired',
+          (e) => e.ownerId === buyer && e.marketId === 'marta-shop' && e.workerId === worker.personId && e.change !== 'hired',
         );
         if (!change) {
           // Kept on at the minimum wage, or Marta had already let them go that day, before the sale.

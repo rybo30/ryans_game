@@ -101,7 +101,8 @@ describe('money and shops across whole worlds', () => {
 
   it('empty storefronts get opened by people with the savings, who become shop owners and move in upstairs (gang members stay in the gang)', () => {
     const opened = worlds.flatMap(({ states, events }) =>
-      events.filter((e): e is ShopOpenedEvent => e.type === 'shop-opened').map((e) => ({ e, states })),
+      // (A council's clinic is hired into the municipal building, not an empty storefront: its owner keeps their home.)
+      events.filter((e): e is ShopOpenedEvent => e.type === 'shop-opened' && !e.marketId.endsWith('-vet-council')).map((e) => ({ e, states })),
     );
     expect(opened.length).toBeGreaterThan(0);
     for (const { e, states } of opened) {

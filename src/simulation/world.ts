@@ -99,6 +99,7 @@ import { homeWithRoom, MIGRATION_RULES, nearestTowns, rememberDeparture, townToM
 import { countyOf } from '../world/worldMap';
 import { bestBuy, bidFor, businessReturnPercent, businessWorth, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
 import { inventPerson } from './population';
+import { councilClinics } from './clinicSimulation';
 import { allowanceEach, allowanceLine, COUNCIL_RULES, councilJobs, createCouncil, getsAllowance, policiesOf, runCouncil, salesTaxOn, type CouncilState } from './councilSimulation';
 import {
   acceptsOffer,
@@ -1213,11 +1214,14 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const mended = (id: string, m: FoodMarketState) => (finished.includes(id) ? { ...m, wrecked: false } : repairProgress(m));
   const stillGoing = Object.fromEntries(Object.entries(dawn.repairs ?? {}).filter(([id]) => !finished.includes(id)));
   const { repairs: _yesterday, ...rest } = dawn;
-  const world: WorldState = {
+  const dawnWorld: WorldState = {
     ...rest,
     markets: Object.fromEntries(Object.entries(dawn.markets).map(([id, m]) => [id, mended(id, m)])),
     ...(Object.keys(stillGoing).length > 0 ? { repairs: stillGoing } : {}),
   };
+  // A council clinic opens or closes at dawn (see clinicSimulation.ts), before anything else happens that day.
+  const clinicDay = councilClinics(dawnWorld);
+  const world = clinicDay.world;
   const money = createMoneyFlows();
   const random = new SeededRandom(world.rngSeed);
   const roll = () => random.next();
@@ -1227,7 +1231,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const markets: Record<string, FoodMarketState> = {};
   let people: Record<string, PersonState> = { ...world.people };
   let gangs: Record<string, GangState> = { ...world.gangs };
-  const events: WorldEvent[] = [];
+  const events: WorldEvent[] = [...clinicDay.events];
 
   // Each town's food money is shared out among its open shops, by how
   // appealing each one is; what isn't spent waits for tomorrow.
