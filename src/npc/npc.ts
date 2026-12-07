@@ -122,6 +122,7 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
     case 'allowance-paid':
     case 'killed':
     case 'gang-disbanded':
+    case 'gang-leader':
     case 'threat':
     case 'kicked-out':
     case 'dividend':

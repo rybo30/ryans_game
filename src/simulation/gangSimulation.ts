@@ -56,6 +56,10 @@ export interface GangState {
   lastProvided: Record<string, number>;
   /** The gang's protection racket on each market it targets, by market id. */
   rackets: Record<string, RacketState>;
+  /** The gang's leader: elected by its members (see gangLeaders.ts). Null or missing when there is none yet. */
+  leaderId?: string | null;
+  /** How the members feel about the leader, from minus to plus the limit: at the bottom they overthrow them. Missing: 0. */
+  leaderMood?: number;
   /**
    * About what each member has been getting a day lately (a running
    * average of the daily share-outs): what outsiders weigh against their

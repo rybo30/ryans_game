@@ -252,6 +252,7 @@ export function checkWorld(world: WorldState): string[] {
     if (g.bank < 0) problem(`${id} has ${g.bank} coins`);
     if (g.memberIds.length === 0) problem(`${id} has no members left`);
     if (g.homeId && !isBuilding(g.homeId)) problem(`${id}'s house ${g.homeId} isn't on the map`);
+    if (g.leaderId && !g.memberIds.includes(g.leaderId)) problem(`${id}'s leader ${g.leaderId} isn't one of its members`);
     for (const m of g.memberIds) {
       if (!isPerson(m)) problem(`${id} has a member ${m} who doesn't exist`);
       else if (world.people[m].role !== 'gang-member') problem(`${m} is in ${id} but is a ${world.people[m].role}`);

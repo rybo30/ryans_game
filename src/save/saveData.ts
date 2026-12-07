@@ -697,6 +697,9 @@ function asWorldState(value: unknown): WorldState {
       ),
       rackets,
       ...(gang.recentShare === undefined ? {} : { recentShare: asFiniteNumber(gang.recentShare, `world.gangs.${id}.recentShare`) }),
+      // Missing in older saves: no leader yet, and a neutral mood.
+      ...(gang.leaderId === undefined ? {} : { leaderId: gang.leaderId === null ? null : asString(gang.leaderId, `world.gangs.${id}.leaderId`) }),
+      ...(gang.leaderMood === undefined ? {} : { leaderMood: asWholeNumber(gang.leaderMood, `world.gangs.${id}.leaderMood`, -1000) }),
     };
   }
 
@@ -1104,6 +1107,20 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       ...(e.seenOffBy === undefined ? {} : { seenOffBy: asString(e.seenOffBy, `${what}.seenOffBy`) }),
     };
   }
+  if (e.type === 'gang-leader') {
+    if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
+    if (e.reason !== 'elected' && e.reason !== 'overthrown') throw new Error(`${what}.reason is not a known reason`);
+    return {
+      type: 'gang-leader',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      gangId: asString(e.gangId, `${what}.gangId`),
+      gangName: asString(e.gangName, `${what}.gangName`),
+      previousId: e.previousId === null ? null : asString(e.previousId, `${what}.previousId`),
+      reason: e.reason,
+    };
+  }
   if (e.type === 'killed' || e.type === 'gang-disbanded' || e.type === 'kicked-out') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
     const common = {
@@ -1113,7 +1130,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       gangId: asString(e.gangId, `${what}.gangId`),
       gangName: asString(e.gangName, `${what}.gangName`),
     };
-    if (e.type === 'killed') return { type: 'killed', ...common, ...(e.heirId === undefined ? {} : { heirId: asString(e.heirId, `${what}.heirId`) }) };
+    if (e.type === 'killed') return { type: 'killed', ...common, ...(e.heirId === undefined ? {} : { heirId: asString(e.heirId, `${what}.heirId`) }), ...(e.overthrown === true ? { overthrown: true } : {}) };
     if (e.type === 'kicked-out') return { type: 'kicked-out', ...common };
     return { type: 'gang-disbanded', ...common, memberIds: asStringList(e.memberIds, `${what}.memberIds`) };
   }

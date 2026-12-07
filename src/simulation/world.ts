@@ -66,6 +66,7 @@ import {
   type OfficerState,
 } from './policeSimulation';
 import { isPlayer, knownAs, personOf, PLAYER_ID, townOfBuilding, type PersonState, type Role } from './people';
+import { clampMood, electLeader, LEADER_RULES, moodChange, replaceLostLeaders } from './gangLeaders';
 import {
   offerPrice,
   readyToOffer,
@@ -994,6 +995,22 @@ export interface KilledEvent {
   gangName: string;
   /** The gang member who took their creatures, if they had any and someone could. */
   heirId?: string;
+  /** Killed by their members for having led them into the ground (their leader's mood gone too low). */
+  overthrown?: boolean;
+}
+
+/** A gang's leader changed: elected (the first leader, or after the old one left or died) or overthrown. */
+export interface GangLeaderEvent {
+  type: 'gang-leader';
+  day: number;
+  marketId: null;
+  /** The new leader. */
+  ownerId: string;
+  gangId: string;
+  gangName: string;
+  /** The leader before, if there was one. */
+  previousId: string | null;
+  reason: 'elected' | 'overthrown';
 }
 
 /** A gang where nobody was providing fell apart. */
@@ -1009,6 +1026,7 @@ export interface GangDisbandedEvent {
 }
 
 export type WorldEvent =
+  | GangLeaderEvent
   | ThreatEvent
   | ShareBoughtEvent
   | SaleOfferEvent
@@ -2784,7 +2802,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   let departedSoFar = world.departed;
   // Members who own a business or a building are worth more to the pack alive: it never counts them as idle.
   const holders = new Set([...Object.values(markets).map((m) => m.ownerId), ...Object.values(property).map((p) => p.ownerId)]);
-  const pack = runPack(people, gangs, world.day, money, holders);
+  const pack = runPack(people, gangs, world.day, money, holders, markets);
   ({ people, gangs } = pack);
   events.push(...pack.events);
   for (const { id, person } of pack.killed) {
@@ -3217,6 +3235,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     events.push({ type: 'council-election', marketId: null, ownerId: null, ...ran.result });
   }
 
+  gangs = replaceLostLeaders(gangs, people, markets);
   return {
     world: {
       ...yesterday,
@@ -3761,6 +3780,7 @@ function runPack(
   day: number,
   money: MoneyFlows,
   holders: ReadonlySet<string>,
+  markets: Readonly<Record<string, FoodMarketState>>,
 ): {
   people: Record<string, PersonState>;
   gangs: Record<string, GangState>;
@@ -3807,8 +3827,14 @@ function runPack(
       events.push({ type: 'gang-disbanded', day, marketId: null, ownerId: gang.memberIds[0], gangId, gangName: gang.name, memberIds: gang.memberIds });
       continue;
     }
-    if (idle.length > 0) {
-      const victim = idle[0];
+    // The members overthrow a leader they've come to hate: they kill them, as they would a member who doesn't provide.
+    const leaderBefore = gang.leaderId ?? null;
+    const startOf = startGangs[gangId] ?? gang;
+    const mood = clampMood((gang.leaderMood ?? 0) + moodChange({ bank: startOf.bank, members: startOf.memberIds.length }, { bank: gang.bank, members: gang.memberIds.length }));
+    const overthrown = leaderBefore !== null && mood <= -LEADER_RULES.moodLimit && gang.memberIds.includes(leaderBefore) && gang.memberIds.length > 1 && !isPlayer(leaderBefore);
+    gang = { ...gang, leaderMood: mood };
+    const victim = overthrown ? leaderBefore : idle.length > 0 ? idle[0] : null;
+    if (victim !== null) {
       const { creatures: _passedOn, ...remembered } = people[victim];
       killed.push({ id: victim, person: remembered });
       // The pack takes whatever they had; their creatures go to another member.
@@ -3819,8 +3845,15 @@ function runPack(
       delete people[victim];
       const { [victim]: _gone, ...rest } = gang.lastProvided;
       gang = { ...gang, bank: gang.bank + takings, memberIds: survivors, lastProvided: rest };
-      events.push({ type: 'killed', day, marketId: null, ownerId: victim, gangId, gangName: gang.name, ...(inherited.heirId ? { heirId: inherited.heirId } : {}) });
+      events.push({ type: 'killed', day, marketId: null, ownerId: victim, gangId, gangName: gang.name, ...(inherited.heirId ? { heirId: inherited.heirId } : {}), ...(overthrown ? { overthrown: true } : {}) });
     }
+    // The leader stays until the members overthrow them or they leave; then the highest scorer leads, with a fresh mood.
+    const stays = leaderBefore !== null && !overthrown && gang.memberIds.includes(leaderBefore);
+    const elected = stays ? leaderBefore : electLeader(gang.memberIds, people, markets);
+    if (elected !== null && elected !== leaderBefore) {
+      events.push({ type: 'gang-leader', day, marketId: null, ownerId: elected, gangId, gangName: gang.name, previousId: leaderBefore, reason: overthrown ? 'overthrown' : 'elected' });
+    }
+    gang = { ...gang, leaderId: elected, leaderMood: elected === leaderBefore ? mood : 0 };
     gangs[gangId] = gang;
   }
   return { people, gangs, events, killed };
@@ -4499,6 +4532,10 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeInvestigation(event, nameOf);
     case 'killed':
       return `${nameOf(event.ownerId)} was found dead. ${capitalise(event.gangName)} had stopped carrying anyone who didn't bring money in.${event.heirId ? ` ${nameOf(event.heirId)} took in their creatures.` : ''}`;
+    case 'gang-leader':
+      return event.reason === 'overthrown'
+        ? `${capitalise(event.gangName)} overthrew ${nameOf(event.previousId ?? event.ownerId)}. ${nameOf(event.ownerId)} leads them now.`
+        : `${nameOf(event.ownerId)} leads ${capitalise(event.gangName)}.`;
     case 'gang-disbanded':
       return `${capitalise(event.gangName)} fell apart: with nothing left to squeeze, its members went their own ways.`;
     case 'moved-away':
