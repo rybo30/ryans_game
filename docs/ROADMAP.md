@@ -94,7 +94,7 @@ The order is now graphics, then hierarchies and relationships, then the story (t
 
 - **A bigger world**: more than one county. Needs a speed check (100+ towns running for years) and bigger saves than the browser's ~5 MB, plus more names.
 - **Births, and death with inheritance**: today one person per county comes of age every 20 days with nothing; nobody dies of old age, and a dead person's money stays with the bank.
-- **Turn off passing trade for good**: shops still get 3 customers a day from "outside the world". Switch it off once money flows back down well enough without it.
+- **Turn off passing trade for good**: cut on 2026-12-06 from 3 to 2 customers a day from "outside the world" (1 collapsed the world in a three-year test: population roughly halved). Switch it off once money flows back down well enough without it.
 - **Trucks on the map**: drivers are simulated but not drawn.
 
 ## Ideas, not yet planned

@@ -132,10 +132,15 @@ export function goodwillOf(relationships: Relationships, ownerId: string, townsf
   return known === 0 ? 0 : total / known;
 }
 
-/** The price townsfolk pay a shop, moved by the goodwill (see PRICE_RULES): love gives up to 10% off, hate up to 10% more. */
+/**
+ * The price townsfolk pay a shop, moved by the goodwill (see PRICE_RULES): love gives up to 10% off, hate up to 10% more.
+ * Rounded up, so money moves within the economy rather than leaving fractions of a coin. (So a small discount can round back to the full price.)
+ */
 export function priceForTownsfolk(price: number, goodwill: number): number {
   const clamped = Math.max(RELATIONSHIP_RULES.min, Math.min(RELATIONSHIP_RULES.max, goodwill));
-  return Math.max(1, Math.round(price * (1 - (PRICE_RULES.maxShiftPercent / 100) * (clamped / RELATIONSHIP_RULES.max))));
+  // (The percentage is worked out before dividing, so exact amounts stay exact rather than picking up a rounding error.)
+  const percent = 100 - (PRICE_RULES.maxShiftPercent * clamped) / RELATIONSHIP_RULES.max;
+  return Math.max(1, Math.ceil((price * percent) / 100));
 }
 
 /** Drops pairs with someone no longer in the world (killed, or gone from town), so the store doesn't keep their names. */

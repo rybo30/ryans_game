@@ -345,9 +345,10 @@ describe('careers across whole worlds', () => {
             allowanceIn(events.filter((e) => e.day === day), id) === 0 &&
             luxurySpentIn(events.filter((e) => e.day === day), id) === 0,
         );
-        const changes = new Set(atHome.map((id) => savingsOf(states[day], id) - savingsOf(before, id)));
-        expect(changes.size).toBeLessThanOrEqual(1);
-        for (const change of changes) expect(change).toBeGreaterThanOrEqual(0);
+        // (Members shop too, and townsfolk pay prices that follow relationships, so a member who dislikes a shop's owner
+        // can be a few coins down on the day. Rent for the house would be far more than that.)
+        const changes = atHome.map((id) => savingsOf(states[day], id) - savingsOf(before, id));
+        for (const change of changes) expect(change).toBeGreaterThanOrEqual(-2 * WORK_RULES.livingCost);
         checked += atHome.length;
       }
     }

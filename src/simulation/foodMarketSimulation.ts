@@ -39,8 +39,8 @@ export const FOOD_MARKET_RULES = {
    * by other means (the rich spending and building, Phase C).
    */
   passingTradeOn: true as boolean,
-  /** With passing trade on: customers from outside on an average day at the base price. 3 is the least a county stays healthy on (2 survives, grimly; 1 and 0 collapse). It was 6. */
-  baseCustomers: 3,
+  /** With passing trade on: customers from outside on an average day at the base price. 2 (2026-12-06, cut from 3 once the loans, farms and mines carried growth): with 1 the world shrinks to about half its people in three years; with 2 it holds, with fewer shops and more of the money in the richest 10%. It was 6, then 3. */
+  baseCustomers: 2,
   /** Each day's footfall is the expected number times a random factor in this range. */
   moodMin: 0.6,
   moodMax: 1.4,

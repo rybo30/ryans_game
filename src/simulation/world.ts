@@ -3695,9 +3695,26 @@ export function withoutTowns(world: WorldState, gone: readonly string[]): WorldS
     spending: Object.fromEntries(Object.entries(world.spending).filter(([t]) => !goneTowns.has(t))),
     departed: Object.fromEntries(Object.entries(world.departed).filter(([, d]) => !goneTowns.has(d.townId))),
     ...(world.built ? { built: Object.fromEntries(Object.entries(world.built).filter(([b]) => !goneTowns.has(townOfId(b)))) } : {}),
+    // A site or repair whose builder firm is gone waits for another one (the day's rules hand it out again).
     ...(world.sites
-      ? { sites: Object.fromEntries(Object.entries(world.sites).filter(([b, site]) => !goneTowns.has(townOfId(b)) && people[site.developerId])) }
+      ? {
+          sites: Object.fromEntries(
+            Object.entries(world.sites)
+              .filter(([b, site]) => !goneTowns.has(townOfId(b)) && people[site.developerId])
+              .map(([b, site]) => [b, site.builderId && !markets[site.builderId] ? { ...site, builderId: null } : site]),
+          ),
+        }
       : {}),
+    ...(world.repairs
+      ? {
+          repairs: Object.fromEntries(
+            Object.entries(world.repairs)
+              .filter(([id]) => markets[id])
+              .map(([id, job]) => [id, job.builderId && !markets[job.builderId] ? { ...job, builderId: null } : job]),
+          ),
+        }
+      : {}),
+    relationships: pruneGone(world.relationships ?? {}, (id) => people[id] !== undefined),
     ...(world.streets ? { streets: Object.fromEntries(Object.entries(world.streets).filter(([b]) => !goneTowns.has(townOfId(b)))) } : {}),
     events: world.events.filter((e) => !mentionsGone(e)),
   };

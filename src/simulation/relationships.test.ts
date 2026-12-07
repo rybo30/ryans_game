@@ -115,5 +115,8 @@ describe('prices move with relationships', () => {
     expect(priceForTownsfolk(100, 0)).toBe(100);
     expect(priceForTownsfolk(100, 999)).toBe(90);
     expect(priceForTownsfolk(1, 100)).toBe(1);
+    // Rounded up: a 10% discount on 5 coins is 4.5, which rounds back up to 5.
+    expect(priceForTownsfolk(5, 100)).toBe(5);
+    expect(priceForTownsfolk(5, -100)).toBe(6);
   });
 });

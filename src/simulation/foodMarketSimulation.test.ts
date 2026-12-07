@@ -124,7 +124,7 @@ describe('affordableRestock', () => {
 
 describe('scoreMarketActions', () => {
   it('strongly favours restocking when the shelves will not last a day', () => {
-    const scores = scoreMarketActions(market({ cash: 100, stock: 2 }), sales());
+    const scores = scoreMarketActions(market({ cash: 100, stock: 1 }), sales());
     expect(scores.restock).toBeGreaterThan(scores['carry-on']);
     expect(scores.restock).toBeGreaterThan(scores['lower-price']);
   });
