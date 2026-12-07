@@ -98,8 +98,16 @@ describe('justice across whole worlds', () => {
       const crimes = events.filter((e) => e.type === 'protection' && e.punishment !== null);
       expect(events.filter((e) => e.type === 'investigation')).toHaveLength(crimes.length);
     }
-    for (const i of investigations) {
-      expect(i.officerId).toBe(i.marketId.startsWith('crestview-') ? 'officer-hale' : 'officer-pike');
+    // (Police scale with population, so a town can have several officers; the case goes to one of its town's.)
+    for (const { states, events } of worlds) {
+      for (const i of events.filter((e): e is InvestigationEvent => e.type === 'investigation')) {
+        const officer = states[i.day].people[i.officerId] ?? states[i.day - 1]?.people[i.officerId];
+        expect(officer).toBeDefined();
+        // (A business's building id starts with its town.)
+        const market = states[i.day].markets[i.marketId] ?? states[i.day - 1]?.markets[i.marketId];
+        expect(market).toBeDefined();
+        expect(market!.buildingId.split('/')[0]).toBe(officer!.townId);
+      }
     }
     expect(investigations.some((i) => i.officerId === 'officer-hale')).toBe(true);
   });

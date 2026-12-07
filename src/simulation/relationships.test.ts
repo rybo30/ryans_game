@@ -109,14 +109,15 @@ describe('prices move with relationships', () => {
     expect(goodwillOf({}, 'boss', ['ann', 'bob'])).toBe(0);
   });
 
-  it('love takes up to 10% off, hate adds up to 10%, and neutral pays the posted price', () => {
-    expect(priceForTownsfolk(100, 100)).toBe(90);
-    expect(priceForTownsfolk(100, -100)).toBe(110);
+  it('love takes up to 25% off, hate adds up to 25%, and neutral pays the posted price', () => {
+    expect(priceForTownsfolk(100, 100)).toBe(75);
+    expect(priceForTownsfolk(100, -100)).toBe(125);
     expect(priceForTownsfolk(100, 0)).toBe(100);
-    expect(priceForTownsfolk(100, 999)).toBe(90);
+    expect(priceForTownsfolk(100, 999)).toBe(75);
     expect(priceForTownsfolk(1, 100)).toBe(1);
-    // Rounded up: a 10% discount on 5 coins is 4.5, which rounds back up to 5.
-    expect(priceForTownsfolk(5, 100)).toBe(5);
+    // Rounded to the nearest whole coin: 25% off 6 is 4.5, which rounds up to 5; 25% off 5 is 3.75, which rounds to 4.
+    expect(priceForTownsfolk(6, 100)).toBe(5);
+    expect(priceForTownsfolk(5, 100)).toBe(4);
     expect(priceForTownsfolk(5, -100)).toBe(6);
   });
 });

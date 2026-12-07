@@ -35,8 +35,8 @@ export const RELATIONSHIP_RULES = {
   } as Record<string, number>,
 } as const;
 
-/** How far relationships move prices: townsfolk who love a shop's owner pay up to this much less, and those who hate it pay this much more. */
-export const PRICE_RULES = { maxShiftPercent: 10 } as const;
+/** How far relationships move prices: townsfolk who love a shop's owner pay up to this much less, and those who hate it pay this much more (2026-12-06: 25%, from 10%). */
+export const PRICE_RULES = { maxShiftPercent: 25 } as const;
 
 /** Pair key: the two ids, sorted, joined with a bar (ids never contain one). */
 export type Relationships = Record<string, number>;
@@ -133,14 +133,14 @@ export function goodwillOf(relationships: Relationships, ownerId: string, townsf
 }
 
 /**
- * The price townsfolk pay a shop, moved by the goodwill (see PRICE_RULES): love gives up to 10% off, hate up to 10% more.
- * Rounded up, so money moves within the economy rather than leaving fractions of a coin. (So a small discount can round back to the full price.)
+ * The price townsfolk pay a shop, moved by the goodwill (see PRICE_RULES): love gives up to the shift off, hate up to the shift more.
+ * Rounded to the nearest whole coin (never a fraction), and at least 1 coin.
  */
 export function priceForTownsfolk(price: number, goodwill: number): number {
   const clamped = Math.max(RELATIONSHIP_RULES.min, Math.min(RELATIONSHIP_RULES.max, goodwill));
   // (The percentage is worked out before dividing, so exact amounts stay exact rather than picking up a rounding error.)
   const percent = 100 - (PRICE_RULES.maxShiftPercent * clamped) / RELATIONSHIP_RULES.max;
-  return Math.max(1, Math.ceil((price * percent) / 100));
+  return Math.max(1, Math.round((price * percent) / 100));
 }
 
 /** Drops pairs with someone no longer in the world (killed, or gone from town), so the store doesn't keep their names. */
