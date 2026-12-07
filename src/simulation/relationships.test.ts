@@ -3,6 +3,8 @@ import {
   applyFairWages,
   applyInteractions,
   changePair,
+  goodwillOf,
+  priceForTownsfolk,
   interactionOf,
   loveScale,
   pairKey,
@@ -98,4 +100,20 @@ describe('relationships in a running world', () => {
     }
     expect(Object.keys(rel).length).toBeLessThan(world.people && Object.keys(world.people).length * 10);
   }, 60_000);
+});
+
+describe('prices move with relationships', () => {
+  it('goodwill is the average score over the townsfolk who know the owner, and 0 when none do', () => {
+    const rel: Relationships = { [pairKey('ann', 'boss')]: 40, [pairKey('bob', 'boss')]: -20 };
+    expect(goodwillOf(rel, 'boss', ['ann', 'bob', 'cy'])).toBe(10);
+    expect(goodwillOf({}, 'boss', ['ann', 'bob'])).toBe(0);
+  });
+
+  it('love takes up to 10% off, hate adds up to 10%, and neutral pays the posted price', () => {
+    expect(priceForTownsfolk(100, 100)).toBe(90);
+    expect(priceForTownsfolk(100, -100)).toBe(110);
+    expect(priceForTownsfolk(100, 0)).toBe(100);
+    expect(priceForTownsfolk(100, 999)).toBe(90);
+    expect(priceForTownsfolk(1, 100)).toBe(1);
+  });
 });

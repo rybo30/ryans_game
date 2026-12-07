@@ -285,6 +285,7 @@ export function tradeOneDay(
   market: FoodMarketState,
   random: () => number,
   localBudget = 0,
+  localPrice = market.price,
 ): { market: FoodMarketState; sales: DaySales } {
   if (market.wrecked) {
     return {
@@ -294,12 +295,13 @@ export function tradeOneDay(
   }
   const { moodMin, moodMax } = FOOD_MARKET_RULES;
   const mood = moodMin + random() * (moodMax - moodMin);
-  const locals = Math.floor(Math.max(0, localBudget) / market.price);
+  // Townsfolk pay their own price (see relationships.ts); passing trade pays the posted one.
+  const locals = Math.floor(Math.max(0, localBudget) / localPrice);
   const passing = Math.round(passingTrade(market) * mood);
   const localSold = Math.min(locals, market.stock);
   const passingSold = Math.min(passing, market.stock - localSold);
   const sold = localSold + passingSold;
-  const takings = sold * market.price;
+  const takings = localSold * localPrice + passingSold * market.price;
   return {
     market: { ...market, stock: market.stock - sold, cash: market.cash + takings - dailyRent(market), regulars: locals },
     sales: {
@@ -307,7 +309,7 @@ export function tradeOneDay(
       sold,
       turnedAway: locals + passing - sold,
       takings,
-      localSpending: localSold * market.price,
+      localSpending: localSold * localPrice,
     },
   };
 }

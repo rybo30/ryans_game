@@ -613,7 +613,8 @@ describe('the politician', () => {
       const sale = events.findIndex((e) => e.type === 'buyout-offer' && e.accepted && e.marketId === 'marta-shop');
       const buyer = (events[sale] as BuyoutOfferEvent).politicianId;
       // (Until he sells it on to an investor, if he does.)
-      const soldOn = events.findIndex((e, i) => i > sale && e.type === 'business-bought' && e.marketId === 'marta-shop');
+      // (A buyout that is accepted is a sale too.)
+      const soldOn = events.findIndex((e, i) => i > sale && e.marketId === 'marta-shop' && ((e.type === 'business-bought') || (e.type === 'buyout-offer' && e.accepted)));
       // (Anyone may buy the building it trades from; that news names the buyer.)
       const later = events.slice(sale + 1, soldOn < 0 ? undefined : soldOn).filter((e) => e.marketId === 'marta-shop' && e.type !== 'property-bought');
       expect(later.length).toBeGreaterThan(0);

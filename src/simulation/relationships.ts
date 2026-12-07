@@ -35,6 +35,9 @@ export const RELATIONSHIP_RULES = {
   } as Record<string, number>,
 } as const;
 
+/** How far relationships move prices: townsfolk who love a shop's owner pay up to this much less, and those who hate it pay this much more. */
+export const PRICE_RULES = { maxShiftPercent: 10 } as const;
+
 /** Pair key: the two ids, sorted, joined with a bar (ids never contain one). */
 export type Relationships = Record<string, number>;
 
@@ -110,6 +113,29 @@ export function applyFairWages(
     }
   }
   return applyChanges(relationships, changes);
+}
+
+/**
+ * How the townsfolk of a town feel about a shop's owner, from -100 to +100: the average score over those
+ * who have dealt with the owner. Strangers don't count, so a town that doesn't know the owner pays the posted price.
+ */
+export function goodwillOf(relationships: Relationships, ownerId: string, townsfolk: readonly string[]): number {
+  let total = 0;
+  let known = 0;
+  for (const id of townsfolk) {
+    const score = relationships[pairKey(id, ownerId)];
+    if (score !== undefined && id !== ownerId) {
+      total += score;
+      known++;
+    }
+  }
+  return known === 0 ? 0 : total / known;
+}
+
+/** The price townsfolk pay a shop, moved by the goodwill (see PRICE_RULES): love gives up to 10% off, hate up to 10% more. */
+export function priceForTownsfolk(price: number, goodwill: number): number {
+  const clamped = Math.max(RELATIONSHIP_RULES.min, Math.min(RELATIONSHIP_RULES.max, goodwill));
+  return Math.max(1, Math.round(price * (1 - (PRICE_RULES.maxShiftPercent / 100) * (clamped / RELATIONSHIP_RULES.max))));
 }
 
 /** Drops pairs with someone no longer in the world (killed, or gone from town), so the store doesn't keep their names. */

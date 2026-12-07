@@ -68,7 +68,7 @@ import {
 import { isPlayer, knownAs, personOf, PLAYER_ID, townOfBuilding, type PersonState, type Role } from './people';
 import { clampMood, electLeader, LEADER_RULES, moodChange, replaceLostLeaders } from './gangLeaders';
 import { promoteOfficers, staffPolice } from './policeStaffing';
-import { applyFairWages, applyInteractions, pruneGone, type Relationships } from './relationships';
+import { applyFairWages, applyInteractions, goodwillOf, priceForTownsfolk, pruneGone, type Relationships } from './relationships';
 import {
   offerPrice,
   readyToOffer,
@@ -1423,11 +1423,20 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     for (const [sellerId, coins] of Object.entries(paid)) supplySales[sellerId] = (supplySales[sellerId] ?? 0) + coins;
   };
 
+  // Each town's people, for working out how its townsfolk feel about a shop's owner.
+  const townsfolkByTown = new Map<string, string[]>();
+  for (const id of Object.keys(world.people).sort()) {
+    const list = townsfolkByTown.get(world.people[id].townId);
+    if (list) list.push(id);
+    else townsfolkByTown.set(world.people[id].townId, [id]);
+  }
   // Everything is visited in sorted id order, so the order of random rolls
   // never depends on object key order.
   for (const id of Object.keys(world.markets).sort()) {
     if (world.markets[id].kind !== 'shop') continue;
-    const traded = tradeOneDay(world.markets[id], roll, budgets[id] ?? 0);
+    const shop = world.markets[id];
+    const goodwill = goodwillOf(world.relationships ?? {}, shop.ownerId, townsfolkByTown.get(townOfBuilding(shop.buildingId)) ?? []);
+    const traded = tradeOneDay(shop, roll, budgets[id] ?? 0, priceForTownsfolk(shop.price, goodwill));
     spending[townOfBuilding(world.markets[id].buildingId)] -= traded.sales.localSpending;
     addFlow(money.in, 'passing trade', traded.sales.takings - traded.sales.localSpending);
     payRent(traded.market.buildingId, traded.market.rent);
