@@ -862,6 +862,15 @@ export interface CameOfAgeEvent {
   townId: string;
 }
 
+/** A baby was born into a home with room (no money, nothing to their name). */
+export interface BornEvent {
+  type: 'born';
+  day: number;
+  marketId: null;
+  ownerId: string;
+  townId: string;
+}
+
 /** Someone new came to town looking for work. (From before the world was closed; only in older saves' news.) */
 export interface ArrivedEvent {
   type: 'arrived';
@@ -1067,6 +1076,7 @@ export interface GangDisbandedEvent {
 
 export type WorldEvent =
   | RentSetEvent
+  | BornEvent
   | PoliceChangeEvent
   | PolicePayEvent
   | GangLeaderEvent
@@ -2932,6 +2942,19 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
   }
 
+  // A baby is born now and then, into a home with room, taking turns between the towns that have one.
+  if (world.day % MIGRATION_RULES.birthEveryDays === 0) {
+    const withRoom = world.towns.filter((t) => homeWithRoom(t, people, built));
+    if (withRoom.length > 0) {
+      const townId = withRoom[(world.day / MIGRATION_RULES.birthEveryDays) % withRoom.length];
+      const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
+      const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
+      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', 0, homeWithRoom(townId, people, built), townId);
+      people[id] = person;
+      events.push({ type: 'born', day: world.day, marketId: null, ownerId: id, townId });
+    }
+  }
+
   // Everyone pays for food and a roof, as far as their money goes; a gang's house is free for its members.
   const freeBeds = new Set(
     Object.values(gangs).flatMap((g) => g.memberIds.filter((m) => g.homeId !== null && people[m].homeId === g.homeId)),
@@ -4677,6 +4700,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         ? `${nameOf(event.ownerId)} moved from ${from} to ${to}, where there was work.`
         : `${nameOf(event.ownerId)} packed up and moved from ${from} to ${to}, looking for a fresh start.`;
     }
+    case 'born':
+      return `A baby was born in ${TOWNS[event.townId]?.name ?? 'town'}.`;
     case 'came-of-age':
       return `${nameOf(event.ownerId)} came of age in ${TOWNS[event.townId]?.name ?? 'town'}, with nothing to their name yet.`;
     case 'arrived':

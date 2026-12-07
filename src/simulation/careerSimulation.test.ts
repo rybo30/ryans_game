@@ -309,8 +309,10 @@ describe('careers across whole worlds', () => {
         for (const gang of Object.values(states[day].gangs)) {
           const before = states[day - 1].gangs[gang.id];
           if (before && Object.keys(gang.rackets).length <= Object.keys(before.rackets).length) continue;
-          // (A gang that later loses members to the cells keeps its turf.)
-          expect(Object.keys(gang.rackets).length).toBeLessThanOrEqual(Math.max(1, racketsFor(gang.memberIds.length)));
+          // (A gang that later loses members to the cells keeps its turf. A claim made the day someone joins counts that joiner, even if someone else left that day.)
+          const joinedToday = gang.memberIds.filter((m) => !before?.memberIds.includes(m)).length;
+          const members = (before?.memberIds.length ?? 0) + joinedToday;
+          expect(Object.keys(gang.rackets).length).toBeLessThanOrEqual(Math.max(1, racketsFor(members)));
         }
       }
     }

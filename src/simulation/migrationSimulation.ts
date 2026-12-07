@@ -19,6 +19,8 @@ export const MIGRATION_RULES = {
   arrivalChancePercent: 40,
   /** Every this many days, someone in each county comes of age (with no money: nothing comes from outside the world). 10, the user's choice (it was 20), so the population grows. */
   comingOfAgeEveryDays: 10,
+  /** Every this many days, a baby is born into a home with room, in a town that has one (2026-12-06: one every 5 days, the user's choice). */
+  birthEveryDays: 5,
   /** Most people who share a home. A newcomer finds a room in a home with space, or sleeps rough. */
   peoplePerHome: 3,
   /** How many people who are gone (killed) are remembered (by name, for the news). */

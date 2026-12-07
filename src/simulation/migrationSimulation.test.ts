@@ -81,7 +81,7 @@ describe('a closed world, across whole worlds', () => {
   }
   const worlds = Array.from({ length: 10 }, (_, i) => run(i + 1, 200));
 
-  it('nobody leaves the world and nobody arrives from outside: people only move, come of age, or are killed', () => {
+  it('nobody leaves the world and nobody arrives from outside: people only move, come of age, are born, or are killed', () => {
     for (const { states, events } of worlds) {
       expect(events.some((e) => e.type === 'moved-away' || e.type === 'arrived')).toBe(false);
       for (let day = 1; day < states.length; day++) {
@@ -90,7 +90,7 @@ describe('a closed world, across whole worlds', () => {
           if (!states[day].people[id]) expect(today.some((e) => e.type === 'killed' && e.ownerId === id)).toBe(true);
         }
         for (const id of Object.keys(states[day].people)) {
-          if (!states[day - 1].people[id]) expect(today.some((e) => e.type === 'came-of-age' && e.ownerId === id)).toBe(true);
+          if (!states[day - 1].people[id]) expect(today.some((e) => (e.type === 'came-of-age' || e.type === 'born') && e.ownerId === id)).toBe(true);
         }
       }
     }

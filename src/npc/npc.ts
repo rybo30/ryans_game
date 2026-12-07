@@ -111,6 +111,7 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
     case 'moved-away':
     case 'arrived':
     case 'moved':
+    case 'born':
     case 'came-of-age':
     case 'home-bought':
     case 'bank-taken-over':

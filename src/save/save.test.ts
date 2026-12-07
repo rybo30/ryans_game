@@ -135,6 +135,7 @@ function withGangNews(world: WorldState): WorldState {
     { type: 'allowance-paid', day, marketId: null, ownerId: null, townId: 'crestview', each: 6, recipientIds: [recruits[0], recruits[1]] },
     { type: 'moved', day, marketId: null, ownerId: recruits[1], fromTownId: 'tin-street', townId: 'crestview', reason: 'work' },
     { type: 'came-of-age', day, marketId: null, ownerId: recruits[2], townId: 'tin-street' },
+    { type: 'born', day, marketId: null, ownerId: recruits[2], townId: 'tin-street' },
     { type: 'business-bought', day, marketId: shop.id, ownerId: shop.ownerId, buyerId: recruits[0], price: 2400, lostHome: false },
   ];
   return { ...world, people, gangs: { ...world.gangs, [gang.id]: gang }, events: [...world.events, ...events] };
@@ -341,6 +342,7 @@ describe('parseSave', () => {
       'allowance-paid',
       'moved',
       'came-of-age',
+      'born',
       'luxury-sales',
       'business-bought',
     ].sort());
