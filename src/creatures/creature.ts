@@ -74,12 +74,14 @@ export function useMove(
   moveId: string,
   defender: Creature,
   random: () => number = Math.random,
+  /** A sure move never misses (a black-market boost, see battle.ts). It doesn't roll for the hit. */
+  sure = false,
 ): MoveResult {
   if (!getSpecies(attacker.speciesId).moveIds.includes(moveId)) {
     throw new Error(`${attacker.speciesId} doesn't know ${moveId}`);
   }
   const move = getMove(moveId);
-  const hit = random() * 100 < hitChancePercent(move.accuracyPercent, getSpecies(defender.speciesId).type);
+  const hit = sure || random() * 100 < hitChancePercent(move.accuracyPercent, getSpecies(defender.speciesId).type);
   if (!hit) return { hit, damage: 0, defender };
 
   const damage = moveDamage(attacker, move, defender);

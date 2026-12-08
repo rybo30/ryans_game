@@ -12,6 +12,18 @@ export type Side = 'player' | 'wild';
 export type BattleOutcome = 'ongoing' | 'won' | 'lost' | 'fled' | 'recruited';
 
 /**
+ * Boosts on the player's creature for one battle (from black-market items, see docs/BLACK_MARKET.md).
+ * - `doubleTurn`: every round, its move is used twice before the wild creature answers once.
+ * - `cannotMiss`: its moves always hit.
+ */
+export interface BattleBoost {
+  doubleTurn: boolean;
+  cannotMiss: boolean;
+}
+
+export const NO_BOOST: BattleBoost = { doubleTurn: false, cannotMiss: false };
+
+/**
  * A one-on-one battle between the player's creature and a wild creature.
  * Contains no Phaser code so it can be unit tested and, later, run by the
  * world simulation or a server.
@@ -24,6 +36,8 @@ export interface BattleState {
   /** All the player's creatures in party order (the fight can switch between them). */
   party: readonly Creature[];
   active: number;
+  /** Boosts for the player's creature in this battle. */
+  boost: BattleBoost;
 }
 
 /** Something that happened during a turn, in order, for the battle screen to describe. */
@@ -48,9 +62,14 @@ export interface TurnResult {
 }
 
 /** `party` is the player's whole party, with `player` one of its creatures (by default, the only one). */
-export function startBattle(player: Creature, wild: Creature, party: readonly Creature[] = [player]): BattleState {
+export function startBattle(
+  player: Creature,
+  wild: Creature,
+  party: readonly Creature[] = [player],
+  boost: BattleBoost = NO_BOOST,
+): BattleState {
   if (isKnockedOut(player)) throw new Error("The player's creature is knocked out");
-  return { player, wild, outcome: 'ongoing', party, active: Math.max(0, party.indexOf(player)) };
+  return { player, wild, outcome: 'ongoing', party, active: Math.max(0, party.indexOf(player)), boost };
 }
 
 /** Whether the player's creature is down and another must be sent out before the fight goes on. */
@@ -79,10 +98,15 @@ export function takeTurn(state: BattleState, moveId: string, random: () => numbe
   if (state.outcome !== 'ongoing') throw new Error('The battle is already over');
   const events: BattleEvent[] = [];
 
-  const playerAttack = attack(state.player, moveId, state.wild, 'player', random);
-  const wild = playerAttack.defender;
-  events.push(...playerAttack.events);
-  if (isKnockedOut(wild)) return { state: { ...state, wild, outcome: 'won' }, events };
+  // A double turn uses the same move twice before the wild creature answers.
+  let wild = state.wild;
+  const uses = state.boost.doubleTurn ? 2 : 1;
+  for (let i = 0; i < uses; i++) {
+    const playerAttack = attack(state.player, moveId, wild, 'player', random, state.boost.cannotMiss);
+    wild = playerAttack.defender;
+    events.push(...playerAttack.events);
+    if (isKnockedOut(wild)) return { state: { ...state, wild, outcome: 'won' }, events };
+  }
 
   return wildResponds({ ...state, wild }, events, random);
 }
@@ -140,8 +164,8 @@ export function chooseWildMove(creature: Creature, random: () => number = Math.r
   return moveIds[Math.min(Math.floor(random() * moveIds.length), moveIds.length - 1)];
 }
 
-function attack(attacker: Creature, moveId: string, defender: Creature, side: Side, random: () => number) {
-  const result = useMove(attacker, moveId, defender, random);
+function attack(attacker: Creature, moveId: string, defender: Creature, side: Side, random: () => number, sure = false) {
+  const result = useMove(attacker, moveId, defender, random, sure);
   const effectivenessPercent = typeEffectivenessPercent(
     getMove(moveId).type,
     getSpecies(defender.speciesId).type,
