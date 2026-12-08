@@ -45,6 +45,8 @@ export interface FoodMarketState {
   price: number;
   /** Items on the shelves. */
   stock: number;
+  /** Black-market goods on the shelves, by item id (creature stores only; see blackMarket.ts). Missing means none. */
+  goods?: Partial<Record<string, number>>;
   /** The business's cash in the till. Can go below zero when the owner can't cover the rent. */
   cash: number;
   /** Rent paid every day, open or not, to whoever owns the building. Set when the market is created; only a landlord raising it changes it. */

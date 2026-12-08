@@ -9,10 +9,25 @@
 import type { PersonState, Traits } from './people';
 import { allowanceLine, getsAllowance } from './councilSimulation';
 import { hubFor, type ShippingHub } from './shippingSimulation';
+import type { FoodMarketState } from './foodMarketSimulation';
 
 export const BLACK_MARKET_RULES = {
-  /** The fee the hub takes per item smuggled in, in coins. */
-  smuggleFeePerItem: 1,
+  /** Per item imported: coins to the hub, which pays its staff. */
+  importToHub: 2,
+  /** Per item imported: coins to the hub's owner (or the council, if the owner has left). */
+  importToOwner: 1,
+  /** A creature store pays a smuggler this percent of the item's price when it restocks. */
+  storeBuyPercent: 50,
+  /** A store restocks an item when it holds fewer than this many. */
+  storeStockTarget: 3,
+  /** The chance a smuggler brings goods in on a given day. */
+  smugglingChance: 0.05,
+  /** The most items one smuggler brings in at once. */
+  maxImport: 3,
+  /** The chance a matching buyer in town visits a store with the item on a given day. */
+  buyChance: 0.5,
+  /** The most of one item a buyer takes in one visit. */
+  maxBuyerQuantity: 5,
   /** Once someone has saved this much, they stop smuggling for good. */
   smugglerExitSavings: 1000,
   /** Using a black-market item on a creature kills it this often, in percent (the user: leave 33 for now). */
@@ -71,56 +86,72 @@ export function canSmuggle(person: PersonState, allowanceLine: number): boolean 
   return getsAllowance(person, allowanceLine) && person.bank < BLACK_MARKET_RULES.smugglerExitSavings;
 }
 
-/** The fee a hub takes for bringing `count` items in, in coins. */
-export function smuggleFee(count: number): number {
-  return Math.max(0, Math.floor(count)) * BLACK_MARKET_RULES.smuggleFeePerItem;
-}
+/** A creature store's goods, by item id. Missing means none. */
+export type Goods = Partial<Record<string, number>>;
 
-/** The chance a smuggler brings goods in on a given day. */
-export const SMUGGLING_CHANCE = 0.01;
-/** The most items one smuggler brings in at once. */
-export const MAX_IMPORT = 3;
-/** The chance a matching buyer in the town buys a given item that day. */
-export const BUY_CHANCE = 0.5;
-
-/** One smuggler's deal in a day: the goods brought in, the fee paid, and who bought them at what price. */
-export interface SmugglingSale {
-  smugglerId: string;
+/** One buyer's purchase from a creature store in a day. */
+export interface BlackMarketSale {
+  storeId: string;
+  /** The store's owner, who takes the takings. */
+  ownerId: string;
+  buyerId: string;
   itemId: string;
-  /** The price each buyer paid. */
   price: number;
-  buyerIds: string[];
-  hubId: string;
-  /** The fee the smuggler paid the hub for bringing the goods in. */
-  fee: number;
+  quantity: number;
 }
 
-export interface SmugglingDay {
-  /** Everyone's accounts after the day's smuggling and sales. */
+export interface BlackMarketInput {
+  people: Readonly<Record<string, PersonState>>;
+  /** The open creature stores that can sell goods, by id. */
+  stores: Readonly<Record<string, FoodMarketState>>;
+  /** The town each store is in, by store id. */
+  storeTown: Readonly<Record<string, string>>;
+  hubs: readonly ShippingHub[];
+  towns: readonly string[];
+  /** Each person's savings (their own bank and any they keep in the bank). */
+  savingsOf: (personId: string) => number;
+  roll: () => number;
+}
+
+export interface BlackMarketDay {
   people: Record<string, PersonState>;
-  /** The fees each hub took today, by hub id. */
-  fees: Record<string, number>;
-  sales: SmugglingSale[];
+  /** The stores, with their goods updated. */
+  stores: Record<string, FoodMarketState>;
+  /** Coins each hub takes for its staff today, by hub id (2 per item imported). */
+  hubFees: Record<string, number>;
+  /** Coins each hub's owner takes today, by hub id (1 per item imported). */
+  ownerFees: Record<string, number>;
+  /** What each store took from buyers today, by store id. */
+  storeTakings: Record<string, number>;
+  /** What each store paid smugglers for goods today, by store id. */
+  storeCosts: Record<string, number>;
+  sales: BlackMarketSale[];
 }
 
 /**
- * One day of smuggling. Each smuggler who may smuggle (see canSmuggle) may bring in a few goods through the hub nearest
- * their town, paying the fee to the hub. Then matching buyers in the same town each may buy one of them, paying the
- * smuggler. Goods nobody buys are lost. Money only moves between people and hubs, so nothing is made or lost.
+ * One day of the black market (the user's decisions, 2026-12-08):
  *
- * `savingsOf` gives each person's savings (their own bank and any they keep in the bank). `roll` works like Math.random.
+ * 1. **Imports.** A smuggler on the allowance may bring 1 to 3 goods in through the nearest hub, paying 3 coins an item:
+ *    2 to the hub (for its staff) and 1 to the hub's owner. The goods are kept in the smuggler's inventory.
+ * 2. **Restocking.** A creature store in the smuggler's town that holds fewer than `storeStockTarget` of an item buys
+ *    from a smuggler holding it, at `storeBuyPercent` of the price. Smugglers keep the rest until a store wants them.
+ * 3. **Buying.** Each matching buyer in the store's town may visit it. A visit takes more the more the buyer has saved
+ *    (up to `maxBuyerQuantity`), at the item's full price, and the takings go to the store.
+ *
+ * Coins only move between people, stores and hubs, so none are made or lost. `roll` works like Math.random.
  */
-export function runSmuggling(
-  people: Readonly<Record<string, PersonState>>,
-  hubs: readonly ShippingHub[],
-  towns: readonly string[],
-  savingsOf: (personId: string) => number,
-  roll: () => number,
-): SmugglingDay {
+export function runBlackMarket(input: BlackMarketInput): BlackMarketDay {
+  const { people, storeTown, hubs, towns, savingsOf, roll } = input;
   const out: Record<string, PersonState> = { ...people };
-  const fees: Record<string, number> = {};
-  const sales: SmugglingSale[] = [];
+  const stores: Record<string, FoodMarketState> = { ...input.stores };
+  const hubFees: Record<string, number> = {};
+  const ownerFees: Record<string, number> = {};
+  const storeTakings: Record<string, number> = {};
+  const storeCosts: Record<string, number> = {};
+  const sales: BlackMarketSale[] = [];
   const ids = Object.keys(people).sort();
+  const storeIds = Object.keys(stores).sort();
+  const perItem = BLACK_MARKET_RULES.importToHub + BLACK_MARKET_RULES.importToOwner;
 
   // Each town's allowance line, from its own savings (as the council works it out).
   const savingsByTown = new Map<string, number[]>();
@@ -130,31 +161,73 @@ export function runSmuggling(
     savingsByTown.set(people[id].townId, list);
   }
   const lineOf = (townId: string) => allowanceLine(savingsByTown.get(townId) ?? []);
+  const addGoods = (goods: Goods | undefined, itemId: string, change: number): Goods => {
+    const count = (goods?.[itemId] ?? 0) + change;
+    const next: Goods = { ...goods };
+    if (count === 0) delete next[itemId];
+    else next[itemId] = count;
+    return next;
+  };
 
+  // 1. Imports.
   for (const id of ids) {
-    const p = people[id];
+    const p = out[id];
     if (!canSmuggle({ ...p, bank: savingsOf(id) }, lineOf(p.townId))) continue;
-    if (roll() >= SMUGGLING_CHANCE) continue;
+    if (roll() >= BLACK_MARKET_RULES.smugglingChance) continue;
     const hub = hubFor(p.townId, hubs, towns);
     if (!hub) continue;
     const item = BLACK_MARKET_ITEMS[Math.min(Math.floor(roll() * BLACK_MARKET_ITEMS.length), BLACK_MARKET_ITEMS.length - 1)];
-    const count = 1 + Math.min(MAX_IMPORT - 1, Math.floor(roll() * MAX_IMPORT));
-    const fee = smuggleFee(count);
-    if (out[id].bank < fee) continue; // Can't pay the hub: nothing comes in.
-    out[id] = { ...out[id], bank: out[id].bank - fee };
-    fees[hub.id] = (fees[hub.id] ?? 0) + fee;
-
-    const buyerIds: string[] = [];
-    for (const buyerId of ids) {
-      if (buyerIds.length === count) break;
-      const b = out[buyerId];
-      if (buyerId === id || b.townId !== p.townId || b.jailedUntil !== null || b.bank < item.price) continue;
-      if (!matchesBuyers(item, b.traits) || roll() >= BUY_CHANCE) continue;
-      out[buyerId] = { ...b, bank: b.bank - item.price };
-      out[id] = { ...out[id], bank: out[id].bank + item.price };
-      buyerIds.push(buyerId);
-    }
-    if (buyerIds.length > 0) sales.push({ smugglerId: id, itemId: item.id, price: item.price, buyerIds, hubId: hub.id, fee });
+    // Import only what the town is short of: the shelves below target, less what its smugglers already hold.
+    const shortOnShelves = Object.keys(stores).filter((s) => storeTown[s] === p.townId).reduce((sum, s) => sum + Math.max(0, BLACK_MARKET_RULES.storeStockTarget - (stores[s].goods?.[item.id] ?? 0)), 0);
+    const heldInTown = ids.filter((h) => out[h].townId === p.townId).reduce((sum, h) => sum + (out[h].goods?.[item.id] ?? 0), 0);
+    const room = shortOnShelves - heldInTown;
+    const count = Math.min(room, 1 + Math.min(BLACK_MARKET_RULES.maxImport - 1, Math.floor(roll() * BLACK_MARKET_RULES.maxImport)));
+    if (count <= 0) continue;
+    const cost = count * perItem;
+    if (p.bank < cost) continue; // Can't pay the hub: nothing comes in.
+    out[id] = { ...p, bank: p.bank - cost, goods: addGoods(p.goods, item.id, count) };
+    hubFees[hub.id] = (hubFees[hub.id] ?? 0) + count * BLACK_MARKET_RULES.importToHub;
+    ownerFees[hub.id] = (ownerFees[hub.id] ?? 0) + count * BLACK_MARKET_RULES.importToOwner;
   }
-  return { people: out, fees, sales };
+
+  // 2. Restocking: each store buys up to its target from a smuggler in its town who holds the goods.
+  for (const storeId of storeIds) {
+    const town = storeTown[storeId];
+    for (const item of BLACK_MARKET_ITEMS) {
+      const store = stores[storeId];
+      const need = BLACK_MARKET_RULES.storeStockTarget - (store.goods?.[item.id] ?? 0);
+      if (need <= 0) continue;
+      const seller = ids.find((id) => out[id].townId === town && (out[id].goods?.[item.id] ?? 0) > 0);
+      if (!seller) continue;
+      const quantity = Math.min(need, out[seller].goods![item.id]!);
+      const price = Math.floor((item.price * BLACK_MARKET_RULES.storeBuyPercent) / 100);
+      const paid = quantity * price;
+      out[seller] = { ...out[seller], bank: out[seller].bank + paid, goods: addGoods(out[seller].goods, item.id, -quantity) };
+      stores[storeId] = { ...store, goods: addGoods(store.goods, item.id, quantity) };
+      storeCosts[storeId] = (storeCosts[storeId] ?? 0) + paid;
+    }
+  }
+
+  // 3. Buying: matching buyers in the store's town take goods off its shelves, more the richer they are.
+  for (const storeId of storeIds) {
+    const town = storeTown[storeId];
+    for (const item of BLACK_MARKET_ITEMS) {
+      for (const buyerId of ids) {
+        const store = stores[storeId];
+        const stock = store.goods?.[item.id] ?? 0;
+        if (stock === 0) break;
+        const b = out[buyerId];
+        if (b.townId !== town || buyerId === store.ownerId || b.jailedUntil !== null || b.bank < item.price) continue;
+        if (!matchesBuyers(item, b.traits) || roll() >= BLACK_MARKET_RULES.buyChance) continue;
+        const wanted = Math.max(1, Math.floor(b.bank / (item.price * 4)));
+        const quantity = Math.min(stock, BLACK_MARKET_RULES.maxBuyerQuantity, wanted, Math.floor(b.bank / item.price));
+        const total = quantity * item.price;
+        out[buyerId] = { ...b, bank: b.bank - total };
+        stores[storeId] = { ...store, goods: addGoods(store.goods, item.id, -quantity) };
+        storeTakings[storeId] = (storeTakings[storeId] ?? 0) + total;
+        sales.push({ storeId, ownerId: store.ownerId, buyerId, itemId: item.id, price: item.price, quantity });
+      }
+    }
+  }
+  return { people: out, stores, hubFees, ownerFees, storeTakings, storeCosts, sales };
 }

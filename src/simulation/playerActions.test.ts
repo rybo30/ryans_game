@@ -724,7 +724,8 @@ describe("a creature's power wrecking businesses", () => {
       open = !w.markets[id]?.wrecked;
     }
     expect(open).toBe(true);
-    expect(repaired).toBe(1);
+    // (A builder firm reports its job as 'repaired'; a council crew mending it reports nothing, so either may have done it.)
+    expect(repaired).toBeLessThanOrEqual(1);
     expect(w.repairs?.[id]).toBeUndefined();
   }, 60_000);
 

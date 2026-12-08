@@ -67,6 +67,8 @@ export interface PersonState {
   traits: Traits;
   /** How known they are for crime, from 0 to 100. Shop owners won't hire the notorious (see justiceSimulation.ts). */
   notoriety: number;
+  /** Black-market goods this person is holding (smugglers only; see blackMarket.ts). Missing means none. */
+  goods?: Partial<Record<string, number>>;
   /** The day they get out of the cells, or null if they're free. */
   jailedUntil: number | null;
   /** The day the player last threatened them (robbed them, or leaned on their business), if ever. */

@@ -1,6 +1,7 @@
 import { PLAYER_ID } from '../simulation/people';
 import { EXPERIENCE_RULES, experienceToLevel } from '../creatures/experience';
 import { withMoves, type Creature } from '../creatures/creature';
+import { blackMarketItem } from '../simulation/blackMarket';
 import { isItemId, type Inventory } from '../creatures/items';
 import { MATERIALS, type Material } from '../world/industry';
 import { withLines } from '../simulation/industrySimulation';
@@ -589,6 +590,7 @@ function asWorldState(value: unknown): WorldState {
       townId: asTown(person.townId, `world.people.${id}.townId`),
       traits: asTraits(person.traits, `world.people.${id}.traits`),
       notoriety: asWholeNumber(person.notoriety, `world.people.${id}.notoriety`, 0),
+      ...(person.goods === undefined ? {} : { goods: asGoods(person.goods, `world.people.${id}.goods`) }),
       jailedUntil: person.jailedUntil === null ? null : asWholeNumber(person.jailedUntil, `world.people.${id}.jailedUntil`, 1),
       ...(person.threatenedDay === undefined ? {} : { threatenedDay: asWholeNumber(person.threatenedDay, `world.people.${id}.threatenedDay`, 1) }),
       ...(person.timesThreatened === undefined ? {} : { timesThreatened: asWholeNumber(person.timesThreatened, `world.people.${id}.timesThreatened`, 0) }),
@@ -632,6 +634,7 @@ function asWorldState(value: unknown): WorldState {
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
+      ...(market.goods === undefined ? {} : { goods: asGoods(market.goods, `${what}.goods`) }),
       cash: asInteger(market.cash, `${what}.cash`),
       rent: asWholeNumber(market.rent, `${what}.rent`, 0),
       wrecked: asBoolean(market.wrecked, `${what}.wrecked`),
@@ -1279,13 +1282,12 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     return {
       type: 'black-market-sales',
       day: asWholeNumber(e.day, `${what}.day`, 1),
-      marketId: null,
+      marketId: asString(e.marketId, `${what}.marketId`),
       ownerId: asString(e.ownerId, `${what}.ownerId`),
+      buyerId: asString(e.buyerId, `${what}.buyerId`),
       itemId: asString(e.itemId, `${what}.itemId`),
       price: asWholeNumber(e.price, `${what}.price`, 0),
-      buyerIds: asStringList(e.buyerIds, `${what}.buyerIds`),
-      hubId: asString(e.hubId, `${what}.hubId`),
-      fee: asWholeNumber(e.fee, `${what}.fee`, 0),
+      quantity: asWholeNumber(e.quantity, `${what}.quantity`, 1),
     };
   }
   if (e.type === 'luxury-sales') {
@@ -1642,6 +1644,16 @@ function asOneOf(value: unknown, allowed: readonly string[], what: string): stri
 function asBoolean(value: unknown, what: string): boolean {
   if (typeof value !== 'boolean') throw new Error(`${what} is not true or false`);
   return value;
+}
+
+/** Black-market goods: known item ids, each with a whole number above zero. */
+function asGoods(value: unknown, what: string): Record<string, number> {
+  const goods: Record<string, number> = {};
+  for (const [id, count] of Object.entries(asObject(value, what))) {
+    blackMarketItem(id); // Throws for an unknown item.
+    goods[id] = asWholeNumber(count, `${what}.${id}`, 1);
+  }
+  return goods;
 }
 
 function asCreature(value: unknown, what: string): Creature {
