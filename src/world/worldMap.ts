@@ -20,6 +20,7 @@ import { plotWithBuilding, type BuildPlot, type PlotUse } from './townBuilder';
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from './templates/buildingTemplates';
 import { TIN_STREET } from './towns/tinStreet';
 import { placeReserves } from './reserves';
+import { placeShipping, type Shipper } from './ports';
 
 export interface Town {
   /** Stable unique id, e.g. "tin-street". */
@@ -166,10 +167,28 @@ export function composeWorld(pieces: readonly MapPiece[], roadTiles: readonly { 
  * (see reserves.ts). They are not towns, so they are kept out of WORLD_LAYOUT.
  */
 const RESERVED = placeReserves(composeWorld(WORLD_LAYOUT, WORLD_BOARD.roadTiles), WORLD_LAYOUT, WORLD_BOARD.roadTiles);
-export const RESERVE_LAYOUT: readonly MapPiece[] = RESERVED.pieces;
+/**
+ * The ports and railroads (2026-12-08): the east coast's quay and pier, a south coast with its own port, and two railroads
+ * coming in from the west and north edges. Laid after the reserves, so they keep clear of them.
+ */
+const SHIPPING = placeShipping(
+  [...WORLD_LAYOUT, ...RESERVED.pieces],
+  [...WORLD_BOARD.roadTiles, ...RESERVED.roadTiles],
+  WORLD_BOARD.roadTiles,
+  WORLD_LAYOUT,
+  composeWorld,
+);
+const TOWN_IDS = new Set(WORLD_LAYOUT.map((p) => p.id));
+/** The reserves, the coasts and the ports: everything on the map that isn't a town. */
+export const RESERVE_LAYOUT: readonly MapPiece[] = SHIPPING.pieces.filter((p) => !TOWN_IDS.has(p.id));
+/** Every port and railroad, and the town each one's road joins (see ports.ts). */
+export const WORLD_SHIPPERS: readonly Shipper[] = SHIPPING.shippers;
 
 /** The whole world as text. */
-export const WORLD_MAP: readonly string[] = composeWorld([...WORLD_LAYOUT, ...RESERVE_LAYOUT], [...WORLD_BOARD.roadTiles, ...RESERVED.roadTiles]);
+export const WORLD_MAP: readonly string[] = composeWorld(
+  [...WORLD_LAYOUT, ...RESERVE_LAYOUT],
+  [...WORLD_BOARD.roadTiles, ...RESERVED.roadTiles, ...SHIPPING.roadTiles],
+);
 
 /** A short fingerprint of a map's text: any change to the map changes it. */
 export function mapFingerprint(rows: readonly string[]): string {

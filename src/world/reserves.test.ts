@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { parseAsciiMap, SOLID_TILES, type TileId } from './tiles';
 import { gateOf, RESERVE_LAYOUT, TOWNS, WORLD_LAYOUT, WORLD_MAP } from './worldMap';
 import { RESERVES, COAST_EAST } from './reserves';
+import { SOUTH_COAST } from './ports';
 
 const grid = parseAsciiMap(WORLD_MAP);
 const walkable = (tile: TileId | undefined) => tile !== undefined && !SOLID_TILES.includes(tile);
@@ -31,7 +32,7 @@ function insideOf(def: { at: { x: number; y: number }; width: number; height: nu
 describe('the natural reserves', () => {
   it('are five places, one per element and one for every creature, none of them towns', () => {
     expect(RESERVES.map((r) => r.element)).toEqual(['fire', 'air', 'water', 'earth', 'all']);
-    expect(RESERVE_LAYOUT.map((p) => p.id)).toEqual([...RESERVES.map((r) => r.id), COAST_EAST.id]);
+    expect(RESERVE_LAYOUT.map((p) => p.id)).toEqual([...RESERVES.map((r) => r.id), COAST_EAST.id, SOUTH_COAST.id]);
     for (const r of RESERVES) expect(WORLD_LAYOUT.some((p) => p.id === r.id)).toBe(false);
   });
 

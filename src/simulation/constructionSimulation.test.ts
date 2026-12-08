@@ -167,8 +167,8 @@ describe('construction in a running world', () => {
     it('builder firms open, take on builders, and buy bricks from the brickworks', () => {
     expect(of('shop-opened').some((e) => e.marketId.includes('-builder-'))).toBe(true);
     expect(of('job').some((e) => e.change === 'hired' && e.marketId.includes('-builder-'))).toBe(true);
-    const brickworks = Object.values(world.markets).filter((m) => m.kind === 'factory' && m.material === 'stone');
-    expect(brickworks.length).toBeGreaterThan(0);
+    // (A brickworks may close later in the year, so look at every day, not only the last.)
+    expect(states.some((st) => Object.values(st.markets).some((m) => m.kind === 'factory' && m.material === 'stone'))).toBe(true);
     // Bricks went from the brickworks to the builders' yards.
     const laidAll = states.some((s) => Object.values(s.markets).some((m) => m.kind === 'builder' && m.regulars > 0));
     expect(laidAll).toBe(true);

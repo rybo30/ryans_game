@@ -12,51 +12,41 @@ import type { Worker } from './workSimulation';
 import type { PersonState } from './people';
 import { nearestTowns } from './migrationSimulation';
 import { SHIPPING_RULES, WORK_RULES } from '../config/economy';
-import { COAST_EAST } from '../world/reserves';
-import { WORLD_LAYOUT } from '../world/worldMap';
-
-/**
- * The town a starting port is anchored to: the one nearest the east coast (the sea by the Skyreach Cliffs) among
- * `towns`. Null if none of them is on the map.
- */
-export function portTownFor(towns: readonly string[]): string | null {
-  const cx = COAST_EAST.at.x;
-  const cy = COAST_EAST.at.y + COAST_EAST.height / 2;
-  let best: { id: string; distance: number } | null = null;
-  for (const piece of WORLD_LAYOUT) {
-    if (!towns.includes(piece.id)) continue;
-    const distance = (piece.at.x - cx) ** 2 + (piece.at.y - cy) ** 2;
-    if (!best || distance < best.distance || (distance === best.distance && piece.id < best.id)) best = { id: piece.id, distance };
-  }
-  return best?.id ?? null;
-}
+import { WORLD_SHIPPERS } from '../world/worldMap';
 
 /**
  * The person a starting port is given to (the user's decision, 2026-12-08): someone in its town who isn't already rich,
  * so at or below the world's median savings, and who isn't in a gang, the police, the cells or in politics. Chosen by
  * the world's seed, so the same world always gives the same owner. Null if there's nobody to give it to.
  */
-export function startingPortOwner(townId: string, people: Readonly<Record<string, PersonState>>, seed: number): string | null {
+export function startingPortOwner(townId: string, people: Readonly<Record<string, PersonState>>, seed: number, exclude: ReadonlySet<string> = new Set()): string | null {
   const savings = Object.values(people).map((p) => p.bank).sort((a, b) => a - b);
   const median = savings[Math.floor((savings.length - 1) / 2)] ?? 0;
   const pool = Object.keys(people)
     .sort()
     .filter((id) => {
       const p = people[id];
-      return p.townId === townId && p.bank <= median && p.jailedUntil === null && (p.role === 'unemployed' || p.role === 'worker');
+      return p.townId === townId && !exclude.has(id) && p.bank <= median && p.jailedUntil === null && (p.role === 'unemployed' || p.role === 'worker');
     });
   if (pool.length === 0) return null;
   return pool[(seed >>> 0) % pool.length];
 }
 
-/** The ports and railroads a new world starts with: a port on the east coast, given to someone who isn't rich. None if the coast's town isn't in the world. */
+/**
+ * The ports and railroads a new world starts with: each one on the map whose town is in this world, given to someone in
+ * that town who isn't rich. No one owns two of them at the start. (2026-12-08.)
+ */
 export function startingHubs(towns: readonly string[], people: Readonly<Record<string, PersonState>>, seed: number): Record<string, ShippingHub> {
-  const townId = portTownFor(towns);
-  if (!townId) return {};
-  const ownerId = startingPortOwner(townId, people, seed);
-  if (!ownerId) return {};
-  const id = `port-${townId}`;
-  return { [id]: { id, kind: 'port', ownerId, townId, staff: [], income: [] } };
+  const hubs: Record<string, ShippingHub> = {};
+  const owners = new Set<string>();
+  WORLD_SHIPPERS.forEach((shipper, i) => {
+    if (!towns.includes(shipper.townId)) return;
+    const ownerId = startingPortOwner(shipper.townId, people, seed + i, owners);
+    if (!ownerId) return;
+    owners.add(ownerId);
+    hubs[shipper.id] = { id: shipper.id, kind: shipper.kind, ownerId, townId: shipper.townId, staff: [], income: [] };
+  });
+  return hubs;
 }
 
 export type HubKind = 'port' | 'railroad';

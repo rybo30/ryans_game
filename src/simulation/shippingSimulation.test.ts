@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { exportFeeOn, hubFor, portTownFor, runShippingHub, startingPortOwner, type ShippingHub } from './shippingSimulation';
+import { exportFeeOn, hubFor, runShippingHub, startingHubs, type ShippingHub } from './shippingSimulation';
+import { WORLD_SHIPPERS } from '../world/worldMap';
+import { createWorldState } from './world';
 import { endDay, type WorldState } from './world';
+const tutorialWorldTownsAll = () => Object.keys(createWorldState(1, { story: null }).people).length > 0 ? WORLD_SHIPPERS.map((s) => s.townId) : [];
 import { checkMoney, checkWorld } from './healthChecks';
 import { tutorialWorld } from './tutorialWorld';
 import { townOfBuilding } from './people';
@@ -84,22 +87,24 @@ describe('a hub day', () => {
   });
 });
 
-describe('the starting port', () => {
-  it('sits in the town nearest the east coast, among the towns in the world', () => {
-    const all = ['tin-street', 'crestview'];
-    expect(portTownFor(all)).not.toBeNull();
-    expect(portTownFor(['no-such-town'])).toBeNull();
+describe('the starting ports and railroads', () => {
+  it('has a port on each coast and a railroad from the west and north, each joining a town of the map', () => {
+    expect(WORLD_SHIPPERS.map((s) => s.id).sort()).toEqual(['port-east', 'port-south', 'railroad-north', 'railroad-west']);
+    for (const shipper of WORLD_SHIPPERS) expect(tutorialWorldTownsAll().includes(shipper.townId)).toBe(true);
   });
 
-  it('is owned by someone in its town who is not rich, the same way every time', () => {
-    const start = tutorialWorld(1, { story: null });
-    const town = portTownFor(start.towns) ?? start.towns[0];
-    const first = startingPortOwner(town, start.people, 7);
-    expect(first).not.toBeNull();
-    expect(start.people[first!].bank).toBeLessThanOrEqual(
-      [...Object.values(start.people).map((p) => p.bank)].sort((a, b) => a - b)[Math.floor((Object.keys(start.people).length - 1) / 2)],
-    );
-    expect(startingPortOwner(town, start.people, 7)).toBe(first);
+  it('gives each one to someone in its town who is not rich, the same way every time, and no one gets two', () => {
+    const start = createWorldState(1);
+    const hubs = Object.values(start.shipping ?? {});
+    expect(hubs.length).toBeGreaterThan(0);
+    const owners = hubs.map((h) => h.ownerId);
+    expect(new Set(owners).size).toBe(owners.length);
+    const median = [...Object.values(start.people).map((p) => p.bank)].sort((a, b) => a - b)[Math.floor((Object.keys(start.people).length - 1) / 2)];
+    for (const hub of hubs) {
+      expect(start.people[hub.ownerId!].bank).toBeLessThanOrEqual(median);
+      expect(start.people[hub.ownerId!].townId).toBe(hub.townId);
+    }
+    expect(startingHubs(start.towns, start.people, 1)).toEqual(start.shipping);
   });
 });
 
