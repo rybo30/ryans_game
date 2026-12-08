@@ -18,6 +18,30 @@ export interface Creature {
   exp?: number;
   /** Bouts lost in a row in the pits (2026-12-08). Missing means none. Too many, and the owner lets it go back to the wild. */
   defeats?: number;
+  /** The moves it knows, when they differ from its species' starting moves (black-market items can teach or make it forget one). Missing means the species' moves. */
+  moves?: string[];
+}
+
+/** A creature knows at most this many moves at once. */
+export const MAX_MOVES = 4;
+
+/** The moves a creature knows right now. */
+export function movesOf(creature: Creature): readonly string[] {
+  return creature.moves ?? getSpecies(creature.speciesId).moveIds;
+}
+
+/**
+ * The creature with its moves replaced. Each move must exist and appear once, and there must be 1 to MAX_MOVES of them.
+ * A list matching the species' own moves is dropped, so an unchanged creature saves without one.
+ */
+export function withMoves(creature: Creature, moves: readonly string[]): Creature {
+  if (moves.length < 1 || moves.length > MAX_MOVES) throw new Error(`A creature knows 1 to ${MAX_MOVES} moves`);
+  if (new Set(moves).size !== moves.length) throw new Error("A creature can't know the same move twice");
+  for (const id of moves) getMove(id);
+  const { moveIds } = getSpecies(creature.speciesId);
+  const same = moves.length === moveIds.length && moves.every((m, i) => m === moveIds[i]);
+  const { moves: _previous, ...rest } = creature;
+  return same ? rest : { ...rest, moves: [...moves] };
 }
 
 /** A fresh creature of the given kind, at full health. */
@@ -84,7 +108,7 @@ export function useMove(
   random: () => number = Math.random,
   options: MoveOptions = {},
 ): MoveResult {
-  if (!getSpecies(attacker.speciesId).moveIds.includes(moveId)) {
+  if (!movesOf(attacker).includes(moveId)) {
     throw new Error(`${attacker.speciesId} doesn't know ${moveId}`);
   }
   const move = getMove(moveId);
@@ -101,6 +125,6 @@ export function useMove(
 
 /** The creature's move that also works out in the world, if it has one. */
 export function outsideBattleMove(creature: Creature): MoveDefinition | null {
-  const move = getSpecies(creature.speciesId).moveIds.map(getMove).find((m) => m.usableOutsideBattle);
+  const move = movesOf(creature).map(getMove).find((m) => m.usableOutsideBattle);
   return move ?? null;
 }

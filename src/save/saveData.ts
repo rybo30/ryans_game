@@ -1,6 +1,6 @@
 import { PLAYER_ID } from '../simulation/people';
 import { EXPERIENCE_RULES, experienceToLevel } from '../creatures/experience';
-import type { Creature } from '../creatures/creature';
+import { withMoves, type Creature } from '../creatures/creature';
 import { isItemId, type Inventory } from '../creatures/items';
 import { MATERIALS, type Material } from '../world/industry';
 import { withLines } from '../simulation/industrySimulation';
@@ -1641,7 +1641,9 @@ function asCreature(value: unknown, what: string): Creature {
   if (health > level) throw new Error(`${what}.health is more than its level`);
   if (level > EXPERIENCE_RULES.maxLevel) throw new Error(`${what}.level is above ${EXPERIENCE_RULES.maxLevel}`);
   const defeats = c.defeats === undefined ? undefined : asWholeNumber(c.defeats, `${what}.defeats`, 0);
-  const extra = defeats === undefined ? {} : { defeats };
+  const moves = c.moves === undefined ? undefined : asArray(c.moves, `${what}.moves`).map((m, i) => asString(m, `${what}.moves[${i}]`));
+  if (moves !== undefined) withMoves({ speciesId, level, attack, health }, moves); // Throws for an unknown, repeated or too many moves.
+  const extra = { ...(defeats === undefined ? {} : { defeats }), ...(moves === undefined ? {} : { moves }) };
   if (c.exp === undefined) return { speciesId, level, attack, health, ...extra };
   const exp = asWholeNumber(c.exp, `${what}.exp`, 0);
   if (exp >= experienceToLevel(level) && level < EXPERIENCE_RULES.maxLevel) throw new Error(`${what}.exp is enough for the next level`);

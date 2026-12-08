@@ -150,3 +150,7 @@ One step at a time, each tested in the world runner (money only changes hands, h
 - **The ladder** (`LADDER_RULES` in `pitSimulation.ts`): every fighter has a rung, from 0 to 2. Five wins in a row raise them a rung; three losses in a row drop them one. No creature level is needed. Each rung widens where they fight: their town and 2 nearest towns (rung 0), 5 nearest (rung 1), the whole county (rung 2).
 - **The Colosseum** takes only rung-2 fighters, and if there are fewer than two, anyone in the county, by level.
 - Nobody is booked on two pits on the same night. The ladder is hidden from the player; the storyline will introduce it.
+
+## Move lists (2026-12-08)
+
+A creature normally knows its species' starting moves. A black-market item can teach it a move or make it forget one, so a creature can carry its own list (`moves`, 1 to 4 moves, no repeats). A creature with no list uses the species' moves, and a list that matches them is dropped on save. Battles, wild moves and out-of-battle moves all read the creature's own list (`movesOf`).

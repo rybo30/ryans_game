@@ -808,3 +808,19 @@ describe('relationships in saves', () => {
     expect(parseSave(tooHigh).ok).toBe(false);
   });
 });
+
+describe('a creature that knows different moves', () => {
+  it('keeps its move list through a save', () => {
+    const save = validSave();
+    save.playerState = { party: [{ ...validSave().playerState!.party![0], moves: ['flamethrower', 'baby-nuke'] }] };
+    expect(parseSave(JSON.parse(JSON.stringify(save)))).toEqual({ ok: true, save });
+  });
+
+  it('refuses a move list that is unknown, repeated, or too long', () => {
+    for (const moves of [['no-such-move'], ['baby-nuke', 'baby-nuke'], ['baby-nuke', 'flamethrower', 'fire-slice', 'ember-fang', 'cinder-dash']]) {
+      const save = validSave();
+      save.playerState = { party: [{ speciesId: 'dragon', level: 5, attack: 5, health: 3, moves }] };
+      expect(parseSave(JSON.parse(JSON.stringify(save))).ok).toBe(false);
+    }
+  });
+});

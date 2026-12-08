@@ -1,4 +1,4 @@
-import { isKnockedOut, useMove, type Creature, type MoveOptions } from '../creatures/creature';
+import { isKnockedOut, movesOf, useMove, type Creature, type MoveOptions } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { typeEffectivenessPercent } from '../creatures/elements';
 import { getMove } from '../creatures/moves';
@@ -169,8 +169,8 @@ export function flee(state: BattleState): TurnResult {
 
 /** Wild creatures pick one of their moves at random. */
 export function chooseWildMove(creature: Creature, random: () => number = Math.random): string {
-  const { moveIds } = getSpecies(creature.speciesId);
-  return moveIds[Math.min(Math.floor(random() * moveIds.length), moveIds.length - 1)];
+  const moves = movesOf(creature);
+  return moves[Math.min(Math.floor(random() * moves.length), moves.length - 1)];
 }
 
 const SUPER_EFFECTIVE_PERCENT = 200;
