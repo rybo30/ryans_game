@@ -27,21 +27,8 @@ import { isDepotId } from './depotSimulation';
 import { isWarehouseId } from './distributorSimulation';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import type { MovingStaff, Worker } from './workSimulation';
-
-export const FARM_RULES = {
-  /** One person can work this many tiles of farmland. */
-  tilesPerHand: 40,
-  /** Food one person working the fields grows in a day. */
-  foodPerHandPerDay: 20,
-  /** A farm's store holds this many days of its full harvest. */
-  storeDays: 3,
-  /** Days to wait after taking on a hand before taking on or letting go another. */
-  daysBetweenChanges: 30,
-  /** A farm with more than this many days of its harvest left unsold lets a hand go. */
-  overstockedDays: 2,
-  /** The most truck drivers a farm takes on. */
-  maxDrivers: 2,
-} as const;
+import { FARM_RULES } from '../config/economy';
+export { FARM_RULES };
 
 /** How a farm takes on and lets go its truck drivers (see workSimulation.ts). */
 export const FARM_DRIVER_STAFF: MovingStaff = {
@@ -142,9 +129,21 @@ export function handTooMany(_farm: FoodMarketState, _day: number): boolean {
   return false;
 }
 
-/** A farm after a day's harvest. */
+/**
+ * A mine after a day's digging (2026-12-07): it digs a day's output into its store, whether or not anyone has ordered it yet.
+ * Mines used to share the farm's order-driven harvest, so nothing ever came out of them, and no stone reached the brickworks.
+ */
+export function dig(mine: FoodMarketState): FoodMarketState {
+  return { ...mine, stock: Math.min(farmStore(mine), mine.stock + dailyHarvest(mine)) };
+}
+
+/**
+ * A farm after a day's harvest. It grows only what its warehouses ordered
+ * (see distributorSimulation.ts), up to a day's harvest, and the order is used up.
+ */
 export function harvest(farm: FoodMarketState): FoodMarketState {
-  return { ...farm, stock: Math.min(farmStore(farm), farm.stock + dailyHarvest(farm)) };
+  const grown = Math.min(dailyHarvest(farm), farm.requested ?? 0);
+  return { ...farm, stock: Math.min(farmStore(farm), farm.stock + grown), requested: 0 };
 }
 
 /** A new farm, with an empty store. */

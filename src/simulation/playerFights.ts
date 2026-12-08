@@ -58,7 +58,7 @@ export function threatStake(world: WorldState, act: ThreatAct, ownerId: string, 
 /** The creature that fights for someone the player threatens: a business's guard, or one of a person's own. */
 export type Defender =
   | { kind: 'guard'; marketId: string; creature: Creature }
-  | { kind: 'pet'; personId: string; index: number; creature: Creature };
+  | { kind: 'carried'; personId: string; index: number; creature: Creature };
 
 /**
  * Who fights for `ownerId` when the player threatens them (at `marketId`,
@@ -72,7 +72,7 @@ export function defenderAgainst(world: WorldState, ownerId: string, marketId: st
   let best: Defender | null = null;
   (world.people[ownerId]?.creatures ?? []).forEach((creature, index) => {
     if (creature.health <= 0) return;
-    if (!best || strength(creature) > strength(best.creature)) best = { kind: 'pet', personId: ownerId, index, creature };
+    if (!best || strength(creature) > strength(best.creature)) best = { kind: 'carried', personId: ownerId, index, creature };
   });
   return best;
 }

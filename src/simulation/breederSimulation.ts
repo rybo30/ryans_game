@@ -22,7 +22,9 @@ import type { MovingStaff } from './workSimulation';
 
 export const BREEDER_RULES = {
   /** A breeder pays this share of a creature's list price, in percent. */
-  buysAtPercent: 75,
+  buysAtPercent: 90,
+  /** A breeder asks more for each creature as its pens empty: this many percent extra per empty pen (2026-12-08). */
+  emptyPenPercent: 5,
   /** It only sells creatures up to this level (the user: keep it simple for now). */
   maxLevelSold: 10,
   /** The most creatures its pens hold. */
@@ -58,9 +60,10 @@ export function breederOffer(creature: Creature): number {
   return Math.floor((creatureValue(creature) * BREEDER_RULES.buysAtPercent) / 100);
 }
 
-/** What a breeder asks for a creature: its list price. */
-export function breederPrice(creature: Creature): number {
-  return creatureValue(creature);
+/** What a breeder asks for a creature: its list price, higher the more of its pens are empty (it has sold more). */
+export function breederPrice(creature: Creature, penCount = 0): number {
+  const emptyPens = Math.max(0, BREEDER_RULES.pens - penCount);
+  return Math.floor((creatureValue(creature) * (100 + emptyPens * BREEDER_RULES.emptyPenPercent)) / 100);
 }
 
 /** Whether a breeder puts a creature up for sale (only up to level 10 for now). */
@@ -70,5 +73,5 @@ export function forSale(creature: Creature): boolean {
 
 /** The creatures a breeder sells, with their place in its pens. */
 export function saleList(breeder: FoodMarketState): { index: number; creature: Creature; price: number }[] {
-  return (breeder.pens ?? []).flatMap((creature, index) => (forSale(creature) ? [{ index, creature, price: breederPrice(creature) }] : []));
+  return (breeder.pens ?? []).flatMap((creature, index) => (forSale(creature) ? [{ index, creature, price: breederPrice(creature, (breeder.pens ?? []).length) }] : []));
 }

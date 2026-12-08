@@ -17,6 +17,7 @@ import type { AdCampaign } from '../simulation/advertisingSimulation';
 import { populateTowns } from '../simulation/population';
 import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
 import type { BuildingSite, LaidStreet } from '../simulation/constructionSimulation';
+import type { ShippingHub } from '../simulation/shippingSimulation';
 import { buildingById, readPlotBuildingId, readStreetId, TOWNS } from '../world/worldMap';
 import {
   createTinStreetCrew,
@@ -582,7 +583,7 @@ function asWorldState(value: unknown): WorldState {
     people[id] = {
       name: asString(person.name, `world.people.${id}.name`),
       role: asOneOf(person.role, ROLES, `world.people.${id}.role`) as Role,
-      bank: asWholeNumber(person.bank, `world.people.${id}.bank`, 0),
+      bank: asWholeInteger(person.bank, `world.people.${id}.bank`),
       homeless: asBoolean(person.homeless, `world.people.${id}.homeless`),
       homeId: person.homeId === null ? null : asBuildingId(person.homeId, `world.people.${id}.homeId`),
       townId: asTown(person.townId, `world.people.${id}.townId`),
@@ -643,6 +644,7 @@ function asWorldState(value: unknown): WorldState {
       ...(market.materials === undefined ? {} : { materials: asWholeNumber(market.materials, `${what}.materials`, 0) }),
       ...(market.wageOffer === undefined ? {} : { wageOffer: asWholeNumber(market.wageOffer, `${what}.wageOffer`, 0) }),
       ...(market.usualRent === undefined ? {} : { usualRent: asWholeNumber(market.usualRent, `${what}.usualRent`, 0) }),
+      ...(market.requested === undefined ? {} : { requested: asWholeNumber(market.requested, `${what}.requested`, 0) }),
       ...(market.setPrice === undefined ? {} : { setPrice: asWholeNumber(market.setPrice, `${what}.setPrice`, 1) }),
       ...(market.cutPercent === undefined ? {} : { cutPercent: asWholeNumber(market.cutPercent, `${what}.cutPercent`, 0) }),
       ...(market.setWage === undefined ? {} : { setWage: asWholeNumber(market.setWage, `${what}.setWage`, 1) }),
@@ -797,6 +799,8 @@ function asWorldState(value: unknown): WorldState {
       ...(policies === undefined ? {} : { policies: parsePolicies(policies) }),
       ...(council.councillors === undefined ? {} : { councillors: asArray(council.councillors, `${what}.councillors`).map((id, i) => asString(id, `${what}.councillors[${i}]`)) }),
       ...(council.mayor === undefined ? {} : { mayor: council.mayor === null ? null : asString(council.mayor, `${what}.mayor`) }),
+      ...(council.food === undefined ? {} : { food: asWholeNumber(council.food, `${what}.food`, 0) }),
+      ...(council.printing === undefined ? {} : { printing: council.printing === true }),
     };
   }
   const property: Record<string, PropertyState> = {};
@@ -925,6 +929,21 @@ function asWorldState(value: unknown): WorldState {
     built[id] = { day: asWholeNumber(asObject(raw, what).day, `${what}.day`, 0) };
   }
   // Buildings going up (none in worlds from before construction).
+  // Ports and railroads (2026-12-08): missing in older saves, so none yet.
+  const shipping: Record<string, ShippingHub> = {};
+  for (const [id, raw] of Object.entries(world.shipping === undefined ? {} : asObject(world.shipping, 'world.shipping'))) {
+    const what = `world.shipping.${id}`;
+    const hub = asObject(raw, what);
+    if (hub.kind !== 'port' && hub.kind !== 'railroad') throw new Error(`${what}.kind is not a port or a railroad`);
+    shipping[id] = {
+      id: asString(hub.id, `${what}.id`),
+      kind: hub.kind,
+      ownerId: hub.ownerId === null ? null : asString(hub.ownerId, `${what}.ownerId`),
+      townId: asString(hub.townId, `${what}.townId`),
+      staff: asArray(hub.staff, `${what}.staff`).map((w, i) => asWorker(w, `${what}.staff[${i}]`)),
+      income: asArray(hub.income, `${what}.income`).map((n, i) => asWholeNumber(n, `${what}.income[${i}]`, 0)),
+    };
+  }
   const sites: Record<string, BuildingSite> = {};
   for (const [id, raw] of Object.entries(world.sites === undefined ? {} : asObject(world.sites, 'world.sites'))) {
     const what = `world.sites.${id}`;
@@ -966,6 +985,8 @@ function asWorldState(value: unknown): WorldState {
     people,
     spending,
     departed,
+    ...(world.debtsForgiven === undefined ? {} : { debtsForgiven: asWholeNumber(world.debtsForgiven, 'world.debtsForgiven', 0) }),
+    ...(world.moneyPrinted === undefined ? {} : { moneyPrinted: asWholeNumber(world.moneyPrinted, 'world.moneyPrinted', 0) }),
     councils,
     property,
     banks,
@@ -983,7 +1004,8 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(offers).length > 0 ? { offers } : {}),
     ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}),
     ...(Object.keys(repairs).length > 0 ? { repairs } : {}),
-    events: asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
+    ...(Object.keys(shipping).length > 0 ? { shipping } : {}),
+    events:asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
 }
 
@@ -1618,10 +1640,12 @@ function asCreature(value: unknown, what: string): Creature {
   const health = asWholeNumber(c.health, `${what}.health`, 0);
   if (health > level) throw new Error(`${what}.health is more than its level`);
   if (level > EXPERIENCE_RULES.maxLevel) throw new Error(`${what}.level is above ${EXPERIENCE_RULES.maxLevel}`);
-  if (c.exp === undefined) return { speciesId, level, attack, health };
+  const defeats = c.defeats === undefined ? undefined : asWholeNumber(c.defeats, `${what}.defeats`, 0);
+  const extra = defeats === undefined ? {} : { defeats };
+  if (c.exp === undefined) return { speciesId, level, attack, health, ...extra };
   const exp = asWholeNumber(c.exp, `${what}.exp`, 0);
   if (exp >= experienceToLevel(level) && level < EXPERIENCE_RULES.maxLevel) throw new Error(`${what}.exp is enough for the next level`);
-  return { speciesId, level, attack, health, exp };
+  return { speciesId, level, attack, health, exp, ...extra };
 }
 
 /**
@@ -1701,6 +1725,12 @@ function asFiniteNumber(value: unknown, what: string): number {
 }
 
 function asInteger(value: unknown, what: string): number {
+  if (typeof value !== 'number' || !Number.isInteger(value)) throw new Error(`${what} is not a whole number`);
+  return value;
+}
+
+/** A whole number of any size and sign: a person's bank can be in debt (2026-12-08). */
+function asWholeInteger(value: unknown, what: string): number {
   if (typeof value !== 'number' || !Number.isInteger(value)) throw new Error(`${what} is not a whole number`);
   return value;
 }

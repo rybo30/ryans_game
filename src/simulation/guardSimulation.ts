@@ -16,7 +16,7 @@
  *     bank, as far as it goes) and leaves.
  *   - The gang wins: it steals the guard, and the owner pays the demand,
  *     no refusing (as far as their savings and till go). The member whose beast won keeps the guard if they
- *     have fewer than `PET_RULES.maxPets` creatures; otherwise they fence
+ *     have fewer than `CREATURE_OWNER_RULES.maxPets` creatures; otherwise they fence
  *     it to the breeder in town (at the usual 75%), or, if it has no room
  *     or money, it runs off.
  *   - The collectors brought no beast fit to fight: they're turned away.

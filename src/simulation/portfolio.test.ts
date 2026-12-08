@@ -3,14 +3,18 @@ import { PLAYER_ID } from './people';
 import { buyBusiness, buyOnLoan, buyShare, withPlayer, wreckBusinesses } from './playerActions';
 import { portfolioLines, portfolioOf } from './portfolio';
 import { tutorialWorld } from './tutorialWorld';
-import { averageProfit } from './workSimulation';
+import { averageProfit, WORK_RULES } from './workSimulation';
 import { endDay, type WorldState } from './world';
 
 /** A world that has run a while, with real profits, and the player holding plenty of coins. */
 const settled = (() => {
   let w = withPlayer(tutorialWorld(1));
   for (let day = 0; day < 12; day++) w = endDay(w).world;
-  return { ...w, people: { ...w.people, [PLAYER_ID]: { ...w.people[PLAYER_ID], bank: 50_000 } } } as WorldState;
+  // Three businesses are given a steady profit of 20 a day, so the portfolio has something to add up (2026-12-07: few businesses are profitable now).
+  const picks = Object.keys(w.markets).sort().filter((id) => w.markets[id].kind !== 'bank').slice(0, 3);
+  const markets = { ...w.markets };
+  for (const id of picks) markets[id] = { ...markets[id], profitHistory: Array(WORK_RULES.profitDaysRemembered).fill(20) };
+  return { ...w, markets, people: { ...w.people, [PLAYER_ID]: { ...w.people[PLAYER_ID], bank: 50_000 } } } as WorldState;
 })();
 const earning = Object.keys(settled.markets)
   .sort()

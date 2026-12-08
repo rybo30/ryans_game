@@ -117,7 +117,8 @@ describe('investors in a running world', () => {
       if (after.markets[sale.marketId]) expect([sale.buyerId]).toContain(after.markets[sale.marketId].ownerId);
       // They could pay: never in the red after (what they keep back is reckoned against their savings at
       // the time, which include what they took in earlier that day; see the unit tests above).
-      if (after.people[sale.buyerId]) expect(savingsOf(after, sale.buyerId)).toBeGreaterThanOrEqual(0);
+      // (2026-12-08: a buyer whose business later closes in the red is in debt, and works it off; so they must have stopped owning it.)
+      if (after.people[sale.buyerId] && savingsOf(after, sale.buyerId) < 0) expect(Object.values(after.markets).some((m) => m.ownerId === sale.buyerId)).toBe(false);
       if (sale.lostHome && after.people[sale.ownerId]) expect(after.people[sale.ownerId].homeId).not.toBe(before.markets[sale.marketId].buildingId);
     }
     expect(checkWorld(world)).toEqual([]);

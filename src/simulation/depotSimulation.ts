@@ -21,25 +21,12 @@
  */
 
 import { buildingById, countyOf } from '../world/worldMap';
-import { haul, payer, runLength, startTruckDay, townOf } from './distributorSimulation';
+import { addRequests, haul, payer, runLength, spreadOrder, startTruckDay, townOf, warehouseStore } from './distributorSimulation';
 import { createFoodMarket, dailyRent, type FoodMarketState } from './foodMarketSimulation';
 import type { SupplyChain } from './supplyChain';
 import type { MovingStaff, Workload } from './workSimulation';
-
-export const DEPOT_RULES = {
-  /** What a depot pays a warehouse per item: 22% of its base price (shops pay 25% of theirs). */
-  buyPercent: 22,
-  /** Items one person (the owner included) carts to the shops in a day. */
-  itemsPerHandPerDay: 60,
-  /** The most food a depot holds. */
-  store: 150,
-  /** The most hands a depot takes on, besides the owner. */
-  maxHands: 3,
-  /** Days to wait after taking on a hand before taking on or letting go another. */
-  daysBetweenChanges: 30,
-  /** A depot lets a hand go only when its whole crew has been idle, not on a quiet day (2026-12-07: the rebuilt chain's rule). */
-  idleHandsToLetGo: 4,
-} as const;
+import { DEPOT_RULES } from '../config/economy';
+export { DEPOT_RULES };
 
 /** How a depot staffs up and down (see workSimulation.ts). */
 export const DEPOT_STAFF: MovingStaff = {
@@ -86,8 +73,9 @@ export function startCartDay(depot: FoodMarketState): CartDay {
 }
 
 /** How a depot's day went, for taking on or letting go a hand. */
-export function cartWorkload(cart: CartDay): Workload {
-  return { short: cart.short, idle: Math.floor(cart.left / DEPOT_RULES.itemsPerHandPerDay) };
+export function cartWorkload(cart: CartDay, stockLeft = 0): Workload {
+  // Short also when food is still in store after the day's carting: the hands couldn't move it all (2026-12-07).
+  return { short: cart.short || stockLeft > 0, idle: Math.floor(cart.left / DEPOT_RULES.itemsPerHandPerDay) };
 }
 
 /** The depot nearest a shop, by door, in the shop's own town; null if its town has none. */
@@ -125,7 +113,9 @@ export function restockDepot(
   const county = countyOf(town);
   const price = depotBuyPrice(depot);
   const affordable = Math.max(0, Math.floor((depot.cash + Math.max(0, ownerBank) - dailyRent(depot)) / price));
-  let left = depot.wrecked ? 0 : Math.min(DEPOT_RULES.store - depot.stock, affordable);
+  // It buys only what its shops have asked for, as far as its store has room and its till can pay.
+  const wanted = depot.wrecked ? 0 : Math.min(Math.max(0, (depot.requested ?? 0) - depot.stock), DEPOT_RULES.store - depot.stock);
+  let left = Math.min(wanted, affordable);
   const warehouses = { ...chain.warehouses };
   const trucks = { ...chain.trucks };
   const paid: Record<string, number> = {};
@@ -133,12 +123,13 @@ export function restockDepot(
   let bought = 0;
   let spent = 0;
 
-  const nearest = Object.values(warehouses)
-    .filter((w) => w.stock > 0 && !w.wrecked && countyOf(townOf(w)) === county)
+  const inCounty = Object.values(warehouses)
+    .filter((w) => !w.wrecked && countyOf(townOf(w)) === county)
     .map((w) => ({ w, length: runLength(townOf(w), town) }))
     .sort((a, b) => a.length - b.length || a.w.id.localeCompare(b.w.id));
-  for (const { w, length } of nearest) {
+  for (const { w, length } of inCounty) {
     if (left === 0) break;
+    if (w.stock <= 0) continue;
     const hauled = haul(trucks[w.id] ?? startTruckDay(w), `to:${town}`, length, Math.min(w.stock, left));
     trucks[w.id] = hauled.trucks;
     if (hauled.carried === 0) continue;
@@ -147,8 +138,10 @@ export function restockDepot(
     const coins = pay(hauled.carried);
     paid[w.id] = coins;
     spent += coins;
-    warehouses[w.id] = { ...w, stock: w.stock - hauled.carried };
+    warehouses[w.id] = { ...warehouses[w.id], stock: warehouses[w.id].stock - hauled.carried };
   }
-  const after = { ...depot, stock: depot.stock + bought, cash: depot.cash - spent };
-  return { chain: { ...chain, warehouses, trucks, depots: { ...chain.depots, [depotId]: after } }, paid, spent };
+  // The order goes to the county's warehouses nearest first, whether or not they have stock yet.
+  const asks = spreadOrder(inCounty.map((o) => o.w), wanted, () => warehouseStore());
+  const after = { ...depot, stock: depot.stock + bought, cash: depot.cash - spent, requested: 0 };
+  return { chain: { ...chain, warehouses: addRequests(warehouses, asks), trucks, depots: { ...chain.depots, [depotId]: after } }, paid, spent };
 }

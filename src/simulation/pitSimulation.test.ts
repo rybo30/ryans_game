@@ -17,8 +17,9 @@ describe('fighting pits', () => {
   it('pairs entrants by strength, strongest first, up to the night\'s limit', () => {
     const bouts = pairBouts([entrant('a', 3), entrant('b', 9), entrant('c', 4), entrant('d', 8), entrant('e', 1)]);
     expect(bouts.map(([x, y]) => [x.personId, y.personId])).toEqual([['b', 'd'], ['c', 'a']]);
-    const many = Array.from({ length: 20 }, (_, i) => entrant(`p${i}`, i + 1));
+    const many = Array.from({ length: 200 }, (_, i) => entrant(`p${i}`, i + 1));
     expect(pairBouts(many)).toHaveLength(PIT_RULES.boutsPerNight);
+    expect(pairBouts(many.slice(0, 20))).toHaveLength(10);
     expect(pairBouts([entrant('alone', 5)])).toEqual([]);
   });
 

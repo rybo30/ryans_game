@@ -22,6 +22,14 @@ describe('keeping creatures, on paper', () => {
     expect(creaturesWanted(2_000, 1)).toBe(4);
   });
 
+  it('ambition adds one more pet for every 25 points, so people with the same savings want different amounts', () => {
+    expect(creaturesWanted(1_200, null, 0)).toBe(3);
+    expect(creaturesWanted(1_200, null, 24)).toBe(3);
+    expect(creaturesWanted(1_200, null, 75)).toBe(6);
+    // Without a kennel in reach, nobody wants more than the 6 they can carry.
+    expect(creaturesWanted(1_200, null, 100)).toBe(6);
+  });
+
   it('a scuffle costs a creature some health, perhaps all of it', () => {
     expect(scuffled(beast(4), () => 0).health).toBe(3);
     expect(scuffled(beast(4), () => 0.99).health).toBe(0);

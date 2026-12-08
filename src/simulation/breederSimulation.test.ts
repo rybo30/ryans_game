@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Creature } from '../creatures/creature';
-import { listPrice } from '../creatures/pricing';
+import { creatureValue, listPrice } from '../creatures/pricing';
 import { parseSave, SAVE_VERSION, type SaveData } from '../save/saveData';
 import { buildingsInWorld } from '../world/worldMap';
 import { savingsOf } from './bankSimulation';
-import { BREEDER_RULES, breederOffer, createBreeder, forSale, saleList } from './breederSimulation';
+import { BREEDER_RULES, breederOffer, breederPrice, createBreeder, forSale, saleList } from './breederSimulation';
 import { checkMoney, checkWorld, totalMoney } from './healthChecks';
 import { PLAYER_ID, townOfBuilding } from './people';
 import { withPlayer } from './playerActions';
@@ -29,15 +29,15 @@ describe('creature prices', () => {
 });
 
 describe('breeders, on paper', () => {
-  it('buy at three quarters of the list price and sell only up to level 10', () => {
-    expect(breederOffer(beast(4))).toBe(15);
-    expect(breederOffer(beast(12))).toBe(187);
+  it('buy at most of the list price (see BREEDER_RULES) and sell only up to level 10', () => {
+    expect(breederOffer(beast(4))).toBe(Math.floor((creatureValue(beast(4)) * BREEDER_RULES.buysAtPercent) / 100));
+    expect(breederOffer(beast(12))).toBe(Math.floor((creatureValue(beast(12)) * BREEDER_RULES.buysAtPercent) / 100));
     expect(forSale(beast(10))).toBe(true);
     expect(forSale(beast(11))).toBe(false);
     const breeder = { ...createBreeder('x-breeder-1', 'o', 8, 'x/b'), pens: [beast(4), beast(30), beast(9)] };
     expect(saleList(breeder)).toEqual([
-      { index: 0, creature: beast(4), price: 20 },
-      { index: 2, creature: beast(9), price: 50 },
+      { index: 0, creature: beast(4), price: breederPrice(beast(4), 3) },
+      { index: 2, creature: beast(9), price: breederPrice(beast(9), 3) },
     ]);
   });
 });
@@ -65,14 +65,15 @@ function worldWithBreeder(): { world: WorldState; breederId: string; townId: str
 }
 
 describe('the player at a breeder', () => {
-  it('sells a creature for three quarters of its list price; it goes into the pens', () => {
+  it("sells a creature for the breeder's buying price; it goes into the pens", () => {
     const { world, breederId, townId } = worldWithBreeder();
     expect(breederIn(world, townId)).toBe(breederId);
     const { world: after, outcome } = sellToBreeder(world, townId, 0);
-    expect(outcome).toMatchObject({ done: true, breederId, price: 37 });
+    const price = breederOffer(world.people[PLAYER_ID].creatures![0]);
+    expect(outcome).toMatchObject({ done: true, breederId, price });
     expect(after.people[PLAYER_ID].creatures).toEqual([beast(4, 'dragon')]);
     expect(after.markets[breederId].pens).toHaveLength(3);
-    expect(savingsOf(after, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) + 37);
+    expect(savingsOf(after, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) + price);
     expect(totalMoney(after)).toBe(totalMoney(world));
     expect(checkWorld(after)).toEqual([]);
   });
@@ -80,10 +81,11 @@ describe('the player at a breeder', () => {
   it("buys a creature at its list price, but not one above level 10", () => {
     const { world, breederId, townId } = worldWithBreeder();
     const { world: after, outcome } = buyFromBreeder(world, townId, 0);
-    expect(outcome).toMatchObject({ done: true, price: 50 });
+    const listed = breederPrice(world.markets[breederId].pens![0], world.markets[breederId].pens!.length);
+    expect(outcome).toMatchObject({ done: true, price: listed });
     expect(after.people[PLAYER_ID].creatures).toHaveLength(3);
     expect(after.markets[breederId].pens).toEqual([beast(40)]);
-    expect(after.markets[breederId].cash).toBe(world.markets[breederId].cash + 50);
+    expect(after.markets[breederId].cash).toBe(world.markets[breederId].cash + listed);
     expect(totalMoney(after)).toBe(totalMoney(world));
     expect(checkWorld(after)).toEqual([]);
     expect(buyFromBreeder(world, townId, 1).outcome).toMatchObject({ done: false, reason: 'not-for-sale' });
@@ -103,10 +105,11 @@ describe('the player at a breeder', () => {
     const { world: after, outcome } = sellToBreeder(short, townId, 0);
     expect(outcome.done).toBe(true);
     expect(after.markets[breederId].cash).toBe(0);
-    expect(after.people[ownerId].bank).toBe(short.people[ownerId].bank - 27);
+    const offer = breederOffer(short.people[PLAYER_ID].creatures![0]);
+    expect(after.people[ownerId].bank).toBe(short.people[ownerId].bank - (offer - 10));
     expect(totalMoney(after)).toBe(totalMoney(short));
     const broke = { ...short, people: { ...short.people, [ownerId]: { ...short.people[ownerId], bank: 0 } } };
-    expect(sellToBreeder(broke, townId, 0).outcome).toMatchObject({ done: false, reason: 'breeder-broke', price: 37 });
+    expect(sellToBreeder(broke, townId, 0).outcome).toMatchObject({ done: false, reason: 'breeder-broke', price: breederOffer(short.people[PLAYER_ID].creatures![0]) });
   });
 
   it("can't trade out of town, without a breeder, with a full party or without the money", () => {
@@ -117,7 +120,8 @@ describe('the player at a breeder', () => {
     const crowd = { ...world, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], creatures: Array.from({ length: 6 }, () => beast(3)) } } };
     expect(buyFromBreeder(crowd, townId, 0).outcome).toMatchObject({ reason: 'party-full' });
     const broke = { ...world, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], bank: 3 } } };
-    expect(buyFromBreeder(broke, townId, 0).outcome).toMatchObject({ reason: 'cannot-afford', price: 50 });
+    const brokeId = breederIn(broke, townId)!;
+    expect(buyFromBreeder(broke, townId, 0).outcome).toMatchObject({ reason: 'cannot-afford', price: breederPrice(broke.markets[brokeId].pens![0], broke.markets[brokeId].pens!.length) });
   });
 });
 

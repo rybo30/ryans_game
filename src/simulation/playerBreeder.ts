@@ -89,7 +89,7 @@ export function buyFromBreeder(world: WorldState, townId: string | null, penInde
   const creature = breeder.pens?.[penIndex];
   if (!creature || !forSale(creature)) return no('not-for-sale');
   if ((world.people[PLAYER_ID].creatures ?? []).length >= MAX_PARTY_SIZE) return no('party-full');
-  const price = breederPrice(creature);
+  const price = breederPrice(creature, breeder.pens?.length ?? 0);
   if (savingsOf(world, PLAYER_ID) < price) return no('cannot-afford', price);
   const paying = intoPocket(world, price);
   const player = paying.people[PLAYER_ID];

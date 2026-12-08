@@ -38,12 +38,14 @@ export const PIT_RULES = {
   admission: 3,
   /** What each fighter puts in; the winner takes both. */
   entryFee: 10,
-  /** An owner enters only with savings of at least this many entry fees. */
-  entrySavingsTimes: 5,
-  /** The chance, in percent, an owner who could enter does (scaled by nerve: half for the timid, one and a half times for the bold). */
-  enterChancePercent: 30,
-  /** The most bouts on one fight night. */
-  boutsPerNight: 4,
+  /** An owner enters with savings of at least this many entry fees. 0: everyone (2026-12-08: all creature owners fight in the pits). */
+  entrySavingsTimes: 0,
+  /** The chance, in percent, an owner with a creature on its feet enters. 100: all of them (2026-12-08). */
+  enterChancePercent: 100,
+  /** A creature (NPCs’; the player keeps theirs) that loses this many bouts in a row goes back to the wild (2026-12-08). */
+  defeatsToLeaveWild: 2,
+  /** The most bouts on one fight night (40 since 2026-12-08, so most owners fight). */
+  boutsPerNight: 40,
   /** The pit's cut of every betting pool, in percent: always 5 (the user's call, 2026-12-05). Pits earn from admission and tickets. */
   cutPercent: 5,
   /** The chance, in percent, someone with spare savings comes to watch. */

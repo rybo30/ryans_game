@@ -109,6 +109,7 @@ export function racketsFor(members: number): number {
  * there's one to take).
  */
 export function willTakeOn(gang: GangState, unclaimedShops: number): boolean {
+  if (gang.memberIds.length >= GANG_RULES.maxMembers) return false;
   const members = gang.memberIds.length + 1;
   const racketsNow = Object.keys(gang.rackets).length;
   const extraShop = unclaimedShops > 0 && racketsFor(members) > racketsNow;

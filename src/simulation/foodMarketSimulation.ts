@@ -57,6 +57,8 @@ export interface FoodMarketState {
   workers: Worker[];
   /** The business's profit on each of the last few days, oldest first (see WORK_RULES). */
   profitHistory: number[];
+  /** Items the businesses buying from this one asked for today and it has not yet ordered from its own supplier (see supplyChain.ts). Cleared once ordered. */
+  requested?: number;
   /** Townsfolk who came in to buy yesterday, as a guide to how many will come today. (A factory: the pieces it made today.) */
   regulars: number;
   /** The line a mine digs, a factory works, or a luxury store sells (only those). */
@@ -107,7 +109,7 @@ export function createFoodMarket(id: string, ownerId: string, basePrice: number,
     price: basePrice,
     stock: 12,
     cash: 4 * basePrice,
-    rent: Math.round(percentOf(basePrice, FOOD_MARKET_RULES.rentPercent)),
+    rent: Math.round(percentOf(basePrice, kind === 'farm' || kind === 'distributor' || kind === 'depot' ? FOOD_MARKET_RULES.middlemanRentPercent : FOOD_MARKET_RULES.rentPercent)),
     wrecked: false,
     workers: [],
     profitHistory: [],
@@ -228,6 +230,8 @@ export interface DaySales {
   takings: number;
   /** Of the takings, what townsfolk spent (the rest came from passing trade). */
   localSpending: number;
+  /** Items sold to outside customers (passing trade): each one pays its business's export fee (2026-12-08). */
+  outsideSold: number;
 }
 
 /**
@@ -246,7 +250,7 @@ export function tradeOneDay(
   if (market.wrecked) {
     return {
       market: { ...market, cash: market.cash - dailyRent(market), regulars: 0 },
-      sales: { customers: 0, sold: 0, turnedAway: 0, takings: 0, localSpending: 0 },
+      sales: { customers: 0, sold: 0, turnedAway: 0, takings: 0, localSpending: 0, outsideSold: 0 },
     };
   }
   const { moodMin, moodMax } = FOOD_MARKET_RULES;
@@ -254,8 +258,10 @@ export function tradeOneDay(
   // Townsfolk pay their own price (see relationships.ts); passing trade pays the posted one.
   const locals = Math.floor(Math.max(0, localBudget) / localPrice);
   const passing = Math.round(passingTrade(market) * mood);
-  const localSold = Math.min(locals, market.stock);
-  const passingSold = Math.min(passing, market.stock - localSold);
+  // Each person in the shop (the owner included) serves a set number of customers a day (2026-12-07).
+  const capacity = (market.workers.length + 1) * FOOD_MARKET_RULES.customersPerPersonPerDay;
+  const localSold = Math.min(locals, market.stock, capacity);
+  const passingSold = Math.min(passing, market.stock - localSold, capacity - localSold);
   const sold = localSold + passingSold;
   const takings = localSold * localPrice + passingSold * market.price;
   return {
@@ -266,6 +272,7 @@ export function tradeOneDay(
       turnedAway: locals + passing - sold,
       takings,
       localSpending: localSold * localPrice,
+      outsideSold: passingSold,
     },
   };
 }
@@ -312,15 +319,16 @@ export function scoreMarketActions(market: FoodMarketState, sales: DaySales, own
 
   const expected = expectedCustomers(market);
   const canRestock = affordableRestock(market) >= 3;
-  const soldOut = sales.turnedAway > 0;
+  // Sold out means the shelves are empty. Customers turned away only because the staff were full don't raise prices (2026-12-07).
+  const soldOut = sales.turnedAway > 0 && market.stock === 0;
   const slow = !soldOut && sales.sold < expected * 0.7;
   const broke = market.cash < dailyRent(market);
 
   let restock = 0;
   if (canRestock) {
     // Keep a few days' sales on the shelves, not just tomorrow's.
+    // One order size, only when the shelves fall below the target (2026-12-07): no second top-up tier that piled up stock.
     if (market.stock < expected * FOOD_MARKET_RULES.stockDays) restock = 6;
-    else if (market.stock < expected * FOOD_MARKET_RULES.stockDays * 2) restock = 2;
   }
 
   let lowerPrice = 0;
@@ -410,6 +418,10 @@ export function settleWithOwner(
   let transfer = 0;
   const spare = market.cash - reserve;
   if (spare > 0) transfer = spare;
-  else if (market.cash < 0) transfer = -Math.min(-market.cash, Math.max(0, ownerBank));
+  else if (market.cash < 0) {
+    // (A plain 0 when nothing is covered, not -0, so saves round-trip exactly.)
+    const covered = Math.min(-market.cash, Math.max(0, ownerBank));
+    transfer = covered > 0 ? -covered : 0;
+  }
   return { market: { ...market, cash: market.cash - transfer }, ownerBank: ownerBank + transfer, transfer };
 }

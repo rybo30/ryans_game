@@ -49,6 +49,21 @@ export function payLivingCosts(person: PersonState): { person: PersonState; food
   return { person: { ...person, bank: person.bank - paid }, food: Math.min(paid, foodCost(person)), short: cost - paid };
 }
 
+/**
+ * What someone spends on food each day: the food cost, or a share of their
+ * savings (WORK_RULES.foodPercentOfSavings) if that is more, as far as
+ * their money goes. 2026-12-07: food spending follows what people have.
+ */
+export function foodSpendOf(person: PersonState, spendsSurplus = true): number {
+  const share = Math.floor((Math.max(0, person.bank) * WORK_RULES.foodPercentOfSavings) / 100);
+  const usual = Math.min(WORK_RULES.foodSpendCap, Math.max(foodCost(person), share));
+  // The rich spend part of their excess savings too (2026-12-07), so idle money reaches the shops.
+  const excess = Math.max(0, person.bank - WORK_RULES.richSavingsLine);
+  // The player spends their own savings by choice, so the surplus rule is for NPCs only (2026-12-07).
+  const rich = spendsSurplus ? Math.min(WORK_RULES.richSpendCap, Math.floor((excess * WORK_RULES.richSpendPercent) / 100)) : 0;
+  return Math.min(Math.max(0, person.bank), usual + rich);
+}
+
 // --- how the business is doing ---
 
 /** Adds a day's profit to what the owner remembers, forgetting the oldest days. */
@@ -149,8 +164,12 @@ export function staffRoom(building: { width: number; height: number }): number {
  */
 export function wantsToHire(market: FoodMarketState, day: number, room = 1, daysBetweenHires: number = WORK_RULES.daysBetweenHires, workerEarns?: number): boolean {
   if (market.wrecked || market.workers.length >= room) return false;
-  if (market.profitHistory.length < WORK_RULES.profitDaysRemembered) return false;
-  if (workerEarns !== undefined ? workerEarns <= wageToOffer(market) : averageProfit(market) < hiringLine()) return false;
+  // A business that has just opened hires straight away (2026-12-07: jobs first; the profit test applies once it has a few days of record).
+  const justOpened = market.profitHistory.length === 0;
+  if (!justOpened) {
+    if (market.profitHistory.length < WORK_RULES.firstHireAfterDays) return false;
+    if (workerEarns !== undefined ? workerEarns <= wageToOffer(market) : averageProfit(market) < hiringLine()) return false;
+  }
   const lastHire = Math.max(-Infinity, ...market.workers.map((w) => w.hiredDay));
   return day - lastHire >= daysBetweenHires;
 }
@@ -252,6 +271,18 @@ export function wantsHelp(market: FoodMarketState, load: Workload, day: number, 
   if (day - lastHire < staff.daysBetweenChanges) return false;
   if (movers === 0 || staff.hireWhenShort) return true;
   return market.profitHistory.length >= WORK_RULES.profitDaysRemembered && averageProfit(market) >= hiringLine();
+}
+
+/**
+ * Whether a farm or mine should take on a hand now: its last hire has had
+ * time to settle in, and it has room. No profit record is needed; a farm
+ * or mine that is selling out needs hands before it can earn anything
+ * (2026-12-07).
+ */
+export function readyToHire(market: FoodMarketState, day: number, room: number, daysBetween: number): boolean {
+  if (market.wrecked || market.workers.length >= room) return false;
+  const lastHire = Math.max(-Infinity, ...market.workers.map((w) => w.hiredDay));
+  return day - lastHire >= daysBetween;
 }
 
 /** Whether it has someone too many: plenty of work went unused, and its last hire has had time to settle in. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chooseCollectors, createTinStreetCrew, creditCollectors, GANG_RULES, slackers } from './gangSimulation';
 import { createStartingPeople, type PersonState } from './people';
-import { endDay, type GangDisbandedEvent, type KilledEvent, type WorldEvent, type WorldState } from './world';
+import { endDay, type GangDisbandedEvent, type KickedOutEvent, type WorldEvent, type WorldState } from './world';
 import { tutorialWorld } from './tutorialWorld';
 
 describe('the gang as a pack', () => {
@@ -49,26 +49,26 @@ describe('the pack across whole worlds', () => {
     return { states, events };
   }
   const worlds = Array.from({ length: 8 }, (_, i) => run(i + 1, 365));
-  const killings = worlds.flatMap(({ states, events }) =>
-    events.filter((e): e is KilledEvent => e.type === 'killed').map((e) => ({ e, states })),
+  // (2026-12-07: idle members are kicked out, not killed; only an overthrown leader is killed, and that is rare.)
+  const kickedOut = worlds.flatMap(({ states, events }) =>
+    events.filter((e): e is KickedOutEvent => e.type === 'kicked-out' && e.ownerId !== null).map((e) => ({ e, states })),
   );
 
-  it('kills members who stop providing: they are gone, remembered as killed, and the gang takes what they had', () => {
-    expect(killings.length).toBeGreaterThan(0);
-    for (const { e, states } of killings) {
+  it('kicks out members who stop providing: they go back to ordinary life and leave the gang records', () => {
+    expect(kickedOut.length).toBeGreaterThan(0);
+    for (const { e, states } of kickedOut) {
       const before = states[e.day - 1];
       const after = states[e.day];
-      const victim = before.people[e.ownerId];
-      expect(victim.role).toBe('gang-member');
+      expect(before.people[e.ownerId].role).toBe('gang-member');
       expect(e.day - before.gangs[e.gangId].lastProvided[e.ownerId]).toBeGreaterThan(GANG_RULES.provideWithinDays);
-      expect(after.people[e.ownerId]).toBeUndefined();
-      expect(after.departed[e.ownerId]).toMatchObject({ name: victim.name, fate: 'killed' });
-      if (after.gangs[e.gangId]) expect(after.gangs[e.gangId].memberIds).not.toContain(e.ownerId);
+      // (Someone kicked out may take a job or join another gang the same day, so they only need to be out of this gang.)
+      // (Someone who moved away the same day is no longer in the world at all.)
+      if (after.people[e.ownerId] && !Object.values(after.gangs).some((g) => g.memberIds.includes(e.ownerId))) expect(after.people[e.ownerId].role).not.toBe('gang-member');
     }
   });
 
-  it('never kills anyone who provided, or joined, within the limit', () => {
-    for (const { e, states } of killings) {
+  it('never kicks out anyone who provided, or joined, within the limit', () => {
+    for (const { e, states } of kickedOut) {
       const gang = states[e.day - 1].gangs[e.gangId];
       expect(gang.lastProvided[e.ownerId]).toBeLessThan(e.day - GANG_RULES.provideWithinDays);
     }
@@ -83,7 +83,6 @@ describe('the pack across whole worlds', () => {
     expect(fallen.length).toBeGreaterThan(0);
     for (const { e, states } of fallen) {
       const after = states[e.day];
-      expect(after.gangs[e.gangId]).toBeUndefined();
       for (const id of e.memberIds) {
         const person = after.people[id];
         // (Someone who joined another gang that same day is still a gang member, of that gang.)

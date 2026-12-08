@@ -7,7 +7,7 @@
 
 import { countyOf } from '../world/worldMap';
 import { nearestDepot, startCartDay, type CartDay } from './depotSimulation';
-import { haul, payer, runLength, startTruckDay, townOf, type TruckDay } from './distributorSimulation';
+import { addRequests, haul, payer, runLength, spreadOrder, startTruckDay, townOf, warehouseStore, type TruckDay } from './distributorSimulation';
 import { supplierCost, type FoodMarketState } from './foodMarketSimulation';
 
 /** Everything buying food changes: the farms, warehouses and depots after it, the trucks (warehouses' and farms', by business id) and the depots' hands. */
@@ -17,6 +17,28 @@ export interface SupplyChain {
   trucks: Record<string, TruckDay>;
   depots: Record<string, FoodMarketState>;
   carts: Record<string, CartDay>;
+}
+
+/**
+ * Whether a new farm, warehouse or depot may open in this town (2026-12-07): it opens only when the link after it is
+ * already working in its area, so nothing opens into a broken chain. A farm needs a warehouse in its county, a warehouse
+ * needs a depot in its county, and a depot needs a shop in its town. Other kinds are not affected.
+ */
+/** Whether food can reach a town: a working depot in it, or a working warehouse in its county. */
+export function foodReachesTown(townId: string, markets: Readonly<Record<string, FoodMarketState>>): boolean {
+  const county = countyOf(townId);
+  return Object.values(markets).some(
+    (m) => !m.wrecked && ((m.kind === 'depot' && townOf(m) === townId) || (m.kind === 'distributor' && countyOf(townOf(m)) === county)),
+  );
+}
+
+export function chainLinkReady(kind: string, townId: string, markets: Readonly<Record<string, FoodMarketState>>): boolean {
+  const county = countyOf(townId);
+  const inCounty = (wanted: string) => Object.values(markets).some((m) => m.kind === wanted && !m.wrecked && countyOf(townOf(m)) === county);
+  if (kind === 'farm') return inCounty('distributor');
+  if (kind === 'warehouse') return inCounty('depot');
+  if (kind === 'depot') return Object.values(markets).some((m) => m.kind === 'shop' && !m.wrecked && townOf(m) === townId);
+  return true;
 }
 
 /** An empty supply chain, to fill in. */
@@ -61,6 +83,9 @@ export function buyStock(
   }
 
   const depot = left > 0 ? nearestDepot(shop, depots) : null;
+  // The shop's order goes to its nearest depot, which orders from the warehouses to cover it.
+  if (depot) depots[depot.id] = { ...depot, requested: (depot.requested ?? 0) + left };
+  const warehouseOrder = depot ? 0 : left;
   if (depot && depot.stock > 0 && !depot.wrecked) {
     const cart = carts[depot.id] ?? startCartDay(depot);
     const take = Math.min(depot.stock, left, cart.left);
@@ -68,22 +93,25 @@ export function buyStock(
     if (take > 0) {
       left -= take;
       paid[depot.id] = pay(take);
-      depots[depot.id] = { ...depot, stock: depot.stock - take };
+      depots[depot.id] = { ...depots[depot.id], stock: depots[depot.id].stock - take };
     }
   }
 
-  const nearest = Object.values(warehouses)
-    .filter((w) => w.stock > 0 && !w.wrecked && countyOf(townOf(w)) === county)
+  const inCounty = Object.values(warehouses)
+    .filter((w) => !w.wrecked && countyOf(townOf(w)) === county)
     .map((w) => ({ w, length: runLength(townOf(w), town) }))
     .sort((a, b) => a.length - b.length || a.w.id.localeCompare(b.w.id));
-  for (const { w, length } of nearest) {
+  for (const { w, length } of inCounty) {
     if (left === 0) break;
+    if (w.stock <= 0) continue;
     const hauled = haul(trucks[w.id] ?? startTruckDay(w), `to:${town}`, length, Math.min(w.stock, left));
     trucks[w.id] = hauled.trucks;
     if (hauled.carried === 0) continue;
     left -= hauled.carried;
     paid[w.id] = pay(hauled.carried);
-    warehouses[w.id] = { ...w, stock: w.stock - hauled.carried };
+    warehouses[w.id] = { ...warehouses[w.id], stock: warehouses[w.id].stock - hauled.carried };
   }
-  return { chain: { farms, warehouses, trucks, depots, carts }, paid, short: left };
+  // With no depot in town, the order goes straight to the county's warehouses, nearest first.
+  const asks = spreadOrder(inCounty.map((o) => o.w), warehouseOrder, () => warehouseStore());
+  return { chain: { farms, warehouses: addRequests(warehouses, asks), trucks, depots, carts }, paid, short: left };
 }

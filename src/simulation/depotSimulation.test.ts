@@ -26,7 +26,7 @@ const CREST_WAREHOUSE = buildingsIn('crestview').find((b) => b.kind === 'warehou
 
 const depot = (n: number, stock: number, cash = 500) => ({ ...createDepot(`d${n}`, `keeper${n}`, 10, DEPOTS[n].id), stock, cash });
 /** A warehouse with two hired drivers. */
-const warehouse = (stock: number) => hire(hire({ ...createDistributor('crest-wh', 'trucker', 9, CREST_WAREHOUSE), stock, cash: 500 }, 'driver-1', 8, 0), 'driver-2', 8, 0);
+const warehouse = (stock: number) => hire(hire({ ...createDistributor('crest-wh', 'trucker', 9, CREST_WAREHOUSE), stock, cash: 500 }, 'driver-1', WORK_RULES.minimumWage, 0), 'driver-2', WORK_RULES.minimumWage, 0);
 const distance = (a: string, b: string) => {
   const p = buildingById(a).door;
   const q = buildingById(b).door;
@@ -59,7 +59,7 @@ describe('depots on the city blocks', () => {
     const shop = createFoodMarket('city', 'grocer', 12, shopBuilding);
     const all = DEPOTS.map((_, n) => depot(n, 0));
     expect(nearestDepot(shop, Object.fromEntries(all.map((d) => [d.id, d])))!.id).toBe(`d${nearestIndex}`);
-    expect(nearestDepot(createFoodMarket('marta', 'marta', 8, 'tin-street/building-26-8'), Object.fromEntries(all.map((d) => [d.id, d])))).toBeNull();
+    expect(nearestDepot(createFoodMarket('marta', 'marta', WORK_RULES.minimumWage, 'tin-street/building-26-8'), Object.fromEntries(all.map((d) => [d.id, d])))).toBeNull();
   });
 
   it('warehouses and depots pay the cheapest price in their town, so they always buy for less than a shop pays them', () => {
@@ -101,18 +101,19 @@ describe('shops buying from their depot', () => {
 
 describe('depots buying from the warehouses', () => {
   it("fills its store from the nearest warehouse at its buying price, riding on the warehouse's runs to the city", () => {
-    const d = depot(0, 30, 10_000);
+    const d = { ...depot(0, 30, 10_000), requested: DEPOT_RULES.store };
     const restocked = restockDepot(d.id, chainOf([d]));
     const after = restocked.chain.depots[d.id];
     expect(after.stock).toBe(DEPOT_RULES.store);
     expect(restocked.chain.warehouses['crest-wh'].stock).toBe(300 - (DEPOT_RULES.store - 30));
     expect(restocked.paid['crest-wh']).toBe(Math.ceil((DEPOT_RULES.store - 30) * depotBuyPrice(d)));
     expect(after.cash).toBe(10_000 - restocked.spent);
-    expect(restocked.chain.trucks['crest-wh'].roadLeft).toBe(startTruckDay(warehouse(0)).roadLeft - 2 * runLength('crestview', CITY));
+    // One load is charged the road once, as the truck runs it (distributorSimulation.haul).
+    expect(restocked.chain.trucks['crest-wh'].roadLeft).toBe(startTruckDay(warehouse(0)).roadLeft - runLength('crestview', CITY));
   });
 
   it("buys only what the till and the owner's savings can pay for; a wrecked depot buys nothing", () => {
-    const d = depot(0, 0, 40);
+    const d = { ...depot(0, 0, 40), requested: 1000 };
     const fromTill = Math.floor((40 - d.rent) / depotBuyPrice(d));
     expect(restockDepot(d.id, chainOf([d])).chain.depots[d.id].stock).toBe(fromTill);
     expect(restockDepot(d.id, chainOf([d]), 100).chain.depots[d.id].stock).toBe(Math.floor((140 - d.rent) / depotBuyPrice(d)));
@@ -126,7 +127,7 @@ describe('depot hands', () => {
 
   it('the owner carts too, and every hand adds a day of carting; a wrecked depot carts nothing', () => {
     expect(cartingPerDay(doingWell)).toBe(DEPOT_RULES.itemsPerHandPerDay);
-    expect(cartingPerDay(hire(doingWell, 'hand', 8, 1))).toBe(2 * DEPOT_RULES.itemsPerHandPerDay);
+    expect(cartingPerDay(hire(doingWell, 'hand', WORK_RULES.minimumWage, 1))).toBe(2 * DEPOT_RULES.itemsPerHandPerDay);
     expect(cartingPerDay({ ...doingWell, wrecked: true })).toBe(0);
   });
 
@@ -134,7 +135,7 @@ describe('depot hands', () => {
     expect(wantsHelp(doingWell, cartWorkload({ left: 0, short: true }), 30, DEPOT_STAFF)).toBe(true);
     expect(wantsHelp(doingWell, cartWorkload({ left: 0, short: false }), 30, DEPOT_STAFF)).toBe(false);
     // A depot lets a hand go only when its whole crew (the owner and three hands) has been idle.
-    const staffed = hire(hire(hire(doingWell, 'a', 8, 1), 'b', 8, 2), 'c', 8, 3);
+    const staffed = hire(hire(hire(doingWell, 'a', WORK_RULES.minimumWage, 1), 'b', WORK_RULES.minimumWage, 2), 'c', WORK_RULES.minimumWage, 3);
     const quiet = startCartDay(staffed);
     expect(helpTooMany(staffed, cartWorkload(quiet), 3 + DEPOT_RULES.daysBetweenChanges, DEPOT_STAFF)).toBe(true);
     expect(helpTooMany(staffed, cartWorkload({ left: DEPOT_RULES.itemsPerHandPerDay, short: false }), 30, DEPOT_STAFF)).toBe(false);

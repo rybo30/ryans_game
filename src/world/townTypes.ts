@@ -13,6 +13,7 @@
  */
 
 import { findBuildings } from './buildings';
+import { TOWN_BASE_PRICES } from '../config/economy';
 
 export type TownType = 'rural' | 'suburban' | 'urban';
 
@@ -63,7 +64,7 @@ export const DEFAULT_PROFILES: Readonly<Record<TownType, TownProfile>> = {
     residentsPerHome: [2, 4],
     savings: [0, 80],
     ownerSavings: [50, 250],
-    basePrice: [6, 9],
+    basePrice: TOWN_BASE_PRICES.rural,
     startsWithWorkerPercent: 30,
     emptyStorefronts: 0,
     startingGangs: 0,
@@ -74,7 +75,7 @@ export const DEFAULT_PROFILES: Readonly<Record<TownType, TownProfile>> = {
     residentsPerHome: [1, 3],
     savings: [50, 400],
     ownerSavings: [150, 700],
-    basePrice: [9, 12],
+    basePrice: TOWN_BASE_PRICES.suburban,
     startsWithWorkerPercent: 50,
     emptyStorefronts: 0,
     startingGangs: 0,
@@ -85,7 +86,7 @@ export const DEFAULT_PROFILES: Readonly<Record<TownType, TownProfile>> = {
     residentsPerHome: [2, 4],
     savings: [0, 300],
     ownerSavings: [200, 1500],
-    basePrice: [10, 15],
+    basePrice: TOWN_BASE_PRICES.urban,
     startsWithWorkerPercent: 60,
     emptyStorefronts: 1,
     startingGangs: 1,

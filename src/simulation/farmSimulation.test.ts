@@ -14,7 +14,7 @@ import {
   overstocked,
   sellingOut,
 } from './farmSimulation';
-import { hire } from './workSimulation';
+import { hire, WORK_RULES } from './workSimulation';
 import { describeWorldEvent } from './world';
 
 const TIN_FARM = buildingsIn('tin-street').find((b) => b.kind === 'farm')!.id;
@@ -22,25 +22,25 @@ const TIN_FARM = buildingsIn('tin-street').find((b) => b.kind === 'farm')!.id;
 describe('farms', () => {
   it("each of a town's farms works an equal share of its fields, one hand per so many tiles", () => {
     expect(fieldsOf(TIN_FARM)).toBe(farmlandIn('tin-street'));
-    const tin = createFarm('tin', 'owner', 8, TIN_FARM);
+    const tin = createFarm('tin', 'owner', WORK_RULES.minimumWage, TIN_FARM);
     expect(fieldHands(tin)).toBe(Math.floor(farmlandIn('tin-street') / FARM_RULES.tilesPerHand));
     expect(farmHandRoom(tin)).toBe(fieldHands(tin) - 1); // The owner works the fields too.
   });
 
   it('grows food with every pair of hands, as far as the fields go, into a store that fills up', () => {
-    let tin = createFarm('tin', 'owner', 8, TIN_FARM);
+    let tin = createFarm('tin', 'owner', WORK_RULES.minimumWage, TIN_FARM);
     expect(dailyHarvest(tin)).toBe(FARM_RULES.foodPerHandPerDay);
-    tin = hire(tin, 'hand', 8, 1);
+    tin = hire(tin, 'hand', WORK_RULES.minimumWage, 1);
     expect(dailyHarvest(tin)).toBe(2 * FARM_RULES.foodPerHandPerDay);
-    expect(harvest(tin).stock).toBe(2 * FARM_RULES.foodPerHandPerDay);
-    expect(harvest({ ...tin, stock: farmStore(tin) }).stock).toBe(farmStore(tin));
+    expect(harvest({ ...tin, requested: 1000 }).stock).toBe(2 * FARM_RULES.foodPerHandPerDay);
+    expect(harvest({ ...tin, stock: farmStore(tin), requested: 1000 }).stock).toBe(farmStore(tin));
     expect(dailyHarvest({ ...tin, wrecked: true })).toBe(0);
     // The farm's truck driver doesn't work the fields.
-    expect(dailyHarvest(hire(tin, 'driver', 8, 1, 'driver'))).toBe(dailyHarvest(tin));
+    expect(dailyHarvest(hire(tin, 'driver', WORK_RULES.minimumWage, 1, 'driver'))).toBe(dailyHarvest(tin));
   });
 
   it('takes on hands when it sells all it grows, and lets one go when food piles up', () => {
-    let tin = hire(createFarm('tin', 'owner', 8, TIN_FARM), 'hand', 8, 1);
+    let tin = hire(createFarm('tin', 'owner', WORK_RULES.minimumWage, TIN_FARM), 'hand', WORK_RULES.minimumWage, 1);
     expect(sellingOut({ ...tin, stock: 0 })).toBe(true);
     expect(sellingOut({ ...tin, stock: dailyHarvest(tin) })).toBe(false);
     tin = { ...tin, stock: (FARM_RULES.overstockedDays + 1) * dailyHarvest(tin) };

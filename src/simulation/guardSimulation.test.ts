@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Creature } from '../creatures/creature';
-import { createBreeder } from './breederSimulation';
+import { breederPrice, createBreeder } from './breederSimulation';
 import { gangBeast, guardFor, guardReady } from './guardSimulation';
 import { checkWorld } from './healthChecks';
 import { isPlayer } from './people';
@@ -41,9 +41,13 @@ describe('guards, on paper', () => {
 
   it('an owner picks the strongest guard they can comfortably afford (half their savings), never above level 10', () => {
     const breeder = { ...createBreeder('x-breeder-1', 'o', 8, 'x/b'), pens: [beast(4), beast(7), beast(12), beast(9, 'dragon')] };
-    expect(guardFor(breeder, 100)?.creature).toEqual(beast(9, 'dragon'));
-    expect(guardFor(breeder, 99)?.creature).toEqual(beast(4));
-    expect(guardFor(breeder, 39)).toBeNull();
+    // (Prices rise as a breeder's pens empty, so the thresholds come from the breeder's own prices; 2026-12-08.)
+    const priceOf = (c: Parameters<typeof breederPrice>[0]) => breederPrice(c, breeder.pens.length);
+    const dragon = priceOf(beast(9, 'dragon'));
+    const rhino = priceOf(beast(4));
+    expect(guardFor(breeder, 2 * dragon)?.creature).toEqual(beast(9, 'dragon'));
+    expect(guardFor(breeder, 2 * rhino)?.creature).toEqual(beast(4));
+    expect(guardFor(breeder, 2 * Math.min(dragon, rhino) - 2)).toBeNull();
   });
 
   it('only a guard on its feet can fight', () => {

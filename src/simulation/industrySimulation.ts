@@ -137,14 +137,13 @@ export function goodsPilingUp(factory: FoodMarketState): boolean {
 }
 
 /**
- * Whether a factory has a maker too many: its goods pile up, or it ran out
- * of material with a maker's day of work or more to spare. Only once its
+ * Whether a factory has a maker too many: its goods pile up. Only once its
  * last hire has had time to settle in.
  */
 export function makerTooMany(factory: FoodMarketState, day: number): boolean {
   if (makersOf(factory).length === 0) return false;
-  const idle = (factory.materials ?? 0) === 0 && factory.regulars <= factoryPace(factory) - FACTORY_RULES.goodsPerMakerPerDay;
-  if (!goodsPilingUp(factory) && !idle) return false;
+  // Only goods piling up is a reason to let a maker go. Running out of material is not: they wait for the mines to catch up (2026-12-07).
+  if (!goodsPilingUp(factory)) return false;
   const lastHire = Math.max(...factory.workers.map((w) => w.hiredDay));
   return day - lastHire >= FACTORY_RULES.daysBetweenChanges;
 }

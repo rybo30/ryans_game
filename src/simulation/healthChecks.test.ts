@@ -18,7 +18,8 @@ describe('health checks', () => {
 
   const cases: [string, (w: WorldState) => void, RegExp][] = [
     ['a shop owned by nobody', (w) => (w.markets['marta-shop'].ownerId = 'ghost'), /owned by ghost, who doesn't exist/],
-    ['negative savings', (w) => (w.people.marta.bank = -5), /marta has -5 coins/],
+    // (A negative bank is now a debt from a closed business, so the check that matters is a balance that isn't whole coins.)
+    ['fractional savings', (w) => (w.people.marta.bank = 2.5), /marta has 2.5 coins/],
     ['a gang member in no gang', (w) => (w.people.marta.role = 'gang-member'), /marta is a gang member in no gang/],
     ['someone in two gangs', (w) => {
       w.gangs['second'] = { ...w.gangs['tin-street-crew'], id: 'second', rackets: {} };

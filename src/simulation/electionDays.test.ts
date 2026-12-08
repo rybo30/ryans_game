@@ -24,10 +24,11 @@ describe('election days in the world', () => {
     // Tutorial towns are sorted: Crestview votes on day 50, Tin Street on day 51.
     const world = runDays(tutorialWorld(1), 50);
     expect(world.day).toBe(51);
-    const { events } = endDay(world);
+    const { events, world: after } = endDay(world);
     const vote = events.find((e): e is ElectionDayEvent => e.type === 'election-day' && e.townId === 'tin-street');
     expect(vote).toBeDefined();
-    const expected = Object.values(world.people).filter((p) => p.townId === 'tin-street' && p.jailedUntil === null).length;
+    // (Counted after the day's moves and births, since the vote is at the day's end.)
+    const expected = Object.values(after.people).filter((p) => p.townId === 'tin-street' && p.jailedUntil === null).length;
     expect(vote!.electors).toBe(expected);
     expect(describeWorldEvent(vote!, nameOf)).toContain('Election day in Tin Street');
   });

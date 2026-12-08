@@ -1,3 +1,4 @@
+import { foodSpendOf } from './workSimulation';
 import { JUSTICE_RULES } from './justiceSimulation';
 /**
  * The world runner: runs a world by itself, with no game attached, for as
@@ -35,9 +36,9 @@ export interface WorldSnapshot {
   /** Catchers' average savings. */
   catcherSavings: number;
   /** NPCs (not catchers) who own a creature. */
-  petOwners: number;
+  creatureOwners: number;
   /** Creatures NPCs (not catchers) keep, carried or boarded. */
-  pets: number;
+  creatures: number;
   /** Kennels, the creatures boarded in them, and the towns that lack a vet, a breeder or a kennel. */
   kennels: number;
   boarded: number;
@@ -49,8 +50,8 @@ export interface WorldSnapshot {
   coinsBet: number;
   pitTakings: number;
   pitsClosed: number;
-  /** The highest level among NPCs' pets. */
-  topPetLevel: number;
+  /** The highest level among NPCs' creatures. */
+  topNpcLevel: number;
   /** Creatures in breeders' pens. */
   penned: number;
   /** Creature stores that closed for good since the last snapshot. */
@@ -85,6 +86,11 @@ export interface WorldSnapshot {
   homeOwners: number;
   /** People with little enough saved to get the council's allowance (below their town's line). */
   onAllowance: number;
+  /** What people spend on food in a day, all together, and the average per shop (see foodSpendOf in workSimulation.ts). */
+  foodMoney: number;
+  foodMoneyPerShop: number;
+  /** Bricks waiting in the builders' yards. */
+  bricksInYards: number;
   /** All the money in councils' treasuries. */
   treasuries: number;
   /** Banks, their tellers, what's deposited in them, what's in their vaults, and what borrowers still owe them (with interest). */
@@ -263,8 +269,8 @@ export function snapshot(world: WorldState): WorldSnapshot {
       const catchers = Object.entries(world.people).filter(([, p]) => p.role === 'catcher');
       return catchers.length === 0 ? 0 : catchers.reduce((sum, [id]) => sum + savingsOf(id), 0) / catchers.length;
     })(),
-    petOwners: Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher' && (p.creatures?.length ?? 0) > 0).length,
-    pets: Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher').reduce((n, [, p]) => n + (p.creatures?.length ?? 0) + (p.kennel?.creatures.length ?? 0), 0),
+    creatureOwners: Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher' && (p.creatures?.length ?? 0) > 0).length,
+    creatures: Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher').reduce((n, [, p]) => n + (p.creatures?.length ?? 0) + (p.kennel?.creatures.length ?? 0), 0),
     kennels: Object.values(world.markets).filter((m) => m.kind === 'kennel').length,
     pits: Object.values(world.markets).filter((m) => m.kind === 'pit').length,
     fightNights: 0,
@@ -274,7 +280,7 @@ export function snapshot(world: WorldState): WorldSnapshot {
     pitsClosed: 0,
     boarded: Object.values(world.people).reduce((n, p) => n + (p.kennel?.creatures.length ?? 0), 0),
     townsMissing: world.towns.filter((t) => !(['vet', 'breeder', 'kennel'] as const).every((k) => Object.values(world.markets).some((m) => m.kind === k && townOfBuilding(m.buildingId) === t))).length,
-    topPetLevel: Math.max(0, ...Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher').flatMap(([, p]) => (p.creatures ?? []).map((c) => c.level))),
+    topNpcLevel: Math.max(0, ...Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher').flatMap(([, p]) => (p.creatures ?? []).map((c) => c.level))),
     penned: Object.values(world.markets).reduce((n, m) => n + (m.pens?.length ?? 0), 0),
     vetsClosed: 0,
     storesClosed: 0,
@@ -301,6 +307,13 @@ export function snapshot(world: WorldState): WorldSnapshot {
       const lines = new Map([...byTown].map(([t, s]) => [t, allowanceLine(s)]));
       return Object.entries(world.people).filter(([id, p]) => getsAllowance({ ...p, bank: savingsOf(id) }, lines.get(p.townId))).length;
     })(),
+    foodMoney: Object.values(world.people).filter((p) => p.jailedUntil === null).reduce((sum, p) => sum + foodSpendOf(p), 0),
+    foodMoneyPerShop: (() => {
+      const shops = Object.values(world.markets).filter((m) => m.kind === 'shop' && !m.wrecked).length;
+      const food = Object.values(world.people).filter((p) => p.jailedUntil === null).reduce((sum, p) => sum + foodSpendOf(p), 0);
+      return shops === 0 ? 0 : food / shops;
+    })(),
+    bricksInYards: Object.values(world.markets).filter((m) => m.kind === 'builder').reduce((sum, m) => sum + m.stock, 0),
     treasuries: Object.values(world.councils).reduce((sum, c) => sum + c.treasury, 0),
     banks: bankMarkets.length,
     tellers: bankMarkets.reduce((n, m) => n + m.workers.length, 0),

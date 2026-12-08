@@ -24,13 +24,17 @@ import type { Creature } from '../creatures/creature';
 import { MAX_PARTY_SIZE } from '../player/playerState';
 import { LUXURY_RULES } from './luxurySimulation';
 
-export const PET_RULES = {
+export const CREATURE_OWNER_RULES = {
   /** Savings above the comfortable line (see luxurySimulation.ts) it takes to want each creature after the first. */
   savingsPerCreature: 500,
   /** The most of their savings, in percent, someone would spend in a year boarding creatures beyond the 6 they carry. */
   boardBudgetPercent: 5,
-  /** Gang members are this many times as likely to buy one. */
+  /** How keen anyone is to buy a pet, as a multiple of the chance from their savings (2026-12-08: pets should be a real outlet for spare money). */
+  keenness: 3,
+  /** Gang members are this many times as keen again. */
   gangKeenness: 2,
+  /** Each full 25 points of ambition (0 to 100) wants one more pet on top of what their savings allow. */
+  ambitionPerExtraPet: 25,
   /** The chance, in percent, that someone's creature gets hurt in a scuffle on a given day. */
   scuffleChancePercent: 3,
 } as const;
@@ -40,11 +44,11 @@ export const PET_RULES = {
  * the daily board at the nearest kennel they'd use (null: no kennel in
  * reach, so no more than they can carry).
  */
-export function creaturesWanted(savings: number, fee: number | null): number {
+export function creaturesWanted(savings: number, fee: number | null, ambition = 0): number {
   const spare = savings - LUXURY_RULES.comfortableSavings;
   if (spare <= 0) return 0;
-  const byWealth = 1 + Math.floor(spare / PET_RULES.savingsPerCreature);
-  const boardable = fee === null || fee <= 0 ? 0 : Math.floor((savings * PET_RULES.boardBudgetPercent) / 100 / (fee * 365));
+  const byWealth = 1 + Math.floor(spare / CREATURE_OWNER_RULES.savingsPerCreature) + Math.floor(ambition / CREATURE_OWNER_RULES.ambitionPerExtraPet);
+  const boardable = fee === null || fee <= 0 ? 0 : Math.floor((savings * CREATURE_OWNER_RULES.boardBudgetPercent) / 100 / (fee * 365));
   return Math.min(byWealth, MAX_PARTY_SIZE + boardable);
 }
 

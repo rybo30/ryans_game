@@ -29,11 +29,11 @@ const MARTAS = 'tin-street/building-26-8';
 const CITY = Object.values(TOWNS).find((t) => t.type === 'urban' && countyOf(t.id) === countyOf('crestview'))!.id;
 const CITY_SHOP = building(CITY, 'storefront');
 
-const farm = (id: string, at: string, stock: number) => ({ ...createFarm(id, 'farmer', 8, at), stock });
+const farm = (id: string, at: string, stock: number) => ({ ...createFarm(id, 'farmer', WORK_RULES.minimumWage, at), stock });
 /** A warehouse with one hired driver. */
-const warehouse = (stock: number, cash = 500) => hire({ ...createDistributor('crest-wh', 'trucker', 10, CREST_WAREHOUSE), stock, cash }, 'driver', 8, 0);
+const warehouse = (stock: number, cash = 500) => hire({ ...createDistributor('crest-wh', 'trucker', 10, CREST_WAREHOUSE), stock, cash }, 'driver', WORK_RULES.minimumWage, 0);
 /** A farm with one truck driver. */
-const driving = <T extends ReturnType<typeof createFarm>>(f: T) => hire(f, `${f.id}-driver`, 8, 0, 'driver');
+const driving = <T extends ReturnType<typeof createFarm>>(f: T) => hire(f, `${f.id}-driver`, WORK_RULES.minimumWage, 0, 'driver');
 const chainOf = (parts: Partial<SupplyChain>): SupplyChain => {
   const warehouses = parts.warehouses ?? {};
   const trucks = parts.trucks ?? Object.fromEntries([...Object.entries(warehouses), ...Object.entries(parts.farms ?? {})].map(([id, b]) => [id, startTruckDay(b)]));
@@ -49,17 +49,17 @@ describe('warehouses on the road', () => {
     expect(runLength(CITY, 'crestview')).toBe(runLength('crestview', CITY));
   });
 
-  it("the owner doesn't drive: every hired driver adds a day of road; a wrecked warehouse sends no trucks", () => {
+  it("the owner drives: every hired driver adds a day of road; a wrecked warehouse sends no trucks", () => {
     const owned = createDistributor('crest-wh', 'trucker', 10, CREST_WAREHOUSE);
-    expect(roadPerDay(owned)).toBe(0);
-    expect(roadPerDay(hire(owned, 'a', 8, 1))).toBe(DISTRIBUTOR_RULES.roadPerDriverPerDay);
-    expect(roadPerDay(hire(hire(owned, 'a', 8, 1), 'b', 8, 1))).toBe(2 * DISTRIBUTOR_RULES.roadPerDriverPerDay);
+    expect(roadPerDay(owned)).toBe(DISTRIBUTOR_RULES.roadPerDriverPerDay);
+    expect(roadPerDay(hire(owned, 'a', WORK_RULES.minimumWage, 1))).toBe(2 * DISTRIBUTOR_RULES.roadPerDriverPerDay);
+    expect(roadPerDay(hire(hire(owned, 'a', WORK_RULES.minimumWage, 1), 'b', WORK_RULES.minimumWage, 1))).toBe(3 * DISTRIBUTOR_RULES.roadPerDriverPerDay);
     expect(roadPerDay({ ...warehouse(0), wrecked: true })).toBe(0);
   });
 
   it("a farm's trucks are driven by its drivers, not its field hands", () => {
     const f = farm('tin', TIN_FARM, 0);
-    expect(roadPerDay(hire(f, 'hand', 8, 1))).toBe(0);
+    expect(roadPerDay(hire(f, 'hand', WORK_RULES.minimumWage, 1))).toBe(0);
     expect(roadPerDay(driving(f))).toBe(DISTRIBUTOR_RULES.roadPerDriverPerDay);
   });
 
@@ -83,7 +83,7 @@ describe('warehouses on the road', () => {
 
 describe('shops buying food', () => {
   it("buys from its own town's farms first, then from a warehouse, and pays exactly what that food costs", () => {
-    const shop = createFoodMarket('marta', 'marta', 8, MARTAS);
+    const shop = createFoodMarket('marta', 'marta', WORK_RULES.minimumWage, MARTAS);
     const chain = chainOf({ farms: { tin: farm('tin', TIN_FARM, 12), crest: farm('crest', CREST_FARM, 500) }, warehouses: { 'crest-wh': warehouse(100) } });
     const bought = buyStock(shop, 30, chain);
     expect(bought.chain.farms.tin.stock).toBe(0); // Its own town's farm first...
@@ -91,12 +91,11 @@ describe('shops buying food', () => {
     expect(bought.chain.warehouses['crest-wh'].stock).toBe(82); // ...but the rest by truck from the warehouse.
     expect(bought.short).toBe(0);
     expect(bought.paid.tin + bought.paid['crest-wh']).toBe(restockCost(shop, 30));
-    expect(bought.chain.trucks['crest-wh'].roadLeft).toBe(DISTRIBUTOR_RULES.roadPerDriverPerDay - runLength('crestview', 'tin-street'));
-    // A warehouse with nobody to drive delivers nothing, and knows it needs a driver.
-    const noDriver = { ...createDistributor('crest-wh', 'trucker', 10, CREST_WAREHOUSE), stock: 100 };
+    expect(bought.chain.trucks['crest-wh'].roadLeft).toBe(2 * DISTRIBUTOR_RULES.roadPerDriverPerDay - runLength('crestview', 'tin-street'));
+    // A wrecked warehouse sends no trucks out at all, so it delivers nothing.
+    const noDriver = { ...createDistributor('crest-wh', 'trucker', 10, CREST_WAREHOUSE), stock: 100, wrecked: true };
     const stuck = buyStock(createFoodMarket('city', 'grocer', 12, CITY_SHOP), 10, chainOf({ warehouses: { 'crest-wh': noDriver } }));
     expect(stuck.short).toBe(10);
-    expect(stuck.chain.trucks['crest-wh'].shortOfDrivers).toBe(true);
   });
 
   it("a city shop has no farms of its own: everything comes by truck, and what the trucks can't bring comes from outside", () => {
@@ -118,7 +117,7 @@ describe('shops buying food', () => {
 describe('warehouses buying from farms', () => {
   it("fills its store from the nearest farms at the farm-gate price, brought in by the farms' own trucks", () => {
     const farms = { crest: driving(farm('crest', CREST_FARM, 50)), tin: driving(farm('tin', TIN_FARM, 1000)) };
-    const chain = { ...chainOf({ farms, warehouses: { 'crest-wh': warehouse(0, 10_000) } }), trucks: { 'crest-wh': startTruckDay(warehouse(0)), crest: startTruckDay(farms.crest), tin: startTruckDay(farms.tin) } };
+    const chain = { ...chainOf({ farms, warehouses: { 'crest-wh': { ...warehouse(0, 10_000), requested: 1000 } } }), trucks: { 'crest-wh': startTruckDay(warehouse(0)), crest: startTruckDay(farms.crest), tin: startTruckDay(farms.tin) } };
     const collected = collectFromFarms('crest-wh', chain);
     const after = collected.chain.warehouses['crest-wh'];
     expect(collected.chain.farms.crest.stock).toBe(0); // Its own town's homestead first,
@@ -128,20 +127,20 @@ describe('warehouses buying from farms', () => {
     expect(after.cash).toBe(10_000 - collected.spent);
     expect(farmGatePrice(after)).toBe((10 * DISTRIBUTOR_RULES.farmGatePercent) / 100);
     // The farms drove; the warehouse's own trucks stayed home.
-    expect(collected.chain.trucks['crest-wh'].roadLeft).toBe(DISTRIBUTOR_RULES.roadPerDriverPerDay);
+    expect(collected.chain.trucks['crest-wh'].roadLeft).toBe(2 * DISTRIBUTOR_RULES.roadPerDriverPerDay);
     const loads = Math.ceil((warehouseStore() - 50) / DISTRIBUTOR_RULES.truckLoad);
     expect(collected.chain.trucks.tin.roadLeft).toBe(DISTRIBUTOR_RULES.roadPerDriverPerDay - loads * runLength('tin-street', 'crestview'));
   });
 
   it("a farm with no driver can't bring its food in, and knows it needs one", () => {
-    const chain = chainOf({ farms: { tin: farm('tin', TIN_FARM, 1000) }, warehouses: { 'crest-wh': warehouse(0, 10_000) } });
+    const chain = chainOf({ farms: { tin: farm('tin', TIN_FARM, 1000) }, warehouses: { 'crest-wh': { ...warehouse(0, 10_000), requested: 1000 } } });
     const collected = collectFromFarms('crest-wh', chain);
     expect(collected.chain.warehouses['crest-wh'].stock).toBe(0);
     expect(collected.chain.trucks.tin.shortOfDrivers).toBe(true);
   });
 
   it("buys only what it can pay for, from the till and the owner's savings; a wrecked warehouse buys nothing", () => {
-    const w = warehouse(0, 30);
+    const w = { ...warehouse(0, 30), requested: 1000 };
     const chain = chainOf({ farms: { tin: driving(farm('tin', TIN_FARM, 1000)) }, warehouses: { 'crest-wh': w } });
     const fromTill = Math.floor((30 - w.rent) / farmGatePrice(w));
     expect(collectFromFarms('crest-wh', chain).chain.warehouses['crest-wh'].stock).toBe(fromTill);
@@ -159,7 +158,7 @@ describe('truck drivers', () => {
     const waiting = { ...startTruckDay(fresh), shortOfDrivers: true };
     expect(wantsHelp(fresh, truckWorkload(waiting), 1, WAREHOUSE_STAFF)).toBe(true); // No profits yet, but no trucks either.
     expect(wantsHelp(fresh, truckWorkload(startTruckDay(fresh)), 1, WAREHOUSE_STAFF)).toBe(false); // Nothing waiting.
-    const f = hire(farm('tin', TIN_FARM, 500), 'hand', 8, 1); // A field hand isn't a driver.
+    const f = hire(farm('tin', TIN_FARM, 500), 'hand', WORK_RULES.minimumWage, 1); // A field hand isn't a driver.
     expect(wantsHelp(f, truckWorkload({ ...startTruckDay(f), shortOfDrivers: true }), 1 + FARM_DRIVER_STAFF.daysBetweenChanges, FARM_DRIVER_STAFF, 0)).toBe(true);
   });
 
@@ -173,10 +172,10 @@ describe('truck drivers', () => {
   });
 
   it('lets a driver go when two days of road went unused, once the last hire has settled in', () => {
-    const w = hire(hire(hire(doingWell, 'a', 8, 1), 'b', 8, 2), 'c', 8, 3);
+    const w = hire(hire(hire(doingWell, 'a', WORK_RULES.minimumWage, 1), 'b', WORK_RULES.minimumWage, 2), 'c', WORK_RULES.minimumWage, 3);
     const driverTooMany = (trucks: ReturnType<typeof startTruckDay>, day: number) => helpTooMany(w, truckWorkload(trucks), day, WAREHOUSE_STAFF);
     const quiet = startTruckDay(w);
-    expect(truckWorkload(quiet).idle).toBe(4); // Its first driver and the three since.
+    expect(truckWorkload(quiet).idle).toBe(5); // The owner, and the three drivers hired since.
     expect(driverTooMany(quiet, 3 + DISTRIBUTOR_RULES.daysBetweenChanges)).toBe(true);
     expect(driverTooMany(quiet, 4)).toBe(false); // Too soon after the last hire.
     expect(driverTooMany({ ...quiet, roadLeft: DISTRIBUTOR_RULES.roadPerDriverPerDay }, 30)).toBe(false);

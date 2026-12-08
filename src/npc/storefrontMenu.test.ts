@@ -4,6 +4,7 @@ import { readBuildingChoice } from './buildingMenu';
 import { createWorldState } from '../simulation/world';
 import { PLAYER_ID } from '../simulation/people';
 import { withPlayer } from '../simulation/playerActions';
+import { WORK_RULES } from '../simulation/workSimulation';
 
 describe('walking up to a business door', () => {
   it('talks to the owner when they can be seen outdoors, and knocks when they can\'t', () => {
@@ -23,7 +24,7 @@ describe('walking up to a business door', () => {
     // A business with a track record is for sale to the player, owner out or not.
     const market = Object.values(world.markets).find((m) => m.ownerId !== PLAYER_ID && m.kind !== 'bank');
     if (!market) throw new Error('no business to test');
-    const proven = { ...world, markets: { ...world.markets, [market.id]: { ...market, profitHistory: Array(14).fill(10) } } };
+    const proven = { ...world, markets: { ...world.markets, [market.id]: { ...market, profitHistory: Array(WORK_RULES.profitDaysRemembered).fill(10) /* a full track record (2026-12-07) */ } } };
     const menu = doorMenu(proven, market.buildingId, () => false);
     expect(menu.choices.some((c) => c.id.startsWith('storefront|paymenu|whole|'))).toBe(true);
   });
@@ -41,7 +42,7 @@ describe('walking up to a business door', () => {
     const world = withPlayer(createWorldState(3));
     const market = Object.values(world.markets).find((m) => m.ownerId !== PLAYER_ID && m.kind !== 'bank');
     if (!market) throw new Error('no business to test');
-    const proven = { ...world, markets: { ...world.markets, [market.id]: { ...market, profitHistory: Array(14).fill(10) } } };
+    const proven = { ...world, markets: { ...world.markets, [market.id]: { ...market, profitHistory: Array(WORK_RULES.profitDaysRemembered).fill(10) /* a full track record (2026-12-07) */ } } };
     const door = doorMenu(proven, market.buildingId, () => false);
     const buy = door.choices.find((c) => c.id.startsWith('storefront|paymenu|whole|'));
     expect(buy).toBeDefined();

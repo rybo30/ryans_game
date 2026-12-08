@@ -23,7 +23,7 @@ describe('who fights for someone the player threatens', () => {
   it("in the street: their strongest creature still standing", () => {
     const { world, ownerId } = setUp();
     const w = withPets(world, ownerId, [beast(3), { ...beast(9), health: 0 }, beast(6, 'dragon')]);
-    expect(defenderAgainst(w, ownerId, null)).toEqual({ kind: 'pet', personId: ownerId, index: 2, creature: beast(6, 'dragon') });
+    expect(defenderAgainst(w, ownerId, null)).toEqual({ kind: 'carried', personId: ownerId, index: 2, creature: beast(6, 'dragon') });
     expect(defenderAgainst(withPets(world, ownerId, []), ownerId, null)).toBeNull();
   });
 
@@ -33,7 +33,7 @@ describe('who fights for someone the player threatens', () => {
     const guarded = { ...w, markets: { ...w.markets, [marketId]: { ...w.markets[marketId], guard: beast(4, 'sharky') } } };
     expect(defenderAgainst(guarded, ownerId, marketId)).toEqual({ kind: 'guard', marketId, creature: beast(4, 'sharky') });
     const downed = { ...w, markets: { ...w.markets, [marketId]: { ...w.markets[marketId], guard: { ...beast(4, 'sharky'), health: 0 } } } };
-    expect(defenderAgainst(downed, ownerId, marketId)).toMatchObject({ kind: 'pet', creature: beast(6) });
+    expect(defenderAgainst(downed, ownerId, marketId)).toMatchObject({ kind: 'carried', creature: beast(6) });
   });
 
   it('nothing ever fights for the player', () => {

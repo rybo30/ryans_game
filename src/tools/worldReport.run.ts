@@ -8,6 +8,9 @@
  * game's TypeScript without extra tools.
  */
 import { it } from 'vitest';
+import { DEPOT_RULES } from '../simulation/depotSimulation';
+import { DISTRIBUTOR_RULES } from '../simulation/distributorSimulation';
+import { DRIVER_BONUS, FOOD_MARKET_RULES, WORK_RULES } from '../config/economy';
 import { createWorldState } from '../simulation/world';
 import { runWorld, type WorldSnapshot } from '../simulation/worldRunner';
 
@@ -35,6 +38,9 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['council', (s) => s.councilWorkers, 0],
     ['home owners', (s) => s.homeOwners, 0],
     ['on allowance', (s) => s.onAllowance, 0],
+    ['food money a day', (s) => s.foodMoney, 0],
+    ['food money per shop', (s) => s.foodMoneyPerShop, 1],
+    ['bricks in yards', (s) => s.bricksInYards, 0],
     ['treasuries', (s) => s.treasuries, 0],
     ['tellers', (s) => s.tellers, 0],
     ['deposits', (s) => s.deposits, 0],
@@ -77,8 +83,8 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['penned', (s) => s.penned, 1],
     ['catchers', (s) => s.catchers, 1],
     ['catcher cash', (s) => s.catcherSavings, 0],
-    ['pet owners', (s) => s.petOwners, 0],
-    ['pets', (s) => s.pets, 0],
+    ['creature owners', (s) => s.creatureOwners, 0],
+    ['creatures held', (s) => s.creatures, 0],
     ['kennels', (s) => s.kennels, 1],
     ['boarded', (s) => s.boarded, 0],
     ['pits', (s) => s.pits, 1],
@@ -96,7 +102,7 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['rung 1 fighters', (s) => s.fighterRungs[1], 1],
     ['rung 2 fighters', (s) => s.fighterRungs[2], 1],
     ['towns missing', (s) => s.townsMissing, 1],
-    ['top pet lv', (s) => s.topPetLevel, 0],
+    ['top npc lv', (s) => s.topNpcLevel, 0],
     ['top creature', (s) => s.topCreatureLevel, 0],
     ['shops', (s) => s.shops, 1],
     ['ad campaigns', (s) => s.campaignsRunning, 1],
@@ -109,6 +115,29 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     `World report: ${seeds} ${withStory ? 'worlds with the Tin Street tutorial' : 'fully generated worlds'}${guaranteed ? ', every storefront business kind guaranteed at the start' : ''}, ${years} years each (averages across worlds; "richest 10%" is their share of everyone's savings)`,
     '',
   ];
+  // The supply chain's money, worked out from the settings (no simulation needed), for a town whose usual base price is 9 coins.
+  // Each middle link keeps the gap between what it pays and what it charges; the gap has to cover its rent and wages.
+  {
+    const base = 9;
+    const pct = (p: number) => (base * p) / 100;
+    const farmGate = pct(DISTRIBUTOR_RULES.farmGatePercent);
+    const warehouseSells = pct(DEPOT_RULES.buyPercent);
+    const depotSells = pct(FOOD_MARKET_RULES.supplierCostPercent);
+    const warehouseRent = (base * FOOD_MARKET_RULES.middlemanRentPercent) / 100;
+    const depotRent = warehouseRent;
+    const driverPay = WORK_RULES.minimumWage + DRIVER_BONUS;
+    const handPay = WORK_RULES.minimumWage;
+    const row = (name: string, buysAt: number, sellsAt: number, dailyCost: number) => {
+      const keeps = sellsAt - buysAt;
+      const breakEven = keeps > 0 ? Math.ceil(dailyCost / keeps) : Infinity;
+      return [name.padEnd(26), buysAt.toFixed(2).padStart(10), sellsAt.toFixed(2).padStart(10), keeps.toFixed(2).padStart(10), dailyCost.toFixed(1).padStart(10), String(breakEven).padStart(14)].join("");
+    };
+    lines.push("", `Supply chain check (example: base price ${base} coins; costs per day: rent plus wages):`);
+    lines.push(["link".padEnd(26), "buys at".padStart(10), "sells at".padStart(10), "keeps".padStart(10), "costs/day".padStart(10), "items to break even/day".padStart(24)].join(""));
+    lines.push(row("farm (1 hand)", 0, farmGate, (base * FOOD_MARKET_RULES.rentPercent) / 100 + handPay));
+    lines.push(row("warehouse (1 driver)", farmGate, warehouseSells, warehouseRent + driverPay));
+    lines.push(row("depot (1 hand)", warehouseSells, depotSells, depotRent + handPay));
+  }
   // One row per statistic and one column per year, so it fits on screen and reads down the page.
   const yearHeaders = reports[0].snapshots.map((_, at) => `year ${at}`);
   lines.push(['statistic'.padEnd(26), ...yearHeaders.map((h) => h.padStart(12))].join(''));

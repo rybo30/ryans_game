@@ -26,8 +26,8 @@
 import type { PersonState } from './people';
 import { wageBill, type Worker } from './workSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
-import { COUNCIL_RULES, POLICY_RANGES, SPENDING_VALVE, WEALTH_RULES } from '../config/economy';
-export { COUNCIL_RULES, POLICY_RANGES, SPENDING_VALVE, WEALTH_RULES };
+import { COUNCIL_RULES, POLICY_RANGES, SPENDING_VALVE, UTILITY_RULES, WEALTH_RULES } from '../config/economy';
+export { COUNCIL_RULES, POLICY_RANGES, SPENDING_VALVE, UTILITY_RULES, WEALTH_RULES };
 
 /**
  * The policies a council can campaign on and change (the user's design,
@@ -89,6 +89,16 @@ export function transferTaxOn(price: number): number {
   return Math.floor((Math.max(0, price) * COUNCIL_RULES.transferTaxPercent) / 100);
 }
 
+/**
+ * The utility fee a person pays the council each day for a building they own (see UTILITY_RULES): a fixed coin for a
+ * home, or a share of the rent for a building with a shop in it (`shopRent`, undefined if there is no shop). 0 otherwise.
+ */
+export function utilityFeeOn(buildingKind: string, shopRent: number | undefined): number {
+  if (buildingKind === 'home') return UTILITY_RULES.homeCoinsPerDay;
+  if (shopRent === undefined || shopRent <= 0) return 0;
+  return Math.max(1, Math.round((shopRent * UTILITY_RULES.commercialPercentOfRent) / 100));
+}
+
 /** The sales tax on a shop's takings, in whole coins (rounded down), at the council's rate. */
 export function salesTaxOn(takings: number, council: CouncilState | undefined): number {
   return Math.floor((Math.max(0, takings) * policiesOf(council).salesTaxPercent) / 100);
@@ -107,7 +117,40 @@ export interface CouncilState {
   councillors?: string[];
   /** Its mayor (the top vote-getter), or null. */
   mayor?: string | null;
+  /** Food made by county work and not yet sold (2026-12-08). Missing: none. */
+  food?: number;
+  /** Whether the council is printing money for its food chain right now (2026-12-08). Missing: not. */
+  printing?: boolean;
 }
+
+/**
+ * County work (2026-12-08): people in debt work for the council unpaid, and what they make is food for the shops that
+ * have run out. The council only receives money for it, so it never goes into debt.
+ */
+export const COUNTY_RULES = {
+  /** Food one person in debt makes for the council each day. */
+  foodPerWorkerDay: 2,
+  /** The most food the council keeps in stock. */
+  maxFoodStock: 60,
+  /** The most a shop with an empty shelf buys from the council in a day. */
+  unitsPerShopDay: 6,
+} as const;
+
+/**
+ * Quantitative easing (2026-12-08): when a town's shops start running out, its council prints money for the food
+ * chain's businesses that are short of cash, and stops once shelves are full again. Printed coins are recorded
+ * (WorldState.moneyPrinted) so the money check still shows the original stock.
+ */
+export const QE_RULES = {
+  /** A town's printing switches on when this percent of its shops have empty shelves. */
+  onAboveEmptyPercent: 30,
+  /** It switches off again when fewer than this percent do. */
+  offBelowEmptyPercent: 10,
+  /** Food-chain businesses are topped up to this much cash. */
+  floatCoins: 100,
+  /** The most printed for any one business in a day. */
+  maxPerMarketDay: 30,
+} as const;
 
 /** A council with nothing yet. */
 export function createCouncil(): CouncilState {
@@ -126,7 +169,7 @@ export function councilJobs(residents: number): number {
 
 /** What a council has beyond its reserve of wages: what it can spend on its town. */
 export function councilSpare(council: CouncilState): number {
-  return Math.max(0, council.treasury - councilWages(council) * COUNCIL_RULES.reserveDays);
+  return Math.max(0, council.treasury - COUNCIL_RULES.reserveCoins);
 }
 
 /** A council's wages for a day. */
@@ -149,6 +192,8 @@ export function runCouncil(
   maxStaff: number,
   day: number,
   roll: () => number,
+  /** Whether someone owes money to their bank (a closed business's debt): they're taken on first, to work it off (2026-12-08). */
+  owesMoney: (personId: string) => boolean = () => false,
 ): { council: CouncilState; letGo: Worker[]; hired: Worker | null } {
   const income = [...council.income, takenIn].slice(-COUNCIL_RULES.incomeDays);
   const earning = averageIncome({ ...council, income });
@@ -167,8 +212,14 @@ export function runCouncil(
   const treasury = council.treasury - wagesOf(staff);
 
   let hired: Worker | null = null;
+  // Someone in debt goes on the county's books first, paid only from the treasury (never from a debt).
+  const debtor = seekers.find(owesMoney);
+  if (debtor && letGo.length === 0 && staff.length < maxStaff) {
+    hired = { personId: debtor, wage: 0, hiredDay: day };
+    staff = [...staff, hired];
+  }
   const withOneMore = wagesOf(staff) + COUNCIL_RULES.wage;
-  if (letGo.length === 0 && staff.length < maxStaff && earning >= withOneMore && treasury >= withOneMore * COUNCIL_RULES.reserveDays && seekers.length > 0) {
+  if (!hired && letGo.length === 0 && staff.length < maxStaff && earning >= withOneMore && treasury >= withOneMore * COUNCIL_RULES.reserveDays && seekers.length > 0) {
     hired = { personId: seekers[Math.min(seekers.length - 1, Math.floor(roll() * seekers.length))], wage: COUNCIL_RULES.wage, hiredDay: day };
     staff = [...staff, hired];
   }

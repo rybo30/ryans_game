@@ -65,19 +65,21 @@ describe('factories', () => {
     const factory = { ...factoryOf('silver'), materials: 100 };
     expect(make(factory)).toMatchObject({ stock: FACTORY_RULES.goodsPerMakerPerDay, materials: 100 - FACTORY_RULES.goodsPerMakerPerDay, regulars: FACTORY_RULES.goodsPerMakerPerDay });
     expect(make({ ...factory, materials: 1 })).toMatchObject({ stock: 1, materials: 0 });
-    const withMaker = hire(factory, 'hand', 8, 1);
+    const withMaker = hire(factory, 'hand', WORK_RULES.minimumWage, 1);
     expect(factoryPace(withMaker)).toBe(2 * FACTORY_RULES.goodsPerMakerPerDay);
     expect(factoryPace({ ...withMaker, wrecked: true })).toBe(0);
   });
 
-  it('take on a maker while material piles up and goods sell, and let one go when goods pile up or there is nothing to work', () => {
+  it('take on a maker while material piles up and goods sell, and let one go only when goods pile up', () => {
     const factory = factoryOf('gems');
     const day = FACTORY_RULES.goodsPerMakerPerDay;
     expect(wantsMaker(make({ ...factory, materials: 5 * day }))).toBe(true);
     expect(wantsMaker(make({ ...factory, materials: day }))).toBe(false);
-    const staffed = hire(factory, 'hand', 8, 1);
-    expect(makerTooMany(make({ ...staffed, materials: 0 }), 20)).toBe(true);
-    expect(makerTooMany(make({ ...staffed, materials: 0 }), 3)).toBe(false); // Too soon after hiring.
+    const staffed = hire(factory, 'hand', WORK_RULES.minimumWage, 1);
+    // Running out of material keeps the makers: they wait for the mines (2026-12-07).
+    expect(makerTooMany(make({ ...staffed, materials: 0 }), 20)).toBe(false);
+    expect(makerTooMany(make({ ...staffed, materials: 0, stock: 1000 }), 20)).toBe(true);
+    expect(makerTooMany(make({ ...staffed, materials: 0, stock: 1000 }), 3)).toBe(false); // Too soon after hiring.
     expect(makerTooMany(make({ ...staffed, materials: 50 }), 20)).toBe(false);
   });
 

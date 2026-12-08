@@ -16,6 +16,8 @@ export interface Creature {
   health: number;
   /** Experience towards the next level, below `level` (see experience.ts). Missing means none. */
   exp?: number;
+  /** Bouts lost in a row in the pits (2026-12-08). Missing means none. Too many, and the owner lets it go back to the wild. */
+  defeats?: number;
 }
 
 /** A fresh creature of the given kind, at full health. */

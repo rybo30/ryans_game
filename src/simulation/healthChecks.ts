@@ -24,7 +24,11 @@ export function totalMoney(world: WorldState): number {
     sum(Object.values(world.gangs).map((g) => g.bank)) +
     sum(Object.values(world.spending)) +
     sum(Object.values(world.councils).map((c) => c.treasury)) +
-    sum(Object.values(world.banks).map((b) => b.vault + b.income))
+    sum(Object.values(world.banks).map((b) => b.vault + b.income)) -
+    // Debts worked off or written off as bankruptcy: their coins were never there to count (2026-12-08).
+    (world.debtsForgiven ?? 0) -
+    // Coins printed by councils for food chains (quantitative easing): money added to the total on purpose, so it's left out here.
+    (world.moneyPrinted ?? 0)
   );
 }
 
@@ -117,7 +121,8 @@ export function checkWorld(world: WorldState): string[] {
   // People.
   for (const [id, p] of Object.entries(world.people)) {
     if (!ROLES.includes(p.role)) problem(`${id} has an unknown role "${p.role}"`);
-    if (!Number.isInteger(p.bank) || p.bank < 0) problem(`${id} has ${p.bank} coins`);
+    // A negative bank is a debt from a closed business, worked off on a county job (2026-12-08).
+    if (!Number.isInteger(p.bank)) problem(`${id} has ${p.bank} coins`);
     if (p.homeless !== (p.homeId === null)) problem(`${id} is ${p.homeless ? 'homeless but has a home' : 'not homeless but has no home'}`);
     if (p.homeId && !isBuilding(p.homeId)) problem(`${id} lives in ${p.homeId}, which isn't on the map`);
     if (!inWorld.has(p.townId)) problem(`${id} belongs to ${p.townId}, which isn't one of the world's towns`);
@@ -216,7 +221,8 @@ export function checkWorld(world: WorldState): string[] {
   for (const townId of world.towns) if (!world.councils[townId]) problem(`${townId} has no council`);
   for (const [townId, c] of Object.entries(world.councils)) {
     if (!world.towns.includes(townId)) problem(`there's a council for ${townId}, which isn't in this world`);
-    if (c.treasury < 0) problem(`the ${townId} council has ${c.treasury} coins`);
+    // A treasury below zero is the town's debt, carried from a business or clinic that closed in the red (2026-12-08).
+    // It is counted in the money total, so it still balances; the council spends nothing while it is in debt.
     for (const id of c.councillors ?? []) if (!world.politicians[id]) problem(`${id} is a councillor for ${townId} but not a politician`);
     if (c.mayor && !(c.councillors ?? []).includes(c.mayor)) problem(`the mayor of ${townId} isn't one of its councillors`);
     for (const w of c.staff) {
@@ -224,6 +230,17 @@ export function checkWorld(world: WorldState): string[] {
       else if (world.people[w.personId].role !== 'worker') problem(`${w.personId} works for the ${townId} council but is a ${world.people[w.personId].role}`);
       if (employedAt.has(w.personId)) problem(`${w.personId} works for the ${townId} council and ${employedAt.get(w.personId)}`);
       employedAt.set(w.personId, `the ${townId} council`);
+    }
+  }
+  // Ports and railroads (2026-12-08): their staff are workers of that hub, never anyone else's, and their fees are never negative.
+  for (const [hubId, hub] of Object.entries(world.shipping ?? {})) {
+    if (hub.ownerId !== null && !isPerson(hub.ownerId)) problem(`${hubId} is owned by ${hub.ownerId}, who doesn't exist`);
+    if (hub.income.some((n) => n < 0)) problem(`${hubId} took negative fees`);
+    for (const w of hub.staff) {
+      if (!isPerson(w.personId)) problem(`${hubId} employs ${w.personId}, who doesn't exist`);
+      else if (world.people[w.personId].role !== 'worker') problem(`${w.personId} works at ${hubId} but is a ${world.people[w.personId].role}`);
+      if (employedAt.has(w.personId)) problem(`${w.personId} works at ${hubId} and ${employedAt.get(w.personId)}`);
+      employedAt.set(w.personId, hubId);
     }
   }
   // Banks: a vault for every bank, never holding less than nothing.

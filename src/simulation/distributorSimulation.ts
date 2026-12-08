@@ -30,25 +30,9 @@ import { buildingById, countyOf, gateOf } from '../world/worldMap';
 import { createFoodMarket, dailyRent, type FoodMarketState } from './foodMarketSimulation';
 import type { SupplyChain } from './supplyChain';
 import type { MovingStaff, Worker, Workload } from './workSimulation';
-
-export const DISTRIBUTOR_RULES = {
-  /** What a warehouse pays a farm per item: 20% of its base price (shops pay 25% of theirs). */
-  farmGatePercent: 20,
-  /** Tiles of road one driver covers in a day (800 until 2026-12-02, when towns' land to grow into made the map about a fifth bigger; 1000 until 2026-12-05, when the trucks were sped up by half). */
-  roadPerDriverPerDay: 1500,
-  /** Items one truck carries on one run. */
-  truckLoad: 100,
-  /** A run that stays in the warehouse's own town, there and back, in tiles. */
-  localRunTiles: 20,
-  /** A warehouse holds this many truckloads. */
-  storeLoads: 4,
-  /** The most drivers a warehouse takes on. */
-  maxDrivers: 6,
-  /** Days to wait after taking on a driver before taking on or letting go another. */
-  daysBetweenChanges: 30,
-  /** A warehouse whose trucks left this many drivers' days of road unused lets one go. */
-  idleDriversToLetGo: 2,
-} as const;
+import { DISTRIBUTOR_RULES } from '../config/economy';
+import { dailyHarvest } from './farmSimulation';
+export { DISTRIBUTOR_RULES };
 
 /** Whether a business id is a warehouse's: they are always named "<town>-warehouse-<n>". */
 export function isWarehouseId(marketId: string): boolean {
@@ -81,9 +65,13 @@ export function driversOf(business: FoodMarketState): Worker[] {
   return someDrive ? business.workers.filter((w) => w.duty === 'driver') : business.workers;
 }
 
-/** How much road a warehouse's or farm's trucks can cover in a day: every driver's. A wrecked one sends none out. */
+/**
+ * How much road a warehouse's or farm's trucks can cover in a day: every driver's, and a warehouse's owner drives too
+ * (2026-12-07: a warehouse can run with its owner alone, and hires a driver when its trucks are short). A wrecked one sends none out.
+ */
 export function roadPerDay(business: FoodMarketState): number {
-  return business.wrecked ? 0 : driversOf(business).length * DISTRIBUTOR_RULES.roadPerDriverPerDay;
+  const owner = business.kind === 'distributor' ? 1 : 0;
+  return business.wrecked ? 0 : (driversOf(business).length + owner) * DISTRIBUTOR_RULES.roadPerDriverPerDay;
 }
 
 const runLengths = new Map<string, number>();
@@ -171,6 +159,30 @@ export function payer(pricePerItem: number) {
  * the supply chain after, what each farm was paid, and what the warehouse
  * spent.
  */
+/**
+ * Spreads an order for `units` over suppliers in the order given (nearest first), each taking up to its room. Returns how
+ * many each is asked for. Orders go out whether or not the supplier has stock, so a supplier can start making food for them.
+ */
+export function spreadOrder(suppliers: readonly FoodMarketState[], units: number, roomOf: (supplier: FoodMarketState) => number): Record<string, number> {
+  const asks: Record<string, number> = {};
+  let left = units;
+  for (const supplier of suppliers) {
+    if (left <= 0) break;
+    const ask = Math.min(left, roomOf(supplier));
+    if (ask <= 0) continue;
+    asks[supplier.id] = ask;
+    left -= ask;
+  }
+  return asks;
+}
+
+/** The same markets, with each one's order book increased by what was asked of it. */
+export function addRequests<T extends FoodMarketState>(markets: Record<string, T>, asks: Record<string, number>): Record<string, T> {
+  const out = { ...markets };
+  for (const [id, n] of Object.entries(asks)) out[id] = { ...out[id], requested: (out[id].requested ?? 0) + n };
+  return out;
+}
+
 export function collectFromFarms(
   warehouseId: string,
   chain: SupplyChain,
@@ -180,9 +192,10 @@ export function collectFromFarms(
   const town = townOf(warehouse);
   const county = countyOf(town);
   const price = farmGatePrice(warehouse);
-  const room = warehouseStore() - warehouse.stock;
+  // It buys only what its depots have ordered, as far as its store has room and its till can pay.
+  const wanted = warehouse.wrecked ? 0 : Math.min(Math.max(0, (warehouse.requested ?? 0) - warehouse.stock), warehouseStore() - warehouse.stock);
   const affordable = Math.max(0, Math.floor((warehouse.cash + Math.max(0, ownerBank) - dailyRent(warehouse)) / price));
-  let left = warehouse.wrecked ? 0 : Math.min(room, affordable);
+  let left = Math.min(wanted, affordable);
   const farms = { ...chain.farms };
   const trucks = { ...chain.trucks };
   const paid: Record<string, number> = {};
@@ -207,9 +220,15 @@ export function collectFromFarms(
     spent += coins;
     farms[f.id] = { ...f, stock: f.stock - hauled.carried };
   }
-  const after = { ...warehouse, stock: warehouse.stock + bought, cash: warehouse.cash - spent };
+  // What the warehouse could not get from its own farm-side stock is still ordered from every farm of the county, nearest first, so they grow it.
+  const inCounty = Object.values(chain.farms)
+    .filter((f) => !f.wrecked && countyOf(townOf(f)) === county)
+    .map((f) => ({ f, length: runLength(town, townOf(f)) }))
+    .sort((a, b) => a.length - b.length || a.f.id.localeCompare(b.f.id));
+  const asks = spreadOrder(inCounty.map((o) => o.f), wanted, dailyHarvest);
+  const after = { ...warehouse, stock: warehouse.stock + bought, cash: warehouse.cash - spent, requested: 0 };
   return {
-    chain: { ...chain, farms, warehouses: { ...chain.warehouses, [warehouseId]: after }, trucks },
+    chain: { ...chain, farms: addRequests(farms, asks), warehouses: { ...chain.warehouses, [warehouseId]: after }, trucks },
     paid,
     spent,
   };

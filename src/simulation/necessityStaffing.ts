@@ -18,9 +18,6 @@ import { hire, WORK_RULES } from './workSimulation';
 
 /** The necessity jobs: each kind of business, and the duty its one worker does (none, or a truck driver). */
 export const NECESSITY_JOBS: Readonly<Record<string, { duty?: 'driver' }>> = {
-  farm: {},
-  depot: {},
-  distributor: { duty: 'driver' },
   bank: {},
   mine: {},
   factory: {},
