@@ -41,11 +41,19 @@ export function isKnockedOut(creature: Creature): boolean {
  * Example: attack 10 using Flamethrower (60%) on a neutral target = 6.
  * The same move on an Earth creature (super effective, 200%) = 12.
  */
-export function moveDamage(attacker: Creature, move: MoveDefinition, defender: Creature): number {
+export function moveDamage(attacker: Creature, move: MoveDefinition, defender: Creature, minEffectivenessPercent = 0): number {
   const defenderType = getSpecies(defender.speciesId).type;
-  const effectiveness = typeEffectivenessPercent(move.type, defenderType);
+  const effectiveness = Math.max(typeEffectivenessPercent(move.type, defenderType), minEffectivenessPercent);
   // All whole numbers until the single division, so rounding is exact.
   return Math.ceil((attacker.attack * move.damagePercent * effectiveness) / 10_000);
+}
+
+/** Boosts for one move (black-market effects, see battle.ts). */
+export interface MoveOptions {
+  /** Never misses: it doesn't roll for the hit. */
+  sure?: boolean;
+  /** Damage is at least this type effectiveness, in percent (200 = super effective). */
+  minEffectivenessPercent?: number;
 }
 
 export interface MoveResult {
@@ -74,17 +82,16 @@ export function useMove(
   moveId: string,
   defender: Creature,
   random: () => number = Math.random,
-  /** A sure move never misses (a black-market boost, see battle.ts). It doesn't roll for the hit. */
-  sure = false,
+  options: MoveOptions = {},
 ): MoveResult {
   if (!getSpecies(attacker.speciesId).moveIds.includes(moveId)) {
     throw new Error(`${attacker.speciesId} doesn't know ${moveId}`);
   }
   const move = getMove(moveId);
-  const hit = sure || random() * 100 < hitChancePercent(move.accuracyPercent, getSpecies(defender.speciesId).type);
+  const hit = options.sure || random() * 100 < hitChancePercent(move.accuracyPercent, getSpecies(defender.speciesId).type);
   if (!hit) return { hit, damage: 0, defender };
 
-  const damage = moveDamage(attacker, move, defender);
+  const damage = moveDamage(attacker, move, defender, options.minEffectivenessPercent);
   return {
     hit,
     damage,

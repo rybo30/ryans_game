@@ -1,4 +1,4 @@
-import { isKnockedOut, useMove, type Creature } from '../creatures/creature';
+import { isKnockedOut, useMove, type Creature, type MoveOptions } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { typeEffectivenessPercent } from '../creatures/elements';
 import { getMove } from '../creatures/moves';
@@ -15,13 +15,17 @@ export type BattleOutcome = 'ongoing' | 'won' | 'lost' | 'fled' | 'recruited';
  * Boosts on the player's creature for one battle (from black-market items, see docs/BLACK_MARKET.md).
  * - `doubleTurn`: every round, its move is used twice before the wild creature answers once.
  * - `cannotMiss`: its moves always hit.
+ * - `superEffective`: its moves are always at least super effective.
+ * - `opponentCannotMiss`: the wild creature's moves always hit (the player's own moves are unchanged).
  */
 export interface BattleBoost {
   doubleTurn: boolean;
   cannotMiss: boolean;
+  superEffective: boolean;
+  opponentCannotMiss: boolean;
 }
 
-export const NO_BOOST: BattleBoost = { doubleTurn: false, cannotMiss: false };
+export const NO_BOOST: BattleBoost = { doubleTurn: false, cannotMiss: false, superEffective: false, opponentCannotMiss: false };
 
 /**
  * A one-on-one battle between the player's creature and a wild creature.
@@ -102,7 +106,10 @@ export function takeTurn(state: BattleState, moveId: string, random: () => numbe
   let wild = state.wild;
   const uses = state.boost.doubleTurn ? 2 : 1;
   for (let i = 0; i < uses; i++) {
-    const playerAttack = attack(state.player, moveId, wild, 'player', random, state.boost.cannotMiss);
+    const playerAttack = attack(state.player, moveId, wild, 'player', random, {
+      sure: state.boost.cannotMiss,
+      minEffectivenessPercent: state.boost.superEffective ? SUPER_EFFECTIVE_PERCENT : 0,
+    });
     wild = playerAttack.defender;
     events.push(...playerAttack.events);
     if (isKnockedOut(wild)) return { state: { ...state, wild, outcome: 'won' }, events };
@@ -145,7 +152,9 @@ export function switchCreature(state: BattleState, index: number, random: () => 
 
 /** The wild creature's half of a round: it attacks with a random move. */
 function wildResponds(state: BattleState, events: BattleEvent[], random: () => number): TurnResult {
-  const wildAttack = attack(state.wild, chooseWildMove(state.wild, random), state.player, 'wild', random);
+  const wildAttack = attack(state.wild, chooseWildMove(state.wild, random), state.player, 'wild', random, {
+    sure: state.boost.opponentCannotMiss,
+  });
   const next = withActive(state, wildAttack.defender);
   const all = [...events, ...wildAttack.events];
   const outcome = isKnockedOut(next.player) && !hasStandingReserve(next) ? 'lost' : 'ongoing';
@@ -164,11 +173,13 @@ export function chooseWildMove(creature: Creature, random: () => number = Math.r
   return moveIds[Math.min(Math.floor(random() * moveIds.length), moveIds.length - 1)];
 }
 
-function attack(attacker: Creature, moveId: string, defender: Creature, side: Side, random: () => number, sure = false) {
-  const result = useMove(attacker, moveId, defender, random, sure);
-  const effectivenessPercent = typeEffectivenessPercent(
-    getMove(moveId).type,
-    getSpecies(defender.speciesId).type,
+const SUPER_EFFECTIVE_PERCENT = 200;
+
+function attack(attacker: Creature, moveId: string, defender: Creature, side: Side, random: () => number, options: MoveOptions = {}) {
+  const result = useMove(attacker, moveId, defender, random, options);
+  const effectivenessPercent = Math.max(
+    typeEffectivenessPercent(getMove(moveId).type, getSpecies(defender.speciesId).type),
+    options.minEffectivenessPercent ?? 0,
   );
   const events: BattleEvent[] = [
     { kind: 'attack', side, moveId, hit: result.hit, damage: result.damage, effectivenessPercent },
