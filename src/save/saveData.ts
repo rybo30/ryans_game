@@ -1275,6 +1275,19 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       buyerIds: asStringList(e.buyerIds, `${what}.buyerIds`),
     };
   }
+  if (e.type === 'black-market-sales') {
+    return {
+      type: 'black-market-sales',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      itemId: asString(e.itemId, `${what}.itemId`),
+      price: asWholeNumber(e.price, `${what}.price`, 0),
+      buyerIds: asStringList(e.buyerIds, `${what}.buyerIds`),
+      hubId: asString(e.hubId, `${what}.hubId`),
+      fee: asWholeNumber(e.fee, `${what}.fee`, 0),
+    };
+  }
   if (e.type === 'luxury-sales') {
     return {
       type: 'luxury-sales',

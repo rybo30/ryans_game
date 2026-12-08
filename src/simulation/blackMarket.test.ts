@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AVERAGE_TRAITS, type PersonState, type Traits } from './people';
-import { BLACK_MARKET_ITEMS, BLACK_MARKET_RULES, blackMarketItem, canSmuggle, matchesBuyers, smuggleFee } from './blackMarket';
+import { BLACK_MARKET_ITEMS, BLACK_MARKET_RULES, blackMarketItem, canSmuggle, matchesBuyers, runSmuggling, smuggleFee } from './blackMarket';
 
 const traits = (ambition: number, ruthlessness: number, nerve: number): Traits => ({ ambition, ruthlessness, nerve });
 const person = (bank: number, jailedUntil: number | null = null): PersonState =>
@@ -56,5 +56,47 @@ describe('smuggling', () => {
     expect(smuggleFee(7)).toBe(7);
     expect(smuggleFee(0)).toBe(0);
     expect(smuggleFee(-3)).toBe(0);
+  });
+});
+
+describe('a day of smuggling', () => {
+  const hub = { id: 'port-east', kind: 'port' as const, ownerId: 'owner', townId: 'town', staff: [], income: [] };
+  const everyRoll = () => 0; // Smuggler acts, first item, one item, buyer buys.
+  const total = (ps: Record<string, PersonState>) => Object.values(ps).reduce((sum, p) => sum + p.bank, 0);
+  const base = (over: Partial<PersonState>): PersonState => ({ ...person(10), townId: 'town', ...over }) as PersonState;
+
+  it('the smuggler pays the hub 1 coin an item and gets the sale price from the buyer; money is conserved', () => {
+    const people: Record<string, PersonState> = {
+      smuggler: base({ bank: 10 }),
+      buyer: base({ bank: 1000, traits: { ambition: 0.9, ruthlessness: 0.5, nerve: 0.9 } }), // Glow Serum, the first item, needs high nerve and ambition.
+      owner: base({ bank: 500, townId: 'elsewhere' }),
+    };
+    const day = runSmuggling(people, [hub], ['town'], (id) => people[id].bank, everyRoll);
+    expect(day.sales.length).toBeGreaterThan(0);
+    const sale = day.sales[0];
+    expect(sale).toMatchObject({ smugglerId: 'smuggler', buyerIds: ['buyer'], itemId: 'glow-serum' });
+    expect(day.fees['port-east']).toBe(smuggleFee(1));
+    expect(total(day.people) + day.fees['port-east']).toBe(total(people)); // The fee is held by the hub, so count it there.
+  });
+
+  it('a smuggler who is not on the allowance does nothing', () => {
+    const people: Record<string, PersonState> = { smuggler: base({ bank: 5000 }), buyer: base({ bank: 1000 }) };
+    const day = runSmuggling(people, [hub], ['town'], (id) => people[id].bank, everyRoll);
+    expect(day.sales).toEqual([]);
+    expect(day.fees).toEqual({});
+  });
+
+  it('nothing happens with no hub in reach', () => {
+    const people: Record<string, PersonState> = { smuggler: base({ bank: 10 }), buyer: base({ bank: 1000 }) };
+    const day = runSmuggling(people, [], ['town'], (id) => people[id].bank, everyRoll);
+    expect(day.sales).toEqual([]);
+  });
+
+  it('unsold goods are lost, but the fee is still paid', () => {
+    const people: Record<string, PersonState> = { smuggler: base({ bank: 10 }) }; // No buyer in town.
+    const day = runSmuggling(people, [hub], ['town'], (id) => people[id].bank, everyRoll);
+    expect(day.sales).toEqual([]);
+    expect(day.fees['port-east']).toBeGreaterThan(0);
+    expect(total(day.people)).toBe(total(people) - day.fees['port-east']); // Fee leaves the smuggler's account; the hub holds it.
   });
 });

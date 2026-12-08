@@ -117,6 +117,7 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
     case 'home-bought':
     case 'bank-taken-over':
     case 'luxury-sales':
+    case 'black-market-sales':
     case 'media-sales':
     case 'home-lost':
     case 'property-bought':

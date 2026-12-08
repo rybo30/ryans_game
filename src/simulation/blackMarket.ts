@@ -7,7 +7,8 @@
  */
 
 import type { PersonState, Traits } from './people';
-import { getsAllowance } from './councilSimulation';
+import { allowanceLine, getsAllowance } from './councilSimulation';
+import { hubFor, type ShippingHub } from './shippingSimulation';
 
 export const BLACK_MARKET_RULES = {
   /** The fee the hub takes per item smuggled in, in coins. */
@@ -73,4 +74,87 @@ export function canSmuggle(person: PersonState, allowanceLine: number): boolean 
 /** The fee a hub takes for bringing `count` items in, in coins. */
 export function smuggleFee(count: number): number {
   return Math.max(0, Math.floor(count)) * BLACK_MARKET_RULES.smuggleFeePerItem;
+}
+
+/** The chance a smuggler brings goods in on a given day. */
+export const SMUGGLING_CHANCE = 0.01;
+/** The most items one smuggler brings in at once. */
+export const MAX_IMPORT = 3;
+/** The chance a matching buyer in the town buys a given item that day. */
+export const BUY_CHANCE = 0.5;
+
+/** One smuggler's deal in a day: the goods brought in, the fee paid, and who bought them at what price. */
+export interface SmugglingSale {
+  smugglerId: string;
+  itemId: string;
+  /** The price each buyer paid. */
+  price: number;
+  buyerIds: string[];
+  hubId: string;
+  /** The fee the smuggler paid the hub for bringing the goods in. */
+  fee: number;
+}
+
+export interface SmugglingDay {
+  /** Everyone's accounts after the day's smuggling and sales. */
+  people: Record<string, PersonState>;
+  /** The fees each hub took today, by hub id. */
+  fees: Record<string, number>;
+  sales: SmugglingSale[];
+}
+
+/**
+ * One day of smuggling. Each smuggler who may smuggle (see canSmuggle) may bring in a few goods through the hub nearest
+ * their town, paying the fee to the hub. Then matching buyers in the same town each may buy one of them, paying the
+ * smuggler. Goods nobody buys are lost. Money only moves between people and hubs, so nothing is made or lost.
+ *
+ * `savingsOf` gives each person's savings (their own bank and any they keep in the bank). `roll` works like Math.random.
+ */
+export function runSmuggling(
+  people: Readonly<Record<string, PersonState>>,
+  hubs: readonly ShippingHub[],
+  towns: readonly string[],
+  savingsOf: (personId: string) => number,
+  roll: () => number,
+): SmugglingDay {
+  const out: Record<string, PersonState> = { ...people };
+  const fees: Record<string, number> = {};
+  const sales: SmugglingSale[] = [];
+  const ids = Object.keys(people).sort();
+
+  // Each town's allowance line, from its own savings (as the council works it out).
+  const savingsByTown = new Map<string, number[]>();
+  for (const id of ids) {
+    const list = savingsByTown.get(people[id].townId) ?? [];
+    list.push(savingsOf(id));
+    savingsByTown.set(people[id].townId, list);
+  }
+  const lineOf = (townId: string) => allowanceLine(savingsByTown.get(townId) ?? []);
+
+  for (const id of ids) {
+    const p = people[id];
+    if (!canSmuggle({ ...p, bank: savingsOf(id) }, lineOf(p.townId))) continue;
+    if (roll() >= SMUGGLING_CHANCE) continue;
+    const hub = hubFor(p.townId, hubs, towns);
+    if (!hub) continue;
+    const item = BLACK_MARKET_ITEMS[Math.min(Math.floor(roll() * BLACK_MARKET_ITEMS.length), BLACK_MARKET_ITEMS.length - 1)];
+    const count = 1 + Math.min(MAX_IMPORT - 1, Math.floor(roll() * MAX_IMPORT));
+    const fee = smuggleFee(count);
+    if (out[id].bank < fee) continue; // Can't pay the hub: nothing comes in.
+    out[id] = { ...out[id], bank: out[id].bank - fee };
+    fees[hub.id] = (fees[hub.id] ?? 0) + fee;
+
+    const buyerIds: string[] = [];
+    for (const buyerId of ids) {
+      if (buyerIds.length === count) break;
+      const b = out[buyerId];
+      if (buyerId === id || b.townId !== p.townId || b.jailedUntil !== null || b.bank < item.price) continue;
+      if (!matchesBuyers(item, b.traits) || roll() >= BUY_CHANCE) continue;
+      out[buyerId] = { ...b, bank: b.bank - item.price };
+      out[id] = { ...out[id], bank: out[id].bank + item.price };
+      buyerIds.push(buyerId);
+    }
+    if (buyerIds.length > 0) sales.push({ smugglerId: id, itemId: item.id, price: item.price, buyerIds, hubId: hub.id, fee });
+  }
+  return { people: out, fees, sales };
 }

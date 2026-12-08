@@ -100,6 +100,7 @@ import {
 } from './careerSimulation';
 import { foodSpendOf, readyToHire } from './workSimulation';
 import { exportFeeOn, hubFor, runShippingHub, startingHubs, type ShippingHub } from './shippingSimulation';
+import { blackMarketItem, runSmuggling } from './blackMarket';
 import { FOOD_MARKET_RULES } from '../config/economy';
 import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice, newShopPrices, openingCost, openShop } from './businessSimulation';
 import { addNotoriety, arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
@@ -962,6 +963,20 @@ export interface HomeLostEvent {
   lenderId?: string | null;
 }
 
+/** A smuggler's deal in a day: goods brought in through a hub, and who bought them (2026-12-08; see blackMarket.ts). */
+export interface BlackMarketSalesEvent {
+  type: 'black-market-sales';
+  day: number;
+  marketId: null;
+  /** The smuggler, who was paid the price by each buyer. */
+  ownerId: string;
+  itemId: string;
+  price: number;
+  buyerIds: string[];
+  hubId: string;
+  fee: number;
+}
+
 /** A day's trade at a luxury store: who bought one of its fine things, at what price. */
 export interface LuxurySalesEvent {
   type: 'luxury-sales';
@@ -1115,6 +1130,7 @@ export type WorldEvent =
   | KickedOutEvent
   | BankTakenOverEvent
   | LuxurySalesEvent
+  | BlackMarketSalesEvent
   | MediaSalesEvent
   | HomeBoughtEvent
   | HomeLostEvent
@@ -3499,6 +3515,15 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
   }
 
+  // Smugglers bring black-market goods in through the nearest hub, paying it a fee, and sell them to matching buyers in
+  // their town (2026-12-08; see blackMarket.ts). The fees join the hub's day's takings below.
+  const smuggling = runSmuggling(people, hubList, world.towns, (id) => people[id].bank + inTheBank(id), roll);
+  Object.assign(people, smuggling.people);
+  for (const [hubId, fee] of Object.entries(smuggling.fees)) hubFees[hubId] = (hubFees[hubId] ?? 0) + fee;
+  for (const sale of smuggling.sales) {
+    events.push({ type: 'black-market-sales', day: world.day, marketId: null, ownerId: sale.smugglerId, itemId: sale.itemId, price: sale.price, buyerIds: sale.buyerIds, hubId: sale.hubId, fee: sale.fee });
+  }
+
   // Each port and railroad pays its staff out of the day's export fees, hires or lets go as those fees allow, and its owner
   // keeps the rest. (Money paid to a hub with no owner left goes to its town's council, so none is lost.)
   const shipping: Record<string, ShippingHub> = {};
@@ -5106,6 +5131,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         ? `${nameOf(event.ownerId)} bought the building their ${businessWord(event.marketId)} trades from ${sellerWord(event.sellerId, nameOf)}for ${coins(event.price)}${loan}.`
         : `${nameOf(event.ownerId)} bought a ${businessWord(event.marketId)}'s building ${sellerWord(event.sellerId, nameOf)}for ${coins(event.price)}${loan}, and its rent now goes to them.`;
     }
+    case 'black-market-sales':
+      return `${nameOf(event.ownerId)} smuggled in ${blackMarketItem(event.itemId).name} and sold it to ${event.buyerIds.map(nameOf).join(', ')}, at ${coins(event.price)} each.`;
     case 'luxury-sales':
       return `${nameOf(event.ownerId)}'s luxury store sold ${event.buyerIds.length === 1 ? 'a fine thing' : `${event.buyerIds.length} fine things`} at ${coins(event.price)} each, to ${event.buyerIds.map(nameOf).join(', ')}.`;
     case 'media-sales':
