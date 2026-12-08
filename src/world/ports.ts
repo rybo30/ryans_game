@@ -24,6 +24,14 @@ const CROSSABLE = new Set(['T', '.', ',', '=']);
 /** The south coast: a strip of sea this many tiles tall, below the lowest town, with a gap of forest for the road. */
 export const SOUTH_COAST = { id: 'coast-south', gap: 4, height: 14 } as const;
 
+/** Where a ship docks at a port: its centre in tiles, the off-map point it sails from, and which way it's laid (ships are 9 tiles long). */
+export interface Dock {
+  id: string;
+  at: { x: number; y: number };
+  from: { x: number; y: number };
+  heading: 'horizontal' | 'vertical';
+}
+
 /** A port or railroad on the map, and the town its road joins. */
 export interface Shipper {
   id: string;
@@ -142,7 +150,7 @@ export function placeShipping(
   townRoads: readonly Cell[],
   towns: readonly MapPiece[],
   compose: (pieces: readonly MapPiece[], roads: readonly Cell[]) => string[],
-): { pieces: MapPiece[]; roadTiles: Cell[]; shippers: Shipper[] } {
+): { pieces: MapPiece[]; roadTiles: Cell[]; shippers: Shipper[]; docks: Dock[] } {
   const eastCoast = pieces.find((p) => p.id === COAST_EAST.id);
   if (!eastCoast) throw new Error('The east coast is missing from the map.');
   const withPort = pieces.map((p) => (p.id === COAST_EAST.id ? { ...p, rows: eastCoastWithPort(p.rows) } : p));
@@ -171,5 +179,21 @@ export function placeShipping(
   lay('railroad-west', 'railroad', Array.from({ length: grid.length }, (_, y) => ({ x: 0, y })));
   lay('railroad-north', 'railroad', Array.from({ length: width }, (_, x) => ({ x, y: 0 })));
 
-  return { pieces: all, roadTiles, shippers };
+  // Where a ship docks at each port (its centre, in tiles), and the point off the map it sails in from and out to.
+  // The east ship sails in from the east edge, beside the pier's end; the south ship from the bottom edge, bow to the pier.
+  const docks: Dock[] = [
+    {
+      id: 'port-east',
+      at: { x: COAST_EAST.at.x + EAST_PIER.x + 4, y: COAST_EAST.at.y + EAST_PIER.length + 2 },
+      from: { x: width + 4, y: COAST_EAST.at.y + EAST_PIER.length + 2 },
+      heading: 'horizontal',
+    },
+    {
+      id: 'port-south',
+      at: { x: pierX + 3, y: south.at.y + SOUTH_COAST.height - 2 },
+      from: { x: pierX + 3, y: south.at.y + SOUTH_COAST.height + 3 },
+      heading: 'vertical',
+    },
+  ];
+  return { pieces: all, roadTiles, shippers, docks };
 }

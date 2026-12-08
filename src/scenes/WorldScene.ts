@@ -140,7 +140,8 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readStreetId, RESERVE_LAYOUT, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readStreetId, RESERVE_LAYOUT, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_DOCKS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { ShipTraffic } from '../entities/ShipTraffic';
 import { RESERVES } from '../world/reserves';
 import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, MAP_FAMILIES, mapLegend, type MapFamily } from '../npc/buildingLabels';
 import { townPanel } from '../npc/mapTownList';
@@ -363,6 +364,8 @@ export class WorldScene extends Phaser.Scene {
   private encounterCooldownUntil = 0;
   /** The wild creatures out in the world now (the ones beaten are removed). */
   private wildRoamers: WildCreatureSprite[] = [];
+  /** The ships coming into the ports (cosmetic, on real time: see ShipTraffic). */
+  private ships?: ShipTraffic;
   /** The town or reserve the player was last in (null on the road); undefined before the first frame. */
   private lastPlace: string | null | undefined = undefined;
   /** The colour family the world map is showing alone (null: all of them). */
@@ -414,6 +417,7 @@ export class WorldScene extends Phaser.Scene {
     // A position saved on a different map means nothing here, so only trust it with the saved tiles.
     const start = this.startPosition(savedTiles ? save : null);
     this.player = new Player(this, start.x, start.y);
+    this.ships = new ShipTraffic(this, WORLD_DOCKS);
     if (save) this.player.face(save.player.facing);
     this.physics.add.collider(this.player, ground);
 
@@ -544,6 +548,7 @@ export class WorldScene extends Phaser.Scene {
     );
 
     this.announcePlace();
+    this.ships?.update(Math.min(delta, MAX_FRAME_MS), this.playerTile());
 
     if (this.conversation || this.naming || this.panicking || this.ui.isNewsOpen || this.ui.openPopup) {
       this.player.move(null);

@@ -20,7 +20,7 @@ import { plotWithBuilding, type BuildPlot, type PlotUse } from './townBuilder';
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from './templates/buildingTemplates';
 import { TIN_STREET } from './towns/tinStreet';
 import { placeReserves } from './reserves';
-import { placeShipping, type Shipper } from './ports';
+import { placeShipping, type Dock, type Shipper } from './ports';
 
 export interface Town {
   /** Stable unique id, e.g. "tin-street". */
@@ -183,6 +183,8 @@ const TOWN_IDS = new Set(WORLD_LAYOUT.map((p) => p.id));
 export const RESERVE_LAYOUT: readonly MapPiece[] = SHIPPING.pieces.filter((p) => !TOWN_IDS.has(p.id));
 /** Every port and railroad, and the town each one's road joins (see ports.ts). */
 export const WORLD_SHIPPERS: readonly Shipper[] = SHIPPING.shippers;
+/** Where a ship docks at each port, and the off-map point it sails from (see ports.ts). */
+export const WORLD_DOCKS: readonly Dock[] = SHIPPING.docks;
 
 /** The whole world as text. */
 export const WORLD_MAP: readonly string[] = composeWorld(
