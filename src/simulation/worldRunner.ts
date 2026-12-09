@@ -107,6 +107,13 @@ export interface WorldSnapshot {
   luxuryStores: number;
   craftsmen: number;
   luxurySold: number;
+  /** The black market: smugglers' deals with buyers (at creature stores), the goods bought, what buyers paid, the goods held by smugglers and on store shelves, and the port fees taken, since the last snapshot. */
+  blackDeals: number;
+  blackUnits: number;
+  blackCoins: number;
+  goodsHeld: number;
+  goodsOnShelves: number;
+  portFees: number;
   /** Mines and factories open, their miners and makers, and everyone driving their trucks. */
   mines: number;
   factories: number;
@@ -191,6 +198,11 @@ export interface WorldReport {
 
 /** Stop recording problems after this many; one bug usually repeats every day. */
 const MAX_PROBLEMS = 20;
+
+/** How many black-market goods a person or store holds, in all. */
+function goodsCount(goods: Partial<Record<string, number>> | undefined): number {
+  return Object.values(goods ?? {}).reduce<number>((n, c) => n + (c ?? 0), 0);
+}
 
 export function snapshot(world: WorldState): WorldSnapshot {
   const people = Object.values(world.people);
@@ -325,6 +337,12 @@ export function snapshot(world: WorldState): WorldSnapshot {
     luxuryStores: Object.values(world.markets).filter((m) => m.kind === 'luxury').length,
     craftsmen: Object.values(world.markets).filter((m) => m.kind === 'luxury').reduce((sum, m) => sum + m.workers.length, 0),
     luxurySold: 0,
+    blackDeals: 0,
+    blackUnits: 0,
+    blackCoins: 0,
+    goodsHeld: Object.values(world.people).reduce((sum, p) => sum + goodsCount(p.goods), 0),
+    goodsOnShelves: Object.values(world.markets).reduce((sum, m) => sum + goodsCount(m.goods), 0),
+    portFees: 0,
     mines: Object.values(world.markets).filter((m) => m.kind === 'mine').length,
     factories: Object.values(world.markets).filter((m) => m.kind === 'factory').length,
     miners: Object.values(world.markets).filter((m) => m.kind === 'mine').reduce((sum, m) => sum + m.workers.filter((w) => w.duty !== 'driver').length, 0),
@@ -400,6 +418,10 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
   let resales = 0;
   let luxurySold = 0;
   let namesCleaned = 0;
+  let blackDeals = 0;
+  let blackUnits = 0;
+  let blackCoins = 0;
+  let portFees = 0;
   let vetsClosed = 0;
   let storesClosed = 0;
   let opened: Record<string, number> = {};
@@ -446,6 +468,13 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
     }
     for (const e of ended.events) if (e.type === 'luxury-sales') luxurySold += e.buyerIds.length;
     for (const e of ended.events) if (e.type === 'media-sales') namesCleaned += e.buyerIds.length;
+    for (const e of ended.events) {
+      if (e.type !== 'black-market-sales') continue;
+      blackDeals++;
+      blackUnits += e.quantity;
+      blackCoins += e.price * e.quantity;
+    }
+    for (const hub of Object.values(ended.world.shipping ?? {})) portFees += hub.income[hub.income.length - 1] ?? 0;
     for (const e of ended.events) if (e.type === 'shop-closed' && e.marketId?.includes('-vet-')) vetsClosed++;
     for (const e of ended.events) if (e.type === 'shop-closed' && e.marketId?.includes('-creature-store-')) storesClosed++;
     for (const e of ended.events) {
@@ -472,7 +501,7 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
     for (const e of ended.events) if ((e.type === 'home-bought' || e.type === 'property-bought') && e.sellerId && world.people[e.sellerId]) resales++;
     world = ended.world;
     if (i % snapshotEvery === 0 || i === days) {
-      snapshots.push(withLedgers({ ...snapshot(world), opened, closed, campaignsRunning: Object.keys(runningCampaigns(world.campaigns ?? {}, world.day)).length, resales, luxurySold, namesCleaned, vetsClosed, storesClosed, guardWins: guardFights.guard, guardLosses: guardFights.gang, noBeast: guardFights['no-beast'],
+      snapshots.push(withLedgers({ ...snapshot(world), opened, closed, campaignsRunning: Object.keys(runningCampaigns(world.campaigns ?? {}, world.day)).length, resales, luxurySold, namesCleaned, blackDeals, blackUnits, blackCoins, portFees, vetsClosed, storesClosed, guardWins: guardFights.guard, guardLosses: guardFights.gang, noBeast: guardFights['no-beast'],
         bets: pitStats.bets, biggestBet: pitStats.biggestBet, bettorsSoFar: everBet.size, neverBet: Object.keys(world.people).filter((id) => !everBet.has(id)).length, fightNights: pitStats.nights, avgCrowd: pitStats.nights === 0 ? 0 : pitStats.crowd / pitStats.nights, coinsBet: pitStats.bet, pitTakings: pitStats.takings, pitsClosed: pitStats.closed }));
       pitStats.nights = pitStats.crowd = pitStats.bet = pitStats.takings = pitStats.closed = pitStats.bets = pitStats.biggestBet = 0;
       guardFights.guard = guardFights.gang = guardFights['no-beast'] = 0;
@@ -483,6 +512,7 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
       resales = 0;
       luxurySold = 0;
       namesCleaned = 0;
+      blackDeals = blackUnits = blackCoins = portFees = 0;
     }
   }
   return { snapshots, problems, msPerDay: days > 0 ? simulating / days : 0, world };

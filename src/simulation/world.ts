@@ -1422,6 +1422,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     for (const bankId of accountsOf.get(personId) ?? []) {
       if (got >= want) break;
       const bank = banks[bankId];
+      // (An account already removed, when it was taken down to nothing, has no balance to take from.)
+      if ((bank.accounts[personId] ?? 0) <= 0) continue;
       const out = Math.max(0, Math.min(want - got, bank.accounts[personId] ?? 0, bank.vault));
       bank.vault -= out;
       bank.accounts[personId] -= out;
@@ -3083,7 +3085,11 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         const held = bank.accounts[id] ?? 0;
         const take = Math.min(held, left, bank.vault);
         if (take <= 0) continue;
-        banks[bankId] = { ...bank, vault: bank.vault - take, accounts: { ...bank.accounts, [id]: held - take } };
+        // (An account taken down to nothing is removed, as takeOut does, so no empty account is left behind.)
+        const accounts = { ...bank.accounts };
+        if (held - take > 0) accounts[id] = held - take;
+        else delete accounts[id];
+        banks[bankId] = { ...bank, vault: bank.vault - take, accounts };
         left -= take;
       }
       payCouncil(person.townId, due - left);
