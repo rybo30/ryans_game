@@ -1,4 +1,5 @@
 import { parseSave, type SaveData } from './saveData';
+import { assembleSave, isCollection, isSplitSave, PART_KEY_PREFIX, SALVAGED_PART_KEY_PREFIX, splitSave, type Json, type SplitSave } from './records';
 
 /** The parts of `localStorage` the game uses. Passed in so tests can use a fake. */
 export interface KeyValueStore {
@@ -13,7 +14,8 @@ export const BROKEN_SAVE_KEY = 'ryans-game/broken-save';
 
 export type LoadResult =
   | { status: 'none' }
-  | { status: 'loaded'; save: SaveData }
+  /** `salvaged` lists the parts that couldn't be read: they were replaced with empty ones and kept under SALVAGED_PART_KEY_PREFIX. */
+  | { status: 'loaded'; save: SaveData; salvaged?: string[] }
   | { status: 'broken'; error: string };
 
 /**
@@ -31,8 +33,61 @@ export function loadGame(store: KeyValueStore): LoadResult {
   } catch {
     return setAside(store, text, 'Save file is not valid JSON');
   }
+  if (isSplitSave(raw)) return loadParts(store, raw, text);
   const result = parseSave(raw);
   return result.ok ? { status: 'loaded', save: result.save } : setAside(store, text, result.error);
+}
+
+/**
+ * Loads a save that was split into parts (see records.ts). A part that can't be read is replaced with an empty
+ * collection, and the game loads without it; the unreadable text is kept under SALVAGED_PART_KEY_PREFIX. If that
+ * still fails, each readable part is tried on its own, so one bad part can be left out. If nothing works, the
+ * main save is set aside as before.
+ */
+function loadParts(store: KeyValueStore, meta: Json & { parts: string[]; world: Json }, metaText: string): LoadResult {
+  const parts: Record<string, Json> = {};
+  const texts = new Map<string, string | null>();
+  const unreadable = new Set<string>();
+  for (const name of meta.parts) {
+    const text = store.getItem(PART_KEY_PREFIX + name);
+    texts.set(name, text);
+    let value: unknown;
+    try {
+      value = text === null ? undefined : JSON.parse(text);
+    } catch {
+      value = undefined;
+    }
+    if (isCollection(value)) parts[name] = value;
+    else unreadable.add(name);
+  }
+
+  const attempt = (dropped: Set<string>) => parseSave(assembleSave(meta, parts, dropped));
+  let dropped = new Set(unreadable);
+  let result = attempt(dropped);
+  if (!result.ok) {
+    for (const name of meta.parts) {
+      if (unreadable.has(name)) continue;
+      const trial = new Set([...unreadable, name]);
+      const trialResult = attempt(trial);
+      if (trialResult.ok) {
+        dropped = trial;
+        result = trialResult;
+        break;
+      }
+    }
+  }
+  if (!result.ok) return setAside(store, metaText, result.error);
+
+  for (const name of dropped) {
+    const text = texts.get(name);
+    if (text === null || text === undefined) continue;
+    try {
+      store.setItem(SALVAGED_PART_KEY_PREFIX + name, text);
+    } catch {
+      // Storage is full; the part stays where it was, and the next save will replace it.
+    }
+  }
+  return dropped.size > 0 ? { status: 'loaded', save: result.save, salvaged: [...dropped] } : { status: 'loaded', save: result.save };
 }
 
 /**
@@ -48,12 +103,33 @@ function setAside(store: KeyValueStore, text: string, error: string): LoadResult
   return { status: 'broken', error };
 }
 
-/** Writes the save. Returns false if the browser refused (e.g. storage full or disabled). */
+/**
+ * Writes the save: the parts first, then the main save that lists them. If the browser refuses any write, the
+ * parts already written are put back as they were, so the stored save never mixes old and new parts. Returns
+ * false if the browser refused (e.g. storage full or disabled).
+ */
 export function saveGame(store: KeyValueStore, save: SaveData): boolean {
+  const split: SplitSave = splitSave(save);
+  const written = new Map<string, string | null>();
+  const writes: [string, string][] = [
+    ...Object.entries(split.parts).map(([name, value]) => [PART_KEY_PREFIX + name, JSON.stringify(value)] as [string, string]),
+    [SAVE_KEY, JSON.stringify(split.meta)],
+  ];
   try {
-    store.setItem(SAVE_KEY, JSON.stringify(save));
+    for (const [key, value] of writes) {
+      written.set(key, store.getItem(key));
+      store.setItem(key, value);
+    }
     return true;
   } catch {
+    for (const [key, old] of written) {
+      try {
+        if (old === null) store.removeItem(key);
+        else store.setItem(key, old);
+      } catch {
+        // Nothing more can be done if the browser refuses even the restore.
+      }
+    }
     return false;
   }
 }

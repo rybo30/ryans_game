@@ -493,6 +493,8 @@ export class WorldScene extends Phaser.Scene {
       else if (loaded?.status === 'broken') {
         this.ui.showNotice("Your save couldn't be loaded, so a new game was started. Your save is kept, and this game won't save over it.", 8000);
         console.warn('Save could not be loaded:', loaded.error);
+      } else if (loaded?.status === 'loaded' && loaded.salvaged) {
+        this.ui.showNotice(`Welcome back! Some parts of your save couldn't be read and were left out (${loaded.salvaged.join(', ')}). They're kept, not lost.`, 10000);
       } else if (save) this.ui.showNotice('Welcome back! Your game was loaded.');
     });
   }
