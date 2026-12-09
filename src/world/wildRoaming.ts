@@ -10,6 +10,7 @@
 import { parseAsciiMap, SOLID_TILES, TILE } from './tiles';
 import { RESERVES } from './reserves';
 import { WORLD_MAP } from './worldMap';
+import { CHAMBERS, STAIR_TILES } from './chambers';
 
 export interface Cell {
   x: number;
@@ -105,7 +106,8 @@ function buildArea(id: string, at: Cell, width: number, height: number, grid: re
   for (let y = at.y; y < at.y + height; y++) for (let x = at.x; x < at.x + width; x++) inside.push({ x, y });
   const kindOf = (c: Cell) => grid[c.y][c.x];
   const deepTiles = inside.filter((c) => kindOf(c) === TILE.WATER);
-  const landCells = inside.filter((c) => !SOLID_TILES.includes(kindOf(c) as never));
+  // Stairs are never roamed on, so the player can always use them.
+  const landCells = inside.filter((c) => !SOLID_TILES.includes(kindOf(c) as never) && !STAIR_TILES.has(`${c.x},${c.y}`));
   const land = largestRegion(landCells);
   const deep = deepTiles;
   const random = seededRandom(id);
@@ -119,9 +121,11 @@ function buildArea(id: string, at: Cell, width: number, height: number, grid: re
 const GRID = parseAsciiMap(WORLD_MAP);
 
 /** The roaming area of every natural reserve, by reserve id. */
-export const ROAMING_AREAS: Readonly<Record<string, RoamingArea>> = Object.fromEntries(
-  RESERVES.map((r) => [r.id, buildArea(r.id, r.at, r.width, r.height, GRID)]),
-);
+export const ROAMING_AREAS: Readonly<Record<string, RoamingArea>> = Object.fromEntries([
+  ...RESERVES.map((r) => [r.id, buildArea(r.id, r.at, r.width, r.height, GRID)]),
+  // The caves, ledges and mine levels: each has its own creatures, which stay in its chamber (chambers.ts).
+  ...CHAMBERS.map((c) => [c.id, buildArea(c.id, c.at, c.width, c.height, GRID)]),
+]);
 
 /** The tiles a creature can step to: land, and deep water for swimmers. */
 function stepsFor(area: RoamingArea, swims: boolean): Set<string> {

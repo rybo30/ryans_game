@@ -1,5 +1,6 @@
 import { CREATURES } from '../creatures/creatures';
 import { RESERVES } from './reserves';
+import { CHAMBERS } from './chambers';
 import { inTown } from './worldMap';
 import { ROAMING_AREAS, spreadPoints, seededRandom, wildLevel, type Cell, type RoamingArea } from './wildRoaming';
 
@@ -52,6 +53,21 @@ const reserveSpawns: WildSpawn[] = RESERVES.map((reserve) => {
   };
 });
 
+/** The caves, ledges and mine levels: their own creatures, kept to their chamber (chambers.ts). */
+const chamberSpawns: WildSpawn[] = CHAMBERS.map((chamber) => {
+  const area = ROAMING_AREAS[chamber.id];
+  return {
+    id: chamber.id,
+    tiles: spreadPoints(area.land, chamber.spawnPoints, seededRandom(`${chamber.id}-spawns`)),
+    area,
+    swimShare: 0,
+    speciesIds: speciesFor(chamber.element),
+    level: chamber.level,
+    attack: 'level',
+    respawnSeconds: RESERVE_RESPAWN_SECONDS,
+  };
+});
+
 export const WILD_SPAWNS: readonly WildSpawn[] = [
   {
     // The empty lot beside Marta's shop, where her eggs were found. A simple start: it stays put.
@@ -65,6 +81,7 @@ export const WILD_SPAWNS: readonly WildSpawn[] = [
     respawnSeconds: 10,
   },
   ...reserveSpawns,
+  ...chamberSpawns,
 ];
 
 /** Picks which kind of creature appears at a spawn. */
