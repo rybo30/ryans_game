@@ -11,7 +11,7 @@
  * less their loan payments. It's before food and rent.
  */
 
-import type { BusinessLoan } from './bankSimulation';
+import { savingsOf, type BusinessLoan } from './bankSimulation';
 import { businessWord } from './farmSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { damageOf, priceOf } from './playerActions';
@@ -114,6 +114,10 @@ export interface Portfolio {
   payments: number;
   /** Income less loan payments (before food and rent). */
   dailyCashFlow: number;
+  /** What the player has in the bank (their savings, in every bank). */
+  savings: number;
+  /** What the businesses, shares and buildings are worth, plus savings. */
+  totalAssets: number;
   totalOwed: number;
 }
 
@@ -221,7 +225,9 @@ export function portfolioOf(world: WorldState, personId: string = PLAYER_ID): Po
     const town = TOWNS[townOfBuilding(o.buildingId)]?.name ?? 'town';
     return `${world.people[o.buyerId] ? knownAs(world.people[o.buyerId]) : 'Someone'} offers ${coins(o.price)} for the ${word}, ${town}: good until day ${o.untilDay}`;
   });
-  return { owned, buildings, shares, loans, offers, buildingOffers, wage, income, payments, dailyCashFlow: income - payments, totalOwed: owed };
+  const propertyValue = [...owned, ...shares].reduce((sum, h) => sum + h.value, 0) + buildings.reduce((sum, b) => sum + b.value, 0);
+  const savings = savingsOf(world, personId);
+  return { owned, buildings, shares, loans, offers, buildingOffers, wage, income, payments, dailyCashFlow: income - payments, savings, totalAssets: propertyValue + savings, totalOwed: owed };
 }
 
 const coins = (n: number) => `${n} ${Math.abs(n) === 1 ? 'coin' : 'coins'}`;
@@ -252,7 +258,7 @@ const plusMinus = (n: number) => (n === 0 ? '-' : signed(n));
 /** Every loan the player has, the businesses' and the buildings' alike. */
 function loanRows(p: Portfolio): LoanRow[] {
   const businesses = p.loans.map((l) => ({
-    what: `${l.share ? 'Share of the ' : 'The '}${l.place}`,
+    what: `Loan: ${l.share ? 'share of the ' : 'the '}${l.place}`,
     townName: l.townName,
     owed: l.owed,
     payment: l.payment,
@@ -263,7 +269,7 @@ function loanRows(p: Portfolio): LoanRow[] {
   const buildings = p.buildings
     .filter((b) => b.owed > 0)
     .map((b) => ({
-      what: cap(b.word),
+      what: `Mortgage: ${b.word}`,
       townName: b.townName,
       owed: b.owed,
       payment: b.payment,
@@ -293,8 +299,11 @@ interface LoanRow {
  */
 export function portfolioLines(p: Portfolio): { summary: string[]; table: PanelTable | null; sections: { title: string; lines: string[] }[] } {
   const summary = [
-    `Income ${p.income} a day · Loan payments ${p.payments} a day · Net ${signed(p.dailyCashFlow)} a day${p.wage > 0 ? ' (with your wage)' : ''}`,
-    `Own ${p.owned.length} · Shares in ${p.shares.length} · Buildings ${p.buildings.length} · Owe the bank ${coins(p.totalOwed)}`,
+    `Businesses: ${p.owned.length} owned${p.shares.length > 0 ? `, ${p.shares.length} ${p.shares.length === 1 ? 'share' : 'shares'}` : ''}`,
+    `Buildings: ${p.buildings.length}`,
+    `Net Worth: ${coins(p.totalAssets - p.totalOwed)}`,
+    `Total Assets: ${coins(p.totalAssets)}${p.savings > 0 ? ` (${p.savings} in savings)` : ''}`,
+    `Total Debt: ${coins(p.totalOwed)}`,
   ];
 
   // The spreadsheet: one row for each business, share and building.
@@ -319,7 +328,7 @@ export function portfolioLines(p: Portfolio): { summary: string[]; table: PanelT
       ? {
           columns: TABLE_COLUMNS,
           rows,
-          totals: ['Total', figure(totalValue), figure(totalIncome), figure(totalPayments), plusMinus(totalIncome - totalPayments)],
+          totals: [figure(totalValue), figure(totalIncome), figure(totalPayments), plusMinus(totalIncome - totalPayments)],
         }
       : null;
 
@@ -348,7 +357,7 @@ export function portfolioLines(p: Portfolio): { summary: string[]; table: PanelT
   if (attention.length > 0) sections.push({ title: 'Needs attention', lines: attention });
   if (loans.length > 0) {
     sections.push({
-      title: 'Bank loans',
+      title: 'Bank Loans & Mortgages',
       lines: loans.map((r) => `${r.what}, ${r.townName}: owe ${coins(r.owed)}, ${r.daysLeft} days to go${r.missed > 0 ? `  !! ${r.missed} missed` : ''}`),
     });
   }

@@ -101,7 +101,7 @@ describe('bank loans, for businesses and buildings alike', () => {
     expect(row.cells[1]).toBe(rent === 0 ? '-' : `${rent}`);
     expect(row.cells[2]).toBe('10');
     expect(row.cells[3]).toBe(`${rent - 10 >= 0 ? '+' : ''}${rent - 10}`);
-    expect(sections.find((s) => s.title === 'Bank loans')?.lines[0]).toMatch(/^Empty Storefront, .*: owe 120 coins, 12 days to go$/);
+    expect(sections.find((s) => s.title === 'Bank Loans & Mortgages')?.lines[0]).toMatch(/^Mortgage: Empty Storefront, .*: owe 120 coins, 12 days to go$/);
     expect(p.payments).toBe(10);
   });
 
@@ -112,11 +112,37 @@ describe('bank loans, for businesses and buildings alike', () => {
     const loan = p.loans[0];
     expect(loan.income).toBe(Math.floor((averageProfit(w.markets[b]) * 25) / 100));
     const { table, sections, summary } = portfolioLines({ ...p, loans: [{ ...loan, payment: loan.income + 5 }], payments: p.payments + 5 });
-    expect(summary[0]).toMatch(/^Income \d+ a day · Loan payments \d+ a day · Net [+-]\d+ a day/);
+    expect(summary[0]).toMatch(/^Businesses: 0 owned, 1 share$/);
     const row = table!.rows.find((r) => r.label.includes('% of '))!;
     expect(row.cells[2]).toBe(`${loan.income + 5}`);
     expect(row.flag).toBe(true);
     const attention = sections.find((s) => s.title === 'Needs attention');
     expect(attention?.lines.some((l) => /its loan takes/.test(l))).toBe(true);
+  });
+
+  it('keeps every table row the same width as its columns, so totals line up', () => {
+    const [a, b] = earning;
+    const w = buyOnLoan(buyBusiness(settled, a).world, b, true, 10, 90).world;
+    const { table } = portfolioLines(portfolioOf(w));
+    expect(table!.totals).toHaveLength(table!.columns.length);
+    for (const row of table!.rows) expect(row.cells).toHaveLength(table!.columns.length);
+  });
+
+  it('shows a mortgage from a real building purchase on a loan, with the summary figures', async () => {
+    const { buyBuilding, buildingsForSale } = await import('./landlord');
+    const { playerOf } = await import('./playerActions');
+    let w = settled;
+    const town = playerOf(w).townId;
+    const target = buildingsForSale(w, town).find((b) => b.price !== null && b.price > 0);
+    if (!target) throw new Error('no building for sale in the player town');
+    const bought = buyBuilding(w, target.buildingId, 10);
+    if (bought.outcome.done !== true) throw new Error('building purchase refused: ' + JSON.stringify(bought.outcome));
+    w = bought.world;
+    const { table, sections, summary } = portfolioLines(portfolioOf(w));
+    const mortgage = sections.find((s) => s.title === 'Bank Loans & Mortgages')?.lines.find((l) => l.startsWith('Mortgage:'));
+    expect(mortgage).toBeDefined();
+    expect(table!.rows.some((r) => r.label.includes(', ') && r.cells[2] !== '-')).toBe(true);
+    expect(summary[2]).toMatch(/^Net Worth: /);
+    expect(summary[4]).toMatch(/^Total Debt: \d+ coins?$/);
   });
 });
