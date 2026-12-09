@@ -141,13 +141,16 @@ export function deleteSavedGame(store: KeyValueStore, id: string): void {
   }
 }
 
-/** The browser's localStorage, or null where it's blocked (some private-browsing modes). */
+/**
+ * The browser's localStorage, or null where it's blocked (some private-browsing modes). Only being unable to
+ * read it counts as blocked. A full store can still be read, and the save in it must still load (2026-12-09:
+ * a failed write probe used to hide the save and start a new game). A failed write is reported where it
+ * happens (saveGame returns false).
+ */
 export function browserStore(): KeyValueStore | null {
   try {
     const store = window.localStorage;
-    const probe = `${SAVE_KEY}/probe`;
-    store.setItem(probe, '1');
-    store.removeItem(probe);
+    store.getItem(SAVE_KEY);
     return store;
   } catch {
     return null;
