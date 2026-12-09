@@ -19,6 +19,10 @@ import { PLAYER_ID, townOfBuilding } from './people';
 import { gangOf, intoPocket } from './playerActions';
 import { blackMarketItem, BLACK_MARKET_ITEMS } from './blackMarket';
 import type { PersonState } from './people';
+import { movesOf, MAX_MOVES } from '../creatures/creature';
+import { BABY_NUKE_ID, teachBabyNuke, teachInBattleMove } from '../creatures/teaching';
+import { getMove } from '../creatures/moves';
+import { getSpecies } from '../creatures/creatures';
 import type { WorldState } from './world';
 
 /** The creature store a town's people go to: its first open one, or null if it has none. */
@@ -143,4 +147,58 @@ export function buyBlackMarketGood(world: WorldState, sellerId: string, goodId: 
     gangs: { ...paying.gangs, [gang.id]: { ...paying.gangs[gang.id], bank: paying.gangs[gang.id].bank + price } },
   };
   return { world: next, outcome: { done: true, goodId, price, gangId: gang.id } };
+}
+
+// --- picker goods: Nuclear Material and Easy Street (2026-12-08) ---
+
+/** The black-market goods that teach a creature a move, and so need a creature, a move and sometimes one to forget. */
+export const TEACHING_GOODS: readonly string[] = ['nuclear-material', 'easy-street'];
+
+export type TeachPick = { moveId?: string; forgetId?: string };
+
+export type TeachGoodRefusal = 'no-good' | 'no-creature' | 'not-teaching' | 'needs-move' | 'needs-forget' | 'refused';
+
+export type TeachGoodOutcome =
+  | { done: true; creatureName: string; learned: string; forgot: string | null; weakened: boolean }
+  | { done: false; reason: TeachGoodRefusal; text?: string };
+
+/**
+ * The player uses a teaching good on one of their creatures (2026-12-08). Nuclear Material teaches Baby Nuke; Easy Street
+ * teaches a move the player picks, from those that only work in battle. A creature with a full set of moves forgets one
+ * the player picks. Easy Street costs the creature half its health (at least 1). Using the good takes it from the bag.
+ */
+export function useTeachingGood(world: WorldState, goodId: string, index: number, pick: TeachPick = {}): { world: WorldState; outcome: TeachGoodOutcome } {
+  const no = (reason: TeachGoodRefusal, text?: string) => ({ world, outcome: { done: false as const, reason, text } });
+  const player = world.people[PLAYER_ID];
+  if ((player.goods?.[goodId] ?? 0) < 1) return no('no-good');
+  if (!TEACHING_GOODS.includes(goodId)) return no('not-teaching');
+  const party = player.creatures ?? [];
+  const creature = party[index];
+  if (!creature) return no('no-creature');
+  if (goodId === 'easy-street' && !pick.moveId) return no('needs-move');
+  const full = movesOf(creature).length >= MAX_MOVES;
+  if (full && !pick.forgetId) return no('needs-forget');
+  const result = goodId === 'nuclear-material' ? teachBabyNuke(creature, pick.forgetId) : teachInBattleMove(creature, pick.moveId!, pick.forgetId);
+  if (!result.ok) return no('refused', result.reason);
+  const learnedCreature = goodId === 'easy-street' ? { ...result.creature, health: Math.max(1, Math.floor(result.creature.health / 2)) } : result.creature;
+  const goods = { ...player.goods, [goodId]: (player.goods?.[goodId] ?? 0) - 1 };
+  if (goods[goodId] === 0) delete goods[goodId];
+  const next: WorldState = {
+    ...world,
+    people: {
+      ...world.people,
+      [PLAYER_ID]: { ...player, goods, creatures: party.map((c, i) => (i === index ? learnedCreature : c)) },
+    },
+  };
+  const learned = goodId === 'nuclear-material' ? BABY_NUKE_ID : pick.moveId!;
+  return {
+    world: next,
+    outcome: {
+      done: true,
+      creatureName: getSpecies(creature.speciesId).name,
+      learned: getMove(learned).name,
+      forgot: pick.forgetId && full ? getMove(pick.forgetId).name : null,
+      weakened: goodId === 'easy-street',
+    },
+  };
 }

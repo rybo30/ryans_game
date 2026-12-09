@@ -96,6 +96,8 @@ import { healAtVet } from '../simulation/playerVet';
 import { buyBlackMarketGood, buyItem, usedItem, useOnParty } from '../simulation/playerStore';
 import { goodsForSaleMenu, goodsReplyLines } from '../npc/playerTalk';
 import { itemInfoLine, itemsPanelMenu, readItemChoice, type ItemChoice } from '../npc/itemsPanel';
+import { isFull, readPickerChoice, teachCreatureMenu, teachForgetMenu, teachMoveMenu, teachRefusalLine, type PickerChoice } from '../npc/goodsPicker';
+import { TEACHING_GOODS, useTeachingGood, type TeachPick } from '../simulation/playerStore';
 import { countOf, FOOD_IDS, type FoodId } from '../creatures/items';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
@@ -290,7 +292,7 @@ const NEARBY_MOVE_TILES = 6;
  * "start a new game?" confirmation.
  */
 interface ConversationState {
-  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop' | 'media' | 'council' | 'items';
+  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop' | 'media' | 'council' | 'items' | 'teach';
   /** The NPC being talked to; null for menus. */
   npc: NpcSprite | null;
   speaker: string;
@@ -1134,11 +1136,66 @@ export class WorldScene extends Phaser.Scene {
   /** The player picked something in the items panel. Medicine and revives are used on the party; the rest explains itself. */
   private onItemChoice(choice: ItemChoice): void {
     if (choice.kind === 'back') return;
+    if (choice.kind === 'good' && TEACHING_GOODS.includes(choice.goodId)) {
+      this.openTeachCreatures(choice.goodId);
+      return;
+    }
     if (choice.kind === 'use') {
       this.useOnParty(choice.item as 'medicine' | 'revive');
       return;
     }
     this.openItemsPanel(itemInfoLine(choice));
+  }
+
+  /** The picker for Nuclear Material or Easy Street: which creature to teach. */
+  private openTeachCreatures(goodId: string, note?: string): void {
+    const menu = teachCreatureMenu(this.world, goodId);
+    this.openMenu('teach', goodId === 'nuclear-material' ? 'Nuclear Material' : 'Easy Street', note ? `${note} ${menu.line}` : menu.line, menu.choices);
+  }
+
+  /** The player picked a step in the teaching picker: a creature, a move, or a move to forget. */
+  private onPickerChoice(choice: PickerChoice): void {
+    if (choice.kind === 'back') {
+      this.openItemsPanel();
+      return;
+    }
+    if (choice.kind === 'creature') {
+      if (choice.goodId === 'easy-street') {
+        const menu = teachMoveMenu(this.world, choice.goodId, choice.index);
+        this.openMenu('teach', 'Easy Street', menu.line, menu.choices);
+        return;
+      }
+      this.teachStep(choice.goodId, choice.index, undefined);
+      return;
+    }
+    if (choice.kind === 'move') {
+      this.teachStep(choice.goodId, choice.index, choice.moveId);
+      return;
+    }
+    this.applyTeaching(choice.goodId, choice.index, { moveId: choice.moveId ?? undefined, forgetId: choice.forgetId });
+  }
+
+  /** Once a creature (and any move) is chosen: a full creature must forget one first; otherwise it's taught now. */
+  private teachStep(goodId: string, index: number, moveId: string | undefined): void {
+    if (isFull(this.world, index)) {
+      const menu = teachForgetMenu(this.world, goodId, index, moveId ?? null);
+      this.openMenu('teach', goodId === 'nuclear-material' ? 'Nuclear Material' : 'Easy Street', menu.line, menu.choices);
+      return;
+    }
+    this.applyTeaching(goodId, index, { moveId });
+  }
+
+  private applyTeaching(goodId: string, index: number, pick: TeachPick): void {
+    const result = useTeachingGood(this.world, goodId, index, pick);
+    if (!result.outcome.done) {
+      this.openTeachCreatures(goodId, teachRefusalLine(result.outcome.reason, result.outcome.text));
+      return;
+    }
+    this.world = result.world;
+    this.saveNow();
+    const o = result.outcome;
+    const text = `${o.creatureName} learned ${o.learned}.${o.forgot ? ` It forgot ${o.forgot}.` : ''}${o.weakened ? ' Easy Street took half its health.' : ''}`;
+    this.openItemsPanel(text);
   }
 
   private useOnParty(item: 'medicine' | 'revive'): void {
@@ -1288,6 +1345,13 @@ export class WorldScene extends Phaser.Scene {
       this.conversation = null;
       this.ui.hideDialogue();
       if (choice.id !== CANCEL) this.usePower(Number(choice.id));
+      return;
+    }
+    if (kind === 'teach') {
+      const pick = readPickerChoice(choice.id);
+      this.conversation = null;
+      this.ui.hideDialogue();
+      if (pick) this.onPickerChoice(pick);
       return;
     }
     if (kind === 'items') {
