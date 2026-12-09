@@ -243,6 +243,8 @@ describe('a gang member opening a business', () => {
         marta: { ...world.people.marta, role: 'unemployed' },
       },
       banks: Object.fromEntries(Object.entries(world.banks).map(([id, b]) => [id, { ...b, accounts: {} }])),
+      // The storefront is gone, so no gang can still hold a racket on it (2026-12-08).
+      gangs: Object.fromEntries(Object.entries(world.gangs).map(([id, g]) => [id, { ...g, rackets: Object.fromEntries(Object.entries(g.rackets).filter(([m]) => m !== 'marta-shop')) }])),
     };
     let opened: { day: number; marketId: string } | undefined;
     for (let day = 0; day < 200 && !opened; day++) {

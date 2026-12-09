@@ -258,14 +258,16 @@ export const POLICY_RANGES = {
 export const SPENDING_VALVE = { drainPercent: 100 } as const;
 
 /**
- * The wealth tax: once every `everyDays` days, savings (cash plus bank accounts)
- * above `thresholdCoins` pay `percent` of the excess to the town's council.
+ * The wealth tax (progressive, 2026-12-08): once every `everyDays` days, savings (cash plus bank accounts, deposits included)
+ * pay to the town's council. Each band taxes only the coins inside it, at its percentage.
  */
 export const WEALTH_RULES = {
-  /** Savings below this many coins pay no wealth tax. (2026-12-08: was 2500.) */
-  thresholdCoins: 1000,
-  /** The percentage of savings above the threshold that is taken as tax. (2026-12-08: was 10.) */
-  percent: 20,
+  /** Coins from `from` upward, up to the next band, pay `percent`. Savings under the first band pay nothing. */
+  bands: [
+    { from: 1000, percent: 10 },
+    { from: 20000, percent: 30 },
+    { from: 100000, percent: 60 },
+  ],
   /** How often the wealth tax is collected, in days. */
   everyDays: 30,
 } as const;

@@ -109,7 +109,7 @@ import { countyOf } from '../world/worldMap';
 import { bestBuy, bidFor, businessReturnPercent, businessWorth, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
 import { inventPerson } from './population';
 import { councilClinics } from './clinicSimulation';
-import { allowanceEach, allowanceLine, COUNCIL_RULES, COUNTY_RULES, QE_RULES, councilJobs, createCouncil, getsAllowance, policiesOf, runCouncil, salesTaxOn, transferTaxOn, luxuryTaxOn, betTaxOn, SPENDING_VALVE, utilityFeeOn, WEALTH_RULES, type CouncilState } from './councilSimulation';
+import { allowanceEach, allowanceLine, wealthTaxDue, COUNCIL_RULES, COUNTY_RULES, QE_RULES, councilJobs, createCouncil, getsAllowance, policiesOf, runCouncil, salesTaxOn, transferTaxOn, luxuryTaxOn, betTaxOn, SPENDING_VALVE, utilityFeeOn, WEALTH_RULES, type CouncilState } from './councilSimulation';
 import {
   acceptsOffer,
   buyChance,
@@ -3091,7 +3091,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const person = people[id];
       const deposits = Object.values(banks).reduce((n, b) => n + (b.accounts[id] ?? 0), 0);
       const savings = person.bank + deposits;
-      const due = Math.floor((Math.max(0, savings - WEALTH_RULES.thresholdCoins) * WEALTH_RULES.percent) / 100);
+      const due = wealthTaxDue(savings);
       if (due <= 0) continue;
       const fromCash = Math.min(person.bank, due);
       people[id] = { ...person, bank: person.bank - fromCash };
@@ -3746,7 +3746,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       rngSeed: random.seed,
       people,
       markets,
-      gangs,
+      gangs: withoutGoneRackets(gangs, markets, new Set(events.filter((e) => e.type === 'shop-closed').map((e) => (e as { marketId: string }).marketId))),
       officers,
       politicians: electedPoliticians,
       councils,
@@ -4029,6 +4029,16 @@ function runBusinesses(
     events.push({ type: 'shop-opened', day, marketId, ownerId, cost, formerRole: before.role });
   }
   return { people, markets, gangs, officers, events };
+}
+
+/**
+ * Drops every gang's rackets on shops that are no longer in the world. A gang's collection is worked out from its own copy of
+ * the gangs, so a shop that closed the same day could otherwise keep its racket, even if another shop reopened under its id (2026-12-08).
+ */
+function withoutGoneRackets(gangs: Record<string, GangState>, markets: Record<string, FoodMarketState>, closedToday: ReadonlySet<string>): Record<string, GangState> {
+  return Object.fromEntries(
+    Object.entries(gangs).map(([id, g]) => [id, { ...g, rackets: Object.fromEntries(Object.entries(g.rackets).filter(([m]) => markets[m] && !closedToday.has(m))) }] as const),
+  );
 }
 
 /** A new world's spending: a day's food money from everyone, as if they'd shopped the day before. */
@@ -4588,7 +4598,8 @@ function runCareers(
           wasWorking(id);
           people[id] = joinGang({ ...gang, memberIds: [] }, people[id], id, day).person;
         }
-        gangs[gang.id] = gang;
+        // A new gang elects its leader at once, so no gang is ever leaderless (2026-12-08).
+        gangs[gang.id] = { ...gang, leaderId: electLeader(gang.memberIds, people, markets) };
         events.push({
           type: 'gang-formed',
           day,

@@ -29,6 +29,17 @@ import type { FoodMarketState } from './foodMarketSimulation';
 import { COUNCIL_RULES, POLICY_RANGES, SPENDING_VALVE, UTILITY_RULES, WEALTH_RULES } from '../config/economy';
 export { COUNCIL_RULES, POLICY_RANGES, SPENDING_VALVE, UTILITY_RULES, WEALTH_RULES };
 
+/** The wealth tax due on savings (cash plus deposits), in whole coins: each band's coins at its percentage. */
+export function wealthTaxDue(savings: number): number {
+  let due = 0;
+  WEALTH_RULES.bands.forEach((band, i) => {
+    const top = WEALTH_RULES.bands[i + 1]?.from ?? Infinity;
+    const inBand = Math.max(0, Math.min(savings, top) - band.from);
+    due += (inBand * band.percent) / 100;
+  });
+  return Math.floor(due);
+}
+
 /**
  * The policies a council can campaign on and change (the user's design,
  * 2026-12-06): each is a number the council sets, from a short list of
