@@ -156,7 +156,7 @@ function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
   const carried = ITEM_IDS.filter((item) => countOf(items, item) > 0).map((item) => `${ITEMS[item].name} ×${countOf(items, item)}`);
   const inventoryLines = [
     carried.length > 0 ? carried.join(' · ') : 'Nothing yet. Creature stores sell foods, medicine and revives.',
-    `Medicine (H) heals your most hurt creature. A revive (R) wakes a knocked-out one to ${REVIVE_HEALTH_PERCENT}%. Foods go out in battle.`,
+    `Use what you carry with U: medicine heals your most hurt creature, and a revive wakes a knocked-out one to ${REVIVE_HEALTH_PERCENT}%. Foods go out in battle.`,
   ];
   const forSaleCount = breederId ? saleList(world.markets[breederId]).length : 0;
   const breederLine = !townId
@@ -164,7 +164,7 @@ function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
     : breederId
       ? `${knownAs(world.people[world.markets[breederId].ownerId])}'s breeder in ${town} buys creatures at ¾ of list price (S) and has ${forSaleCount === 1 ? '1 creature' : `${forSaleCount} creatures`} for sale (P).`
       : `${town} has no breeder yet.`;
-  const keys = [...(vetId ? ['V vet'] : []), ...(storeId ? ['1-6 buy'] : []), ...(breederId ? ['S sell', 'P buy creatures'] : []), ...(pitIn(world, townId) ? ['F fights'] : []), 'L lead the fight (then a number)', 'K kennel', 'H medicine', 'R revive', 'C close'];
+  const keys = [...(vetId ? ['V vet'] : []), ...(storeId ? ['1-6 buy'] : []), ...(breederId ? ['S sell', 'P buy creatures'] : []), ...(pitIn(world, townId) ? ['F fights'] : []), 'L lead the fight (then a number)', 'K kennel', 'U items', 'C close'];
   return {
     summary: [`Party ${party.length}/${MAX_PARTY_SIZE}`, vetLine, ...(storeLine ? [storeLine] : []), ...(breederLine ? [breederLine] : []), kennelLine(world)],
     sections: [

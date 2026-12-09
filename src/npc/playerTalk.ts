@@ -37,11 +37,16 @@ import {
   type ThreatRefusal,
 } from '../simulation/playerActions';
 import type { WorldState } from '../simulation/world';
+import { buyBlackMarketGood, goodsHeld } from '../simulation/playerStore';
+import { blackMarketItem } from '../simulation/blackMarket';
+import { gangOf } from '../simulation/playerActions';
 
 export const NEVER_MIND = 'never-mind';
 
 export type PlayerTalkChoice =
   | { kind: 'talk' }
+  | { kind: 'goods' }
+  | { kind: 'buy-good'; sellerId: string; goodId: string }
   | { kind: 'threaten' }
   | { kind: 'mob-up' }
   | { kind: 'never-mind' }
@@ -58,13 +63,18 @@ export type PlayerTalkChoice =
   | { kind: 'loan-down'; marketId: string; share: boolean; downPercent: number }
   | { kind: 'loan'; marketId: string; share: boolean; downPercent: number; termDays: number };
 
-const SIMPLE = ['talk', 'threaten', 'mob-up', 'offer', NEVER_MIND] as const;
+const SIMPLE = ['talk', 'goods', 'threaten', 'mob-up', 'offer', NEVER_MIND] as const;
 // (Longest first where one name starts another's: "buy-share" before "buy".)
 const WITH_BUSINESS = ['ask-job', 'leave-job', 'demand-job', 'extort', 'buy-share', 'buy', 'demand-cut', 'force-sale'] as const;
 
 /** What a choice id from these menus means, or null if it isn't one of them (say, a starter creature). */
 export function readPlayerTalkChoice(id: string): PlayerTalkChoice | null {
   if ((SIMPLE as readonly string[]).includes(id)) return { kind: id as (typeof SIMPLE)[number] };
+  // A black-market good from a gang member: "buy-good:<sellerId>:<goodId>".
+  if (id.startsWith('buy-good:')) {
+    const [, sellerId, ...rest] = id.split(':');
+    return rest.length > 0 ? { kind: 'buy-good', sellerId, goodId: rest.join(':') } : null;
+  }
   for (const kind of WITH_BUSINESS) if (id.startsWith(`${kind}:`)) return { kind, marketId: id.slice(kind.length + 1) };
   // Paying for a business: "pay-cash:share:<id>", "loan-down:whole:10:<id>", "loan:share:10:300:<id>".
   const [kind, what, ...rest] = id.split(':');
@@ -101,7 +111,9 @@ export function approachChoices(world: WorldState, personId: string): ChoiceOpti
       })
     : [];
   const offer = businessesOwnedBy(world, personId).length > 0 ? [{ id: 'offer', label: 'Make an offer' }] : [];
-  return [{ id: 'talk', label: 'Talk' }, ...jobs, ...offer, { id: 'threaten', label: 'Threaten' }, { id: 'mob-up', label: 'Mob up' }, NEVER_MIND_CHOICE];
+  // A gang member holding black-market goods will say what they have.
+  const selling = gangOf(world, personId) && goodsHeld(world.people[personId]).length > 0 ? [{ id: 'goods', label: 'What have you got?' }] : [];
+  return [{ id: 'talk', label: 'Talk' }, ...selling, ...jobs, ...offer, { id: 'threaten', label: 'Threaten' }, { id: 'mob-up', label: 'Mob up' }, NEVER_MIND_CHOICE];
 }
 
 /** What the player can offer to buy from a business owner: each business outright, or a share of it, priced. */
@@ -370,3 +382,26 @@ export function loanReplyLines(outcome: LoanOutcome, marketId: string, share: bo
   ];
 }
 
+
+/** A gang member's black-market goods for sale, with prices and how many are left. */
+export function goodsForSaleMenu(world: WorldState, sellerId: string): { line: string; choices: ChoiceOption[] } {
+  const goods = goodsHeld(world.people[sellerId]);
+  const choices: ChoiceOption[] = goods.map((good) => ({
+    id: `buy-good:${sellerId}:${good.id}`,
+    label: `${good.name}: ${coins(blackMarketItem(good.id).price)} (${good.count} left)`,
+  }));
+  choices.push(NEVER_MIND_CHOICE);
+  const line = goods.length > 0 ? 'Keep your voice down. Here is what I can shift.' : 'I have nothing left to shift right now.';
+  return { line, choices };
+}
+
+/** What the seller says after a sale, or why it didn't happen. */
+export function goodsReplyLines(outcome: Awaited<ReturnType<typeof buyBlackMarketGood>>['outcome']): string[] {
+  if (outcome.done) return [`Pleasure doing business. That's ${coins(outcome.price)} for the gang.`];
+  const why: Record<string, string> = {
+    'not-a-gang-member': "I don't sell to people outside the gang.",
+    'none-left': "That's gone. Ask me what else I have.",
+    'cannot-afford': "You can't pay for that one.",
+  };
+  return [why[outcome.reason] ?? 'Not today.'];
+}

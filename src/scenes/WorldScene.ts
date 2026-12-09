@@ -93,7 +93,9 @@ import { BET_RULES } from '../simulation/pitSimulation';
 import { breederIn, buyFromBreeder, sellToBreeder } from '../simulation/playerBreeder';
 import { saleList } from '../simulation/breederSimulation';
 import { healAtVet } from '../simulation/playerVet';
-import { buyItem, usedItem, useOnParty } from '../simulation/playerStore';
+import { buyBlackMarketGood, buyItem, usedItem, useOnParty } from '../simulation/playerStore';
+import { goodsForSaleMenu, goodsReplyLines } from '../npc/playerTalk';
+import { itemInfoLine, itemsPanelMenu, readItemChoice, type ItemChoice } from '../npc/itemsPanel';
 import { countOf, FOOD_IDS, type FoodId } from '../creatures/items';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
@@ -228,9 +230,9 @@ const STAKE_DOWN_KEYS = new Set(['Minus', 'NumpadSubtract']);
 const NEXT_PAGE_KEYS = new Set(['KeyN']);
 const BREEDER_BUY_KEYS = new Set(['KeyP']);
 /** In the creatures panel: give medicine to the most hurt creature. */
-const MEDICINE_KEYS = new Set(['KeyH']);
+/** The items panel: what the player carries, regular and black-market (2026-12-08; replaces the old H and R keys). */
+const ITEMS_KEYS = new Set(['KeyU']);
 /** In the creatures panel: revive a knocked-out creature. */
-const REVIVE_KEYS = new Set(['KeyR']);
 /** In the businesses panel: pay a media company to clean up the player's image. */
 const IMAGE_KEYS = new Set(['KeyI']);
 
@@ -288,7 +290,7 @@ const NEARBY_MOVE_TILES = 6;
  * "start a new game?" confirmation.
  */
 interface ConversationState {
-  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop' | 'media' | 'council';
+  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop' | 'media' | 'council' | 'items';
   /** The NPC being talked to; null for menus. */
   npc: NpcSprite | null;
   speaker: string;
@@ -1000,8 +1002,6 @@ export class WorldScene extends Phaser.Scene {
       }
       if (VET_KEYS.has(code)) this.goToVet();
       else if (slot >= 0 && slot < BUY_KEYS.length) this.buyAtStore(slot);
-      else if (MEDICINE_KEYS.has(code)) this.useOnParty('medicine');
-      else if (REVIVE_KEYS.has(code)) this.useOnParty('revive');
       else if (BREEDER_SELL_KEYS.has(code) || BREEDER_BUY_KEYS.has(code)) {
         const town = this.townHere();
         if (!town || !breederIn(this.world, town)) return this.showCreatures(town ? 'This town has no breeder yet.' : 'There is no breeder out here.');
@@ -1125,13 +1125,29 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** Gives medicine or a revive to the creature that needs it. */
+  /** The items panel (U): everything the player carries, regular items and black-market goods. */
+  private openItemsPanel(note?: string): void {
+    const menu = itemsPanelMenu(this.world, note);
+    this.openMenu('items', 'Your things', menu.line, menu.choices);
+  }
+
+  /** The player picked something in the items panel. Medicine and revives are used on the party; the rest explains itself. */
+  private onItemChoice(choice: ItemChoice): void {
+    if (choice.kind === 'back') return;
+    if (choice.kind === 'use') {
+      this.useOnParty(choice.item as 'medicine' | 'revive');
+      return;
+    }
+    this.openItemsPanel(itemInfoLine(choice));
+  }
+
   private useOnParty(item: 'medicine' | 'revive'): void {
     const result = useOnParty(this.world, item);
     if (result.outcome.done) {
       this.world = result.world;
       this.saveNow();
     }
-    this.showCreatures(useReply(result.outcome));
+    this.openItemsPanel(useReply(result.outcome));
   }
 
   /** The party to the vet in the town the player stands in. */
@@ -1274,6 +1290,13 @@ export class WorldScene extends Phaser.Scene {
       if (choice.id !== CANCEL) this.usePower(Number(choice.id));
       return;
     }
+    if (kind === 'items') {
+      const item = readItemChoice(choice.id);
+      this.conversation = null;
+      this.ui.hideDialogue();
+      if (item) this.onItemChoice(item);
+      return;
+    }
     if (kind === 'council') {
       const election = readElectionChoice(choice.id);
       this.conversation = null;
@@ -1353,6 +1376,22 @@ export class WorldScene extends Phaser.Scene {
       case 'never-mind':
         this.advanceConversation();
         return;
+      case 'goods': {
+        const menu = goodsForSaleMenu(this.world, id);
+        this.conversation = { ...conversation, dialogue: new Conversation([menu.line], menu.choices) };
+        this.ui.hideChoices();
+        this.showCurrentLine();
+        return;
+      }
+      case 'buy-good': {
+        const result = buyBlackMarketGood(this.world, choice.sellerId, choice.goodId);
+        if (result.outcome.done) {
+          this.world = result.world;
+          this.afterPlayerAction();
+        }
+        reply(goodsReplyLines(result.outcome));
+        return;
+      }
       case 'talk':
         this.conversation = null;
         this.ui.hideDialogue();
@@ -2576,6 +2615,10 @@ export class WorldScene extends Phaser.Scene {
       if (INTERACT_KEYS.has(event.code)) {
         event.preventDefault();
         if (!event.repeat) this.onInteract();
+        return;
+      }
+      if (ITEMS_KEYS.has(event.code)) {
+        if (!this.conversation && !event.repeat) this.openItemsPanel();
         return;
       }
       if (COUNCIL_KEYS.has(event.code)) {

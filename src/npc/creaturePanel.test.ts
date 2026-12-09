@@ -37,7 +37,7 @@ describe('the creatures panel', () => {
     const carrying = { ...world, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], items: { 'fire-food': 2, revive: 1 } } } };
     const panel = creaturePanel(carrying, null);
     expect(panel.sections[1].lines[0]).toBe('Fire food ×2 · Revive ×1');
-    expect(panel.footer).toBe('L lead the fight (then a number) · K kennel · H medicine · R revive · C close');
+    expect(panel.footer).toBe('L lead the fight (then a number) · K kennel · U items · C close');
     expect(creaturePanel(world, null).sections[1].lines[0]).toContain('Nothing yet');
   });
 
