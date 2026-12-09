@@ -35,6 +35,7 @@ import {
   deleteSave,
   deleteSavedGame,
   listSavedGames,
+  savedGameLabel,
   loadGame,
   readSavedGame,
   saveGame,
@@ -2409,8 +2410,10 @@ export class WorldScene extends Phaser.Scene {
         ? action === 'load'
           ? 'Load which saved game? The game you are playing now is kept first.'
           : 'Delete which saved game? This cannot be undone.'
-        : 'There are no saved games yet. Keep a copy of this game to make one.';
-    const choices = [...saved.map((g) => ({ id: `${action}:${g.id}`, label: g.label })), { id: 'game-menu', label: 'Back' }];
+        : 'There are no kept copies yet. Keep a copy of this game to make one.';
+    // The autosave is the game being played, so it's shown but can't be loaded or deleted from here.
+    const current = { id: 'current-game', label: `Playing now (autosaved): ${savedGameLabel(this.buildSave())}` };
+    const choices = [current, ...saved.map((g) => ({ id: `${action}:${g.id}`, label: g.label })), { id: 'game-menu', label: 'Back' }];
     this.openMenu('menu', 'Saved games', line, choices);
   }
 
@@ -2464,6 +2467,7 @@ export class WorldScene extends Phaser.Scene {
         this.openSavedGamesMenu('delete');
         break;
       case 'game-menu':
+      case 'current-game':
         this.openGameMenu();
         break;
       case 'export':
