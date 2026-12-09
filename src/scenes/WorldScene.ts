@@ -397,6 +397,8 @@ export class WorldScene extends Phaser.Scene {
     this.store = browserStore();
     const loaded = this.store ? loadGame(this.store) : null;
     const save = loaded?.status === 'loaded' ? loaded.save : null;
+    // An unreadable save is kept in storage, so nothing is saved over it until the player starts a new game (2026-12-09).
+    if (loaded?.status === 'broken') this.savingDisabled = true;
 
     const freshGrid = parseAsciiMap(WORLD_MAP);
     const savedTiles = save && savedGrid(save, WORLD_MAP_ID, freshGrid);
@@ -488,7 +490,7 @@ export class WorldScene extends Phaser.Scene {
       this.refreshStatus();
       if (!this.store) this.ui.showNotice("This browser is blocking storage, so the game can't be saved.", 6000);
       else if (loaded?.status === 'broken') {
-        this.ui.showNotice("Your save couldn't be loaded, so a new game was started. The old save was kept aside.", 6000);
+        this.ui.showNotice("Your save couldn't be loaded, so a new game was started. Your save is kept, and this game won't save over it.", 8000);
         console.warn('Save could not be loaded:', loaded.error);
       } else if (save) this.ui.showNotice('Welcome back! Your game was loaded.');
     });

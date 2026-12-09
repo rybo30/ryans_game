@@ -734,12 +734,12 @@ describe('storage', () => {
     expect(loadGame(store)).toEqual({ status: 'loaded', save: validSave() });
   });
 
-  it('moves a corrupted save aside instead of deleting it', () => {
+  it('keeps a corrupted save where it is, with a copy set aside', () => {
     const store = new MemoryStore();
     store.setItem(SAVE_KEY, '{not json');
     const result = loadGame(store);
     expect(result.status).toBe('broken');
-    expect(store.getItem(SAVE_KEY)).toBeNull();
+    expect(store.getItem(SAVE_KEY)).toBe('{not json');
     expect(store.getItem(BROKEN_SAVE_KEY)).toBe('{not json');
   });
 

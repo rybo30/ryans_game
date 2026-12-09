@@ -35,10 +35,13 @@ export function loadGame(store: KeyValueStore): LoadResult {
   return result.ok ? { status: 'loaded', save: result.save } : setAside(store, text, result.error);
 }
 
+/**
+ * Copies an unreadable save to BROKEN_SAVE_KEY. The original stays where it was (2026-12-09), so a later version that
+ * can read it still finds it. The game must not save over it (see WorldScene.create).
+ */
 function setAside(store: KeyValueStore, text: string, error: string): LoadResult {
   try {
     store.setItem(BROKEN_SAVE_KEY, text);
-    store.removeItem(SAVE_KEY);
   } catch {
     // Storage is unavailable or full; there's nothing more we can do.
   }
