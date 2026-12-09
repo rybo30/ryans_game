@@ -1220,8 +1220,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private showPortfolio(): void {
-    const { summary, sections } = portfolioLines(portfolioOf(this.world));
-    this.ui.showPortfolio(summary, sections);
+    const { summary, table, sections } = portfolioLines(portfolioOf(this.world));
+    this.ui.showPortfolio(summary, sections, table);
   }
 
   /** The county's statistics (every town's figures added up). */

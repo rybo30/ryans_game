@@ -36,7 +36,22 @@ interface SheetRow {
   text: string;
   style: Phaser.Types.GameObjects.Text.TextStyle;
   gap: number;
+  /** A table row: each cell drawn at its column (see TABLE_X), in place of `text`. */
+  cells?: { x: number; text: string; right: boolean; colour: string }[];
+  bold?: boolean;
 }
+
+/** The spreadsheet's figures: the label, then one cell for each column. */
+export interface SheetTable {
+  columns: readonly string[];
+  rows: readonly { label: string; cells: readonly string[]; flag: boolean }[];
+  totals: readonly string[];
+}
+
+/** Where each column of a sheet table lines up: the label's left edge, then each figure's right edge (from the box's left). */
+const TABLE_LABEL_X = 14;
+const TABLE_LABEL_WIDTH = 240;
+const TABLE_X = [386, 476, 566, 602];
 
 export class UIScene extends Phaser.Scene {
   private prompt?: Phaser.GameObjects.Text;
@@ -294,8 +309,8 @@ export class UIScene extends Phaser.Scene {
   }
 
   /** The player's businesses, shares and loans: a summary line or two, then sections. */
-  showPortfolio(summary: readonly string[], sections: readonly { title: string; lines: readonly string[] }[]): void {
-    this.showSheet('portfolio', 'Your businesses', 'R run · S sell · P buy buildings · L your buildings · I clean your image · B close', summary, sections);
+  showPortfolio(summary: readonly string[], sections: readonly { title: string; lines: readonly string[] }[], table: SheetTable | null): void {
+    this.showSheet('portfolio', 'Your businesses', 'R run · S sell · P buy buildings · L your buildings · I clean your image · B close', summary, sections, table);
   }
 
   /** The town statistics (T): every town's figures, as a sheet that scrolls. */
@@ -320,10 +335,27 @@ export class UIScene extends Phaser.Scene {
     footer: string,
     summary: readonly string[],
     sections: readonly { title: string; lines: readonly string[] }[],
+    table: SheetTable | null = null,
   ): void {
     const rows: SheetRow[] = [];
     for (const line of summary) rows.push({ text: line, style: { fontSize: '11px', color: '#ffffff', fontStyle: 'bold' }, gap: 0 });
     let gap = 4;
+    if (table) {
+      const cellRow = (label: string, cells: readonly string[], colour: string, bold: boolean, rowGap: number): SheetRow => ({
+        text: '',
+        style: { fontSize: '10px', color: colour, fontStyle: bold ? 'bold' : 'normal' },
+        gap: rowGap,
+        bold,
+        cells: [
+          { x: TABLE_LABEL_X, text: label, right: false, colour },
+          ...cells.map((text, i) => ({ x: TABLE_X[i], text, right: true, colour })),
+        ],
+      });
+      rows.push(cellRow('What you own', table.columns, '#f2e35c', true, gap));
+      for (const row of table.rows) rows.push(cellRow(row.label, row.cells, row.flag ? '#ff8a7a' : '#d8e8d0', false, 0));
+      rows.push(cellRow('Total', table.totals, '#ffffff', true, 4));
+      gap = 8;
+    }
     for (const section of sections) {
       rows.push({ text: section.title, style: { fontSize: '11px', color: '#f2e35c', fontStyle: 'bold' }, gap });
       for (const line of section.lines) {
@@ -354,13 +386,20 @@ export class UIScene extends Phaser.Scene {
       const row = sheet.rows[i];
       // (A section's gap above it isn't needed at the very top.)
       if (i > sheet.start) y += row.gap;
-      const t = this.add.text(frame.left + 14, y, row.text, { fontFamily: GAME_FONT, wordWrap: { width: width - 28 }, ...row.style });
-      if (y + t.height > bottom) {
-        t.destroy();
+      const cells = row.cells ?? [{ x: 14, text: row.text, right: false, colour: String(row.style.color ?? '#ffffff') }];
+      const texts = cells.map((cell) => {
+        const wrap = cell.right ? undefined : { width: row.cells ? TABLE_LABEL_WIDTH : width - 28 };
+        const t = this.add.text(frame.left + cell.x, y, cell.text, { fontFamily: GAME_FONT, wordWrap: wrap, ...row.style, color: cell.colour });
+        if (cell.right) t.setOrigin(1, 0);
+        return t;
+      });
+      const height = Math.max(...texts.map((t) => t.height));
+      if (y + height > bottom) {
+        texts.forEach((t) => t.destroy());
         break;
       }
-      parts.push(t);
-      y += t.height + 2;
+      parts.push(...texts);
+      y += height + 2;
       shown = i + 1;
     }
     sheet.more = shown < sheet.rows.length;

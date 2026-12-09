@@ -14,7 +14,7 @@
 import type { BusinessLoan } from './bankSimulation';
 import { businessWord } from './farmSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
-import { damageOf } from './playerActions';
+import { damageOf, priceOf } from './playerActions';
 import { buildingOffersFor, buildingsOwned, buildingWord } from './landlord';
 import { knownAs, PLAYER_ID, townOfBuilding } from './people';
 import { buildingById, TOWNS } from '../world/worldMap';
@@ -45,6 +45,8 @@ export interface Holding {
   byHand: string[];
   /** For a wrecked business, about how many days until it opens, or null while no builder can do it. */
   shutDays: number | null;
+  /** What the player's stake is worth: the business's sale price (its share of it, for a share). */
+  value: number;
 }
 
 export interface LoanLine {
@@ -87,6 +89,8 @@ export interface BuildingLine {
   townName: string;
   rent: number;
   living: number;
+  /** What the building is worth (see buildingInfo). */
+  value: number;
   /** The player lives there, or their own business trades from it. */
   yours: 'home' | 'business' | null;
   owed: number;
@@ -152,6 +156,7 @@ function holding(world: WorldState, market: FoodMarketState, sharePercent: numbe
       : sharePercent === 100 ? (profit > 0 ? Math.floor((positive * (100 - partners)) / 100) : profit) : Math.floor((positive * sharePercent) / 100),
     health: healthOf(market, profit),
     shutDays: shutDays(world, market.id),
+    value: Math.round((priceOf(world, market.id) * sharePercent) / 100),
     byHand:
       sharePercent === 100
         ? [
@@ -199,6 +204,7 @@ export function portfolioOf(world: WorldState, personId: string = PLAYER_ID): Po
       townName: TOWNS[b.townId]?.name ?? b.townId,
       rent: b.rent,
       living: b.living,
+      value: b.value,
       yours: business?.ownerId === personId ? 'business' : world.people[personId]?.homeId === b.buildingId ? 'home' : null,
       owed: owing.owed,
       payment: Math.min(owing.payment, owing.owed),
@@ -221,38 +227,27 @@ export function portfolioOf(world: WorldState, personId: string = PLAYER_ID): Po
 const coins = (n: number) => `${n} ${Math.abs(n) === 1 ? 'coin' : 'coins'}`;
 const signed = (n: number) => `${n >= 0 ? '+' : ''}${n}`;
 
-const HEALTH_NOTE: Record<Health, string> = {
-  good: '',
-  weak: '  (weak)',
-  losing: '  !! LOSING MONEY',
-  wrecked: '  !! WRECKED',
-};
-
-function holdingLine(h: Holding): string {
-  const place = `${h.place[0].toUpperCase()}${h.place.slice(1)}`;
-  const where = h.sharePercent === 100 ? `${place}, ${h.townName}` : `${h.sharePercent}% of ${h.ownerName}'s ${h.place}, ${h.townName}`;
-  const shut = h.health === 'wrecked' ? (h.shutDays !== null ? `, shut about ${h.shutDays} more days` : ', waiting for a builder') : '';
-  const yours = h.sharePercent === 100 ? '' : ` (it makes ${h.profit})`;
-  const mine = h.byHand.length > 0 ? ` [${h.byHand.join(', ')}]` : '';
-  return `${where}: ${signed(h.toPlayer)} a day${yours}${mine}${HEALTH_NOTE[h.health]}${shut}`;
+/** A row of the panel's table: an asset, its four figures (in the table's column order), and whether it needs a look. */
+export interface TableRow {
+  label: string;
+  cells: string[];
+  flag: boolean;
 }
 
-function buildingLine(b: BuildingLine): string {
-  const what = b.empty ? `${b.word}, ${b.townName}` : `${b.word[0].toUpperCase()}${b.word.slice(1)}, ${b.townName}`;
-  const note = b.yours === 'home' ? ' (you live here)' : b.yours === 'business' ? ' (your own business pays it)' : b.living > 0 ? ` (${b.living} living there)` : b.word === 'home' ? ' (empty)' : '';
-  return `${what}: rent ${signed(b.rent)} a day${note}`;
+/** The panel's spreadsheet: a row per business, share and building the player has, and a total. */
+export interface PanelTable {
+  columns: string[];
+  rows: TableRow[];
+  totals: string[];
 }
 
-/** One bank loan, business or building, in the same words: what it's owed, and what it earns against what it costs a day. */
-interface LoanRow {
-  what: string;
-  townName: string;
-  owed: number;
-  payment: number;
-  income: number;
-  daysLeft: number;
-  missed: number;
-}
+/** The spreadsheet's column headings, in order. */
+export const TABLE_COLUMNS = ['Market value', 'Daily income', 'Loan payment', 'Cash flow'];
+
+const cap = (word: string) => `${word[0].toUpperCase()}${word.slice(1)}`;
+/** A number in the table: a dash for nothing. */
+const figure = (n: number) => (n === 0 ? '-' : `${n}`);
+const plusMinus = (n: number) => (n === 0 ? '-' : signed(n));
 
 /** Every loan the player has, the businesses' and the buildings' alike. */
 function loanRows(p: Portfolio): LoanRow[] {
@@ -268,7 +263,7 @@ function loanRows(p: Portfolio): LoanRow[] {
   const buildings = p.buildings
     .filter((b) => b.owed > 0)
     .map((b) => ({
-      what: `${b.word[0].toUpperCase()}${b.word.slice(1)}`,
+      what: cap(b.word),
       townName: b.townName,
       owed: b.owed,
       payment: b.payment,
@@ -279,23 +274,57 @@ function loanRows(p: Portfolio): LoanRow[] {
   return [...businesses, ...buildings];
 }
 
-/** A loan's two lines: what's owed, then its income against its payment a day. Short of the payment is marked red. */
-function loanLines(r: LoanRow): string[] {
-  const gap = r.income - r.payment;
-  const head = `${r.what}, ${r.townName}: owe ${coins(r.owed)}, ${r.daysLeft} days to go${r.missed > 0 ? `  !! ${r.missed} missed` : ''}`;
-  const balance = gap >= 0 ? `left over ${signed(gap)} a day` : `short ${-gap} a day  !!`;
-  return [head, `    income ${r.income} a day · payment ${r.payment} a day · ${balance}`];
+/** One bank loan, business or building, as the notes list it: what's owed and how long it has to go. */
+interface LoanRow {
+  what: string;
+  townName: string;
+  owed: number;
+  payment: number;
+  income: number;
+  daysLeft: number;
+  missed: number;
 }
 
-/** The panel's text: the money at a glance, what needs looking at, then the loans, the holdings and the offers. */
-export function portfolioLines(p: Portfolio): { summary: string[]; sections: { title: string; lines: string[] }[] } {
+/**
+ * The panel's text: a short summary; the spreadsheet of businesses,
+ * shares and buildings (market value, daily income, loan payment, cash
+ * flow, and a total); then notes on what needs attention, the bank loans,
+ * and offers. `table` is null when the player has nothing.
+ */
+export function portfolioLines(p: Portfolio): { summary: string[]; table: PanelTable | null; sections: { title: string; lines: string[] }[] } {
   const summary = [
-    `Income ${p.income} a day · Loan payments ${p.payments} a day · Net ${signed(p.dailyCashFlow)} a day`,
-    `Own ${p.owned.length} · Shares in ${p.shares.length} · Buildings ${p.buildings.length} · Owe the bank ${coins(p.totalOwed)}${p.wage > 0 ? ` · Wage ${p.wage} a day` : ''}`,
+    `Income ${p.income} a day · Loan payments ${p.payments} a day · Net ${signed(p.dailyCashFlow)} a day${p.wage > 0 ? ' (with your wage)' : ''}`,
+    `Own ${p.owned.length} · Shares in ${p.shares.length} · Buildings ${p.buildings.length} · Owe the bank ${coins(p.totalOwed)}`,
   ];
-  const sections: { title: string; lines: string[] }[] = [];
 
-  // Needs attention comes first, so trouble isn't hidden at the bottom.
+  // The spreadsheet: one row for each business, share and building.
+  const loanPayment = (marketId: string, share: boolean) => p.loans.filter((l) => l.marketId === marketId && l.share === share).reduce((sum, l) => sum + l.payment, 0);
+  const businessRows = (holdings: Holding[], share: boolean): TableRow[] =>
+    holdings.map((h) => {
+      const payment = loanPayment(h.marketId, share);
+      const cash = h.toPlayer - payment;
+      const label = share ? `${h.sharePercent}% of ${h.ownerName}'s ${h.place}, ${h.townName}` : `${cap(h.place)}, ${h.townName}`;
+      return { label, cells: [figure(h.value), figure(h.toPlayer), figure(payment), plusMinus(cash)], flag: h.health !== 'good' || cash < 0 };
+    });
+  const buildingRows: TableRow[] = p.buildings.map((b) => {
+    const cash = b.rent - b.payment;
+    return { label: `${cap(b.word)}, ${b.townName}`, cells: [figure(b.value), figure(b.rent), figure(b.payment), plusMinus(cash)], flag: cash < 0 };
+  });
+  const rows = [...businessRows(p.owned, false), ...businessRows(p.shares, true), ...buildingRows];
+  const totalValue = [...p.owned, ...p.shares].reduce((sum, h) => sum + h.value, 0) + p.buildings.reduce((sum, b) => sum + b.value, 0);
+  const totalIncome = p.income - p.wage;
+  const totalPayments = p.payments;
+  const table: PanelTable | null =
+    rows.length > 0
+      ? {
+          columns: TABLE_COLUMNS,
+          rows,
+          totals: ['Total', figure(totalValue), figure(totalIncome), figure(totalPayments), plusMinus(totalIncome - totalPayments)],
+        }
+      : null;
+
+  const sections: { title: string; lines: string[] }[] = [];
+  // Trouble, and what to do about it, comes first among the notes.
   const trouble = [...p.owned, ...p.shares].filter((h) => h.health !== 'good').map((h) =>
     h.health === 'wrecked'
       ? `The ${h.place} in ${h.townName} is wrecked: it makes nothing until the builders have repaired it, at your cost.`
@@ -312,16 +341,17 @@ export function portfolioLines(p: Portfolio): { summary: string[]; sections: { t
         : `${b.word} in ${b.townName} stands empty. Sell it (B, then L), or leave it.`,
     );
   const loans = loanRows(p);
-  const strained = loans
+  const short = loans
     .filter((r) => r.income < r.payment)
     .map((r) => `${r.what} in ${r.townName} earns ${r.income} a day but its loan takes ${r.payment}: it's short ${r.payment - r.income} a day.`);
-  const attention = [...trouble, ...empty, ...strained];
+  const attention = [...trouble, ...empty, ...short];
   if (attention.length > 0) sections.push({ title: 'Needs attention', lines: attention });
-
-  if (loans.length > 0) sections.push({ title: 'Bank loans (income against payment a day)', lines: loans.flatMap(loanLines) });
-  if (p.owned.length > 0) sections.push({ title: 'Businesses you own', lines: p.owned.map(holdingLine) });
-  if (p.shares.length > 0) sections.push({ title: 'Your shares', lines: p.shares.map(holdingLine) });
-  if (p.buildings.length > 0) sections.push({ title: 'Your buildings (L for rents, P to buy more)', lines: p.buildings.map(buildingLine) });
+  if (loans.length > 0) {
+    sections.push({
+      title: 'Bank loans',
+      lines: loans.map((r) => `${r.what}, ${r.townName}: owe ${coins(r.owed)}, ${r.daysLeft} days to go${r.missed > 0 ? `  !! ${r.missed} missed` : ''}`),
+    });
+  }
   if (p.buildingOffers.length > 0) sections.push({ title: 'Offers for your buildings (L to sell)', lines: p.buildingOffers });
   if (p.offers.length > 0) {
     sections.push({
@@ -329,6 +359,6 @@ export function portfolioLines(p: Portfolio): { summary: string[]; sections: { t
       lines: p.offers.map((o) => `${o.buyerName} offers ${coins(o.price)} for the ${o.place}, ${o.townName}: good until day ${o.untilDay}`),
     });
   }
-  if (sections.length === 0) sections.push({ title: 'Nothing yet', lines: ['You own nothing and owe nothing. Walk up to a business owner and make an offer, or press P to buy a building.'] });
-  return { summary, sections };
+  if (rows.length === 0) sections.push({ title: 'Nothing yet', lines: ['You own nothing and owe nothing. Walk up to a business owner and make an offer, or press P to buy a building.'] });
+  return { summary, table, sections };
 }
