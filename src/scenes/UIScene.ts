@@ -50,8 +50,8 @@ export interface SheetTable {
 
 /** Where each column of a sheet table lines up: the label's left edge, then each figure's right edge (from the box's left). */
 const TABLE_LABEL_X = 14;
-const TABLE_LABEL_WIDTH = 240;
-const TABLE_X = [386, 476, 566, 602];
+const TABLE_LABEL_WIDTH = 220;
+const TABLE_X = [350, 440, 530, 602];
 
 export class UIScene extends Phaser.Scene {
   private prompt?: Phaser.GameObjects.Text;
