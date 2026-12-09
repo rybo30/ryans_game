@@ -7,6 +7,7 @@ import {
   startBattle,
   switchCreature,
   takeTurn,
+  useMedicine,
   type BattleEvent,
   type BattleState,
   type Side,
@@ -29,8 +30,10 @@ export interface BattleSceneData {
   canRecruit: boolean;
   /** How many of each creature food the player carries. */
   foods: Partial<Record<FoodId, number>>;
-  /** Called once with the final state, and the store foods put out, when the battle is over. */
-  onEnd: (state: BattleState, foodsUsed: FoodId[]) => void;
+  /** How many doses of medicine the player carries (2026-12-08). */
+  medicine?: number;
+  /** Called once with the final state, the store foods put out, and the doses of medicine given, when the battle is over. */
+  onEnd: (state: BattleState, foodsUsed: FoodId[], medicineUsed: number) => void;
   /**
    * When the opponent is someone's creature (they set it on the player for
    * threatening them), their name: there's no food to offer, and running
@@ -62,7 +65,9 @@ const BACK = 'back';
 const SWITCH = 'switch';
 const SEND = 'send:';
 /** The actions, which go in the right-hand column of the menu. The moves (and the lists of food and creatures) go on the left. */
-const ACTIONS = new Set([SWITCH, FOOD_MENU, RUN, BACK]);
+/** Gives the creature fighting a dose of medicine: it costs the turn, and shows only when the player has some and it is hurt. */
+const MEDICINE = 'use-medicine';
+const ACTIONS = new Set([SWITCH, FOOD_MENU, MEDICINE, RUN, BACK]);
 
 const PANEL_TOP = 240;
 const FONT = 'monospace';
@@ -74,7 +79,9 @@ const FONT = 'monospace';
  */
 export class BattleScene extends Phaser.Scene {
   private battle!: BattleState;
-  private onEnd!: (state: BattleState, foodsUsed: FoodId[]) => void;
+  private onEnd!: (state: BattleState, foodsUsed: FoodId[], medicineUsed: number) => void;
+  private medicine = 0;
+  private medicineUsed = 0;
   private canRecruit = true;
   /** The opponent's owner, when it isn't wild. */
   private ownerName: string | undefined;
@@ -112,6 +119,8 @@ export class BattleScene extends Phaser.Scene {
     this.stake = data.stake ?? 0;
     this.foods = { ...data.foods };
     this.foodsUsed = [];
+    this.medicine = data.medicine ?? 0;
+    this.medicineUsed = 0;
     this.foodMenu = false;
     this.switchMenu = false;
     this.mode = 'messages';
@@ -132,7 +141,8 @@ export class BattleScene extends Phaser.Scene {
     } else if (this.ownerName !== undefined) {
       this.options = [...moves, RUN];
     } else {
-      this.options = [...moves, ...(others.length > 0 ? [SWITCH] : []), FOOD_MENU, RUN];
+      const medicine = this.medicine > 0 && this.battle.player.health < this.battle.player.level ? [MEDICINE] : [];
+      this.options = [...moves, ...(others.length > 0 ? [SWITCH] : []), FOOD_MENU, ...medicine, RUN];
     }
     this.selected = Math.min(this.selected, this.options.length - 1);
   }
@@ -231,6 +241,17 @@ export class BattleScene extends Phaser.Scene {
       this.showMenu();
       return;
     }
+    if (option === MEDICINE) {
+      // Medicine uses up the turn: the creature heals, then the wild one attacks.
+      this.medicine -= 1;
+      this.medicineUsed += 1;
+      const result = useMedicine(this.battle);
+      this.battle = result.state;
+      this.setOptions();
+      this.hideMenu();
+      this.queue(this.toMessages(result.events, before));
+      return;
+    }
     const food = foodOf(option);
     if (food) {
       this.foodMenu = false;
@@ -266,6 +287,10 @@ export class BattleScene extends Phaser.Scene {
         const target: Side = event.side === 'player' ? 'wild' : 'player';
         health[target] = Math.max(0, health[target] - event.damage);
         messages.push({ text: lines[lines.length - 1], health: { ...health } });
+      } else if (event.kind === 'medicine') {
+        // The bar fills on the medicine's line.
+        health.player = Math.min(this.battle.player.level, health.player + event.healed);
+        lines.forEach((text) => messages.push({ text, health: { ...health } }));
       } else if (event.kind === 'switch') {
         // The new creature takes the field on its "Go, ...!" line.
         lines.forEach((text, i) => messages.push({ text, health: { ...health }, swap: i === lines.length - 1 }));
@@ -309,7 +334,7 @@ export class BattleScene extends Phaser.Scene {
 
   private finish(): void {
     this.mode = 'done';
-    this.onEnd(this.battle, this.foodsUsed);
+    this.onEnd(this.battle, this.foodsUsed, this.medicineUsed);
     this.scene.stop();
   }
 
@@ -337,6 +362,7 @@ export class BattleScene extends Phaser.Scene {
       const label =
         option === RUN ? (this.ownerName !== undefined ? 'Back down' : 'Run')
         : option === FOOD_MENU ? 'Offer food'
+        : option === MEDICINE ? `Medicine x${this.medicine}`
         : option === SWITCH ? 'Switch creature'
         : option === BACK ? 'Back'
         : option.startsWith(SEND) ? this.partyLabel(Number(option.slice(SEND.length)))

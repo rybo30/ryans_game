@@ -58,6 +58,7 @@ export type BattleEvent =
   | { kind: 'knockout'; side: Side }
   | { kind: 'switch'; from: string; to: string }
   | { kind: 'food'; food: Food; ate: boolean }
+  | { kind: 'medicine'; healed: number }
   | { kind: 'fled' };
 
 export interface TurnResult {
@@ -150,6 +151,20 @@ export function switchCreature(state: BattleState, index: number, random: () => 
   return wildResponds(swapped, events, random);
 }
 
+/**
+ * The player gives the creature fighting a dose of medicine instead of attacking (2026-12-08): it heals fully, and the
+ * wild creature then gets its turn. Taking the medicine out of the player's bag is the caller's job. Refuses a creature
+ * that is knocked out or already at full health.
+ */
+export function useMedicine(state: BattleState, random: () => number = Math.random): TurnResult {
+  if (state.outcome !== 'ongoing') throw new Error('The battle is already over');
+  if (isKnockedOut(state.player)) throw new Error('That creature is knocked out');
+  if (state.player.health >= state.player.level) throw new Error('That creature is already at full health');
+  const healed = state.player.level - state.player.health;
+  const healedState = withActive(state, { ...state.player, health: state.player.level });
+  return wildResponds(healedState, [{ kind: 'medicine', healed }], random);
+}
+
 /** The wild creature's half of a round: it attacks with a random move. */
 function wildResponds(state: BattleState, events: BattleEvent[], random: () => number): TurnResult {
   const wildAttack = attack(state.wild, chooseWildMove(state.wild, random), state.player, 'wild', random, {
@@ -212,6 +227,8 @@ export function describeEvent(event: BattleEvent, state: BattleState, owned = fa
       return [`${nameOf(event.side)} was knocked out!`];
     case 'switch':
       return [`Come back, ${event.from}!`, `Go, ${event.to}!`];
+    case 'medicine':
+      return [`You gave your ${playerName} some medicine, and it is back to full health.`];
     case 'food': {
       const put = event.food === 'scraps' ? 'You put out some food scraps.' : `You put out some ${ITEMS[event.food].name.toLowerCase()}.`;
       return event.ate

@@ -2444,15 +2444,18 @@ export class WorldScene extends Phaser.Scene {
       wild: opponent,
       canRecruit: !isPartyFull(this.playerState) || playerKennel(this.world) !== null,
       foods: Object.fromEntries(FOOD_IDS.map((f) => [f, countOf(this.world.people[PLAYER_ID].items, f)])),
-      onEnd: (state, foodsUsed) => this.endBattle(wild, state, opponent.health, foodsUsed),
+      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      onEnd: (state, foodsUsed, medicineUsed) => this.endBattle(wild, state, opponent.health, foodsUsed, medicineUsed),
     };
     this.scene.pause();
     this.scene.launch('BattleScene', data);
   }
 
-  private endBattle(wild: WildCreatureSprite, state: BattleState, wildHealthAtStart: number, foodsUsed: readonly FoodId[]): void {
+  private endBattle(wild: WildCreatureSprite, state: BattleState, wildHealthAtStart: number, foodsUsed: readonly FoodId[], medicineUsed = 0): void {
     // Store foods put out are gone, eaten or not.
     for (const food of foodsUsed) this.world = usedItem(this.world, food);
+    // Medicine given in the fight is used up too (2026-12-08).
+    for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
     // Every creature comes back as it ended the fight (any that were sent out took their knocks).
     this.playerState = { ...this.playerState, party: [...state.party] };
     this.learnFromBattle(state.active, state, wildHealthAtStart);
