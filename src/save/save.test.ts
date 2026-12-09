@@ -329,7 +329,8 @@ describe('parseSave', () => {
     ['someone with a home who is marked homeless', (s) => (s.world.people.marta.homeless = true)],
     ['a homeless person with a home', (s) => (s.world.people.marta.homeId = null)],
     ['a shop in a home', (s) => (s.world.markets['marta-shop'].buildingId = 'tin-street/building-6-8')],
-    ['two shops in one building', (s) => (s.world.markets['marta-shop'].buildingId = 'crestview/building-5-15')],
+    // (Takes another shop's building, whichever one the test save has, so the rule is always tested; 2026-12-08.)
+    ['two shops in one building', (s) => (s.world.markets['marta-shop'].buildingId = (Object.values(s.world.markets) as { id: string; buildingId?: string }[]).find((m) => m.id !== 'marta-shop' && m.buildingId)!.buildingId)],
     ['a shop with no building', (s) => delete s.world.markets['marta-shop'].buildingId],
     ['a business sold to nobody', (s) => delete s.world.events[eventIndex(s, 'business-bought')].buyerId],
   ];

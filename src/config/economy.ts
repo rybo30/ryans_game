@@ -199,7 +199,7 @@ export const COUNCIL_RULES = {
   /** Days of wages a council keeps in hand before hiring or letting staff go. */
   reserveDays: 7,
   /** Each day, a council pays this percentage of its surplus (treasury above its reserve) out equally to the people of its town: a basic income. It only pays out money the council already has, so no money is made from nothing (2026-12-07). */
-  dividendPercent: 10,
+  dividendPercent: 50, // (2026-12-08: was 10; councils spend their surplus faster.)
   /** The council employs at most one person for every this many people in its town, so it never takes every jobless person. */
   residentsPerJob: 5,
   /** Anyone with less than this many coins saved (or less than the town's median, if that is higher) gets the council's daily allowance. */
