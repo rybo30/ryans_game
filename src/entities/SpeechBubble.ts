@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { GAME_FONT } from '../config/font';
 
 /** Above everything else in the world, but below the UI scene. */
 const BUBBLE_DEPTH = 100_000;
@@ -19,7 +20,7 @@ export class SpeechBubble extends Phaser.GameObjects.Container {
     super(scene, speaker.x, speaker.y);
     const label = scene.add
       .text(0, 0, text, {
-        fontFamily: 'monospace',
+        fontFamily: GAME_FONT,
         fontSize: '6px',
         color: '#1d1d1d',
         wordWrap: { width: 84 },

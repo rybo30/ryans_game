@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { GAME_FONT } from '../config/font';
 
 const BOX_MARGIN = 16;
 const BOX_HEIGHT = 84;
@@ -11,6 +12,8 @@ const NEWS_WIDTH = 500;
 const NEWS_HEIGHT = 250;
 
 const BOX_FILL = 0x10141c;
+/** The corner radius of the popup and panel boxes, in game pixels: softer than square. */
+const BOX_RADIUS = 10;
 const BOX_BORDER = 0xe8f5d0;
 
 /** What the hint in the corner of the dialogue box says. */
@@ -71,7 +74,7 @@ export class UIScene extends Phaser.Scene {
     // Two lines, so the controls fit the 640px-wide screen with a margin at each edge.
     const controls = this.add
       .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · M map\nB businesses · C creatures · G council · T town stats · Esc menu', {
-        fontFamily: 'monospace',
+        fontFamily: GAME_FONT,
         fontSize: '12px',
         color: '#ffffff',
         backgroundColor: '#00000088',
@@ -81,7 +84,7 @@ export class UIScene extends Phaser.Scene {
 
     this.dayText = this.add
       .text(8, controls.y + controls.height + 4, '', {
-        fontFamily: 'monospace',
+        fontFamily: GAME_FONT,
         fontSize: '12px',
         color: '#f2e35c',
         backgroundColor: '#00000088',
@@ -91,7 +94,7 @@ export class UIScene extends Phaser.Scene {
 
     this.prompt = this.add
       .text(width / 2, height - 24, '', {
-        fontFamily: 'monospace',
+        fontFamily: GAME_FONT,
         fontSize: '13px',
         color: '#ffffff',
         backgroundColor: '#000000aa',
@@ -102,7 +105,7 @@ export class UIScene extends Phaser.Scene {
 
     this.notice = this.add
       .text(width / 2, height - 52, '', {
-        fontFamily: 'monospace',
+        fontFamily: GAME_FONT,
         fontSize: '13px',
         color: '#f2e35c',
         backgroundColor: '#000000cc',
@@ -115,7 +118,7 @@ export class UIScene extends Phaser.Scene {
 
     this.placeText = this.add
       .text(width - 12, height - 12, '', {
-        fontFamily: 'monospace',
+        fontFamily: GAME_FONT,
         fontSize: '16px',
         color: '#ffffff',
         backgroundColor: '#000000cc',
@@ -166,12 +169,12 @@ export class UIScene extends Phaser.Scene {
     const left = Math.round((this.scale.width - width) / 2);
     const top = Math.round((this.scale.height - height) / 2);
     const bg = this.add.graphics();
-    bg.fillStyle(BOX_FILL, 0.97).fillRect(left, top, width, height);
-    bg.lineStyle(2, BOX_BORDER).strokeRect(left, top, width, height);
-    const heading = this.add.text(left + 12, top + 10, title, { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#f2e35c' });
+    bg.fillStyle(BOX_FILL, 0.97).fillRoundedRect(left, top, width, height, BOX_RADIUS);
+    bg.lineStyle(2, BOX_BORDER).strokeRoundedRect(left, top, width, height, BOX_RADIUS);
+    const heading = this.add.text(left + 12, top + 10, title, { fontFamily: GAME_FONT, fontSize: '14px', fontStyle: 'bold', color: '#f2e35c' });
     const foot = this.add
       .text(left + width - 12, top + height - 8, footer, {
-        fontFamily: 'monospace',
+        fontFamily: GAME_FONT,
         fontSize: '11px',
         color: '#9fbf8f',
         align: 'right',
@@ -236,7 +239,7 @@ export class UIScene extends Phaser.Scene {
         .setStrokeStyle(item.shown ? 2 : 1, item.shown ? 0xffffff : 0x000000),
       this.add
         .text(ox + item.x + 12, legendTop + item.y, item.name, {
-          fontFamily: 'monospace',
+          fontFamily: GAME_FONT,
           fontSize: '11px',
           color: item.shown || shownColour === null ? '#eeeeee' : '#777777',
           fontStyle: item.shown ? 'bold' : 'normal',
@@ -250,7 +253,7 @@ export class UIScene extends Phaser.Scene {
     const image = this.add.image(ox, oy, textureKey).setOrigin(0, 0).setScale(scale);
     const labels = towns.map((t) =>
       this.add
-        .text(ox + t.x * scale, oy + t.y * scale, t.name, { fontFamily: 'monospace', fontSize: '11px', color: '#ffffff', stroke: '#000000', strokeThickness: 3 })
+        .text(ox + t.x * scale, oy + t.y * scale, t.name, { fontFamily: GAME_FONT, fontSize: '11px', color: '#ffffff', stroke: '#000000', strokeThickness: 3 })
         .setOrigin(0.5, 0.5),
     );
     const marks = holdings.map((p) => this.add.rectangle(ox + p.x * scale, oy + p.y * scale, 6, 6, 0xf2c94c).setStrokeStyle(1, 0x000000));
@@ -258,12 +261,12 @@ export class UIScene extends Phaser.Scene {
     const py = oy + player.y * scale;
     const ring = this.add.circle(px, py, 7, 0xff3b30, 0.4);
     const dot = this.add.circle(px, py, 3.5, 0xff3b30).setStrokeStyle(1, 0xffffff);
-    const you = this.add.text(px + 7, py - 16, 'You', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#ff6b60', stroke: '#000000', strokeThickness: 3 });
+    const you = this.add.text(px + 7, py - 16, 'You', { fontFamily: GAME_FONT, fontSize: '11px', fontStyle: 'bold', color: '#ff6b60', stroke: '#000000', strokeThickness: 3 });
     this.tweens.add({ targets: ring, scale: 2, alpha: 0, duration: 900, repeat: -1 });
 
     // The hover panel: the town nearest the pointer (within 40 screen pixels) and its businesses.
     const tip = this.add
-      .text(0, 0, '', { fontFamily: 'monospace', fontSize: '11px', color: '#eeeeee', backgroundColor: '#000000e6', padding: { x: 6, y: 4 }, lineSpacing: 3 })
+      .text(0, 0, '', { fontFamily: GAME_FONT, fontSize: '11px', color: '#eeeeee', backgroundColor: '#000000e6', padding: { x: 6, y: 4 }, lineSpacing: 3 })
       .setOrigin(0, 0)
       .setDepth(1)
       .setVisible(false);
@@ -351,7 +354,7 @@ export class UIScene extends Phaser.Scene {
       const row = sheet.rows[i];
       // (A section's gap above it isn't needed at the very top.)
       if (i > sheet.start) y += row.gap;
-      const t = this.add.text(frame.left + 14, y, row.text, { fontFamily: 'monospace', wordWrap: { width: width - 28 }, ...row.style });
+      const t = this.add.text(frame.left + 14, y, row.text, { fontFamily: GAME_FONT, wordWrap: { width: width - 28 }, ...row.style });
       if (y + t.height > bottom) {
         t.destroy();
         break;
@@ -364,7 +367,7 @@ export class UIScene extends Phaser.Scene {
     // The scroll hint sits in the heading's row, out of the way of the footer.
     if (sheet.start > 0 || sheet.more) {
       const hint = `${sheet.start > 0 ? '▲' : ' '}${sheet.more ? '▼' : ' '} ↑↓ scroll`;
-      parts.push(this.add.text(frame.left + width - 12, frame.top + 12, hint, { fontFamily: 'monospace', fontSize: '11px', color: '#f2e35c' }).setOrigin(1, 0));
+      parts.push(this.add.text(frame.left + width - 12, frame.top + 12, hint, { fontFamily: GAME_FONT, fontSize: '11px', color: '#f2e35c' }).setOrigin(1, 0));
     }
     const container = this.add.container(0, 0, [...frame.parts, ...parts]).setDepth(105);
     this.popup = { kind: sheet.kind, container };
@@ -395,18 +398,18 @@ export class UIScene extends Phaser.Scene {
     const top = (height - NEWS_HEIGHT) / 2;
 
     const bg = this.add.graphics();
-    bg.fillStyle(BOX_FILL, 0.96).fillRect(left, top, NEWS_WIDTH, NEWS_HEIGHT);
-    bg.lineStyle(2, BOX_BORDER).strokeRect(left, top, NEWS_WIDTH, NEWS_HEIGHT);
+    bg.fillStyle(BOX_FILL, 0.96).fillRoundedRect(left, top, NEWS_WIDTH, NEWS_HEIGHT, BOX_RADIUS);
+    bg.lineStyle(2, BOX_BORDER).strokeRoundedRect(left, top, NEWS_WIDTH, NEWS_HEIGHT, BOX_RADIUS);
 
     const title = this.add.text(left + 12, top + 10, `Town news · Day ${day}`, {
-      fontFamily: 'monospace',
+      fontFamily: GAME_FONT,
       fontSize: '14px',
       fontStyle: 'bold',
       color: '#f2e35c',
     });
     const footer = this.add
       .text(left + NEWS_WIDTH - 12, top + NEWS_HEIGHT - 8, 'N close', {
-        fontFamily: 'monospace',
+        fontFamily: GAME_FONT,
         fontSize: '11px',
         color: '#9fbf8f',
       })
@@ -418,7 +421,7 @@ export class UIScene extends Phaser.Scene {
     const lines = entries.length > 0 ? entries : ['Nothing has happened yet. Check back after a day has passed.'];
     for (const entry of lines) {
       const row = this.add.text(left + 12, y, entry, {
-        fontFamily: 'monospace',
+        fontFamily: GAME_FONT,
         fontSize: '12px',
         color: '#ffffff',
         lineSpacing: 2,
@@ -449,15 +452,15 @@ export class UIScene extends Phaser.Scene {
     const left = (width - boxWidth) / 2;
     const top = (height - boxHeight) / 2 - 30;
     const bg = this.add.graphics();
-    bg.fillStyle(BOX_FILL, 0.96).fillRect(left, top, boxWidth, boxHeight);
-    bg.lineStyle(2, BOX_BORDER).strokeRect(left, top, boxWidth, boxHeight);
-    const heading = this.add.text(left + 12, top + 10, title, { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#f2e35c' });
+    bg.fillStyle(BOX_FILL, 0.96).fillRoundedRect(left, top, boxWidth, boxHeight, BOX_RADIUS);
+    bg.lineStyle(2, BOX_BORDER).strokeRoundedRect(left, top, boxWidth, boxHeight, BOX_RADIUS);
+    const heading = this.add.text(left + 12, top + 10, title, { fontFamily: GAME_FONT, fontSize: '14px', fontStyle: 'bold', color: '#f2e35c' });
     const field = this.add.graphics();
-    field.fillStyle(0x000000, 0.6).fillRect(left + 12, top + 34, boxWidth - 24, 22);
-    const typed = this.add.text(left + 18, top + 38, `the ${text}_`, { fontFamily: 'monospace', fontSize: '13px', color: '#ffffff' });
-    const note = this.add.text(left + 12, top + 62, hint, { fontFamily: 'monospace', fontSize: '11px', color: '#9fbf8f', wordWrap: { width: boxWidth - 24 } });
+    field.fillStyle(0x000000, 0.6).fillRoundedRect(left + 12, top + 34, boxWidth - 24, 22, 6);
+    const typed = this.add.text(left + 18, top + 38, `the ${text}_`, { fontFamily: GAME_FONT, fontSize: '13px', color: '#ffffff' });
+    const note = this.add.text(left + 12, top + 62, hint, { fontFamily: GAME_FONT, fontSize: '11px', color: '#9fbf8f', wordWrap: { width: boxWidth - 24 } });
     const footer = this.add
-      .text(left + boxWidth - 12, top + boxHeight - 8, 'Enter done · Esc never mind', { fontFamily: 'monospace', fontSize: '11px', color: '#9fbf8f' })
+      .text(left + boxWidth - 12, top + boxHeight - 8, 'Enter done · Esc never mind', { fontFamily: GAME_FONT, fontSize: '11px', color: '#9fbf8f' })
       .setOrigin(1, 1);
     this.textEntry = this.add.container(0, 0, [bg, heading, field, typed, note, footer]).setDepth(110);
   }
@@ -521,7 +524,7 @@ export class UIScene extends Phaser.Scene {
       const selected = start + j === selectedIndex;
       const marker = selected ? '▶' : ' ';
       return this.add.text(0, top + BOX_PADDING / 2 + 2 + j * CHOICE_ROW_HEIGHT, `${marker} ${label}`, {
-        fontFamily: 'monospace',
+        fontFamily: GAME_FONT,
         fontSize: '13px',
         color: selected ? '#f2e35c' : '#ffffff',
       });
@@ -530,7 +533,7 @@ export class UIScene extends Phaser.Scene {
       const more = `${start > 0 ? '▲' : ' '}${start + capacity < labels.length ? '▼' : ' '} ↑↓ scroll`;
       rows.push(
         this.add.text(0, top + BOX_PADDING / 2 + 2 + shown.length * CHOICE_ROW_HEIGHT, more, {
-          fontFamily: 'monospace',
+          fontFamily: GAME_FONT,
           fontSize: '11px',
           color: '#9fbf8f',
         }),
@@ -541,8 +544,8 @@ export class UIScene extends Phaser.Scene {
     for (const row of rows) row.setX(left + 10);
 
     const bg = this.add.graphics();
-    bg.fillStyle(BOX_FILL, 0.94).fillRect(left, top, boxWidth, boxHeight);
-    bg.lineStyle(2, BOX_BORDER).strokeRect(left, top, boxWidth, boxHeight);
+    bg.fillStyle(BOX_FILL, 0.94).fillRoundedRect(left, top, boxWidth, boxHeight, BOX_RADIUS);
+    bg.lineStyle(2, BOX_BORDER).strokeRoundedRect(left, top, boxWidth, boxHeight, BOX_RADIUS);
     this.choiceMenu = this.add.container(0, 0, [bg, ...rows]);
   }
 
@@ -562,18 +565,18 @@ export class UIScene extends Phaser.Scene {
 
     const left = BOX_MARGIN + BOX_PADDING;
     this.speakerText = this.add.text(left, top + 8, '', {
-      fontFamily: 'monospace',
+      fontFamily: GAME_FONT,
       fontSize: '14px',
       fontStyle: 'bold',
       color: '#f2e35c',
     });
     this.subtitleText = this.add.text(left, top + 10, '', {
-      fontFamily: 'monospace',
+      fontFamily: GAME_FONT,
       fontSize: '11px',
       color: '#9fbf8f',
     });
     this.lineText = this.add.text(left, top + 30, '', {
-      fontFamily: 'monospace',
+      fontFamily: GAME_FONT,
       fontSize: '13px',
       color: '#ffffff',
       lineSpacing: 4,
@@ -581,7 +584,7 @@ export class UIScene extends Phaser.Scene {
     });
     this.continueText = this.add
       .text(BOX_MARGIN + boxWidth - BOX_PADDING, top + BOX_HEIGHT - 8, '', {
-        fontFamily: 'monospace',
+        fontFamily: GAME_FONT,
         fontSize: '11px',
         color: '#9fbf8f',
       })

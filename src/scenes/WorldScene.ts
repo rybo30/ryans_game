@@ -165,6 +165,7 @@ import { planVisits } from '../npc/gangVisits';
 import { DailyLife } from './DailyLife';
 import { GangVisits, isNear } from './GangVisits';
 import type { UIScene } from './UIScene';
+import { GAME_FONT } from '../config/font';
 
 /** Camera zoom. 2x gives a chunky retro look at the 640x360 game size. */
 /** e.g. "1 coin", "20 coins". */
@@ -755,7 +756,7 @@ export class WorldScene extends Phaser.Scene {
         if (!label) {
           label = this.add
             .text(building.door.x * TILE_SIZE + TILE_SIZE / 2, building.door.y * TILE_SIZE - 2, sign.sign, {
-              fontFamily: 'monospace',
+              fontFamily: GAME_FONT,
               fontSize: '8px',
               fontStyle: 'bold',
               stroke: '#000000',

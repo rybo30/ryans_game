@@ -19,6 +19,7 @@ import { eatChancePercent, type Food } from '../creatures/recruit';
 import { FOOD_IDS, ITEMS, type FoodId } from '../creatures/items';
 import { creatureTextureKey, TYPE_COLORS } from '../entities/creatureArt';
 import { KEY_DIRECTIONS } from '../input/DirectionInput';
+import { GAME_FONT } from '../config/font';
 
 /** What the world scene passes in when a battle starts. */
 export interface BattleSceneData {
@@ -70,7 +71,7 @@ const MEDICINE = 'use-medicine';
 const ACTIONS = new Set([SWITCH, FOOD_MENU, MEDICINE, RUN, BACK]);
 
 const PANEL_TOP = 240;
-const FONT = 'monospace';
+const FONT = GAME_FONT;
 
 /**
  * Full-screen, turn-based battle between the player's lead creature and a
