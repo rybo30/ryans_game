@@ -8,7 +8,7 @@ import { withPlayer } from './playerActions';
 import { healAtVet, vetIn } from './playerVet';
 import { createVet, healedAll, isHurt, needsVet, rested, VET_RULES } from './vetSimulation';
 import { createWorldState, endDay, type WorldEvent, type WorldState } from './world';
-import { COUNCIL_RULES, DEFAULT_POLICIES } from './councilSimulation';
+import { DEFAULT_POLICIES } from './councilSimulation';
 
 const hurt = (level: number, health: number): Creature => ({ speciesId: 'rhino', level, attack: level, health });
 

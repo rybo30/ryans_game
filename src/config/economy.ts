@@ -267,6 +267,7 @@ export const WEALTH_RULES = {
     { from: 1000, percent: 10 },
     { from: 20000, percent: 30 },
     { from: 100000, percent: 60 },
+    { from: 300000, percent: 80 }, // (2026-12-08: new top band.)
   ],
   /** How often the wealth tax is collected, in days. */
   everyDays: 30,

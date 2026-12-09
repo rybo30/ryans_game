@@ -49,7 +49,7 @@ export const PIT_RULES = {
   /** The pit's cut of every betting pool, in percent: always 5 (the user's call, 2026-12-05). Pits earn from admission and tickets. */
   cutPercent: 5,
   /** The chance, in percent, someone with spare savings comes to watch. */
-  attendChancePercent: 25,
+  attendChancePercent: 40, // (2026-12-08: was 25.)
   /** Fighters and crowds come from the pit's town and this many nearest. */
   nearbyTowns: 2,
   /** A town gets a pit only with at least this many people owning a creature (0: any town may open one, the user's call 2026-12-05). */
@@ -254,7 +254,7 @@ export const BET_RULES = {
   minSavingsPercent: 1,
   maxSavingsPercent: 75,
   /** An even record bets this share of savings, in percent. */
-  basePercent: 10,
+  basePercent: 15, // (2026-12-08: was 10.)
   /** Each win in a row multiplies the share by this, and each loss in a row divides it. */
   perResultFactor: 1.6,
   /** The record counts at most this many results either way. */

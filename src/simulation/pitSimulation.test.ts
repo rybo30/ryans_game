@@ -26,10 +26,10 @@ describe('fighting pits', () => {
   it('makes the stronger creature the favourite, and bets a little of savings', () => {
     expect(backingChance(beast(9), beast(3))).toBeGreaterThan(0.5);
     expect(backingChance(beast(5), beast(5))).toBe(0.5);
-    expect(stakeFor(1000, 0)).toBe(100);
+    expect(stakeFor(1000, 0)).toBe(150); // (2026-12-08: base share is now 15%.)
     expect(stakeFor(1000, 5)).toBe(750);
-    expect(stakeFor(1000, -5)).toBe(10);
-    expect(stakeFor(100, 0)).toBe(10);
+    expect(stakeFor(1000, -5)).toBe(14);
+    expect(stakeFor(100, 0)).toBe(15);
     expect(stakeFor(12, 0)).toBeNull();
     expect(stakeProblem(100, 9)).toBe('too-small');
     expect(stakeProblem(100, 76)).toBe('too-big');
