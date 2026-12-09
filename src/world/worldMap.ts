@@ -20,6 +20,7 @@ import { plotWithBuilding, type BuildPlot, type PlotUse } from './townBuilder';
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from './templates/buildingTemplates';
 import { TIN_STREET } from './towns/tinStreet';
 import { placeReserves } from './reserves';
+import { CAVE_PIECE } from './caves';
 import { placeShipping, type Dock, type Shipper } from './ports';
 
 export interface Town {
@@ -188,7 +189,7 @@ export const WORLD_DOCKS: readonly Dock[] = SHIPPING.docks;
 
 /** The whole world as text. */
 export const WORLD_MAP: readonly string[] = composeWorld(
-  [...WORLD_LAYOUT, ...RESERVE_LAYOUT],
+  [...WORLD_LAYOUT, ...RESERVE_LAYOUT, CAVE_PIECE],
   [...WORLD_BOARD.roadTiles, ...RESERVED.roadTiles, ...SHIPPING.roadTiles],
 );
 

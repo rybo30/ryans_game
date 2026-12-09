@@ -93,6 +93,8 @@ export const RESERVES: readonly ReserveDef[] = [
       const d = ovalDistance(x, y, w, h);
       const nx = ((x + 0.5) / w) * 2 - 1;
       const ny = ((y + 0.5) / h) * 2 - 1;
+      // The mouth of the cave below the south shore (caves.ts).
+      if (x === 10 && y === 24) return '=';
       // Deep water in the middle (the player can't wade in), shallows round it, a beach on the south side,
       // and a rock rim on the north side where the waterfall falls in.
       if (d < 0.25) return '~';

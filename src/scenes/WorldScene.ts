@@ -159,6 +159,7 @@ import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { emptyLabelOf, portfolioLines, portfolioOf } from '../simulation/portfolio';
 import { pickWildSpecies, WILD_SPAWNS, wildStats, type WildSpawn } from '../world/wildCreatures';
+import { CAVE_LINKS } from '../world/caves';
 import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
 import { planVisits } from '../npc/gangVisits';
@@ -567,6 +568,7 @@ export class WorldScene extends Phaser.Scene {
     this.player.move(this.directionInput.current);
     // Draw characters lower on screen in front of those above them.
     this.player.setDepth(this.player.y);
+    this.enterOrLeaveCave();
 
     const target = this.findInteractionTarget();
     const door = target ? null : this.buildingAtDoor();
@@ -576,6 +578,19 @@ export class WorldScene extends Phaser.Scene {
       this.nextNearbyCheck = this.time.now + NEARBY_CHECK_MS;
       this.refreshNearby();
     }
+  }
+
+  /** Moves the player through a cave's mouth or exit (caves.ts): stepping on a link takes them to its other end. */
+  private enterOrLeaveCave(): void {
+    const here = this.playerTile();
+    const link = CAVE_LINKS.find((l) => l.from.x === here.x && l.from.y === here.y);
+    if (!link) return;
+    const x = (link.to.x + 0.5) * TILE_SIZE;
+    const y = (link.to.y + 0.5) * TILE_SIZE;
+    this.player.setPosition(x, y);
+    this.player.body?.reset(x, y);
+    const inside = link.to.y > link.from.y;
+    this.ui.showNotice(inside ? 'You go down into the cave.' : 'You climb back up into the sunlight.', 2500);
   }
 
   private playerTile(): { x: number; y: number } {
