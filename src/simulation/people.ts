@@ -73,6 +73,8 @@ export interface PersonState {
   jailedUntil: number | null;
   /** The day the player last threatened them (robbed them, or leaned on their business), if ever. */
   threatenedDay?: number;
+  /** The last day of the ban after a bankruptcy (they can't open or take on a business until then). Missing: never bankrupt. See bankruptcy.ts. */
+  bankruptUntil?: number;
   /** How many times the player has threatened them: each time makes them more likely to give in next time. */
   timesThreatened?: number;
   /** The creatures they own, in order (for the player, their party). Missing means none. See docs/CREATURES.md. */

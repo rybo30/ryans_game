@@ -85,6 +85,8 @@ export interface FoodMarketState {
   /** A pit's cut of its betting pools, in percent, if its owner set one (see management.ts). Missing: the usual cut. */
   cutPercent?: number;
   staffByHand?: boolean;
+  /** Its owner has declared it bankrupt; it closes at the end of the day (see bankruptcy.ts). Missing unless declared. */
+  bankruptcyDeclared?: boolean;
   /** Days left until the council's crews finish repairing it (it stays wrecked until then). Missing unless under repair. */
   repairDaysLeft?: number;
   /**

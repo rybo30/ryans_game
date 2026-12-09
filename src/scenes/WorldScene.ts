@@ -104,8 +104,8 @@ import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simu
 import { openBusiness } from '../simulation/storefrontOpening';
 import { businessPayMenu, businessTermMenu, doorMenu, openingMenu, openingReply, readStorefrontChoice, storefrontMenu, storefrontPayMenu, type StorefrontChoice } from '../npc/storefrontMenu';
 import type { WorldBuilding } from '../world/worldMap';
-import { businessMenu, cutMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
-import { advertise, hireByHand, letGoByHand, setCut, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
+import { bankruptMenu, businessMenu, cutMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
+import { advertise, declareBankruptcy, hireByHand, letGoByHand, setCut, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
 import {
   approachChoices,
   approachLine,
@@ -2326,6 +2326,14 @@ export class WorldScene extends Phaser.Scene {
         break;
       case 'advertise':
         ({ world: this.world, outcome } = advertise(this.world, choice.marketId));
+        break;
+      case 'bankrupt-menu': {
+        const menu = bankruptMenu(this.world, choice.marketId);
+        this.openMenu('run', 'Declare bankruptcy', menu.line, menu.choices);
+        return;
+      }
+      case 'bankrupt':
+        ({ world: this.world, outcome } = declareBankruptcy(this.world, choice.marketId));
         break;
     }
     if (this.world !== before) this.afterPlayerAction();

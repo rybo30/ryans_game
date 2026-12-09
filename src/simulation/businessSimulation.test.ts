@@ -35,13 +35,20 @@ describe('opening a shop', () => {
 
   it('anyone free with the money can, owners of one already too, but not officers or politicians', () => {
     const cost = openingCost(10);
-    expect(canOpenShop(saver(cost), cost)).toBe(true);
-    expect(canOpenShop(saver(cost - 1), cost)).toBe(false);
-    expect(canOpenShop({ ...saver(cost), role: 'gang-member' }, cost)).toBe(true);
-    expect(canOpenShop({ ...saver(cost), role: 'worker' }, cost)).toBe(true);
-    expect(canOpenShop({ ...saver(cost), role: 'shop-owner' }, cost)).toBe(true);
-    for (const role of ['officer', 'politician'] as const) expect(canOpenShop({ ...saver(cost), role }, cost)).toBe(false);
-    expect(canOpenShop({ ...saver(cost), jailedUntil: 40 }, cost)).toBe(false);
+    expect(canOpenShop(saver(cost), cost, 0)).toBe(true);
+    expect(canOpenShop(saver(cost - 1), cost, 0)).toBe(false);
+    expect(canOpenShop({ ...saver(cost), role: 'gang-member' }, cost, 0)).toBe(true);
+    expect(canOpenShop({ ...saver(cost), role: 'worker' }, cost, 0)).toBe(true);
+    expect(canOpenShop({ ...saver(cost), role: 'shop-owner' }, cost, 0)).toBe(true);
+    for (const role of ['officer', 'politician'] as const) expect(canOpenShop({ ...saver(cost), role }, cost, 0)).toBe(false);
+    expect(canOpenShop({ ...saver(cost), jailedUntil: 40 }, cost, 0)).toBe(false);
+  });
+
+  it('someone who went bankrupt can open nothing until the ban is over', () => {
+    const cost = openingCost(10);
+    const banned = { ...saver(cost), bankruptUntil: 60 };
+    expect(canOpenShop(banned, cost, 60)).toBe(false);
+    expect(canOpenShop(banned, cost, 61)).toBe(true);
   });
 
   it('the ambitious, the well-off and the locals are keenest', () => {

@@ -150,3 +150,13 @@ The total is about 870 jobs, against 635 needed for 75% of 846 people. The land 
 - **Map (2026-12-08, `src/world/ports.ts`):** the east port is a pier off the coast's north shore, joined by road to Blackley. A new south coast has a port (pier off its north shore, joined to Copperton). Two railroads come in from the west edge (to Hollowford) and north edge (to Coldley), laid as path for now. The map fingerprint changed, so old saves are gone.
 - **Still to build:** the visible ship and its cargo; export-route visuals; black-market imports (see `docs/BLACK_MARKET.md`); creature effects.
 - **Tests:** the full suite passes (1987 tests). The two earlier failures went away on the new map. One construction test now checks the brickworks across the whole year, since it closes later.
+
+**Done (2026-12-09): bankruptcy (player and NPCs).** Rules in `src/simulation/bankruptcy.ts`.
+- **Insolvent:** a shop's till is in debt and its owner's savings can't cover it. Banks can't go bankrupt; a failing bank is still taken on by someone else.
+- **Player:** the business's menu offers "Declare bankruptcy" only when the business is insolvent. It asks first, then the shop closes at the end of the day.
+- **What happens (both player and NPCs):** the owner's savings go to the creditors first, as far as they go. The rest of the debt is written off, not passed to the owner. The written-off part goes into `debtsForgiven`, so money stays exact.
+- **Ban:** for `BANKRUPTCY_RULES.banDays` (60) the owner can't open or take on a business (`bankruptUntil` on the person, saved).
+- **NPCs:** a shop that fails on its own (`hasFailed`) now goes bankrupt too, so NPCs and the player get the same outcome. This replaces the old way, where the debt moved onto the owner's bank to be worked off for the council. Set `BANKRUPTCY_RULES.failureIsBankruptcy` to `false` to bring that back. **Consequence:** debt labour now applies only to debts that aren't written off, so it is rarely used for shops.
+- **Events:** a shop closed in bankruptcy is a `shop-closed` event with `bankrupt` and `writtenOff`, and the news says "went bankrupt, X of debt written off".
+- **Not yet:** the ban doesn't stop the player buying a business (only NPC openings are checked). Banks and councils can't be declared bankrupt.
+- **Tests:** `bankruptcy.test.ts` (7 tests). Full suite: 124 of 124 files passing, 2,120 tests passing, 10 skipped. Probe over 2 worlds × 2 years: no health problems, money exact every day.

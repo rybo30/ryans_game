@@ -8,6 +8,8 @@
 
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { businessWord } from '../simulation/farmSimulation';
+import { BANKRUPTCY_RULES, bankruptcyRefusal } from '../simulation/bankruptcy';
+import { savingsOf } from '../simulation/bankSimulation';
 import { canAdvertise, canSetCut, canSetPrice, costPerPiece, MANAGE_RULES, PIT_CUT_CHOICES, priceOptions, usualPrice, type ManageOutcome } from '../simulation/management';
 import { campaignCost } from '../simulation/advertisingSimulation';
 import { PIT_RULES } from '../simulation/pitSimulation';
@@ -30,6 +32,8 @@ export type ManageChoice =
   | { kind: 'let-go'; marketId: string }
   | { kind: 'manager-staffs'; marketId: string }
   | { kind: 'advertise'; marketId: string }
+  | { kind: 'bankrupt-menu'; marketId: string }
+  | { kind: 'bankrupt'; marketId: string }
   | { kind: 'back'; marketId: string }
   | { kind: 'done' };
 
@@ -72,6 +76,8 @@ export function readManageChoice(id: string): ManageChoice | null {
     case 'let-go':
     case 'manager-staffs':
     case 'advertise':
+    case 'bankrupt-menu':
+    case 'bankrupt':
     case 'back':
       return { kind, marketId };
     default:
@@ -125,8 +131,25 @@ export function businessMenu(world: WorldState, marketId: string): { line: strin
   if (m.workers.length > 0) choices.push({ id: choiceId({ kind: 'let-go', marketId }), label: 'Let someone go' });
   if (m.staffByHand) choices.push({ id: choiceId({ kind: 'manager-staffs', marketId }), label: 'Let the manager do the hiring' });
   if (canAdvertise(m)) choices.push({ id: choiceId({ kind: 'advertise', marketId }), label: `Buy an advertising campaign (${coins(campaignCost(m))}, a week)` });
+  if (bankruptcyRefusal(m, savingsOf(world, PLAYER_ID)) === null) choices.push({ id: choiceId({ kind: 'bankrupt-menu', marketId }), label: 'Declare bankruptcy' });
   choices.push({ id: choiceId({ kind: 'done' }), label: 'Done' });
   return { line: businessLine(world, marketId), choices };
+}
+
+/** The bankruptcy menu: what it means, and whether to go ahead. Only offered when the business is insolvent (see bankruptcy.ts). */
+export function bankruptMenu(world: WorldState, marketId: string): { line: string; choices: ChoiceOption[] } {
+  const m = world.markets[marketId];
+  const savings = savingsOf(world, PLAYER_ID);
+  const line = `${capitalise(nameOf(world, marketId))} owes ${coins(-m.cash)}, and your savings (${coins(savings)}) can't cover it. `
+    + `Declare bankruptcy and the business closes at the end of the day. Your savings go to the creditors, the rest of the debt is written off, `
+    + `and you can't open or take on a business for ${BANKRUPTCY_RULES.banDays} days.`;
+  return {
+    line,
+    choices: [
+      { id: choiceId({ kind: 'bankrupt', marketId }), label: 'Declare bankruptcy' },
+      { id: choiceId({ kind: 'back', marketId }), label: 'Never mind' },
+    ],
+  };
 }
 
 /** The prices to choose from, with what each means. */
@@ -212,6 +235,14 @@ export function manageReply(world: WorldState, choice: ManageChoice, outcome: Ma
         return "There's no media company in the county to run one.";
       case 'cannot-afford':
         return "You can't cover a campaign from your savings.";
+      case 'bank':
+        return "Banks don't go bankrupt. A failing bank is taken on by someone else.";
+      case 'not-in-debt':
+        return "It isn't in debt. There's nothing to go bankrupt over.";
+      case 'can-cover':
+        return 'Your savings cover what it owes. You can pay it off yourself.';
+      case 'already-declared':
+        return "You've already declared it. It closes at the end of the day.";
     }
   }
   const person = outcome.personId ? world.people[outcome.personId] : undefined;
@@ -231,6 +262,8 @@ export function manageReply(world: WorldState, choice: ManageChoice, outcome: Ma
       return 'The manager does the hiring and firing again.';
     case 'advertise':
       return `The campaign cost ${coins(outcome.cost ?? 0)} and runs until day ${outcome.until}. Let's see who walks in.`;
+    case 'bankrupt':
+      return 'You declare bankruptcy. It closes at the end of the day, and your creditors take what your savings will cover.';
     default:
       return '';
   }

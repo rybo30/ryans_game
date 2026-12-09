@@ -103,6 +103,7 @@ import { exportFeeOn, hubFor, runShippingHub, startingHubs, type ShippingHub } f
 import { blackMarketItem, runBlackMarket } from './blackMarket';
 import { FOOD_MARKET_RULES } from '../config/economy';
 import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice, newShopPrices, openingCost, openShop } from './businessSimulation';
+import { BANKRUPTCY_RULES } from './bankruptcy';
 import { addNotoriety, arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
 import { homeWithRoom, MIGRATION_RULES, nearestTowns, rememberDeparture, townToMoveTo, type DepartedPerson } from './migrationSimulation';
 import { countyOf } from '../world/worldMap';
@@ -833,10 +834,14 @@ export interface ShopClosedEvent {
   marketId: string;
   /** Its last owner. */
   ownerId: string;
-  /** The debt written off when it closed. */
+  /** The debt it closed owing. */
   debt: number;
   /** The building it was in (which stands empty now; its owner may be the player). */
   buildingId?: string;
+  /** Closed by bankruptcy (see bankruptcy.ts), not passed on to its owner to work off. */
+  bankrupt?: boolean;
+  /** The part of the debt written off by the bankruptcy (what the owner's savings couldn't cover). */
+  writtenOff?: number;
 }
 
 /** Someone opened a new shop in an empty storefront. */
@@ -3772,7 +3777,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       banks,
       spending,
       departed,
-      debtsForgiven: (world.debtsForgiven ?? 0) + debtsForgivenToday,
+      debtsForgiven: (world.debtsForgiven ?? 0) + debtsForgivenToday + business.forgiven,
       moneyPrinted: (world.moneyPrinted ?? 0) + moneyPrintedToday,
       ...(Object.keys(built).length > 0 ? { built } : {}),
       ...(Object.keys(sites).length > 0 ? { sites } : {}),
@@ -3829,8 +3834,11 @@ function runBusinesses(
   gangs: Record<string, GangState>;
   officers: Record<string, OfficerState>;
   events: WorldEvent[];
+  /** Debt written off today, from businesses that went bankrupt (see bankruptcy.ts). */
+  forgiven: number;
 } {
   const people = { ...start.people };
+  let forgiven = 0;
   const markets = { ...start.markets };
   const gangs = { ...start.gangs };
   const officers = { ...start.officers };
@@ -3847,7 +3855,7 @@ function runBusinesses(
     pickWeighted(
       Object.keys(people)
         .sort()
-        .filter((id) => id !== not && !isPlayer(id) && canOpenShop(withSavings(id), cost))
+        .filter((id) => id !== not && !isPlayer(id) && canOpenShop(withSavings(id), cost, day))
         .map((id) => ({ item: id, weight: keennessToOpen(withSavings(id), cost, townId) })),
       roll,
     );
@@ -3887,7 +3895,9 @@ function runBusinesses(
   for (const id of Object.keys(markets).sort()) {
     const market = markets[id];
     const owner = people[market.ownerId];
-    if (!hasFailed(market, owner.bank)) continue;
+    // A declared bankruptcy closes the business at once; a shop that fails on its own closes as before (see hasFailed).
+    const declared = market.bankruptcyDeclared === true && market.kind !== 'bank';
+    if (!declared && !hasFailed(market, owner.bank)) continue;
     // A bank doesn't close: someone with the money takes it on, paying its
     // debts (with the vault and accounts as they are). If nobody can, it
     // carries on in debt.
@@ -3926,15 +3936,34 @@ function runBusinesses(
       const { [id]: _dropped, ...beats } = officers[officerId].beats;
       officers[officerId] = { ...officers[officerId], beats };
     }
-    events.push({ type: 'shop-closed', day, marketId: id, ownerId: market.ownerId, debt: -market.cash, buildingId: market.buildingId });
-    // Its debts pass to its owner: the till's negative balance moves onto the owner's bank account, which may go negative.
-    // The owner works it off on a county job, paid from the council's treasury (see runCouncil). No money is created or lost.
-    const debtor = people[market.ownerId];
-    if (debtor) people[market.ownerId] = { ...debtor, bank: debtor.bank + market.cash };
-    else {
-      const debtTown = townOfBuilding(market.buildingId);
-      start.councils[debtTown] = { ...(start.councils[debtTown] ?? createCouncil()), treasury: (start.councils[debtTown]?.treasury ?? 0) + market.cash };
-    }
+    // Debts (2026-12-09, see bankruptcy.ts). A bankrupt owner's savings pay the creditors first, as far as they go, and the
+    // rest is written off (counted in debtsForgiven, so no money is created or lost). Without bankruptcy, the debt moves onto the
+    // owner's bank account, to be worked off on a county job (see runCouncil).
+    const debt = Math.max(0, -market.cash);
+    let writtenOff = 0;
+    let bankrupt = false;
+    if (market.cash >= 0) people[market.ownerId] = { ...people[market.ownerId], bank: people[market.ownerId].bank + market.cash };
+    else if (declared || BANKRUPTCY_RULES.failureIsBankruptcy) {
+      raise(market.ownerId, debt);
+      const paid = Math.min(Math.max(0, people[market.ownerId].bank), debt);
+      writtenOff = debt - paid;
+      bankrupt = declared || writtenOff > 0;
+      people[market.ownerId] = {
+        ...people[market.ownerId],
+        bank: people[market.ownerId].bank - paid,
+        ...(bankrupt ? { bankruptUntil: day + BANKRUPTCY_RULES.banDays } : {}),
+      };
+    } else people[market.ownerId] = { ...people[market.ownerId], bank: people[market.ownerId].bank + market.cash };
+    forgiven += writtenOff;
+    events.push({
+      type: 'shop-closed',
+      day,
+      marketId: id,
+      ownerId: market.ownerId,
+      debt,
+      buildingId: market.buildingId,
+      ...(bankrupt ? { bankrupt: true, writtenOff } : {}),
+    });
   }
 
   // A building that emptied today stands empty until tomorrow at least.
@@ -4046,7 +4075,7 @@ function runBusinesses(
     takeOn(ownerId, storefront.id, cost);
     events.push({ type: 'shop-opened', day, marketId, ownerId, cost, formerRole: before.role });
   }
-  return { people, markets, gangs, officers, events };
+  return { people, markets, gangs, officers, events, forgiven };
 }
 
 /**
@@ -5300,6 +5329,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         ? `${nameOf(event.ownerId)} came to ${TOWNS[event.townId]?.name ?? 'town'}, hearing there was work.`
         : `${nameOf(event.ownerId)} drifted into ${TOWNS[event.townId]?.name ?? 'town'}, looking for a fresh start.`;
     case 'shop-closed':
+      if (event.bankrupt) return `${nameOf(event.ownerId)}'s ${businessWord(event.marketId)} went bankrupt, ${coins(event.writtenOff ?? 0)} of debt written off.`;
       return `${nameOf(event.ownerId)}'s ${businessWord(event.marketId)} closed for good, ${coins(event.debt)} in debt.`;
     case 'shop-opened': {
       const who = nameOf(event.ownerId);

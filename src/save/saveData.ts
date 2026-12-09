@@ -595,6 +595,7 @@ function asWorldState(value: unknown): WorldState {
       ...(person.goods === undefined ? {} : { goods: asGoods(person.goods, `world.people.${id}.goods`) }),
       jailedUntil: person.jailedUntil === null ? null : asWholeNumber(person.jailedUntil, `world.people.${id}.jailedUntil`, 1),
       ...(person.threatenedDay === undefined ? {} : { threatenedDay: asWholeNumber(person.threatenedDay, `world.people.${id}.threatenedDay`, 1) }),
+      ...(person.bankruptUntil === undefined ? {} : { bankruptUntil: asWholeNumber(person.bankruptUntil, `world.people.${id}.bankruptUntil`, 1) }),
       ...(person.timesThreatened === undefined ? {} : { timesThreatened: asWholeNumber(person.timesThreatened, `world.people.${id}.timesThreatened`, 0) }),
       ...(person.creatures === undefined
         ? {}
@@ -654,6 +655,7 @@ function asWorldState(value: unknown): WorldState {
       ...(market.cutPercent === undefined ? {} : { cutPercent: asWholeNumber(market.cutPercent, `${what}.cutPercent`, 0) }),
       ...(market.setWage === undefined ? {} : { setWage: asWholeNumber(market.setWage, `${what}.setWage`, 1) }),
       ...(market.staffByHand === undefined ? {} : { staffByHand: asBoolean(market.staffByHand, `${what}.staffByHand`) }),
+      ...(market.bankruptcyDeclared === undefined ? {} : { bankruptcyDeclared: asBoolean(market.bankruptcyDeclared, `${what}.bankruptcyDeclared`) }),
       ...(market.repairDaysLeft === undefined ? {} : { repairDaysLeft: asWholeNumber(market.repairDaysLeft, `${what}.repairDaysLeft`, 1) }),
       ...(market.partners === undefined
         ? {}
@@ -1585,6 +1587,8 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       ...base,
       debt: asWholeNumber(e.debt, `${what}.debt`, 0),
       ...(typeof e.buildingId === 'string' ? { buildingId: e.buildingId } : {}),
+      ...(e.bankrupt === true ? { bankrupt: true } : {}),
+      ...(e.writtenOff === undefined ? {} : { writtenOff: asWholeNumber(e.writtenOff, `${what}.writtenOff`, 0) }),
     };
   }
   if (e.type === 'shop-opened') {

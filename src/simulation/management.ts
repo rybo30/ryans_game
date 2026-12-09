@@ -20,6 +20,7 @@
  */
 
 import { mediaPrice } from './mediaSimulation';
+import { bankruptcyRefusal, type BankruptcyRefusal } from './bankruptcy';
 import { AD_RULES, campaignCost } from './advertisingSimulation';
 import { countyOf } from '../world/worldMap';
 import { savingsOf } from './bankSimulation';
@@ -91,7 +92,8 @@ export type ManageRefusal =
   | 'wrecked'
   | 'already-running'
   | 'no-media'
-  | 'cannot-afford';
+  | 'cannot-afford'
+  | BankruptcyRefusal;
 
 export type ManageOutcome = { done: true; personId?: string; wage?: number; until?: number; cost?: number } | { done: false; reason: ManageRefusal };
 
@@ -180,6 +182,18 @@ export function setWage(world: WorldState, marketId: string, wage: number | null
   if (wage === null) return { world: withMarket(world, rest), outcome: { done: true } };
   const pay = Math.max(WORK_RULES.minimumWage, Math.round(wage));
   return { world: withMarket(world, { ...rest, setWage: pay, workers: market.workers.map((w) => ({ ...w, wage: pay })) }), outcome: { done: true, wage: pay } };
+}
+
+/**
+ * The player declares their business bankrupt (see bankruptcy.ts). Nothing else changes today: it closes at the end of the day,
+ * when its savings go to the creditors and the rest of the debt is written off.
+ */
+export function declareBankruptcy(world: WorldState, marketId: string): { world: WorldState; outcome: ManageOutcome } {
+  const market = ownBusiness(world, marketId);
+  if (!market) return { world, outcome: { done: false, reason: 'not-yours' } };
+  const refusal = bankruptcyRefusal(market, savingsOf(world, PLAYER_ID));
+  if (refusal) return { world, outcome: { done: false, reason: refusal } };
+  return { world: withMarket(world, { ...market, bankruptcyDeclared: true }), outcome: { done: true } };
 }
 
 /** Staffing goes back to the manager, who hires and lets go at closing as usual. */

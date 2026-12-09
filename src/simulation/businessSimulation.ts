@@ -13,6 +13,7 @@
 
 import { createFoodMarket, dailyRent, restockCost, type FoodMarketState } from './foodMarketSimulation';
 import type { PersonState } from './people';
+import { isBanned } from './bankruptcy';
 import { TOWNS } from '../world/worldMap';
 import { BUSINESS_RULES } from '../config/economy';
 export { BUSINESS_RULES };
@@ -53,9 +54,9 @@ export function openingCost(basePrice: number): number {
  * tied to the police or the council. Owners may open another, and
  * another (the user's design, 2026-12-02).
  */
-export function canOpenShop(person: PersonState, cost: number): boolean {
+export function canOpenShop(person: PersonState, cost: number, day: number): boolean {
   const tied = person.role === 'officer' || person.role === 'politician';
-  return !tied && person.jailedUntil === null && person.bank >= cost;
+  return !tied && person.jailedUntil === null && person.bank >= cost && !isBanned(person, day);
 }
 
 /**
