@@ -26,6 +26,8 @@ export interface ReserveDef {
   links: readonly [string, string];
   /** How many wild creatures are out at once: one at each spawn point. */
   spawnPoints: number;
+  /** Seconds after one is beaten before a new one appears. Left out: the usual reserve time (wildCreatures.ts). */
+  respawnSeconds?: number;
   /** The tile character at (x, y) inside the reserve, counted from its top-left corner. */
   tile: (x: number, y: number, width: number, height: number) => string;
 }
@@ -35,6 +37,11 @@ function ovalDistance(x: number, y: number, width: number, height: number): numb
   const nx = ((x + 0.5) / width) * 2 - 1;
   const ny = ((y + 0.5) / height) * 2 - 1;
   return nx * nx + ny * ny;
+}
+
+/** A fixed pseudo-random number for a grid cell, so the forest looks the same every time. */
+function clumpHash(cx: number, cy: number): number {
+  return Math.abs(Math.imul(cx, 73856093) ^ Math.imul(cy, 19349663));
 }
 
 /** Characters that a road cannot be cut through (lava, lakes and the waterfall's fall). */
@@ -79,7 +86,9 @@ export const RESERVES: readonly ReserveDef[] = [
     width: 36,
     height: 30,
     links: ['stonegate', 'tin-street'],
-    spawnPoints: 6,
+    // The user's 2026-12-09 choice: a crowded, quick lagoon to train in.
+    spawnPoints: 40,
+    respawnSeconds: 3,
     tile: (x, y, w, h) => {
       const d = ovalDistance(x, y, w, h);
       const nx = ((x + 0.5) / w) * 2 - 1;
@@ -123,7 +132,14 @@ export const RESERVES: readonly ReserveDef[] = [
     spawnPoints: 10,
     tile: (x, y, w, h) => {
       if (ovalDistance(x, y, w, h) > 1) return 'T';
-      if ((x * 7 + y * 13) % 5 === 0) return 'T';
+      // Tree clumps: 2x2 trees on a grid of 5 tiles, some of them left out. The rows and columns between
+      // the clumps stay open, so you can always walk straight through the forest.
+      const cx = Math.floor(x / 5);
+      const cy = Math.floor(y / 5);
+      const clumpHere = clumpHash(cx, cy) % 3 !== 0;
+      if (x % 5 < 2 && y % 5 < 2 && clumpHere) return 'T';
+      // A boulder (solid, drawn as rock) on the odd open crossings.
+      if (x % 5 === 3 && y % 5 === 3 && clumpHash(cx, cy) % 4 === 0) return 'C';
       return (x + y) % 9 === 0 ? ',' : '.';
     },
   },

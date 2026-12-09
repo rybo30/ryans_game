@@ -30,7 +30,7 @@ export interface WildSpawn {
 /** The levels of wild creatures in the reserves (the user's rule: 5 to 20; training can go higher). */
 export const WILD_LEVELS = { min: 5, max: 20 } as const;
 
-/** Seconds before a beaten creature in a reserve is replaced (at least 10, per the user). */
+/** Seconds before a beaten creature in a reserve is replaced (at least 10, per the user, unless a reserve sets its own). */
 const RESERVE_RESPAWN_SECONDS = 10;
 
 /** The kinds of creature in an element's reserve (every kind, for the Great Forest). */
@@ -48,7 +48,7 @@ const reserveSpawns: WildSpawn[] = RESERVES.map((reserve) => {
     speciesIds: speciesFor(reserve.element),
     level: WILD_LEVELS,
     attack: 'level',
-    respawnSeconds: RESERVE_RESPAWN_SECONDS,
+    respawnSeconds: reserve.respawnSeconds ?? RESERVE_RESPAWN_SECONDS,
   };
 });
 

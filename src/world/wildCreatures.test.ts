@@ -39,11 +39,11 @@ describe('wild spawns', () => {
         for (const id of spawn.speciesIds) expect(() => getSpecies(id)).not.toThrow();
       });
 
-      it('has whole-number level ranges, and a respawn of at least 10 seconds', () => {
+      it('has whole-number level ranges, and a respawn of at least 10 seconds (3 in the Blue Lagoon, the user\'s choice)', () => {
         expect(Number.isInteger(spawn.level.min) && Number.isInteger(spawn.level.max)).toBe(true);
         expect(spawn.level.min).toBeGreaterThan(0);
         expect(spawn.level.max).toBeGreaterThanOrEqual(spawn.level.min);
-        expect(spawn.respawnSeconds).toBeGreaterThanOrEqual(10);
+        expect(spawn.respawnSeconds).toBeGreaterThanOrEqual(spawn.id === 'reserve-blue-lagoon' ? 3 : 10);
       });
     });
   }
