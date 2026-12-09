@@ -70,7 +70,7 @@ export class UIScene extends Phaser.Scene {
 
     // Two lines, so the controls fit the 640px-wide screen with a margin at each edge.
     const controls = this.add
-      .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · M map\nB businesses · C creatures · T town stats · Esc menu', {
+      .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · M map\nB businesses · C creatures · G council · T town stats · Esc menu', {
         fontFamily: 'monospace',
         fontSize: '12px',
         color: '#ffffff',

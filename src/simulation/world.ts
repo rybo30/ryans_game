@@ -134,6 +134,7 @@ import { BANK_RULES, canLend, createVault, heldByBank, LOAN_RULES, newLoan, savi
 import { businessValue } from './politicsSimulation';
 import { electionsOn } from './elections';
 import { electionSeed, runCouncilElection } from './councilElections';
+import { campaignInputFor, type PlayerCampaign } from './playerElection';
 import { passOnCreatures } from './creatureOwnership';
 import { createVet, healedAll, isHurt, needsVet, rested, VET_RULES, VET_STAFF, vetHands } from './vetSimulation';
 import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatureStoreSimulation';
@@ -226,6 +227,8 @@ export const MAX_EVENTS = 200;
  * world day.
  */
 export interface WorldState {
+  /** The player's plan for the next council vote in their town: whether they stand, and any bribe (playerElection.ts). */
+  playerCampaign?: PlayerCampaign;
   /** The current world day, starting at 1. */
   day: number;
   /**
@@ -3699,7 +3702,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const id of Object.keys(people).sort()) settleAccount(id);
 
   // (Built and sites are left out when there are none, so they mustn't come over from yesterday.)
-  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, ...yesterday } = world;
+  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, playerCampaign: _playerCampaign, ...yesterday } = world;
   // Election days (elections.ts): the towns that vote today, and the county if its Federal election falls today.
   const voting = electionsOn(world.day, world.towns);
   const electors = (townId: string | null) => Object.values(people).filter((p) => p.jailedUntil === null && (townId === null || p.townId === townId)).length;
@@ -3707,8 +3710,15 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   if (voting.federal) events.push({ type: 'election-day', day: world.day, marketId: null, ownerId: null, townId: null, electors: electors(null) });
   // Council elections in those towns: the councillors and mayor are set, and anyone voted out loses the office.
   let electedPoliticians = politicians;
+  // The player's plan (playerElection.ts) is used at the vote in their own town, and then cleared.
+  let campaign: PlayerCampaign | undefined = world.playerCampaign;
+  const playerTownId = people[PLAYER_ID]?.townId;
   for (const townId of voting.towns) {
+    const plan = campaignInputFor(campaign, playerTownId, townId);
+    if (townId === playerTownId) campaign = undefined;
     const ran = runCouncilElection({
+      playerStands: plan.playerStands,
+      bids: plan.bids,
       townId,
       day: world.day,
       relationships: world.relationships ?? {},
@@ -3742,6 +3752,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   return {
     world: {
       ...yesterday,
+      ...(campaign ? { playerCampaign: campaign } : {}),
       day: world.day + 1,
       rngSeed: random.seed,
       people,

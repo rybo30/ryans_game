@@ -81,6 +81,8 @@ import {
   sellBuildingMenu,
   type BuildingChoice,
 } from '../npc/buildingMenu';
+import { bribeAmountMenu, bribeGangMenu, campaignMenu, campaignReply, readElectionChoice, type ElectionChoice } from '../npc/electionMenu';
+import { setBribe, setStanding, type CampaignProblem } from '../simulation/playerElection';
 import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
 import { withCreatures } from '../simulation/creatureOwnership';
@@ -183,6 +185,8 @@ const ENCOUNTER_COOLDOWN_MS = 1500;
 
 /** Keys that open the creature power menu. */
 const POWER_KEYS = new Set(['KeyQ']);
+/** The council campaign: stand in your town's vote, and bribe a gang to supervise it (2026-12-08). */
+const COUNCIL_KEYS = new Set(['KeyG']);
 
 /** Keys that open the game menu (backups, new game). */
 const MENU_KEYS = new Set(['Escape']);
@@ -283,7 +287,7 @@ const NEARBY_MOVE_TILES = 6;
  * "start a new game?" confirmation.
  */
 interface ConversationState {
-  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop' | 'media';
+  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop' | 'media' | 'council';
   /** The NPC being talked to; null for menus. */
   npc: NpcSprite | null;
   speaker: string;
@@ -1269,6 +1273,13 @@ export class WorldScene extends Phaser.Scene {
       if (choice.id !== CANCEL) this.usePower(Number(choice.id));
       return;
     }
+    if (kind === 'council') {
+      const election = readElectionChoice(choice.id);
+      this.conversation = null;
+      this.ui.hideDialogue();
+      if (election) this.onElectionChoice(election);
+      return;
+    }
     if (kind === 'media') {
       const media = readMediaChoice(choice.id);
       this.conversation = null;
@@ -1513,6 +1524,47 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** After the player changes the world: the corner, the townsfolk's clothes, today's gang visits and the save catch up. */
+  /** The campaign menu: stand in your town's next vote, or bribe a gang to supervise it. */
+  private openCampaignMenu(note?: string): void {
+    const menu = campaignMenu(this.world, note);
+    this.openMenu('council', 'Council campaign', menu.line, menu.choices);
+  }
+
+  /** The player picked something in the campaign menus: plan a candidacy or a bribe, then show the plan. */
+  private onElectionChoice(choice: ElectionChoice): void {
+    let result: { world: WorldState; problem: CampaignProblem | null } | null = null;
+    switch (choice.kind) {
+      case 'menu':
+      case 'back':
+        return this.openCampaignMenu();
+      case 'bribe-menu': {
+        const menu = bribeGangMenu(this.world);
+        this.openMenu('council', 'Bribe a gang', menu.line, menu.choices);
+        return;
+      }
+      case 'gang': {
+        const menu = bribeAmountMenu(this.world, choice.gangId);
+        this.openMenu('council', 'Bribe a gang', menu.line, menu.choices);
+        return;
+      }
+      case 'stand':
+        result = setStanding(this.world, choice.stands);
+        break;
+      case 'amount':
+        result = setBribe(this.world, choice.gangId, choice.amount);
+        break;
+      case 'drop':
+        result = setBribe(this.world, null, 0);
+        break;
+    }
+    if (!result) return;
+    if (result.problem === null) {
+      this.world = result.world;
+      this.afterPlayerAction();
+    }
+    this.openCampaignMenu(campaignReply(result.problem));
+  }
+
   private afterPlayerAction(): void {
     this.refreshStatus();
     this.dressTownsfolk();
@@ -2509,6 +2561,10 @@ export class WorldScene extends Phaser.Scene {
       if (INTERACT_KEYS.has(event.code)) {
         event.preventDefault();
         if (!event.repeat) this.onInteract();
+        return;
+      }
+      if (COUNCIL_KEYS.has(event.code)) {
+        if (!this.conversation && !event.repeat) this.openCampaignMenu();
         return;
       }
       if (POWER_KEYS.has(event.code)) {

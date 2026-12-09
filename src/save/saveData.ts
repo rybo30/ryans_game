@@ -15,6 +15,7 @@ import type { PropertyState } from '../simulation/propertySimulation';
 import type { BankVault } from '../simulation/bankSimulation';
 import type { BuildingKind } from '../world/buildings';
 import type { AdCampaign } from '../simulation/advertisingSimulation';
+import type { PlayerCampaign } from '../simulation/playerElection';
 import { populateTowns } from '../simulation/population';
 import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
 import type { BuildingSite, LaidStreet } from '../simulation/constructionSimulation';
@@ -874,6 +875,17 @@ function asWorldState(value: unknown): WorldState {
       until: asWholeNumber(campaign.until, `${what}.until`, 0),
     };
   }
+  // The player's council plan (none in worlds from before elections could be played).
+  let playerCampaign: PlayerCampaign | undefined;
+  if (world.playerCampaign !== undefined) {
+    const what = 'world.playerCampaign';
+    const plan = asObject(world.playerCampaign, what);
+    const bid = plan.bid === null ? null : asObject(plan.bid, `${what}.bid`);
+    playerCampaign = {
+      stands: asBoolean(plan.stands, `${what}.stands`),
+      bid: bid === null ? null : { gangId: asString(bid.gangId, `${what}.bid.gangId`), amount: asWholeNumber(bid.amount, `${what}.bid.amount`, 1) },
+    };
+  }
   // Repairs builder firms are doing (none in worlds from before they did them).
   const repairs: Record<string, RepairJob> = {};
   for (const [id, raw] of Object.entries(world.repairs === undefined ? {} : asObject(world.repairs, 'world.repairs'))) {
@@ -1004,6 +1016,7 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(streets).length > 0 ? { streets } : {}),
     ...(Object.keys(loans).length > 0 ? { loans } : {}),
     ...(Object.keys(campaigns).length > 0 ? { campaigns } : {}),
+    ...(playerCampaign ? { playerCampaign } : {}),
     ...(Object.keys(offers).length > 0 ? { offers } : {}),
     ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}),
     ...(Object.keys(repairs).length > 0 ? { repairs } : {}),
