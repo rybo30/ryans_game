@@ -132,6 +132,9 @@ describe('money and shops across whole worlds', () => {
         if (!movedHouse) expect(after.people[e.ownerId]).toMatchObject({ role: 'shop-owner', homeId: states[e.day - 1].people[e.ownerId].homeId });
         continue;
       }
+      // (Someone who bought another business earlier that same day already lives where they live, as takeOn decides; 2026-12-08.)
+      const ownsAnotherNow = Object.values(after.markets).some((m) => m.ownerId === e.ownerId && m.buildingId !== after.markets[e.marketId].buildingId);
+      if (ownsAnotherNow) continue;
       // They move in upstairs, unless they bought a home of their own the same day.
       const boughtAHome = states[e.day].events.some((b) => b.type === 'home-bought' && b.day === e.day && b.ownerId === e.ownerId);
       // (Someone who moved house that day, for any reason, isn't expected to be upstairs; 2026-12-08.)

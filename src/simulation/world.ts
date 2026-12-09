@@ -1672,6 +1672,23 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     for (const gangId of Object.keys(gangs)) gangs[gangId] = watchMarket(gangs[gangId], id, profit);
   }
 
+  // Deposit interest (2026-12-08): each bank pays its depositors from its income, from the till into the vault and their
+  // accounts, so nothing is made. A bank can only pay what it took in that day.
+  for (const bankId of Object.keys(banks).sort()) {
+    const bank = banks[bankId];
+    if (!bank || bank.income <= 0) continue;
+    const accounts = { ...bank.accounts };
+    let paid = 0;
+    for (const id of Object.keys(bank.accounts).sort()) {
+      const due = Math.floor(((bank.accounts[id] ?? 0) * BANK_RULES.depositInterestBasisPointsPerDay) / 10_000);
+      const give = Math.min(due, bank.income - paid);
+      if (give <= 0) continue;
+      accounts[id] = (accounts[id] ?? 0) + give;
+      paid += give;
+    }
+    banks[bankId] = { ...bank, income: bank.income - paid, vault: bank.vault + paid, accounts };
+  }
+
   // The banks settle up: the interest and rent they took in come into the
   // till, rent and the tellers' wages go out, the owner takes the profit
   // or covers the loss, and they take on or let go a teller. A wrecked

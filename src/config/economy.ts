@@ -262,10 +262,10 @@ export const SPENDING_VALVE = { drainPercent: 100 } as const;
  * above `thresholdCoins` pay `percent` of the excess to the town's council.
  */
 export const WEALTH_RULES = {
-  /** Savings below this many coins pay no wealth tax. */
-  thresholdCoins: 2500,
-  /** The percentage of savings above the threshold that is taken as tax. */
-  percent: 10,
+  /** Savings below this many coins pay no wealth tax. (2026-12-08: was 2500.) */
+  thresholdCoins: 1000,
+  /** The percentage of savings above the threshold that is taken as tax. (2026-12-08: was 10.) */
+  percent: 20,
   /** How often the wealth tax is collected, in days. */
   everyDays: 30,
 } as const;
@@ -304,8 +304,10 @@ export const BANK_RULES = {
   interestPercent: 15,
   /** A bank keeps at least this percentage of its deposits in its vault. It only lends the rest. */
   reservePercent: 20,
-  /** Everyone keeps this many coins to hand. The rest goes into the bank. */
-  cashOnHand: 100,
+  /** Everyone keeps this many coins to hand. The rest goes into the bank. (2026-12-08: was 100.) */
+  cashOnHand: 300,
+  /** Interest a bank pays its depositors each day, in basis points (2 = 0.02%, about 7% a year). Paid from the bank's income, so it can't pay more than it takes in. (2026-12-08.) */
+  depositInterestBasisPointsPerDay: 2,
 } as const;
 
 /** Loan terms for the player buying into a business or building. */
