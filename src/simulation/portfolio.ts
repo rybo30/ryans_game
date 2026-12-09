@@ -243,7 +243,8 @@ export interface TableRow {
 /** The panel's spreadsheet: a row per business, share and building the player has, and a total. */
 export interface PanelTable {
   columns: string[];
-  rows: TableRow[];
+  /** The rows in two groups, each under its own heading: the businesses (and shares), then the buildings. */
+  groups: { title: string; rows: TableRow[] }[];
   totals: string[];
 }
 
@@ -319,7 +320,12 @@ export function portfolioLines(p: Portfolio): { summary: string[]; table: PanelT
     const cash = b.rent - b.payment;
     return { label: `${cap(b.word)}, ${b.townName}`, cells: [figure(b.value), figure(b.rent), figure(b.payment), plusMinus(cash)], flag: cash < 0 };
   });
-  const rows = [...businessRows(p.owned, false), ...businessRows(p.shares, true), ...buildingRows];
+  const businessGroup = [...businessRows(p.owned, false), ...businessRows(p.shares, true)];
+  const groups = [
+    { title: 'Businesses', rows: businessGroup },
+    { title: 'Buildings', rows: buildingRows },
+  ].filter((g) => g.rows.length > 0);
+  const rows = groups.flatMap((g) => g.rows);
   const totalValue = [...p.owned, ...p.shares].reduce((sum, h) => sum + h.value, 0) + p.buildings.reduce((sum, b) => sum + b.value, 0);
   const totalIncome = p.income - p.wage;
   const totalPayments = p.payments;
@@ -327,7 +333,7 @@ export function portfolioLines(p: Portfolio): { summary: string[]; table: PanelT
     rows.length > 0
       ? {
           columns: TABLE_COLUMNS,
-          rows,
+          groups,
           totals: [figure(totalValue), figure(totalIncome), figure(totalPayments), plusMinus(totalIncome - totalPayments)],
         }
       : null;

@@ -5,6 +5,10 @@ import { portfolioLines, portfolioOf } from './portfolio';
 import { tutorialWorld } from './tutorialWorld';
 import { averageProfit, WORK_RULES } from './workSimulation';
 import { endDay, type WorldState } from './world';
+import type { PanelTable } from './portfolio';
+
+/** Every row of the table, across its groups. */
+const rowsOf = (table: PanelTable | null) => (table ? table.groups.flatMap((g) => g.rows) : []);
 
 /** A world that has run a while, with real profits, and the player holding plenty of coins. */
 const settled = (() => {
@@ -81,7 +85,7 @@ describe('an empty building the player owns', () => {
     const { sections, table } = portfolioLines(p);
     const attention = sections.find((s) => s.title === 'Needs attention');
     expect(attention?.lines.some((l) => l.startsWith('Empty Storefront in'))).toBe(true);
-    expect(table?.rows.some((r) => r.label.startsWith('Empty Storefront, '))).toBe(true);
+    expect(rowsOf(table).some((r) => r.label.startsWith('Empty Storefront, '))).toBe(true);
   });
 });
 
@@ -97,7 +101,7 @@ describe('bank loans, for businesses and buildings alike', () => {
     const p = portfolioOf(world);
     const { table, sections } = portfolioLines(p);
     const rent = p.buildings.find((b) => b.buildingId === home.id)!.rent;
-    const row = table!.rows.find((r) => r.label.startsWith('Empty Storefront, '))!;
+    const row = rowsOf(table!).find((r) => r.label.startsWith('Empty Storefront, '))!;
     expect(row.cells[1]).toBe(rent === 0 ? '-' : `${rent}`);
     expect(row.cells[2]).toBe('10');
     expect(row.cells[3]).toBe(`${rent - 10 >= 0 ? '+' : ''}${rent - 10}`);
@@ -113,7 +117,7 @@ describe('bank loans, for businesses and buildings alike', () => {
     expect(loan.income).toBe(Math.floor((averageProfit(w.markets[b]) * 25) / 100));
     const { table, sections, summary } = portfolioLines({ ...p, loans: [{ ...loan, payment: loan.income + 5 }], payments: p.payments + 5 });
     expect(summary[0]).toMatch(/^Businesses: 0 owned, 1 share$/);
-    const row = table!.rows.find((r) => r.label.includes('% of '))!;
+    const row = rowsOf(table!).find((r) => r.label.includes('% of '))!;
     expect(row.cells[2]).toBe(`${loan.income + 5}`);
     expect(row.flag).toBe(true);
     const attention = sections.find((s) => s.title === 'Needs attention');
@@ -125,7 +129,7 @@ describe('bank loans, for businesses and buildings alike', () => {
     const w = buyOnLoan(buyBusiness(settled, a).world, b, true, 10, 90).world;
     const { table } = portfolioLines(portfolioOf(w));
     expect(table!.totals).toHaveLength(table!.columns.length);
-    for (const row of table!.rows) expect(row.cells).toHaveLength(table!.columns.length);
+    for (const row of rowsOf(table!)) expect(row.cells).toHaveLength(table!.columns.length);
   });
 
   it('shows a mortgage from a real building purchase on a loan, with the summary figures', async () => {
@@ -141,8 +145,16 @@ describe('bank loans, for businesses and buildings alike', () => {
     const { table, sections, summary } = portfolioLines(portfolioOf(w));
     const mortgage = sections.find((s) => s.title === 'Bank Loans & Mortgages')?.lines.find((l) => l.startsWith('Mortgage:'));
     expect(mortgage).toBeDefined();
-    expect(table!.rows.some((r) => r.label.includes(', ') && r.cells[2] !== '-')).toBe(true);
+    expect(rowsOf(table!).some((r) => r.label.includes(', ') && r.cells[2] !== '-')).toBe(true);
     expect(summary[2]).toMatch(/^Net Worth: /);
     expect(summary[4]).toMatch(/^Total Debt: \d+ coins?$/);
+  });
+
+  it('groups the table into businesses (and shares) and buildings', () => {
+    const [a, b] = earning;
+    const w = buyOnLoan(buyBusiness(settled, a).world, b, true, 10, 90).world;
+    const { table } = portfolioLines(portfolioOf(w));
+    expect(table!.groups.map((g) => g.title)).toEqual(['Businesses']);
+    expect(table!.groups[0].rows.map((r) => r.label).some((l) => l.includes('% of '))).toBe(true);
   });
 });

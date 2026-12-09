@@ -44,7 +44,7 @@ interface SheetRow {
 /** The spreadsheet's figures: the label, then one cell for each column. */
 export interface SheetTable {
   columns: readonly string[];
-  rows: readonly { label: string; cells: readonly string[]; flag: boolean }[];
+  groups: readonly { title: string; rows: readonly { label: string; cells: readonly string[]; flag: boolean }[] }[];
   totals: readonly string[];
 }
 
@@ -352,7 +352,10 @@ export class UIScene extends Phaser.Scene {
         ],
       });
       rows.push(cellRow('What you own', table.columns, '#f2e35c', true, gap));
-      for (const row of table.rows) rows.push(cellRow(row.label, row.cells, row.flag ? '#ff8a7a' : '#d8e8d0', false, 0));
+      for (const group of table.groups) {
+        rows.push({ text: group.title, style: { fontSize: '11px', color: '#f2e35c', fontStyle: 'bold' }, gap: 6 });
+        for (const row of group.rows) rows.push(cellRow(row.label, row.cells, row.flag ? '#ff8a7a' : '#d8e8d0', false, 0));
+      }
       rows.push(cellRow('Total', table.totals, '#ffffff', true, 4));
       gap = 8;
     }
