@@ -58,6 +58,8 @@ export const RESERVES: readonly ReserveDef[] = [
     links: ['harwick', 'willowford'],
     spawnPoints: 6,
     tile: (x, y, w, h) => {
+      // The foot stair of the volcano's climb (levels.ts).
+      if (x === 1 && y === 18) return '=';
       const d = ovalDistance(x, y, w, h);
       if (d < 0.08) return 'L';
       if (d < 0.4) return 'C';

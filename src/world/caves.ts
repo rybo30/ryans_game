@@ -21,6 +21,8 @@ interface Cell {
 export interface CaveLink {
   from: Cell;
   to: Cell;
+  /** What the player is told on taking the link (a default for caves when left out). */
+  say?: string;
 }
 
 /** The Blue Lagoon's mouth: its south shore, at this tile inside the reserve (reserves.ts paints it as a path). */
