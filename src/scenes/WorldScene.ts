@@ -1638,9 +1638,12 @@ export class WorldScene extends Phaser.Scene {
   private onElectionChoice(choice: ElectionChoice): void {
     let result: { world: WorldState; problem: CampaignProblem | null } | null = null;
     switch (choice.kind) {
+      // Back from the sub-menus (bribing a gang, choosing an amount) returns to the campaign menu.
       case 'menu':
-      case 'back':
         return this.openCampaignMenu();
+      // Back from the campaign menu itself closes it (the choice has already closed the dialogue).
+      case 'back':
+        return;
       case 'bribe-menu': {
         const menu = bribeGangMenu(this.world);
         this.openMenu('council', 'Bribe a gang', menu.line, menu.choices);
