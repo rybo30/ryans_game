@@ -264,10 +264,10 @@ export const SPENDING_VALVE = { drainPercent: 100 } as const;
 export const WEALTH_RULES = {
   /** Coins from `from` upward, up to the next band, pay `percent`. Savings under the first band pay nothing. */
   bands: [
-    { from: 1000, percent: 10 },
-    { from: 20000, percent: 30 },
-    { from: 100000, percent: 60 },
-    { from: 300000, percent: 80 }, // (2026-12-08: new top band.)
+    { from: 1000, percent: 20 },
+    { from: 20000, percent: 50 },
+    { from: 100000, percent: 80 },
+    { from: 300000, percent: 90 }, // (2026-12-08: new top band.)
   ],
   /** How often the wealth tax is collected, in days. */
   everyDays: 30,

@@ -1,4 +1,4 @@
-import { foodSpendOf } from './workSimulation';
+import { foodCost, foodSpendOf } from './workSimulation';
 import { JUSTICE_RULES } from './justiceSimulation';
 /**
  * The world runner: runs a world by itself, with no game attached, for as
@@ -89,6 +89,8 @@ export interface WorldSnapshot {
   /** What people spend on food in a day, all together, and the average per shop (see foodSpendOf in workSimulation.ts). */
   foodMoney: number;
   foodMoneyPerShop: number;
+  /** People with less cash in hand than a day's food costs them (they can't afford to eat), not in the cells. */
+  cantAffordFood: number;
   /** Bricks waiting in the builders' yards. */
   bricksInYards: number;
   /** All the money in councils' treasuries. */
@@ -325,6 +327,7 @@ export function snapshot(world: WorldState): WorldSnapshot {
       const food = Object.values(world.people).filter((p) => p.jailedUntil === null).reduce((sum, p) => sum + foodSpendOf(p), 0);
       return shops === 0 ? 0 : food / shops;
     })(),
+    cantAffordFood: Object.values(world.people).filter((p) => p.jailedUntil === null && p.bank < foodCost(p)).length,
     bricksInYards: Object.values(world.markets).filter((m) => m.kind === 'builder').reduce((sum, m) => sum + m.stock, 0),
     treasuries: Object.values(world.councils).reduce((sum, c) => sum + c.treasury, 0),
     banks: bankMarkets.length,

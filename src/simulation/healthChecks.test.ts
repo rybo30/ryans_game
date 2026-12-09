@@ -66,7 +66,7 @@ describe('the world never breaks', () => {
       expect(report.problems).toEqual([]);
       expect(report.snapshots).toHaveLength(3); // The start, and the end of each year.
     }
-  }, 60_000);
+  }, 180_000); // (Slower when the whole suite runs at once: 60 seconds was not enough, 2026-12-09.)
 
   it('describes a world: who is doing what, and how its money is shared', () => {
     const world = tutorialWorld(2);

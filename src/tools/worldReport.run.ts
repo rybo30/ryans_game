@@ -40,6 +40,7 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['on allowance', (s) => s.onAllowance, 0],
     ['food money a day', (s) => s.foodMoney, 0],
     ['food money per shop', (s) => s.foodMoneyPerShop, 1],
+    ["can't afford a day's food", (s) => s.cantAffordFood, 0],
     ['bricks in yards', (s) => s.bricksInYards, 0],
     ['treasuries', (s) => s.treasuries, 0],
     ['tellers', (s) => s.tellers, 0],

@@ -110,7 +110,7 @@ import { countyOf } from '../world/worldMap';
 import { bestBuy, bidFor, businessReturnPercent, businessWorth, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
 import { inventPerson } from './population';
 import { councilClinics } from './clinicSimulation';
-import { allowanceEach, allowanceLine, wealthTaxDue, COUNCIL_RULES, COUNTY_RULES, QE_RULES, councilJobs, createCouncil, getsAllowance, policiesOf, runCouncil, salesTaxOn, transferTaxOn, luxuryTaxOn, betTaxOn, SPENDING_VALVE, utilityFeeOn, WEALTH_RULES, type CouncilState } from './councilSimulation';
+import { allowanceEach, wealthTaxDue, COUNCIL_RULES, COUNTY_RULES, QE_RULES, councilJobs, createCouncil, policiesOf, runCouncil, salesTaxOn, transferTaxOn, luxuryTaxOn, betTaxOn, SPENDING_VALVE, utilityFeeOn, WEALTH_RULES, type CouncilState } from './councilSimulation';
 import {
   acceptsOffer,
   buyChance,
@@ -3609,17 +3609,11 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
   }
 
-  // What each council has beyond its reserve goes to its poorer half as a daily allowance.
-  const savingsByTown = new Map<string, number[]>();
-  for (const [id, p] of Object.entries(people)) {
-    const list = savingsByTown.get(p.townId);
-    if (list) list.push(p.bank + inTheBank(id));
-    else savingsByTown.set(p.townId, [p.bank + inTheBank(id)]);
-  }
-  const lines = new Map([...savingsByTown].map(([t, s]) => [t, allowanceLine(s)]));
+  // What each council has beyond its reserve goes to everyone in its town as a daily allowance, enough to cover
+  // food (the user, 2026-12-09: no savings test; the rich pay it back through the wealth and sales taxes).
   const eligible = new Map<string, string[]>();
   for (const id of Object.keys(people).sort()) {
-    if (!getsAllowance({ ...people[id], bank: people[id].bank + inTheBank(id) }, lines.get(people[id].townId))) continue;
+    if (isJailed(people[id])) continue;
     const list = eligible.get(people[id].townId);
     if (list) list.push(id);
     else eligible.set(people[id].townId, [id]);
@@ -3760,11 +3754,13 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const [id, job] of Object.entries(repairs)) {
     if (job.builderId !== null && markets[job.builderId]?.kind !== 'builder') repairs[id] = { ...job, builderId: null };
   }
+  // A business sold later today is no longer its old owner's to bargain for, so its bargain is dropped.
+  const bargainsLeft = Object.fromEntries(Object.entries(bargainsNow.bargains).filter(([id, b]) => markets[id]?.ownerId === b.ownerId));
   return {
     world: {
       ...yesterday,
       ...(campaign ? { playerCampaign: campaign } : {}),
-      ...(Object.keys(bargainsNow.bargains).length > 0 ? { bargains: bargainsNow.bargains } : {}),
+      ...(Object.keys(bargainsLeft).length > 0 ? { bargains: bargainsLeft } : {}),
       day: world.day + 1,
       rngSeed: random.seed,
       people,
