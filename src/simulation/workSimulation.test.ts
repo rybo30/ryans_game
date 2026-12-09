@@ -148,7 +148,7 @@ describe('bidding for workers', () => {
     expect(wageToOffer(raiseOffer(shop, most))).toBe(usual + WORK_RULES.bidStepCoins);
     expect(wageToOffer(bidding)).toBe(most);
     // A hand whose day brings in 20 is never offered more than 19.
-    expect(mostToBid(shop, 20)).toBe(19);
+    expect(mostToBid(shop, WORK_RULES.minimumWage + 8)).toBe(WORK_RULES.minimumWage + 7);
     expect(mostToBid(shop, 2)).toBe(usual);
   });
 
@@ -161,9 +161,9 @@ describe('bidding for workers', () => {
   });
 
   it('a mine or factory bidding high still hires only while a hand earns more than the offer', () => {
-    const shop = { ...shopMaking(30), wageOffer: 19 };
-    expect(wantsToHire(shop, 100, 5, 1, 20)).toBe(true);
-    expect(wantsToHire({ ...shop, wageOffer: 20 }, 100, 5, 1, 20)).toBe(false);
+    const shop = { ...shopMaking(30), wageOffer: WORK_RULES.minimumWage + 7 };
+    expect(wantsToHire(shop, 100, 5, 1, WORK_RULES.minimumWage + 8)).toBe(true);
+    expect(wantsToHire({ ...shop, wageOffer: WORK_RULES.minimumWage + 8 }, 100, 5, 1, WORK_RULES.minimumWage + 8)).toBe(false);
   });
 });
 

@@ -42,13 +42,13 @@ export const TOWN_BASE_PRICES: Readonly<Record<TownType, readonly [number, numbe
 
 export const WORK_RULES = {
   /** What one person spends on living each day: food and a roof, in coins. */
-  livingCost: 6,
+  livingCost: 16,
   /** Of the living cost, how much goes on food from the town's shops. The rest is the roof. */
-  foodCost: 4,
+  foodCost: 10,
   /** What a homeless person spends on living each day. Living rough is cheaper. */
   homelessLivingCost: 2,
   /** The lowest daily wage any owner may pay, in coins. Raised to 12 (2026-12-07) with the higher prices; it is the one place this is set. */
-  minimumWage: 12,
+  minimumWage: 18,
   /** A new business can take on its first worker once it has this many days of profit on record (it used to wait the full 30 days, so new shops never hired). 2026-12-07. */
   firstHireAfterDays: 3,
   /** Set to 0 (2026-12-07): food spending is a fixed amount per person, not a share of savings. The savings share collapsed food money from about 3,900 to about 700 a day in 3 years as savings drained, so it is off until people have a steady income to base it on. */
@@ -205,7 +205,7 @@ export const COUNCIL_RULES = {
   /** Anyone with less than this many coins saved (or less than the town's median, if that is higher) gets the council's daily allowance. */
   allowanceBelowSavings: 30,
   /** The most anyone gets from the council's allowance in a day, in coins. Set equal to the living cost. */
-  allowancePerDay: WORK_RULES.livingCost + WORK_RULES.foodCost, // 2026-12-07: was living cost only. Now covers living and food, so councils pay the allowance out.
+  allowancePerDay: WORK_RULES.foodCost, // (2026-12-09: food only, the user's call: everyone eats, nobody is promised a roof.)
   /** What the council pays a vet clinic each day to give free healthcare. */
   vetSubsidyPerDay: 20,
   /** The wage the council pays its own staff: the minimum wage. */
@@ -258,16 +258,14 @@ export const POLICY_RANGES = {
 export const SPENDING_VALVE = { drainPercent: 100 } as const;
 
 /**
- * The wealth tax (progressive, 2026-12-08): once every `everyDays` days, savings (cash plus bank accounts, deposits included)
- * pay to the town's council. Each band taxes only the coins inside it, at its percentage.
+ * The wealth tax (2026-12-09, flat, the user's call): once every `everyDays` days, every coin a person holds in their
+ * wallet and in their bank accounts pays to the town's council, above a threshold. Businesses, buildings and business
+ * tills are not savings, so they are not taxed. Each band taxes only the coins inside it, at its percentage.
  */
 export const WEALTH_RULES = {
   /** Coins from `from` upward, up to the next band, pay `percent`. Savings under the first band pay nothing. */
   bands: [
-    { from: 1000, percent: 20 },
-    { from: 20000, percent: 50 },
-    { from: 100000, percent: 80 },
-    { from: 300000, percent: 90 }, // (2026-12-08: new top band.)
+    { from: 1000, percent: 75 },
   ],
   /** How often the wealth tax is collected, in days. */
   everyDays: 30,

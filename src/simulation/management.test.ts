@@ -60,8 +60,8 @@ describe('setting wages', () => {
     const { world, id } = ownShop();
     const w = withJobless(world, id);
     const hired = hireByHand(w, id).world;
-    const paid = setWage(hired, id, 15).world;
-    expect(paid.markets[id].workers.every((x) => x.wage === 15)).toBe(true);
+    const paid = setWage(hired, id, WORK_RULES.minimumWage + 3).world;
+    expect(paid.markets[id].workers.every((x) => x.wage === WORK_RULES.minimumWage + 3)).toBe(true);
     expect(totalMoney(paid)).toBe(totalMoney(world));
     expect(setWage(paid, id, 3).outcome).toEqual({ done: true, wage: WORK_RULES.minimumWage });
     expect(setWage(paid, id, null).world.markets[id].setWage).toBeUndefined();
@@ -71,9 +71,9 @@ describe('setting wages', () => {
 describe('staffing by hand', () => {
   it('hires someone out of work in town, at the wage, and the manager stops hiring and letting go there', () => {
     const { world, id } = ownShop();
-    const w = withJobless(setWage(world, id, 12).world, id);
+    const w = withJobless(setWage(world, id, WORK_RULES.minimumWage).world, id);
     const result = hireByHand(w, id);
-    expect(result.outcome).toMatchObject({ done: true, wage: 12 });
+    expect(result.outcome).toMatchObject({ done: true, wage: WORK_RULES.minimumWage });
     const personId = (result.outcome as { personId: string }).personId;
     expect(result.world.people[personId].role).toBe('worker');
     expect(result.world.markets[id].staffByHand).toBe(true);
