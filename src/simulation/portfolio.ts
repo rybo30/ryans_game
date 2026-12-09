@@ -54,6 +54,8 @@ export interface LoanLine {
   share: boolean;
   owed: number;
   payment: number;
+  /** What the business brings the player a day (their share of it, for a share), to set against the payment. */
+  income: number;
   daysLeft: number;
   missed: number;
 }
@@ -102,7 +104,11 @@ export interface Portfolio {
   /** Offers for the player's buildings, each as a line. */
   buildingOffers: string[];
   wage: number;
-  /** Owned and shares' daily income, plus rents and wage, less loan payments (businesses' and buildings'). */
+  /** A day's income: owned and shares' businesses, rents, and the wage. */
+  income: number;
+  /** A day's loan payments, businesses' and buildings'. */
+  payments: number;
+  /** Income less loan payments (before food and rent). */
   dailyCashFlow: number;
   totalOwed: number;
 }
@@ -162,6 +168,7 @@ export function portfolioOf(world: WorldState, personId: string = PLAYER_ID): Po
   const markets = Object.values(world.markets).sort((a, b) => a.id.localeCompare(b.id));
   const owned = markets.filter((m) => m.ownerId === personId).map((m) => holding(world, m, 100));
   const shares = markets.filter((m) => m.partners?.[personId]).map((m) => holding(world, m, m.partners![personId]));
+  const earnedBy = (marketId: string) => [...owned, ...shares].find((h) => h.marketId === marketId)?.toPlayer ?? 0;
   const loans = Object.values(world.loans ?? {})
     .filter((l: BusinessLoan) => l.borrowerId === personId)
     .sort((a, b) => a.marketId.localeCompare(b.marketId))
@@ -172,6 +179,7 @@ export function portfolioOf(world: WorldState, personId: string = PLAYER_ID): Po
       share: l.share,
       owed: l.owed,
       payment: l.payment,
+      income: earnedBy(l.marketId),
       daysLeft: Math.ceil(l.owed / l.payment),
       missed: l.missed,
     }));
@@ -199,7 +207,7 @@ export function portfolioOf(world: WorldState, personId: string = PLAYER_ID): Po
     };
   });
   const wage = markets.flatMap((m) => m.workers).find((w) => w.personId === personId)?.wage ?? 0;
-  const income = [...owned, ...shares].reduce((sum, h) => sum + h.toPlayer, 0) + buildings.reduce((sum, b) => sum + b.rent, 0);
+  const income = [...owned, ...shares].reduce((sum, h) => sum + h.toPlayer, 0) + buildings.reduce((sum, b) => sum + b.rent, 0) + wage;
   const payments = loans.reduce((sum, l) => sum + l.payment, 0) + buildings.reduce((sum, b) => sum + b.payment, 0);
   const owed = loans.reduce((sum, l) => sum + l.owed, 0) + buildings.reduce((sum, b) => sum + b.owed, 0);
   const buildingOffers = buildingOffersFor(world).map((o) => {
@@ -207,7 +215,7 @@ export function portfolioOf(world: WorldState, personId: string = PLAYER_ID): Po
     const town = TOWNS[townOfBuilding(o.buildingId)]?.name ?? 'town';
     return `${world.people[o.buyerId] ? knownAs(world.people[o.buyerId]) : 'Someone'} offers ${coins(o.price)} for the ${word}, ${town}: good until day ${o.untilDay}`;
   });
-  return { owned, buildings, shares, loans, offers, buildingOffers, wage, dailyCashFlow: income + wage - payments, totalOwed: owed };
+  return { owned, buildings, shares, loans, offers, buildingOffers, wage, income, payments, dailyCashFlow: income - payments, totalOwed: owed };
 }
 
 const coins = (n: number) => `${n} ${Math.abs(n) === 1 ? 'coin' : 'coins'}`;
@@ -232,38 +240,62 @@ function holdingLine(h: Holding): string {
 function buildingLine(b: BuildingLine): string {
   const what = b.empty ? `${b.word}, ${b.townName}` : `${b.word[0].toUpperCase()}${b.word.slice(1)}, ${b.townName}`;
   const note = b.yours === 'home' ? ' (you live here)' : b.yours === 'business' ? ' (your own business pays it)' : b.living > 0 ? ` (${b.living} living there)` : b.word === 'home' ? ' (empty)' : '';
-  const loan = b.owed > 0 ? `; owe ${coins(b.owed)}, paying ${b.payment} a day${b.missed > 0 ? `  !! ${b.missed} missed` : ''}` : '';
-  return `${what}: rent ${signed(b.rent)} a day${note}${loan}`;
+  return `${what}: rent ${signed(b.rent)} a day${note}`;
 }
 
-/** The panel's text: a summary, then each holding and loan, then what needs looking at. */
+/** One bank loan, business or building, in the same words: what it's owed, and what it earns against what it costs a day. */
+interface LoanRow {
+  what: string;
+  townName: string;
+  owed: number;
+  payment: number;
+  income: number;
+  daysLeft: number;
+  missed: number;
+}
+
+/** Every loan the player has, the businesses' and the buildings' alike. */
+function loanRows(p: Portfolio): LoanRow[] {
+  const businesses = p.loans.map((l) => ({
+    what: `${l.share ? 'Share of the ' : 'The '}${l.place}`,
+    townName: l.townName,
+    owed: l.owed,
+    payment: l.payment,
+    income: l.income,
+    daysLeft: l.daysLeft,
+    missed: l.missed,
+  }));
+  const buildings = p.buildings
+    .filter((b) => b.owed > 0)
+    .map((b) => ({
+      what: `${b.word[0].toUpperCase()}${b.word.slice(1)}`,
+      townName: b.townName,
+      owed: b.owed,
+      payment: b.payment,
+      income: b.rent,
+      daysLeft: b.daysLeft,
+      missed: b.missed,
+    }));
+  return [...businesses, ...buildings];
+}
+
+/** A loan's two lines: what's owed, then its income against its payment a day. Short of the payment is marked red. */
+function loanLines(r: LoanRow): string[] {
+  const gap = r.income - r.payment;
+  const head = `${r.what}, ${r.townName}: owe ${coins(r.owed)}, ${r.daysLeft} days to go${r.missed > 0 ? `  !! ${r.missed} missed` : ''}`;
+  const balance = gap >= 0 ? `left over ${signed(gap)} a day` : `short ${-gap} a day  !!`;
+  return [head, `    income ${r.income} a day · payment ${r.payment} a day · ${balance}`];
+}
+
+/** The panel's text: the money at a glance, what needs looking at, then the loans, the holdings and the offers. */
 export function portfolioLines(p: Portfolio): { summary: string[]; sections: { title: string; lines: string[] }[] } {
   const summary = [
-    `Cash flow: ${signed(p.dailyCashFlow)} coins a day, before food and rent`,
+    `Income ${p.income} a day · Loan payments ${p.payments} a day · Net ${signed(p.dailyCashFlow)} a day`,
     `Own ${p.owned.length} · Shares in ${p.shares.length} · Buildings ${p.buildings.length} · Owe the bank ${coins(p.totalOwed)}${p.wage > 0 ? ` · Wage ${p.wage} a day` : ''}`,
   ];
   const sections: { title: string; lines: string[] }[] = [];
-  if (p.owned.length > 0) sections.push({ title: 'Businesses you own', lines: p.owned.map(holdingLine) });
-  if (p.shares.length > 0) sections.push({ title: 'Your shares', lines: p.shares.map(holdingLine) });
-  if (p.buildings.length > 0) sections.push({ title: 'Your buildings (L for rents, P to buy more)', lines: p.buildings.map(buildingLine) });
-  if (p.loans.length > 0) {
-    sections.push({
-      title: 'Bank loans',
-      lines: p.loans.map(
-        (l) =>
-          `${l.share ? 'Share of the ' : 'The '}${l.place}, ${l.townName}: owe ${coins(l.owed)}, paying ${l.payment} a day, ${l.daysLeft} days to go${l.missed > 0 ? `  !! ${l.missed} missed` : ''}`,
-      ),
-    });
-  }
-  if (p.buildingOffers.length > 0) {
-    sections.push({ title: 'Offers for your buildings (L to sell)', lines: p.buildingOffers });
-  }
-  if (p.offers.length > 0) {
-    sections.push({
-      title: 'Offers for your businesses (S to sell)',
-      lines: p.offers.map((o) => `${o.buyerName} offers ${coins(o.price)} for the ${o.place}, ${o.townName}: good until day ${o.untilDay}`),
-    });
-  }
+
+  // Needs attention comes first, so trouble isn't hidden at the bottom.
   const trouble = [...p.owned, ...p.shares].filter((h) => h.health !== 'good').map((h) =>
     h.health === 'wrecked'
       ? `The ${h.place} in ${h.townName} is wrecked: it makes nothing until the builders have repaired it, at your cost.`
@@ -279,7 +311,24 @@ export function portfolioLines(p: Portfolio): { summary: string[]; sections: { t
         ? `${b.word} in ${b.townName} stands empty. Walk up to its door to open a business in it, or sell it (B, then L).`
         : `${b.word} in ${b.townName} stands empty. Sell it (B, then L), or leave it.`,
     );
-  if (trouble.length + empty.length > 0) sections.push({ title: 'Needs attention', lines: [...trouble, ...empty] });
+  const loans = loanRows(p);
+  const strained = loans
+    .filter((r) => r.income < r.payment)
+    .map((r) => `${r.what} in ${r.townName} earns ${r.income} a day but its loan takes ${r.payment}: it's short ${r.payment - r.income} a day.`);
+  const attention = [...trouble, ...empty, ...strained];
+  if (attention.length > 0) sections.push({ title: 'Needs attention', lines: attention });
+
+  if (loans.length > 0) sections.push({ title: 'Bank loans (income against payment a day)', lines: loans.flatMap(loanLines) });
+  if (p.owned.length > 0) sections.push({ title: 'Businesses you own', lines: p.owned.map(holdingLine) });
+  if (p.shares.length > 0) sections.push({ title: 'Your shares', lines: p.shares.map(holdingLine) });
+  if (p.buildings.length > 0) sections.push({ title: 'Your buildings (L for rents, P to buy more)', lines: p.buildings.map(buildingLine) });
+  if (p.buildingOffers.length > 0) sections.push({ title: 'Offers for your buildings (L to sell)', lines: p.buildingOffers });
+  if (p.offers.length > 0) {
+    sections.push({
+      title: 'Offers for your businesses (S to sell)',
+      lines: p.offers.map((o) => `${o.buyerName} offers ${coins(o.price)} for the ${o.place}, ${o.townName}: good until day ${o.untilDay}`),
+    });
+  }
   if (sections.length === 0) sections.push({ title: 'Nothing yet', lines: ['You own nothing and owe nothing. Walk up to a business owner and make an offer, or press P to buy a building.'] });
   return { summary, sections };
 }

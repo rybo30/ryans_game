@@ -82,3 +82,35 @@ describe('an empty building the player owns', () => {
     expect(sections.find((s) => s.title.startsWith('Your buildings'))?.lines.some((l) => l.startsWith('Empty Storefront, '))).toBe(true);
   });
 });
+
+describe('bank loans, for businesses and buildings alike', () => {
+  it('lists a building loan in the same format as a business loan, with its rent as the income', async () => {
+    const { createWorldState } = await import('./world');
+    const { buildingsInWorld } = await import('../world/worldMap');
+    const { PLAYER_ID: me } = await import('./people');
+    let world = createWorldState(3);
+    const home = world.towns.flatMap((t) => buildingsInWorld(t, world.built ?? {})).find((b) => b.kind === 'storefront' && !Object.values(world.markets).some((m) => m.buildingId === b.id));
+    if (!home) throw new Error('no empty storefront in this world');
+    world = { ...world, property: { ...world.property, [home.id]: { ...world.property[home.id], ownerId: me, owed: 120, payment: 10, missed: 0 } } };
+    const p = portfolioOf(world);
+    const row = portfolioLines(p).sections.find((s) => s.title.startsWith('Bank loans'))!;
+    const rent = p.buildings.find((b) => b.buildingId === home.id)!.rent;
+    expect(row.lines[0]).toMatch(/^Empty Storefront, .*: owe 120 coins, 12 days to go$/);
+    expect(row.lines[1]).toBe(`    income ${rent} a day · payment 10 a day · ${rent >= 10 ? `left over ${rent - 10} a day` : `short ${10 - rent} a day  !!`}`);
+    expect(p.payments).toBe(10);
+  });
+
+  it('shows each loan with its income against its payment, and lists a short one under Needs attention', () => {
+    const [, b] = earning;
+    const w = buyOnLoan(settled, b, true, 10, 90).world;
+    const p = portfolioOf(w);
+    const loan = p.loans[0];
+    expect(loan.income).toBe(Math.floor((averageProfit(w.markets[b]) * 25) / 100));
+    const { sections, summary } = portfolioLines({ ...p, loans: [{ ...loan, payment: loan.income + 5 }] });
+    expect(summary[0]).toMatch(/^Income \d+ a day · Loan payments \d+ a day · Net [+-]\d+ a day$/);
+    const bank = sections.find((s) => s.title.startsWith('Bank loans'))!;
+    expect(bank.lines[1]).toMatch(/short 5 a day/);
+    const attention = sections.find((s) => s.title === 'Needs attention');
+    expect(attention?.lines.some((l) => /its loan takes/.test(l))).toBe(true);
+  });
+});
