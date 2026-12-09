@@ -7,11 +7,13 @@
  */
 
 import type { ChoiceOption } from '../dialogue/Conversation';
-import { PLAYER_ID } from '../simulation/people';
+import { knownAs, PLAYER_ID } from '../simulation/people';
 import { ELECTION_RULES, electionsOn } from '../simulation/elections';
 import { bribeProblem, type CampaignProblem } from '../simulation/playerElection';
+import type { BargainRefusal } from '../simulation/playerActions';
 import type { WorldState } from '../simulation/world';
 import { TOWNS } from '../world/worldMap';
+import { BUSINESS_KINDS } from './buildingLabels';
 
 /** The bribe amounts offered, in coins. Only those the player can pay are listed. */
 export const BRIBE_AMOUNTS = [25, 50, 100, 250, 500, 1000] as const;
@@ -27,6 +29,7 @@ export type ElectionChoice =
   | { kind: 'gang'; gangId: string }
   | { kind: 'amount'; gangId: string; amount: number }
   | { kind: 'drop' }
+  | { kind: 'bargain'; marketId: string }
   | { kind: 'back' };
 
 export function electionChoiceId(choice: ElectionChoice): string {
@@ -37,6 +40,7 @@ export function electionChoiceId(choice: ElectionChoice): string {
     case 'gang': return `election:gang:${choice.gangId}`;
     case 'amount': return `election:amount:${choice.gangId}:${choice.amount}`;
     case 'drop': return `election:${DROP}`;
+    case 'bargain': return `election:bargain:${choice.marketId}`;
     case 'back': return `election:${BACK}`;
   }
 }
@@ -54,6 +58,7 @@ export function readElectionChoice(id: string): ElectionChoice | null {
     return { kind: 'amount', gangId: parts.slice(2, -1).join(':'), amount };
   }
   if (parts[1] === DROP) return { kind: 'drop' };
+  if (parts[1] === 'bargain' && parts[2]) return { kind: 'bargain', marketId: parts.slice(2).join(':') };
   if (parts[1] === BACK) return { kind: 'back' };
   return null;
 }
@@ -73,6 +78,30 @@ const PROBLEM_WORDS: Record<CampaignProblem, string> = {
   'bad-amount': 'A bribe must be a whole number of coins.',
   'too-poor': 'You cannot afford that bribe.',
 };
+
+const BARGAIN_WORDS: Record<BargainRefusal, string> = {
+  'not-councillor': 'Only a councillor can buy from a bargain.',
+  'no-bargain': 'That bargain is gone.',
+  expired: 'That bargain has run out.',
+  'cannot-afford': 'You cannot afford that bargain.',
+};
+
+export function bargainReply(refusal: BargainRefusal | null): string {
+  return refusal === null ? 'Bought.' : BARGAIN_WORDS[refusal];
+}
+
+/** The councillor's open bargains, as menu choices: the businesses a gang has robbed or wrecked, at the locked-in price. */
+export function bargainChoices(world: WorldState): ChoiceOption[] {
+  if (!world.politicians?.[PLAYER_ID]) return [];
+  return Object.values(world.bargains ?? {})
+    .filter((b) => b.until >= world.day && world.markets[b.marketId]?.ownerId === b.ownerId)
+    .sort((a, b) => a.until - b.until || a.marketId.localeCompare(b.marketId))
+    .map((b) => {
+      const kind = BUSINESS_KINDS[world.markets[b.marketId].kind]?.name ?? 'business';
+      const owner = knownAs(world.people[b.ownerId]);
+      return { id: electionChoiceId({ kind: 'bargain', marketId: b.marketId }), label: `Buy ${owner}'s ${kind} for ${b.price} coins (until day ${b.until})` };
+    });
+}
 
 export function campaignReply(problem: CampaignProblem | null): string {
   return problem === null ? 'Done.' : PROBLEM_WORDS[problem];
@@ -97,6 +126,7 @@ export function campaignMenu(world: WorldState, note?: string): { line: string; 
     { id: choiceId({ kind: 'bribe-menu' }), label: 'Bribe a gang to supervise the vote' },
   ];
   if (plan?.bid) choices.push({ id: choiceId({ kind: 'drop' }), label: 'Drop the bribe' });
+  choices.push(...bargainChoices(world));
   choices.push({ id: choiceId({ kind: 'back' }), label: 'Back' });
   return { line, choices };
 }

@@ -227,6 +227,8 @@ export const MAX_EVENTS = 200;
  * world day.
  */
 export interface WorldState {
+  /** The councillor's bargains, by business id (2026-12-08). */
+  bargains?: Record<string, Bargain>;
   /** The player's plan for the next council vote in their town: whether they stand, and any bribe (playerElection.ts). */
   playerCampaign?: PlayerCampaign;
   /** The current world day, starting at 1. */
@@ -1155,6 +1157,7 @@ export type WorldEvent =
   | PoliceOfferEvent
   | PoliceVisitEvent
   | BuyoutOfferEvent
+  | BargainOfferedEvent
   | BusinessBoughtEvent
   | BuildingStartedEvent
   | BuildingFinishedEvent
@@ -2832,6 +2835,9 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     if (councillors?.length === council.councillors?.length && !mayorGone) continue;
     councils[townId] = { ...council, councillors, mayor: mayorGone ? null : council.mayor };
   }
+  // The councillor's bargains (2026-12-08): from today's bad news in their town, and dropping the ones that have run out.
+  const bargainsNow = councillorBargains(markets, world.bargains ?? {}, events, world.day, politicians[PLAYER_ID] ? (people[PLAYER_ID]?.townId ?? null) : null, politicians);
+  events.push(...bargainsNow.events);
   for (const marketId of Object.keys(markets).sort()) {
     const reason = worstNewsToday(events, markets[marketId]);
     // Nothing wrong, or a politician owns it already (or the player, who sells only if they choose to).
@@ -3702,7 +3708,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const id of Object.keys(people).sort()) settleAccount(id);
 
   // (Built and sites are left out when there are none, so they mustn't come over from yesterday.)
-  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, playerCampaign: _playerCampaign, ...yesterday } = world;
+  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, playerCampaign: _playerCampaign, bargains: _bargains, ...yesterday } = world;
   // Election days (elections.ts): the towns that vote today, and the county if its Federal election falls today.
   const voting = electionsOn(world.day, world.towns);
   const electors = (townId: string | null) => Object.values(people).filter((p) => p.jailedUntil === null && (townId === null || p.townId === townId)).length;
@@ -3753,6 +3759,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     world: {
       ...yesterday,
       ...(campaign ? { playerCampaign: campaign } : {}),
+      ...(Object.keys(bargainsNow.bargains).length > 0 ? { bargains: bargainsNow.bargains } : {}),
       day: world.day + 1,
       rngSeed: random.seed,
       people,
@@ -4771,6 +4778,65 @@ function runStaffing(
  * The worst thing that happened to a market today, as a politician would
  * see it, or null if nothing bad happened.
  */
+/** A business the councillor may buy at a discount for a while, after a gang robs or wrecks it (2026-12-08). */
+export interface Bargain {
+  marketId: string;
+  /** The owner when the bargain was offered: it ends if the business changes hands. */
+  ownerId: string;
+  /** The price, locked in when it was offered. */
+  price: number;
+  /** The last day it can be bought. */
+  until: number;
+}
+
+/** The councillor's bargains: a discount on a business's value, open for this many days. */
+export const BARGAIN_RULES = { discountPercent: 40, days: 7 } as const;
+
+/** The councillor was told of a bargain: a business in their town was robbed or wrecked by a gang. */
+export interface BargainOfferedEvent {
+  type: 'bargain-offered';
+  day: number;
+  marketId: string;
+  ownerId: string;
+  price: number;
+  until: number;
+  reason: 'robbed' | 'wrecked';
+}
+
+/**
+ * Bargains for the councillor: a business in their town that a gang has robbed or wrecked is offered to them at a
+ * discount for BARGAIN_RULES.days days. Bargains end when they run out or the business changes hands. Pure: returns
+ * the bargains and the news of new ones.
+ */
+export function councillorBargains(
+  markets: Readonly<Record<string, FoodMarketState>>,
+  bargains: Readonly<Record<string, Bargain>>,
+  events: readonly WorldEvent[],
+  day: number,
+  councillorTownId: string | null,
+  politicians: Readonly<Record<string, PoliticianState>>,
+): { bargains: Record<string, Bargain>; events: BargainOfferedEvent[] } {
+  const next: Record<string, Bargain> = {};
+  for (const [id, bargain] of Object.entries(bargains)) {
+    const market = markets[id];
+    if (market && market.ownerId === bargain.ownerId && bargain.until >= day) next[id] = bargain;
+  }
+  const offered: BargainOfferedEvent[] = [];
+  if (councillorTownId === null) return { bargains: next, events: offered };
+  for (const id of Object.keys(markets).sort()) {
+    const market = markets[id];
+    const reason = worstNewsToday(events, market);
+    if (reason !== 'robbed' && reason !== 'wrecked') continue;
+    if (next[id] || market.ownerId === PLAYER_ID || politicians[market.ownerId] || townOfBuilding(market.buildingId) !== councillorTownId) continue;
+    const repairs = market.wrecked ? repairBill(market) : 0;
+    const price = Math.max(1, Math.floor((businessValue(market.rent) * (100 - BARGAIN_RULES.discountPercent)) / 100) - repairs);
+    const until = day + BARGAIN_RULES.days;
+    next[id] = { marketId: id, ownerId: market.ownerId, price, until };
+    offered.push({ type: 'bargain-offered', day, marketId: id, ownerId: market.ownerId, price, until, reason });
+  }
+  return { bargains: next, events: offered };
+}
+
 function worstNewsToday(todaysEvents: readonly WorldEvent[], market: FoodMarketState): BadNews | null {
   const here = todaysEvents.filter((e) => e.marketId === market.id);
   if (here.some((e) => e.type === 'protection' && e.punishment === 'wrecked')) return 'wrecked';
@@ -5052,6 +5118,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describePoliceVisit(event, nameOf);
     case 'buyout-offer':
       return describeBuyoutOffer(event, nameOf);
+    case 'bargain-offered':
+      return `${businessWord(event.marketId)} owned by ${nameOf(event.ownerId)} was ${event.reason} by a gang. As councillor you may buy it for ${coins(event.price)} until day ${event.until}.`;
     case 'building-started': {
       const what = `a new ${plotBuildingWord(event.buildingId)} in ${TOWNS[event.townId]?.name ?? event.townId}`;
       const verb = readStreetId(event.buildingId) ? 'lay' : 'put up';

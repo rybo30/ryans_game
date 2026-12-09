@@ -89,6 +89,9 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
       return null;
     case 'buyout-offer':
       return event.accepted ? 'sold-shop' : 'buyout-refused';
+    // A bargain is for the councillor, not the owner: nobody in town hears of it as their own news.
+    case 'bargain-offered':
+      return null;
     case 'job':
       if (event.change === 'hired') return 'hired-worker';
       if (event.change === 'quit' || event.change === 'left') return null;

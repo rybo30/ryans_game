@@ -702,6 +702,26 @@ export function buyBusiness(world: WorldState, marketId: string): { world: World
   return { world: record(bought.world, bought.events), outcome: { done: true, price }, events: bought.events };
 }
 
+export type BargainRefusal = 'not-councillor' | 'no-bargain' | 'expired' | 'cannot-afford';
+
+/**
+ * The councillor buys a business from a bargain (2026-12-08): at the price locked in when the gang robbed or wrecked it, until
+ * the bargain runs out. The bargain ends with the sale.
+ */
+export function buyBargain(world: WorldState, marketId: string): { world: WorldState; outcome: { done: true; price: number } | { done: false; reason: BargainRefusal }; events: WorldEvent[] } {
+  const no = (reason: BargainRefusal) => ({ world, outcome: { done: false as const, reason }, events: [] });
+  if (!world.politicians?.[PLAYER_ID]) return no('not-councillor');
+  const bargain = world.bargains?.[marketId];
+  const market = world.markets[marketId];
+  if (!bargain || !market || market.ownerId !== bargain.ownerId) return no('no-bargain');
+  if (bargain.until < world.day) return no('expired');
+  if (savingsOf(world, PLAYER_ID) < bargain.price) return no('cannot-afford');
+  const bought = takeOver(world, marketId, bargain.price);
+  const { [marketId]: _sold, ...bargains } = world.bargains ?? {};
+  const after = { ...bought.world, bargains: Object.keys(bargains).length > 0 ? bargains : undefined };
+  return { world: record(after, bought.events), outcome: { done: true, price: bargain.price }, events: bought.events };
+}
+
 /** The player buys a share of a business: from then on, a part of each day's profit is theirs. The owner always sells if the player can pay. */
 export function buyShare(world: WorldState, marketId: string): { world: WorldState; outcome: BuyOutcome; events: WorldEvent[] } {
   const refusal = noShare(world, marketId);

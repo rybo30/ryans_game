@@ -16,6 +16,7 @@ import type { BankVault } from '../simulation/bankSimulation';
 import type { BuildingKind } from '../world/buildings';
 import type { AdCampaign } from '../simulation/advertisingSimulation';
 import type { PlayerCampaign } from '../simulation/playerElection';
+import type { Bargain } from '../simulation/world';
 import { populateTowns } from '../simulation/population';
 import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
 import type { BuildingSite, LaidStreet } from '../simulation/constructionSimulation';
@@ -886,6 +887,18 @@ function asWorldState(value: unknown): WorldState {
       bid: bid === null ? null : { gangId: asString(bid.gangId, `${what}.bid.gangId`), amount: asWholeNumber(bid.amount, `${what}.bid.amount`, 1) },
     };
   }
+  // The councillor's bargains (none in worlds from before they existed).
+  const bargains: Record<string, Bargain> = {};
+  for (const [id, raw] of Object.entries(world.bargains === undefined ? {} : asObject(world.bargains, 'world.bargains'))) {
+    const what = `world.bargains.${id}`;
+    const bargain = asObject(raw, what);
+    bargains[id] = {
+      marketId: asString(bargain.marketId, `${what}.marketId`),
+      ownerId: asString(bargain.ownerId, `${what}.ownerId`),
+      price: asWholeNumber(bargain.price, `${what}.price`, 1),
+      until: asWholeNumber(bargain.until, `${what}.until`, 0),
+    };
+  }
   // Repairs builder firms are doing (none in worlds from before they did them).
   const repairs: Record<string, RepairJob> = {};
   for (const [id, raw] of Object.entries(world.repairs === undefined ? {} : asObject(world.repairs, 'world.repairs'))) {
@@ -1017,6 +1030,7 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(loans).length > 0 ? { loans } : {}),
     ...(Object.keys(campaigns).length > 0 ? { campaigns } : {}),
     ...(playerCampaign ? { playerCampaign } : {}),
+    ...(Object.keys(bargains).length > 0 ? { bargains } : {}),
     ...(Object.keys(offers).length > 0 ? { offers } : {}),
     ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}),
     ...(Object.keys(repairs).length > 0 ? { repairs } : {}),
@@ -1537,6 +1551,17 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       reason: asOneOf(e.reason, BAD_NEWS, `${what}.reason`) as BadNews,
       price: asWholeNumber(e.price, `${what}.price`, 0),
       accepted: asBoolean(e.accepted, `${what}.accepted`),
+    };
+  }
+  if (e.type === 'bargain-offered') {
+    return {
+      type: 'bargain-offered',
+      ...base,
+      marketId: asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      price: asWholeNumber(e.price, `${what}.price`, 1),
+      until: asWholeNumber(e.until, `${what}.until`, 0),
+      reason: asOneOf(e.reason, ['robbed', 'wrecked'], `${what}.reason`) as 'robbed' | 'wrecked',
     };
   }
   if (e.type === 'investigation') {

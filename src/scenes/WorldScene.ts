@@ -44,6 +44,7 @@ import { savingsOf } from '../simulation/bankSimulation';
 import { isPlayer, knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
 import {
   askForJob,
+  buyBargain,
   buyBusiness,
   buyOnLoan,
   buyShare,
@@ -81,7 +82,7 @@ import {
   sellBuildingMenu,
   type BuildingChoice,
 } from '../npc/buildingMenu';
-import { bribeAmountMenu, bribeGangMenu, campaignMenu, campaignReply, readElectionChoice, type ElectionChoice } from '../npc/electionMenu';
+import { bargainReply, bribeAmountMenu, bribeGangMenu, campaignMenu, campaignReply, readElectionChoice, type ElectionChoice } from '../npc/electionMenu';
 import { setBribe, setStanding, type CampaignProblem } from '../simulation/playerElection';
 import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
@@ -1556,6 +1557,17 @@ export class WorldScene extends Phaser.Scene {
       case 'drop':
         result = setBribe(this.world, null, 0);
         break;
+      case 'bargain': {
+        const bought = buyBargain(this.world, choice.marketId);
+        if (bought.outcome.done) {
+          this.world = bought.world;
+          this.afterPlayerAction();
+          this.openCampaignMenu(bargainReply(null));
+        } else {
+          this.openCampaignMenu(bargainReply(bought.outcome.reason));
+        }
+        return;
+      }
     }
     if (!result) return;
     if (result.problem === null) {
