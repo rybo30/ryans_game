@@ -119,6 +119,8 @@ export const RESERVES: readonly ReserveDef[] = [
     links: ['copperton', 'westbury'],
     spawnPoints: 6,
     tile: (x, y, w, h) => {
+      // The mouth of the mine's shafts (mine.ts).
+      if (x === 18 && y === 1) return '=';
       const d = ovalDistance(x, y, w, h);
       if (d < 0.3) return 'C';
       if (d < 0.75) return 'q';

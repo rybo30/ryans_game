@@ -22,6 +22,7 @@ import { TIN_STREET } from './towns/tinStreet';
 import { placeReserves } from './reserves';
 import { CAVE_PIECE } from './caves';
 import { LEVEL_PIECES } from './levels';
+import { MINE_PIECES } from './mine';
 import { placeShipping, type Dock, type Shipper } from './ports';
 
 export interface Town {
@@ -190,7 +191,7 @@ export const WORLD_DOCKS: readonly Dock[] = SHIPPING.docks;
 
 /** The whole world as text. */
 export const WORLD_MAP: readonly string[] = composeWorld(
-  [...WORLD_LAYOUT, ...RESERVE_LAYOUT, CAVE_PIECE, ...LEVEL_PIECES],
+  [...WORLD_LAYOUT, ...RESERVE_LAYOUT, CAVE_PIECE, ...LEVEL_PIECES, ...MINE_PIECES],
   [...WORLD_BOARD.roadTiles, ...RESERVED.roadTiles, ...SHIPPING.roadTiles],
 );
 

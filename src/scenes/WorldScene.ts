@@ -161,6 +161,7 @@ import { emptyLabelOf, portfolioLines, portfolioOf } from '../simulation/portfol
 import { pickWildSpecies, WILD_SPAWNS, wildStats, type WildSpawn } from '../world/wildCreatures';
 import { CAVE_LINKS } from '../world/caves';
 import { LEVEL_LINKS } from '../world/levels';
+import { MINE_LINKS } from '../world/mine';
 import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
 import { planVisits } from '../npc/gangVisits';
@@ -584,7 +585,7 @@ export class WorldScene extends Phaser.Scene {
   /** Moves the player through a cave's mouth or exit (caves.ts): stepping on a link takes them to its other end. */
   private enterOrLeaveCave(): void {
     const here = this.playerTile();
-    const link = [...CAVE_LINKS, ...LEVEL_LINKS].find((l) => l.from.x === here.x && l.from.y === here.y);
+    const link = [...CAVE_LINKS, ...LEVEL_LINKS, ...MINE_LINKS].find((l) => l.from.x === here.x && l.from.y === here.y);
     if (!link) return;
     const x = (link.to.x + 0.5) * TILE_SIZE;
     const y = (link.to.y + 0.5) * TILE_SIZE;
