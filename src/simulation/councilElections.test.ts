@@ -1,3 +1,4 @@
+import { WORK_RULES } from '../config/economy';
 import { describe, expect, it } from 'vitest';
 import { countVotes, seatsFor, ELECTION_RULES } from './elections';
 import { electionSeed, runCouncilElection } from './councilElections';
@@ -41,7 +42,7 @@ describe('council policies', () => {
   it('a new council has the default policies', () => {
     expect(policiesOf(createCouncil())).toEqual(DEFAULT_POLICIES);
     expect(Object.keys(DEFAULT_POLICIES).sort()).toEqual(['allowancePerDay', 'freeHealthcare', 'salesTaxPercent']);
-    expect(DEFAULT_POLICIES.allowancePerDay).toBe(10); // living cost plus food (2026-12-07)
+    expect(DEFAULT_POLICIES.allowancePerDay).toBe(WORK_RULES.foodCost + 2); // food plus 2 coins (2026-12-09; set in config/economy.ts)
     expect(isPolicyValue('salesTaxPercent', DEFAULT_POLICIES.salesTaxPercent)).toBe(true);
     expect(isPolicyValue('allowancePerDay', DEFAULT_POLICIES.allowancePerDay)).toBe(true);
   });

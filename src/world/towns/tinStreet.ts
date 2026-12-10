@@ -11,6 +11,7 @@
  */
 import { townProfile } from '../townTypes';
 import type { Town } from '../worldMap';
+import { FOOD_PRICE } from '../../config/economy';
 
 export const TIN_STREET: Town = {
   id: 'tin-street',
@@ -23,7 +24,7 @@ export const TIN_STREET: Town = {
     residentsPerHome: [3, 3],
     savings: [0, 60],
     ownerSavings: [0, 100],
-    basePrice: [7, 9],
+    basePrice: [FOOD_PRICE.basePrice, FOOD_PRICE.basePrice],
     startsWithWorkerPercent: 0,
     startingGangs: 1,
   }),

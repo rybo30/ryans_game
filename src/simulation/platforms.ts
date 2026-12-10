@@ -20,11 +20,9 @@ import { COUNCIL_RULES, POLICY_RANGES, councilWages, policiesOf, type CouncilPol
 import { pickCandidate } from './voting';
 import { scoreBetween, voteGapAdjustment, type Relationships } from './relationships';
 
-export const PLATFORM_RULES = {
-  /** Sales tax every candidate campaigns on when the town is short of money: this at a treasury of 0, falling to half of it at its reserve target. */
-  shortTaxAtEmpty: 10,
-  shortTaxAtTarget: 5,
-} as const;
+// (The PLATFORM_RULES settings are in config/economy.ts.)
+import { PLATFORM_RULES } from '../config/economy';
+export { PLATFORM_RULES };
 
 const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
 

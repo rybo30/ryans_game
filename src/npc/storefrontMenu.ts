@@ -16,7 +16,7 @@ import { loanOffer, noShare, PLAYER_RULES, priceOf, sharePrice, unsellable } fro
 import { payQuestion, termQuestion } from './playerTalk';
 import { isOpenableKind, OPENABLE_NAMES, openingOptions, type OpenableKind, type OpeningOption, type OpenOutcome } from '../simulation/storefrontOpening';
 import type { WorldState } from '../simulation/world';
-import { TOWNS } from '../world/worldMap';
+import { buildingById, TOWNS } from '../world/worldMap';
 import { buyChoiceId } from './buildingMenu';
 
 /** What a choice in the storefront menus means. */
@@ -96,11 +96,12 @@ export function storefrontMenu(world: WorldState, buildingId: string): { line: s
   const town = TOWNS[info.townId]?.name ?? info.townId;
   const owner = info.ownerId === null ? 'the council' : info.ownerId === PLAYER_ID ? 'you' : knownAs(world.people[info.ownerId]);
   const rent = openingBasePrice(info.townId);
-  const choices: ChoiceOption[] = [{ id: choiceId({ kind: 'open-menu', buildingId }), label: 'Open a business here' }];
+  const what = emptyBuildingName(buildingId);
+  const choices: ChoiceOption[] = [{ id: choiceId({ kind: 'open-menu', buildingId }), label: what === 'storefront' ? 'Open a business here' : `Open a ${what} here` }];
   if (info.price !== null) choices.push({ id: choiceId({ kind: 'pay', buildingId }), label: `Buy the building (${coins(info.price)})` });
   choices.push({ id: choiceId({ kind: 'done' }), label: 'Never mind' });
   return {
-    line: `An empty storefront in ${town}, owned by ${owner}. A business here would pay about ${coins(rent)} a day in rent.`,
+    line: `An empty ${what} in ${town}, owned by ${owner}. A business here would pay about ${coins(rent)} a day in rent.`,
     choices,
   };
 }
@@ -131,13 +132,20 @@ function optionLabel(o: OpeningOption): string {
       : o.count === 0
         ? 'none in the county yet'
         : 'none with a track record yet';
-  return `${o.name}: ${coins(o.cost)} to open, ${nearby}${o.warning ? `. Warning: ${o.warning}` : ''}`;
+  if (o.warning) return `${o.name}: can't open, ${o.warning}`;
+  return `${o.name}: ${coins(o.cost)} to open, ${nearby}`;
+}
+
+/** What an empty building is called: a storefront, or the farm, warehouse, depot, mine or factory it was built as. */
+export function emptyBuildingName(buildingId: string): string {
+  const kind = buildingById(buildingId).kind;
+  return kind === 'mine' ? 'mine head' : kind;
 }
 
 /** The kinds of business that can open here, with the county's averages as the guide. */
 export function openingMenu(world: WorldState, buildingId: string): { line: string; choices: ChoiceOption[] } {
   const options = openingOptions(world, buildingId);
-  const cost = openingCost(openingBasePrice(townOfBuilding(buildingId)));
+  const cost = options[0]?.cost ?? openingCost(openingBasePrice(townOfBuilding(buildingId)));
   const savings = savingsOf(world, PLAYER_ID);
   const best = options.find((o) => o.averageProfit !== null);
   const suggestion = best ? ` The best earner nearby is ${OPENABLE_NAMES[best.kind]}, averaging ${best.averageProfit} a day.` : '';
@@ -234,6 +242,10 @@ export function openingReply(world: WorldState, buildingId: string, outcome: Ope
       return 'Someone already has a business in here.';
     case 'not-openable':
       return "That kind of business can't open here.";
+    case 'no-supply': {
+      const option = openingOptions(world, buildingId).find((o) => o.kind === outcome.kind);
+      return `It can't open yet: ${option?.warning ?? 'nothing in the area can supply it'}. Supply chains are built from the bottom up.`;
+    }
     case 'cannot-afford': {
       const cost = openingCost(openingBasePrice(townOfBuilding(buildingId)));
       return `Opening costs ${coins(cost)}, and you have ${coins(savingsOf(world, PLAYER_ID))} saved.`;

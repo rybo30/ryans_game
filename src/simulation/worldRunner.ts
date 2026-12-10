@@ -10,6 +10,7 @@ import { JUSTICE_RULES } from './justiceSimulation';
 import { checkMoney, checkWorld, totalMoney } from './healthChecks';
 import { allowanceLine, getsAllowance } from './councilSimulation';
 import { endDay, type WorldState } from './world';
+import { emptyFoodFlows, foodSnapshot, mergeFoodFlows, type FoodFlows, type FoodSnapshot } from './foodStats';
 import { isPlayer, townOfBuilding } from './people';
 import { rentLevels } from './propertySimulation';
 import { buildingById } from '../world/worldMap';
@@ -190,6 +191,9 @@ export interface RankedPerson {
 export interface WorldReport {
   /** Snapshots at the start and then every `snapshotEvery` days. */
   snapshots: WorldSnapshot[];
+  /** Food supply chain: the flows over each period between snapshots, and where each link stood at each snapshot (see foodStats.ts). */
+  foodYears: FoodFlows[];
+  foodSnapshots: FoodSnapshot[];
   /** Everything the health checks found, by day (empty for a healthy world). */
   problems: { day: number; problem: string }[];
   /** How long a day took to simulate, on average, in milliseconds (not counting the checks). */
@@ -411,6 +415,9 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
     ranking: s.ranking.map((r) => ({ ...r, ledger: ledgers[r.id] ?? { wages: 0, pitTakings: 0, sales: 0, other: 0 } })),
   });
   const snapshots = [withLedgers(snapshot(world))];
+  const foodSnapshots: FoodSnapshot[] = [foodSnapshot(world)];
+  const foodYears: FoodFlows[] = [];
+  let foodPeriod = emptyFoodFlows();
   const problems: { day: number; problem: string }[] = [];
   const note = (day: number, problem: string) => {
     if (problems.length < MAX_PROBLEMS) problems.push({ day, problem });
@@ -503,7 +510,11 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
     }
     for (const e of ended.events) if ((e.type === 'home-bought' || e.type === 'property-bought') && e.sellerId && world.people[e.sellerId]) resales++;
     world = ended.world;
+    mergeFoodFlows(foodPeriod, ended.food);
     if (i % snapshotEvery === 0 || i === days) {
+      foodYears.push(foodPeriod);
+      foodPeriod = emptyFoodFlows();
+      foodSnapshots.push(foodSnapshot(world));
       snapshots.push(withLedgers({ ...snapshot(world), opened, closed, campaignsRunning: Object.keys(runningCampaigns(world.campaigns ?? {}, world.day)).length, resales, luxurySold, namesCleaned, blackDeals, blackUnits, blackCoins, portFees, vetsClosed, storesClosed, guardWins: guardFights.guard, guardLosses: guardFights.gang, noBeast: guardFights['no-beast'],
         bets: pitStats.bets, biggestBet: pitStats.biggestBet, bettorsSoFar: everBet.size, neverBet: Object.keys(world.people).filter((id) => !everBet.has(id)).length, fightNights: pitStats.nights, avgCrowd: pitStats.nights === 0 ? 0 : pitStats.crowd / pitStats.nights, coinsBet: pitStats.bet, pitTakings: pitStats.takings, pitsClosed: pitStats.closed }));
       pitStats.nights = pitStats.crowd = pitStats.bet = pitStats.takings = pitStats.closed = pitStats.bets = pitStats.biggestBet = 0;
@@ -518,5 +529,5 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
       blackDeals = blackUnits = blackCoins = portFees = 0;
     }
   }
-  return { snapshots, problems, msPerDay: days > 0 ? simulating / days : 0, world };
+  return { snapshots, foodYears, foodSnapshots, problems, msPerDay: days > 0 ? simulating / days : 0, world };
 }

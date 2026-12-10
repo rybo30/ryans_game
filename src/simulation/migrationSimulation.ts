@@ -17,8 +17,15 @@ import { runLength } from './distributorSimulation';
 export const MIGRATION_RULES = {
   /** The chance, in percent, that someone from a nearby town moves over on a day when a town has work nobody can take. */
   arrivalChancePercent: 40,
-  /** Every this many days, someone in each county comes of age (with no money: nothing comes from outside the world). 10, the user's choice (it was 20), so the population grows. */
+  /** Every this many days, someone in each county comes of age. 10, the user's choice (it was 20), so the population grows. */
   comingOfAgeEveryDays: 10,
+  /**
+   * Coins printed for each newborn, and for each young person coming of age, and put straight into their wallet (the
+   * user, 2026-12-10: "each newborn is given 300 coins the day they are born"). So money per person holds as the
+   * population grows; the economy calculator (src/economy) showed a growing world falls apart without it.
+   * Counted in WorldState.moneyPrinted.
+   */
+  newbornMoney: 300,
   /** Every this many days, a baby is born into a home with room, in a town that has one (2026-12-06: one every 5 days, the user's choice). */
   birthEveryDays: 5,
   /** Most people who share a home. A newcomer finds a room in a home with space, or sleeps rough. */

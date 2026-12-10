@@ -33,51 +33,13 @@ import { strength } from '../creatures/fight';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import type { MovingStaff } from './workSimulation';
 
-export const PIT_RULES = {
-  /** What a seat costs on fight night (the pit's price). */
-  admission: 3,
-  /** What each fighter puts in; the winner takes both. */
-  entryFee: 10,
-  /** An owner enters with savings of at least this many entry fees. 0: everyone (2026-12-08: all creature owners fight in the pits). */
-  entrySavingsTimes: 0,
-  /** The chance, in percent, an owner with a creature on its feet enters. 100: all of them (2026-12-08). */
-  enterChancePercent: 100,
-  /** A creature (NPCs’; the player keeps theirs) that loses this many bouts in a row goes back to the wild (2026-12-08). */
-  defeatsToLeaveWild: 2,
-  /** The most bouts on one fight night (40 since 2026-12-08, so most owners fight). */
-  boutsPerNight: 40,
-  /** The pit's cut of every betting pool, in percent: always 5 (the user's call, 2026-12-05). Pits earn from admission and tickets. */
-  cutPercent: 5,
-  /** The chance, in percent, someone with spare savings comes to watch. */
-  attendChancePercent: 40, // (2026-12-08: was 25.)
-  /** Fighters and crowds come from the pit's town and this many nearest. */
-  nearbyTowns: 2,
-  /** A town gets a pit only with at least this many people owning a creature (0: any town may open one, the user's call 2026-12-05). */
-  ownersToOpen: 0,
-  /** Spectators one pair of hands sees to on a fight night before the pit wants help. */
-  crowdPerHand: 30,
-  maxStaff: 3,
-  daysBetweenChanges: 7,
-  idleToLetGo: 45,
-} as const;
+// (The PIT_RULES settings are in config/economy.ts.)
+import { PIT_RULES } from '../config/economy';
+export { PIT_RULES };
 
-/**
- * The fighters' ladder (the user's design, 2026-12-05). A fighter's place is
- * a rung, from 0 (the bottom) to `topRung`. Five wins in a row raise them a
- * rung; three losses in a row drop them one. Each rung widens where they
- * fight: their own town and its nearest towns (`reachTowns`, the last rung
- * is the whole county). The Colosseum takes only top-rung fighters, unless
- * there aren't enough of them. No creature's level is needed.
- */
-export const LADDER_RULES = {
-  winsToRise: 5,
-  lossesToFall: 3,
-  /** Nearest towns a fighter draws from, by rung (Infinity: every town). */
-  reachTowns: [2, 5, Infinity] as readonly number[],
-  topRung: 2,
-  /** The fewest top-rung fighters the Colosseum takes before it takes anyone from the county (by level). */
-  colosseumMinimum: 2,
-} as const;
+// (The LADDER_RULES settings are in config/economy.ts.)
+import { LADDER_RULES } from '../config/economy';
+export { LADDER_RULES };
 
 /** A fighter's place on the ladder: their rung, and their current run of wins or losses. */
 export interface LadderRecord {
@@ -103,8 +65,9 @@ export function ladderReach(rung: number): number {
   return LADDER_RULES.reachTowns[Math.min(rung, LADDER_RULES.reachTowns.length - 1)];
 }
 
-/** A rung's seats: rural pits 50, suburbs 100 to 300 (a fixed number per town, see pitSeats), other city pits 300. */
-export const PIT_SEATS = { rural: 50, suburbanMin: 100, suburbanMax: 300, city: 300 } as const;
+// (The PIT_SEATS settings are in config/economy.ts.)
+import { PIT_SEATS } from '../config/economy';
+export { PIT_SEATS };
 
 /**
  * How many people a pit's crowd can hold. A suburb's number is fixed by its
@@ -130,22 +93,9 @@ export function createPit(id: string, ownerId: string, basePrice: number, buildi
   return { ...createFoodMarket(id, ownerId, basePrice, buildingId, 'pit'), price: PIT_RULES.admission, stock: 0 };
 }
 
-/**
- * The colosseum: the same fights as a pit, bigger (the user's design, 2026-12-04).
- * 500 people in three tiers: standing room for anyone who can pay, seats
- * for the comfortable, boxes for the rich. Each tier's admission is the
- * pit's price times its multiple.
- */
-export const ARENA_RULES = {
-  standing: 300,
-  seats: 150,
-  boxes: 50,
-  /** Savings needed to take a seat, and a box. */
-  seatSavings: 400,
-  boxSavings: 3000,
-  /** Admission as a multiple of the pit's price, by tier. */
-  multiple: { standing: 1, seats: 2, boxes: 5 },
-} as const;
+// (The ARENA_RULES settings are in config/economy.ts.)
+import { ARENA_RULES } from '../config/economy';
+export { ARENA_RULES };
 
 export type ArenaTier = keyof typeof ARENA_RULES.multiple;
 
@@ -241,25 +191,9 @@ export function backingChance(a: Creature, b: Creature): number {
   return a.level / (a.level + b.level);
 }
 
-/**
- * How much people bet at the pits (the user, 2026-12-04). Anyone, the player
- * included, bets a stake of at least `minStake` coins and at most
- * `maxSavingsPercent` of their savings. An NPC's stake is a share of their
- * savings that rises with their recent results: after a run of wins they
- * bet more, after losses less, from `minSavingsPercent` to the cap. A
- * person whose minimum stake would be more than the cap can't bet.
- */
-export const BET_RULES = {
-  minStake: 10,
-  minSavingsPercent: 1,
-  maxSavingsPercent: 75,
-  /** An even record bets this share of savings, in percent. */
-  basePercent: 15, // (2026-12-08: was 10.)
-  /** Each win in a row multiplies the share by this, and each loss in a row divides it. */
-  perResultFactor: 1.6,
-  /** The record counts at most this many results either way. */
-  maxStreak: 5,
-} as const;
+// (The BET_RULES settings are in config/economy.ts.)
+import { BET_RULES } from '../config/economy';
+export { BET_RULES };
 
 /** The most a person with these savings may stake. */
 export function maxStake(savings: number): number {

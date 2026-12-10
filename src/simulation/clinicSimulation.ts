@@ -20,12 +20,9 @@ import { createVet } from './vetSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import type { WorldEvent, WorldState } from './world';
 
-export const CLINIC_RULES = {
-  /** The base price of a clinic's practice (the visit fee is set by the vet itself). */
-  basePrice: 8,
-  /** The council's money put into the clinic's till when it opens, so its first rent and wages don't leave it short. */
-  openingCash: 50,
-} as const;
+// (The CLINIC_RULES settings are in config/economy.ts.)
+import { CLINIC_RULES } from '../config/economy';
+export { CLINIC_RULES };
 
 /** A council clinic's market id, in its town. */
 export function councilClinicId(townId: string): string {

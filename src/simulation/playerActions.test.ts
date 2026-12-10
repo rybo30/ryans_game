@@ -672,7 +672,8 @@ describe('buying on a bank loan', () => {
     // Just enough for the down payment, and then a payment more than the business could ever make.
     const bought = buyOnLoan(carrying(world, PLAYER_ID, offer.down), id, false, 10, 90).world;
     const key = Object.keys(bought.loans!)[0];
-    let w: WorldState = { ...bought, loans: { [key]: { ...bought.loans![key], payment: 1_000_000 } } };
+    // (And far more owed than the business's profits could clear in a week: since 2026-12-10 a shop can earn enough to pay a small loan off.)
+    let w: WorldState = { ...bought, loans: { [key]: { ...bought.loans![key], payment: 1_000_000, owed: 1_000_000 } } };
     let gone = false;
     for (let day = 0; day < 8 && !gone; day++) {
       const ended = endDay(w);

@@ -1,4 +1,5 @@
 import { LUXURY_RULES } from './luxurySimulation';
+import { FOOD_PRICE } from '../config/economy';
 import { describe, expect, it } from 'vitest';
 import { gateOf, TOWNS, WORLD_BUILDINGS } from '../world/worldMap';
 import { createStartingPeople, HOMES } from './people';
@@ -98,7 +99,7 @@ describe('the world generator', () => {
     const world = tutorialWorld(3);
     const cast = createStartingPeople();
     expect(world.people.marta).toMatchObject({ name: 'Marta Quill', role: 'shop-owner', traits: cast.marta.traits, homeId: HOMES.martasShop });
-    expect(world.markets['marta-shop']).toMatchObject({ ownerId: 'marta', basePrice: 8, workers: [] });
+    expect(world.markets['marta-shop']).toMatchObject({ ownerId: 'marta', basePrice: FOOD_PRICE.basePrice, workers: [] });
     expect(world.people['officer-pike']).toMatchObject({ role: 'officer', homeId: HOMES.southHouse, townId: 'tin-street' });
     expect(world.people['officer-hale']).toMatchObject({ role: 'officer', homeId: HOMES.haleHouse, townId: 'crestview' });
     expect(world.people['councillor-voss']).toMatchObject({ role: 'politician', homeId: HOMES.vossHouse, bank: cast['councillor-voss'].bank });

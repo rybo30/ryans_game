@@ -102,11 +102,11 @@ import { TEACHING_GOODS, useTeachingGood, type TeachPick } from '../simulation/p
 import { countOf, FOOD_IDS, type FoodId } from '../creatures/items';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
-import { openBusiness } from '../simulation/storefrontOpening';
-import { businessPayMenu, businessTermMenu, doorMenu, openingMenu, openingReply, readStorefrontChoice, storefrontMenu, storefrontPayMenu, type StorefrontChoice } from '../npc/storefrontMenu';
+import { isOpenableBuilding, openBusiness } from '../simulation/storefrontOpening';
+import { businessPayMenu, businessTermMenu, doorMenu, emptyBuildingName, openingMenu, openingReply, readStorefrontChoice, storefrontMenu, storefrontPayMenu, type StorefrontChoice } from '../npc/storefrontMenu';
 import type { WorldBuilding } from '../world/worldMap';
-import { bankruptMenu, businessMenu, cutMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
-import { advertise, declareBankruptcy, hireByHand, letGoByHand, setCut, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
+import { bankruptMenu, businessMenu, closeMenu, cutMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
+import { advertise, closeBusiness, declareBankruptcy, hireByHand, letGoByHand, setCut, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
 import {
   approachChoices,
   approachLine,
@@ -2063,7 +2063,7 @@ export class WorldScene extends Phaser.Scene {
     const here = this.playerTile();
     return (
       buildingsInWorld(town, this.world.built ?? {}).find(
-        (b) => b.kind !== 'home' && Math.abs(b.door.x - here.x) <= 1 && Math.abs(b.door.y - here.y) <= 1 && (b.kind === 'storefront' || this.hasBusiness(b.id)),
+        (b) => b.kind !== 'home' && Math.abs(b.door.x - here.x) <= 1 && Math.abs(b.door.y - here.y) <= 1 && (isOpenableBuilding(b.kind) || this.hasBusiness(b.id)),
       ) ?? null
     );
   }
@@ -2081,13 +2081,13 @@ export class WorldScene extends Phaser.Scene {
   /** The prompt at a building's door. */
   private doorPrompt(building: WorldBuilding): string {
     const market = Object.values(this.world.markets).find((m) => m.buildingId === building.id);
-    return market ? `Space  Visit the ${BUSINESS_KINDS[market.kind].name}` : 'Space  Open or buy this empty storefront';
+    return market ? `Space  Visit the ${BUSINESS_KINDS[market.kind].name}` : `Space  Open or buy this empty ${emptyBuildingName(building.id)}`;
   }
 
   /** The menu at an empty storefront: open a business here, or buy the building. */
   private openStorefrontMenu(buildingId: string, note?: string): void {
     const menu = storefrontMenu(this.world, buildingId);
-    this.openMenu('prop', 'Empty storefront', note ? `${note} ${menu.line}` : menu.line, menu.choices);
+    this.openMenu('prop', `Empty ${emptyBuildingName(buildingId)}`, note ? `${note} ${menu.line}` : menu.line, menu.choices);
   }
 
   /** The menu at a business's door: talk to its owner or its building's owner, buy the building. */
@@ -2339,6 +2339,14 @@ export class WorldScene extends Phaser.Scene {
       }
       case 'bankrupt':
         ({ world: this.world, outcome } = declareBankruptcy(this.world, choice.marketId));
+        break;
+      case 'close-menu': {
+        const menu = closeMenu(this.world, choice.marketId);
+        this.openMenu('run', 'Close the business', menu.line, menu.choices);
+        return;
+      }
+      case 'close':
+        ({ world: this.world, outcome } = closeBusiness(this.world, choice.marketId));
         break;
     }
     if (this.world !== before) this.afterPlayerAction();

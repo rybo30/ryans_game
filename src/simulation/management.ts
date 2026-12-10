@@ -20,9 +20,9 @@
  */
 
 import { mediaPrice } from './mediaSimulation';
-import { bankruptcyRefusal, type BankruptcyRefusal } from './bankruptcy';
+import { bankruptcyRefusal, closingRefusal, type BankruptcyRefusal } from './bankruptcy';
 import { AD_RULES, campaignCost } from './advertisingSimulation';
-import { countyOf } from '../world/worldMap';
+import { buildingById, countyOf } from '../world/worldMap';
 import { savingsOf } from './bankSimulation';
 import { intoPocket } from './playerActions';
 import { PIT_RULES } from './pitSimulation';
@@ -191,9 +191,27 @@ export function setWage(world: WorldState, marketId: string, wage: number | null
 export function declareBankruptcy(world: WorldState, marketId: string): { world: WorldState; outcome: ManageOutcome } {
   const market = ownBusiness(world, marketId);
   if (!market) return { world, outcome: { done: false, reason: 'not-yours' } };
-  const refusal = bankruptcyRefusal(market, savingsOf(world, PLAYER_ID));
+  const refusal = bankruptcyRefusal(market, savingsOf(world, PLAYER_ID), isLandmark(market));
   if (refusal) return { world, outcome: { done: false, reason: refusal } };
   return { world: withMarket(world, { ...market, bankruptcyDeclared: true }), outcome: { done: true } };
+}
+
+/** Whether a business is the Colosseum, which can be sold but never closed. */
+export function isLandmark(market: FoodMarketState): boolean {
+  return buildingById(market.buildingId).kind === 'arena';
+}
+
+/**
+ * The player closes a business of theirs by choice (the user, 2026-12-10), whenever they like. It closes at the end of the day:
+ * its till comes to them, or its debt is paid from their savings. Only a debt their savings can't cover is written off, as a
+ * bankruptcy, with the ban (see runBusinesses in world.ts).
+ */
+export function closeBusiness(world: WorldState, marketId: string): { world: WorldState; outcome: ManageOutcome } {
+  const market = ownBusiness(world, marketId);
+  if (!market) return { world, outcome: { done: false, reason: 'not-yours' } };
+  const refusal = closingRefusal(market, isLandmark(market));
+  if (refusal) return { world, outcome: { done: false, reason: refusal } };
+  return { world: withMarket(world, { ...market, closeDeclared: true }), outcome: { done: true } };
 }
 
 /** Staffing goes back to the manager, who hires and lets go at closing as usual. */

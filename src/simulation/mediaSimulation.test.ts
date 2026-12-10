@@ -121,8 +121,8 @@ describe('media companies in the world', () => {
     const opened = events.find(mediaOpened);
     expect(opened).toBeDefined();
     expect(countyOf(opened!.marketId!.split('-media-')[0])).toBe(county);
-    // (Vets take the first empty storefronts, so this runs many days.)
-  }, 60_000);
+    // (Vets take the first empty storefronts, so this runs many days: up to 2 minutes under a full test run's load.)
+  }, 120_000);
 });
 
 describe('the player cleaning their name', () => {

@@ -137,10 +137,12 @@ describe('bank loans, for businesses and buildings alike', () => {
     const { playerOf } = await import('./playerActions');
     let w = settled;
     const town = playerOf(w).townId;
-    const target = buildingsForSale(w, town).find((b) => b.price !== null && b.price > 0);
-    if (!target) throw new Error('no building for sale in the player town');
-    const bought = buyBuilding(w, target.buildingId, 10);
-    if (bought.outcome.done !== true) throw new Error('building purchase refused: ' + JSON.stringify(bought.outcome));
+    // (The first building for sale whose rent covers the loan: an empty one, or one with a cheap tenant, doesn't. 2026-12-10.)
+    const bought = buildingsForSale(w, town)
+      .filter((b) => b.price !== null && b.price > 0)
+      .map((b) => buyBuilding(w, b.buildingId, 10))
+      .find((r) => r.outcome.done === true);
+    if (!bought) throw new Error('no building for sale in the player town that a loan would cover');
     w = bought.world;
     const { table, sections, summary } = portfolioLines(portfolioOf(w));
     const mortgage = sections.find((s) => s.title === 'Bank Loans & Mortgages')?.lines.find((l) => l.startsWith('Mortgage:'));

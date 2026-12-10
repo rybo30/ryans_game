@@ -20,24 +20,9 @@ import { creatureValue } from '../creatures/pricing';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import type { MovingStaff } from './workSimulation';
 
-export const BREEDER_RULES = {
-  /** A breeder pays this share of a creature's list price, in percent. */
-  buysAtPercent: 90,
-  /** A breeder asks more for each creature as its pens empty: this many percent extra per empty pen (2026-12-08). */
-  emptyPenPercent: 5,
-  /** It only sells creatures up to this level (the user: keep it simple for now). */
-  maxLevelSold: 10,
-  /** The most creatures its pens hold. */
-  pens: 9,
-  /** Customers one pair of hands sees to in a day before it wants help. */
-  customersPerHand: 10,
-  /** The most people a breeder takes on, besides the owner. */
-  maxStaff: 2,
-  /** Days to wait after taking someone on before taking on or letting go another. */
-  daysBetweenChanges: 7,
-  /** It lets someone go when this many customers' worth of time went unused in a day. */
-  idleToLetGo: 15,
-} as const;
+// (The BREEDER_RULES settings are in config/economy.ts.)
+import { BREEDER_RULES } from '../config/economy';
+export { BREEDER_RULES };
 
 export const BREEDER_STAFF: MovingStaff = {
   maxStaff: BREEDER_RULES.maxStaff,

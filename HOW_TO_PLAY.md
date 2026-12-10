@@ -1,0 +1,454 @@
+# How to Play
+
+A player's guide to the world: how to get around, how to make money, and how the businesses, gangs, police, councils and creatures all feed into each other.
+
+> **About the numbers.** Every price, wage and percentage below comes from the game's economy sheet, `src/config/economy.ts`, as of 2026-12-10. The economy is still being tuned, so the exact numbers may change. The way the systems connect is much more stable than the numbers.
+
+---
+
+## 1. The big idea
+
+You are **one more person** in a world that runs by itself. About 900 people live in a county of 25 towns: farm towns, suburbs and one big city. They work, get fired, open shops, go broke, join gangs, take bribes, buy each other's buildings and stand for election, whether you're watching or not.
+
+Everyone, you included, follows the same rules:
+
+- You need money to eat and to keep a roof over your head.
+- Money only **moves between people**. Nobody prints coins for you. (There are two exceptions, both labelled: a few customers from outside the world, and money a council prints when its town's shops run out of food.)
+- Anything an NPC can do, you can do too: work, threaten, run a gang, own businesses, be a landlord, stand for council, bribe a gang to rig a vote.
+
+No mission tells you what to do. You pick a way to get rich, or a way to cause trouble, or both.
+
+---
+
+## 2. Getting started
+
+### Your first day
+You arrive in **Tin Street**, a small farming hamlet, with **no money and no job**. You get a room if one is free, or you sleep rough.
+
+Talk to **Marta Quill**, who runs the corner shop. She found some eggs in the empty lot next door, and she'll give you one of the creatures that hatched. That creature is your **starter**: your protection, your muscle, and your first fighter.
+
+### Time
+- One world day passes every **2 minutes** of real time while the game is open. Night is the last part of each day.
+- People pay their living costs, get paid, and settle their businesses at the end of each day.
+- The world keeps going while you do other things, but it pauses while the game is closed.
+
+### Saving
+The game saves itself in your browser. From the **Esc** menu you can export a backup file, import one, or start a new game. Clearing your browser's data for the site erases your save, so export a backup now and then.
+
+---
+
+## 3. Controls
+
+| Key | What it does |
+|---|---|
+| Arrow keys / WASD | Walk |
+| Space, E or Enter | Talk to the person (or the door) you're facing, and move the dialogue on |
+| Up / Down | Move the highlight in a menu |
+| **M** | World map (full screen). **F** on the map shows one family of businesses at a time. Hover a town to see its businesses, who runs them and what they make |
+| **B** | Your businesses panel: what you own, your shares, loans, offers and daily cash flow |
+| ↳ **S** | Sell a business, share or building |
+| ↳ **R** | Run one of your businesses (price, wages, staff, advertising, bankruptcy) |
+| ↳ **P** | Buy a building in the town you're in |
+| ↳ **L** | Your buildings and their rents |
+| ↳ **I** | Pay a media company to clean up your name |
+| **C** | Creatures panel: your party, the vet, the creature store, breeders, kennel and the fighting pit |
+| ↳ **V** | Heal your whole party at the town's vet |
+| ↳ **1–6** | Buy from the creature store (foods, medicine, revives) |
+| ↳ **S / P** | Sell a creature to / buy one from the breeder |
+| ↳ **K** | The kennel (send creatures to board; **F** fetches them back; **N** next page) |
+| ↳ **L** then a number | Make that creature your lead fighter |
+| ↳ **F** | The town's fighting pit (on fight night): number keys to bet, **+ / -** to change your stake, **E** to fight |
+| **U** | Your items, including black-market goods |
+| **Q** | Use a creature's power outside battle |
+| **G** | Your council campaign: stand in your town's next election, or bribe a gang to supervise the vote |
+| **N** | The town news |
+| **T** | Town statistics for every town |
+| **Esc** | Game menu (saves, backups, new game) |
+
+---
+
+## 4. Staying alive: your daily costs
+
+Every day, everybody pays to live.
+
+| Cost (current numbers) | Coins a day |
+|---|---|
+| Living cost (food + a roof) | 6 |
+| ...of which food, spent at the town's shops | 2 |
+| ...of which rent for your room | 4 |
+| Living rough (homeless) | 2 |
+| Minimum wage | 8 |
+
+### Spending grows with what you have
+Everyone in town buys their food, and then spends **5% of everything they have above 100 coins** (cash in hand plus bank deposits) at their town's shops each day. So people with nothing to spare spend only on what they need, and the rich spend the most. That money keeps the shops, and the farms, warehouses and depots behind them, hiring. (For now it all goes to food shops; taverns, clothing stores and barbers are coming.) You only pay your own food: what else you buy is up to you.
+
+**Newborns** arrive with **300 coins** of their own, printed by the game, so the money supply grows with the population.
+
+If you run out of money, the town council pays a small **allowance** to the hungry (enough to eat, plus a little). You're never jailed and you never have to wait around: crime costs you money and reputation, not time.
+
+### The wealth tax (important!)
+Every **30 days**, the council takes **75% of your savings above 1,000 coins** (cash in hand plus bank deposits). Businesses, buildings and the money sitting in a business's till are **not** savings and are **not taxed**.
+
+So piling up cash is a losing game. Rich players put their money to work in businesses, shares and buildings before tax day comes round.
+
+### Banks
+- You keep **300 coins** on hand; the rest goes into the nearest bank at the end of each day and comes back out when you need it.
+- Deposits earn a tiny interest (about 0.02% a day).
+- Banks are private businesses, but **they can't be bought**.
+
+---
+
+## 5. Making a living
+
+### Honest work
+Walk up to a business owner and choose **Ask for work**. An owner takes you on only if:
+- there's room (about one worker per 12 floor tiles, at most 10),
+- there's work to do and the business earns enough to pay another wage,
+- it's been open at least a week, and the owner hasn't hired anyone too recently,
+- your **notoriety** (your name for crime) is under **30**.
+
+Wages are paid at the end of each day. **Quit my job** leaves it.
+
+### Crime (the "Threaten" menu)
+Walk up to anyone and choose **Threaten**:
+
+| Target | Choice | What happens | Notoriety |
+|---|---|---|---|
+| Anyone without a business | (robbed) | You take every coin on them. Their bank account is safe | +15 |
+| A business owner | **Extort for cash** | What a gang would ask: the business's recent takings plus a sliver of the owner's savings | +15 |
+| | **Demand a job** | They take you on at today's wage | +10 |
+| | **Demand a cut** | You become a silent partner with 25% of its profit, for free | +10 |
+| | **Force a sale** | You buy it at **half** what they'd normally ask | +15 |
+
+**Creatures decide threats.** If the target has a creature (or the business has a guard), it fights yours first, one on one.
+- **You win:** they can't refuse. A cut or a forced sale always goes through.
+- **You lose or back down:** **you pay them what you demanded.** The loser always pays.
+- No creature to defend them: robbery and extortion always work. A demand for a cut or a forced sale may still be refused. The chance they give in starts small (about 15%), grows by about 20% for every earlier time you've leaned on them, and is lower for bold people (at most 90%).
+
+After you squeeze someone for money, they have nothing more to give for **3 days**.
+
+### Creature powers (Q)
+Some creatures know a move that works outside battle (Baby Nuke, Tsunami, Earthquake and others). It **wrecks every business within its reach** (+10 notoriety):
+- A wrecked business is shut, with empty shelves, until its owner pays a builder firm to repair it.
+- Wrecked businesses sell **cheap**: half of what's left of their worth after the repairs and lost takings.
+- Owners nearby panic and pay you to stop.
+
+Wreck it, then buy it cheap. That's the trick politicians and gangs use too.
+
+### Notoriety
+- Crimes raise it; it can't go above 100.
+- At **30 or more**, no shop owner will hire you.
+- It fades by **5 a day**, but only while you're **not** in a gang.
+- A **media company** will clean it up for a price (**I** in the businesses panel).
+
+---
+
+## 6. Owning businesses
+
+### Ways to get one
+1. **Buy it.** Walk up to the owner (or the business's door) and choose **Make an offer**: buy it outright, or buy a **25% share** (a quarter of each day's profit). Partners can hold at most 50% between them; the owner keeps the rest.
+2. **Open one** in an empty building. Walk to the door and pick a kind. The list shows what it costs and what that kind of business makes a day across the county, best first.
+   - An empty **storefront** takes a shop, luxury store, builder firm, vet, breeder, kennel, creature store, fighting pit or media company.
+   - An empty **farm, warehouse, depot, mine head or factory** takes that business.
+   - **Chains are built from the bottom up.** A business that needs supplies can't open until the link below it is working (not wrecked, and not on a losing week):
+     - a warehouse needs a farm in the county;
+     - a depot needs a warehouse in the county;
+     - a food shop needs a depot in its town or a warehouse in its county;
+     - a factory needs a mine of its material in the county;
+     - a luxury store needs a factory making its line;
+     - a builder firm needs a brickworks.
+   - NPCs follow the same rules. They also only open a business beside others of its kind when all of those made money over the last week. And when a vet, creature business, builder, media company or luxury store fails in a town, nobody opens that kind there again for **90 days**. Supply-chain businesses (farms, warehouses, depots, food shops, mines, factories) can reopen straight away, and the last one of its kind in an area is never closed automatically, so a chain isn't broken.
+3. **Force a sale** with a threat (half price).
+4. **Take a councillor's bargain** (see Elections).
+
+You can own as many businesses as you like.
+
+### Paying for it
+- **Cash**, or a **bank loan** with **10%, 25% or 50% down**, paid back daily over **30, 60 or 90 days**.
+- The bank charges **15% interest** on the amount borrowed, added once.
+- The bank only lends if the business (or your share) **earns at least the daily payment**.
+- The payment comes out of **your savings every day, whatever the business makes**.
+- **Miss 7 payments in a row** and the bank takes the business (or the share) back.
+
+### Running it (B → R)
+You can set the **price** (70%, 85%, 100%, 125% or 150% of the usual price), set **wages** (8, 25, 30 or 40), **hire** and **let people go**, buy an **advertising campaign** (15 times the shop's base price for a week; it makes the shop 50% more appealing), or hand everything back to the manager. You can **close the business** whenever you like, and **declare bankruptcy** when it has had a losing week or is in debt your savings can't cover (see below).
+
+### Selling (B → S)
+- Sell to the best of **three bidders** from the county, whenever you like.
+- NPCs also make **offers** for your businesses. Each one lasts **2 days**.
+- Any loan on the business is paid off from the price first.
+- Sales of businesses and buildings pay a **5% transfer tax** to the council.
+
+### Closing and bankruptcy
+- **A losing week:** 7 days in a row of earning nothing or losing money. (A fighting pit is judged on the week's total, since its takings jump around.) A new business gets **30 days** to find its feet first.
+- **NPC businesses close on their own** after a losing week, whatever their owner is like. Yours don't: you choose.
+- **Closing (any time):** the business closes at the end of the day. The till comes to you; if it's in debt, your savings pay it. Only debt your savings can't cover is written off, and that counts as bankruptcy.
+- **Declaring bankruptcy:** allowed after a losing week, or when the till is in debt and your savings can't cover it. Your savings go to the creditors first; the rest of the debt is written off.
+- After a bankruptcy you're **banned from opening a business for 60 days**.
+- Banks and the Colosseum never close. You can sell them instead.
+
+### What a business is worth
+Buyers value a business on its **last week's average profit**, and they want it to pay itself back fast, because businesses fail. A business making 30 coins a day goes for roughly 800 to 1,000 coins. Owners ask **25% more** than their own value, and another 25% if they live above the shop. When many businesses in the county are losing money, everyone's prices drop.
+
+---
+
+## 7. Being a landlord
+
+Every building starts out owned by its **town council**. Buy them from the businesses panel (**B → P**), for cash or on a loan, the same way as a business.
+
+| Seller | Price |
+|---|---|
+| The council | **Half** the building's value (a bargain) |
+| A bank that took it back | Its value |
+| Anyone else | At least **10% over** its value |
+
+- A building is worth **30 days of the rent** it brings in.
+- Once it's yours, the rent of everyone living or trading there comes to you, your own business included.
+- **Raise rents** on businesses in your buildings (**B → L**): 100%, 125%, 150%, 200% or 300% of the usual rent. Every rise makes the tenant like you less.
+- You pay the council a **utility fee**: 1 coin a day for each home, or 25% of the shop's rent for a building with a business in it.
+- Miss 7 loan payments and the bank takes the building. The tenants stay on.
+- Town rents rise when the town is crowded and its shops do well. They fall when people leave, shops struggle or gangs squeeze every shop (down 50% in a town where every shop is squeezed).
+
+---
+
+## 8. How the businesses fit together
+
+Nothing in this economy stands alone. Each business is someone else's supplier or customer, so trouble in one place spreads.
+
+```
+FOOD        Farms ──► Warehouses (trucks) ──► Depots ──► Food shops ──► everyone's daily food
+LUXURY      Mines (gold, silver, gems) ──► Factories ──► Luxury stores ──► the comfortable and the rich
+BUILDING    Stone quarries ──► Brickworks ──► Builder firms ──► repairs, new homes and shops, new streets
+CREATURES   Wild creatures ──► Catchers ──► Breeders ──► owners ──► vets, creature stores, kennels, fighting pits
+TRADE       Shops' outside sales ──► Ports & railroads (export fees)
+            Smugglers ──► Ports & railroads ──► Creature stores (black-market goods)
+MONEY       Banks lend everyone's deposits ──► buyers of buildings and businesses
+REPUTATION  Crime ──► notoriety ──► Media companies
+```
+
+### The food chain
+- **Farms** grow food. Their only real cost is their hands' wages.
+- Each link keeps **a quarter of the food's price**: the farm sells at 25%, the warehouse at 50%, the depot at 75%, and the shop at 100%. At the usual price of 2 coins, each link keeps 50 coins per 100 items.
+- **Warehouses** buy from farms and truck it out (drivers get 2 coins over the minimum wage).
+- **Depots** in the city cart it to the shops.
+- **Food shops** sell it to everyone. Each shop sets its own price; at double the usual price a shop keeps only a quarter of its appeal, so customers drift to cheaper shops. NPC owners never price below what the food cost them.
+- **When the chain breaks** (shelves empty in 30% or more of a town's shops), the council **prints money** and tops up the town's short food businesses until shelves refill. People working off debts also make food the council sells to empty shops.
+
+**Why it matters to you:** a food shop is only as good as its supply. If the farms near you have no hands, or the depots run dry, your shelves empty and your customers leave.
+
+### Luxury
+- **Mines** dig gold, silver and gems. **Factories** turn them into finished pieces. **Luxury stores** sell them at about 10 times the price of food.
+- Only people with **more than 200 coins saved** buy luxuries, and the ambitious and bold spend far more of their savings on them.
+- When every luxury store in a town is making a lot, a competitor opens. Owners then undercut each other, but never below cost plus 20%.
+
+### Building
+- **Builder firms** need bricks from a **brickworks**. They do the repairs on wrecked businesses (paid by the owner, load by load) and the new construction: developers put up homes and shops on empty plots and lay new streets when a town fills up.
+- **No builder firm in the county means wrecked businesses stay shut** until someone opens one.
+
+### Creatures
+- **Catchers** (often people out of work) buy food at creature stores, catch wild creatures and sell them to **breeders**.
+- Breeders sell to owners, who then need **vets** (healing), **creature stores** (food, medicine, revives), **kennels** (anything beyond the 6 you carry) and **fighting pits** (fight nights and betting).
+- Shops buy **guard creatures** from breeders to protect themselves from gangs.
+
+### Ports and railroads
+- Every sale a shop makes to an outside customer pays the nearest port or railroad a **2-coin export fee**.
+- Smugglers bring black-market goods in through them and pay a fee per item.
+- A hub's owner pays the staff from the fees and keeps the rest.
+
+### The council in the middle
+The council takes a slice of almost everything: **sales tax** on shop takings, **luxury tax** (10%), **betting tax** (5% of every stake), **transfer tax** (5% of building and business sales), **utility fees**, rent on the buildings it still owns, and the **wealth tax**. It spends it on **public jobs** (at minimum wage), **police salaries**, an **allowance for the hungry**, a **basic income** (half of whatever it holds above its reserve, paid out to the town), and, if voted in, **free creature healthcare**.
+
+---
+
+## 9. Investments and their risks
+
+| Investment | How it makes money | Main risks |
+|---|---|---|
+| **Food shop** | Daily food sales to the whole town | Lots of competition, so profits are thin. **Gangs collect every 3 days.** Supply can dry up. Rent, wages and sales tax every day. Can be wrecked |
+| **Luxury store** | High-priced goods to savers | Needs a working **mine → factory** line. Depends on people having savings over 200, and the wealth tax keeps savings down. 10% luxury tax on top of sales tax. Competitors open when you do well |
+| **Media company** | Cleaning up notorious people's names | No suppliers, so very high margins, but **your customers are criminals**. Little crime means little business. Only buyers with the price saved |
+| **Vet / creature store** | Healing; food, medicine and revives | No suppliers, but demand depends on how many people own creatures and how often they fight. Rent and staff every day |
+| **Breeder** | Buys creatures and sells them for more | Must pay catchers in cash for every creature. Only sells up to level 10. Pens fill up when everyone already has what they want |
+| **Kennel** | A daily fee per boarded creature | Owners turn creatures out to the wild when they can't pay the board. Competes on price with nearby kennels |
+| **Fighting pit** | Admission on weekly fight nights, plus a fixed **5% of the betting** | Earns one night a week but pays rent every day. The winner's prize comes out of the till, as far as it goes. Crowds depend on people's spare savings |
+| **The Colosseum** | Tiered tickets (standing, seats, boxes) in the big city | Expensive to buy. Same rhythm as a pit, on a bigger scale |
+| **Builder firm** | Repairs and new construction | Needs a **brickworks** in the county. Work comes in bursts (after wreckings, as towns grow) |
+| **Farm / mine / factory / warehouse / depot** | The base of the supply chains | Open one in its own empty building, or buy one. Each needs the link below it working (farms and mines need nothing). Labour-hungry: wages are the main cost, and slow sales mean letting hands go |
+| **A 25% share** | A quarter of each day's profit, with no work | Only sold in businesses that are making money. You have no control over how it's run |
+| **A building** | Rent from everyone inside, every day | Tenants can go bust and leave it empty. Raising rents makes them dislike you. Utility fees every day. Foreclosure on missed loan payments |
+| **Anything on a loan** | Leverage: own more with less down | **The payment is due daily whatever the business makes.** 15% interest. 7 missed payments and it's gone |
+| **Cash in the bank** | Almost nothing | The **wealth tax takes 75% above 1,000** every 30 days |
+
+**Rules of thumb**
+- Check the B panel's cash flow often. A business on a loan that slips into losses drains your savings every day.
+- A business in a gang's territory pays protection, or buys a guard, or gets robbed.
+- Wrecked and troubled businesses are cheap. That's an opportunity if you can afford the repairs, and it's exactly what politicians wait for.
+- Spread your money around: shares and buildings ride along with other people's work.
+
+---
+
+## 10. Gangs
+
+### How gangs work
+- People who go broke may weigh honest work against crime. **Workers on low wages compare their pay with a gang member's share**, and the ruthless and bold jump sooner.
+- A gang needs **3 founders** and holds at most **25 members**.
+- **Members live free** in the gang's house, and the gang **shares its takings equally** among them each day, beyond a 100-coin reserve.
+- A gang only takes on a recruit if every member still gets at least 3 coins a day, or the recruit lets it take on another shop. It runs about one shop for every 3 members.
+- A gang goes after **the most profitable shop no other gang is squeezing yet**.
+
+### Collections (protection money)
+Every **3 days**, two members walk to each shop the gang squeezes. You can watch it happen in speech bubbles on the street.
+- The demand is **10% of what that one business earned** since the last visit, counting only the days it made money. A business that earned nothing pays nothing, and the gang comes back next round.
+- Gangs squeeze an owner **at most once a day**, however many businesses they own, and leave them alone on a day you've already threatened them.
+- An owner weighs the demand against what the business earns, and may still refuse.
+- **Refuse**, and the gang steals half the stock. Refuse twice in a row, and it steals all of it. Refuse a third time, and it **wrecks the building**.
+- **Guards:** if the shop has a guard creature on its feet, the collectors' strongest beast fights it first. The guard wins, and the gang pays the owner the demand. The gang wins, and it **steals the guard** and the owner must pay.
+
+### The police in the middle
+- Once a gang starts on a shop, the local officer offers the owner **protection** (40 coins a collection).
+- The gang can **bribe the officer** 25% more than the owner pays. A bribed officer pockets the owner's money and lets the gang in anyway. Owners lose trust in an officer who betrays them.
+- When a gang robs or wrecks a shop, the officer investigates. **An honest officer arrests a member about 60% of the time**; a bribed one finds nothing. The arrested pay a **45-coin fine** and gain **40 notoriety**.
+- Every crime adds **5 notoriety** to every member who could have taken part.
+
+### Leaders, loyalty and death
+- The leader is the member with the highest score: **creature strength + savings (a point per 100 coins) + 10 points per business owned**.
+- While the gang grows in money and members, they love the leader. When it shrinks, their mood sours, and at the bottom **they kill the leader** and elect another.
+- A member who hasn't brought money in for **30 days** is thrown out, and loses the free bed.
+- A gang with nobody providing **falls apart**: the members split the kitty and go back to ordinary life.
+- **Fronts:** a gang member who buys a business stays in the gang, and their own gang never squeezes it.
+
+### You and gangs
+- **Mob up** with someone to: **join** their gang (if you're in none), **recruit** them into yours, or **found** a new gang together and name it.
+- You **can't** mob up while you own a business or hold a council seat. Officers, councillors and business owners won't join you either: they have too much to lose. Only the hard or the desperate say yes.
+- In a gang, **half of whatever you take goes into the gang's kitty**, and that counts as providing.
+- Joining costs **20 notoriety**, and notoriety **doesn't fade** while you're a member.
+- You're never killed for slacking, but after 30 days without providing you're thrown out.
+- Gang members sell **black-market goods**. Ask "What have you got?" and the money goes into the gang's bank.
+
+---
+
+## 11. Elections and politics
+
+### The calendar
+- Every town has a **municipal building**, owned by the council. Nobody can buy it.
+- Each town votes **every 50 days**, staggered so only one or two towns vote on any day. Election days appear in the news.
+- Anyone **in town on election day** votes there.
+- A town gets **one council seat for every 12 buildings** (at least one). The top vote-getter becomes **mayor**, and **the mayor's platform becomes the town's policy**.
+
+### What councils decide
+| Policy | Range |
+|---|---|
+| Sales tax | 1% to 10% |
+| Basic income | 0 to 20 coins a day |
+| Free creature healthcare | Yes or no (the council pays a vet, or opens a clinic in a town with no vet) |
+
+### Who stands, and how people vote
+- Candidates' platforms come from their personalities: **ambitious** people want low tax, **ruthless** people want no basic income, **bold** people want free healthcare.
+- When the town's treasury is short, **every** candidate campaigns on higher tax and no free healthcare.
+- Voters back the candidate whose platform is **closest to their own**. Ties go to the candidate who looks better off (more savings).
+- **Love and hate count**: voters see a candidate they love as a bit closer, and one they hate as a bit further away.
+- Ordinary people stand now and then (more often if ambitious or poor). **Gang members and police are twice as likely to stand**: winning is a way out, and it takes them out of their gang or the force.
+
+### Buying a seat
+- A candidate can **bribe a gang to "supervise" the vote**. The gang backs its **highest bidder**.
+- If rival gangs are each bribed, **they fight**, and the stronger gang supervises.
+- Each supervising member **fights one voter**. A voter who loses votes for the briber. The bribe goes to the gang.
+- NPCs who are ruthless enough and have 100+ coins saved bid a share of their savings (bigger the more ruthless they are).
+
+### Why a seat is worth buying
+A councillor gets **bargains**: when a gang robs or wrecks a business in their town, its owner will sell to the councillor at **40% under its value**, for **7 days**. Councillors who are voted out lose this.
+
+That's the loop the whole world runs on: **gangs bribe police → gangs wreck a shop → a politician buys it cheap → the politician pays gangs to rig the next vote.** Corrupt officers get **promoted** for the bribes they take (rank 1 after 5 bribes, rank 2 after 15), with a pay rise each time.
+
+### You in elections (G)
+- **Stand** in your own town's next vote.
+- **Plan one bribe** (25 to 1,000 coins) to a gang with members in your town.
+- Your plan is used at your town's next election and then cleared, so plan again for each one.
+- As a councillor, your open **bargains** appear in this menu.
+
+### Police staffing
+Each town wants one officer for every **20 residents**. Short towns take on volunteers from their jobless and working people. Officers are paid by the council (the minimum wage at rank 0, plus 4 coins for each rank), only as far as the treasury goes.
+
+---
+
+## 12. Relationships: love and hate
+
+People remember how you treat them, and **it never fades**. Each person's feeling toward you shows on a **0–10 Love Scale**.
+
+| What happened | Effect |
+|---|---|
+| Robbed | −30 |
+| Forced to sell / business wrecked | −25 |
+| Extorted | −20 |
+| Fired | −20 |
+| Demanded a job or a cut | −15 |
+| Rent raised | −15 |
+| Pay cut | −10 |
+| Paid a fair wage (at least the living cost) | +1 a day |
+
+**What it changes**
+- **Prices in your shops:** townsfolk who love you pay up to **25% less**, and ones who hate you pay up to **25% more**.
+- **Deals:** a seller's price moves up to 25% either way depending on how they feel about the buyer. Love helps a deal go through; hate never stops a deal, it just makes it dearer.
+- **Votes:** see Elections above.
+
+---
+
+## 13. Creatures
+
+### The basics
+- **50 species** across four elements: **fire, water, earth and air**.
+- **Water beats fire, fire beats earth, earth beats water** (double damage one way, half the other). Air has no strengths or weaknesses, but attacks against it miss more often.
+- **Levels run from 1 to 99.** The winner of a fight gains 30% of the damage it dealt as experience. Going from level L to L+1 takes L experience. Each level adds 1 health and 1 attack.
+
+### Catching
+- Wild creatures roam the grass and the **creature reserves**: the **Volcano** (fire), **Blue Lagoon** (water), **Abandoned Mine** (earth), **Skyreach Cliffs** (air), and the **Great Forest Reserve**, which has every kind. Reserve creatures run from level 5 to 20.
+- In battle, **offer food**. The more hurt a creature is, the likelier it eats and joins you. **Food of its own element doubles the chance**; free scraps work at half the chance.
+
+### Keeping them
+- You carry **6**. The rest board at a **kennel** for a daily fee (manage it from anywhere with **C → K**). A creature caught with a full party goes straight to the kennel.
+- **Vet:** 2 coins heals your whole party (in town only).
+- **Creature store:** element foods (1 coin), **medicine** (3, fully heals your most hurt creature, anywhere), **revive** (5, brings a knocked-out creature back at half health).
+- Creatures heal 10% of their health a day on their own.
+
+### Buying and selling
+- **Breeders** sell creatures up to level 10 and buy any creature at 90% of its list price. Prices climb as a breeder's pens empty.
+- List prices by level: 1–4: 20 · 5–9: 50 · 10–19: 250 · 20s: 1,000 · 30s: 2,700 · 40s: 7,200 · 50s: 19,000 · 60s: 52,000 · 70s: 140,000 · 80s: 370,000 · 90+: 1,000,000.
+
+### Fighting pits
+- Each pit holds a **weekly fight night** (open its page with **C → F**). Tonight's card is set the night before.
+- **Bet** on any bout: at least 10 coins, at most 75% of your savings. Winners split the pool after the pit's 5% cut.
+- **Fight** with your strongest standing creature for a **10-coin entry fee**. The winner takes both fees.
+- The **Colosseum** in the big city holds the biggest fight nights: 300 standing, 150 seats and 50 boxes, at 1×, 2× and 5× the admission. Top fighters climb a hidden ladder to get there.
+
+### Black-market goods
+Gang members sell illegal creature goods smuggled in through the ports and railroads. Right now you can use two of them from the **U** panel:
+- **Nuclear Material** (250): teaches **Baby Nuke**, even to a creature that isn't a fire type.
+- **Easy Street** (10): teaches a battle move of your choice, but the creature **loses half its health**.
+
+If the creature already knows a full set of moves, it forgets one of your choosing. The other goods (Glow Serum, Rambo Rage Cookie, Poppy's Secret Juice and more) are bought and sold by NPCs, but their effects on creatures aren't in the game yet.
+
+---
+
+## 14. Strategy tips
+
+- **Early game:** get a job or extort a small shop, buy creature food, and catch a second creature. A strong party makes every threat a sure thing.
+- **Never let a business on a loan slip into the red.** The bank takes its payment from your savings every day.
+- **Beat the wealth tax:** keep your savings under about 1,000 coins by investing in businesses, shares and buildings before each 30-day tax day.
+- **Buy wrecked.** Wreck it with a creature power (or wait for a gang to), then buy it for a fraction of its worth. Make sure a builder firm exists in the county to repair it.
+- **Council buildings are half price.** Buy them and collect rent.
+- **Watch your notoriety.** Above 30 nobody will hire you. Get out of the gang, wait for it to fade, or pay a media company.
+- **Be loved where you trade.** Townsfolk who love you get discounts, and people who hate you pay more. Fair wages build love slowly; robbing locals destroys it.
+- **Politics pays.** A council seat turns every gang wrecking in your town into a 40%-off sale for you. A well-placed bribe to the strongest gang can buy that seat.
+- **Read the news (N) and the stats (T).** They show which towns are booming, which are broke, who's been wrecked and when the next election is.
+
+---
+
+## 15. Still being built
+
+These are planned or half-built, so don't count on them yet:
+- The **Federal election**, the County President and the Federal council (the calendar exists; nothing happens on the day yet).
+- A full **politician career** path.
+- Learning new moves as creatures level up, and special moves sold at creature stores.
+- The effects of most black-market goods, and the chance a creature dies from one.
+- Births and deaths with inheritance, more counties, and trucks drawn on the map.
+- The story. The Tin Street tutorial will be rewritten once the story is set.

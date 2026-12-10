@@ -3,7 +3,7 @@ import { pickWeighted } from './random';
 import type { Material } from '../world/industry';
 import type { Worker } from './workSimulation';
 import type { PitCard } from './pitSimulation';
-import { FOOD_MARKET_RULES } from '../config/economy';
+import { FOOD_MARKET_RULES, SHOP_OWNER_RULES } from '../config/economy';
 export { FOOD_MARKET_RULES };
 
 /**
@@ -87,6 +87,8 @@ export interface FoodMarketState {
   staffByHand?: boolean;
   /** Its owner has declared it bankrupt; it closes at the end of the day (see bankruptcy.ts). Missing unless declared. */
   bankruptcyDeclared?: boolean;
+  /** Its owner has chosen to close it (2026-12-10, see bankruptcy.ts); it closes at the end of the day. Missing unless chosen. */
+  closeDeclared?: boolean;
   /** Days left until the council's crews finish repairing it (it stays wrecked until then). Missing unless under repair. */
   repairDaysLeft?: number;
   /**
@@ -111,8 +113,8 @@ export function createFoodMarket(id: string, ownerId: string, basePrice: number,
     buildingId,
     basePrice,
     price: basePrice,
-    stock: 12,
-    cash: 4 * basePrice,
+    stock: FOOD_MARKET_RULES.startingStock,
+    cash: FOOD_MARKET_RULES.startingCashDays * basePrice,
     rent: Math.round(percentOf(basePrice, kind === 'farm' || kind === 'distributor' || kind === 'depot' ? FOOD_MARKET_RULES.middlemanRentPercent : FOOD_MARKET_RULES.rentPercent)),
     wrecked: false,
     workers: [],
@@ -123,7 +125,7 @@ export function createFoodMarket(id: string, ownerId: string, basePrice: number,
 
 /** Marta's corner shop: average product 15 coins, items cost about 4, and rent is set at 7 a day (the user's choice, 2026-12-07). */
 export function createMartasMarket(): FoodMarketState {
-  return { ...createFoodMarket('marta-shop', 'marta', 15, 'tin-street/building-26-8'), rent: 7 };
+  return { ...createFoodMarket('marta-shop', 'marta', FOOD_MARKET_RULES.martaShopPrice, 'tin-street/building-26-8'), rent: FOOD_MARKET_RULES.martaShopRent };
 }
 
 // --- costs, all worked out from the base price ---
@@ -207,7 +209,7 @@ export function workingReserve(market: FoodMarketState): number {
  */
 export function appeal(market: FoodMarketState, price = market.price): number {
   const staffing = 1 + (market.workers.length * FOOD_MARKET_RULES.extraCustomersPerWorkerPercent) / 100;
-  return staffing * (market.basePrice / price) ** 2;
+  return staffing * (market.basePrice / price) ** FOOD_MARKET_RULES.appealPriceExponent;
 }
 
 /** Passing trade on an average day at the market's current price: none while it's switched off. */
@@ -318,36 +320,36 @@ export function scoreMarketActions(market: FoodMarketState, sales: DaySales, own
   if (market.wrecked) {
     // Nothing to sell and nowhere to sell it: call in the builders if the money is there (and they haven't been already), otherwise wait.
     const canRepair = !repairOrdered && !underRepair(market) && market.cash + ownerBank >= repairBill(market);
-    return { restock: 0, 'lower-price': 0, 'raise-price': 0, repair: canRepair ? 6 : 0, 'carry-on': 1 };
+    return { restock: 0, 'lower-price': 0, 'raise-price': 0, repair: canRepair ? SHOP_OWNER_RULES.repairScore : 0, 'carry-on': SHOP_OWNER_RULES.wreckedCarryOnScore };
   }
 
   const expected = expectedCustomers(market);
-  const canRestock = affordableRestock(market) >= 3;
+  const canRestock = affordableRestock(market) >= SHOP_OWNER_RULES.restockMinOrdersAffordable;
   // Sold out means the shelves are empty. Customers turned away only because the staff were full don't raise prices (2026-12-07).
   const soldOut = sales.turnedAway > 0 && market.stock === 0;
-  const slow = !soldOut && sales.sold < expected * 0.7;
+  const slow = !soldOut && sales.sold < (expected * SHOP_OWNER_RULES.slowSalesPercent) / 100;
   const broke = market.cash < dailyRent(market);
 
   let restock = 0;
   if (canRestock) {
     // Keep a few days' sales on the shelves, not just tomorrow's.
     // One order size, only when the shelves fall below the target (2026-12-07): no second top-up tier that piled up stock.
-    if (market.stock < expected * FOOD_MARKET_RULES.stockDays) restock = 6;
+    if (market.stock < expected * FOOD_MARKET_RULES.stockDays) restock = SHOP_OWNER_RULES.restockScore;
   }
 
   let lowerPrice = 0;
   if (market.price > minPrice(market) && market.stock > 0) {
-    if (slow) lowerPrice += 3;
-    if (market.stock > sales.sold * 3) lowerPrice += 1; // Shelves full of things nobody buys.
+    if (slow) lowerPrice += SHOP_OWNER_RULES.lowerPriceStep;
+    if (market.stock > sales.sold * SHOP_OWNER_RULES.fullShelvesDaysFactor) lowerPrice += SHOP_OWNER_RULES.smallLowerPriceStep; // Shelves full of things nobody buys.
   }
 
   let raisePrice = 0;
   if (market.price < maxPrice(market)) {
-    if (soldOut) raisePrice += 3;
-    if (broke && market.stock > 0) raisePrice += 3; // Squeeze more out of what's left.
+    if (soldOut) raisePrice += SHOP_OWNER_RULES.raisePriceStep;
+    if (broke && market.stock > 0) raisePrice += SHOP_OWNER_RULES.squeezePriceStep; // Squeeze more out of what's left.
   }
 
-  const carryOn = market.stock < expected && canRestock ? 0.5 : 2; // Empty shelves need dealing with.
+  const carryOn = market.stock < expected && canRestock ? SHOP_OWNER_RULES.carryOnWhenShortScore : SHOP_OWNER_RULES.carryOnScore; // Empty shelves need dealing with.
 
   return { restock, 'lower-price': lowerPrice, 'raise-price': raisePrice, repair: 0, 'carry-on': carryOn };
 }
@@ -379,9 +381,9 @@ export function decideMarketAction(
     case 'restock':
       return { kind, amount: affordableRestock(market) };
     case 'lower-price':
-      return { kind, amount: market.price - 1 };
+      return { kind, amount: market.price - SHOP_OWNER_RULES.priceStepCoins };
     case 'raise-price':
-      return { kind, amount: market.price + 1 };
+      return { kind, amount: market.price + SHOP_OWNER_RULES.priceStepCoins };
     case 'repair':
       return { kind, amount: repairBill(market) };
     case 'carry-on':
@@ -428,4 +430,13 @@ export function settleWithOwner(
     transfer = covered > 0 ? -covered : 0;
   }
   return { market: { ...market, cash: market.cash - transfer }, ownerBank: ownerBank + transfer, transfer };
+}
+
+/**
+ * Cash a middle link (warehouse or depot) keeps in its till: enough to buy
+ * a full store at its buying price, plus some days of its own rent. Used by
+ * warehouses and depots, which had identical copies of this formula.
+ */
+export function middlemanReserve(market: FoodMarketState, storeUnits: number, pricePerItem: number, cashDays: number): number {
+  return Math.ceil(storeUnits * pricePerItem) + cashDays * dailyRent(market);
 }

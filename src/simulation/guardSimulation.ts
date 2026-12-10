@@ -30,12 +30,9 @@ import { saleList } from './breederSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import type { PersonState } from './people';
 
-export const GUARD_RULES = {
-  /** An owner being squeezed buys a guard when their savings are at least this many times its price. */
-  affordTimes: 2,
-  /** An owner nobody is squeezing buys one by the luxury rule, this many times as keen (in percent). */
-  unthreatenedKeennessPercent: 10,
-} as const;
+// (The guard settings are in config/economy.ts, as GUARD_RULES.)
+import { GUARD_RULES } from '../config/economy';
+export { GUARD_RULES };
 
 /** The beast the collectors set on a guard: the strongest on its feet that either of them brought. Null if none. */
 export function gangBeast(collectorIds: readonly string[], people: Readonly<Record<string, PersonState>>): { memberId: string; index: number; creature: Creature } | null {

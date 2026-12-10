@@ -656,6 +656,7 @@ function asWorldState(value: unknown): WorldState {
       ...(market.setWage === undefined ? {} : { setWage: asWholeNumber(market.setWage, `${what}.setWage`, 1) }),
       ...(market.staffByHand === undefined ? {} : { staffByHand: asBoolean(market.staffByHand, `${what}.staffByHand`) }),
       ...(market.bankruptcyDeclared === undefined ? {} : { bankruptcyDeclared: asBoolean(market.bankruptcyDeclared, `${what}.bankruptcyDeclared`) }),
+      ...(market.closeDeclared === undefined ? {} : { closeDeclared: asBoolean(market.closeDeclared, `${what}.closeDeclared`) }),
       ...(market.repairDaysLeft === undefined ? {} : { repairDaysLeft: asWholeNumber(market.repairDaysLeft, `${what}.repairDaysLeft`, 1) }),
       ...(market.partners === undefined
         ? {}
@@ -917,6 +918,12 @@ function asWorldState(value: unknown): WorldState {
     if (!markets[id]) throw new Error(`${what} is for ${id}, which isn't one of world.markets`);
     if (repairs[id].laid > repairs[id].loads) throw new Error(`${what} has more loads laid than it takes`);
   }
+  // When each kind of business last failed in each town (none in worlds from before 2026-12-10).
+  const failedLately: Record<string, number> = {};
+  for (const [key, day] of Object.entries(world.failedLately === undefined ? {} : asObject(world.failedLately, 'world.failedLately'))) {
+    if (!/^[^|]+\|[A-Za-z]+$/.test(key)) throw new Error(`world.failedLately has a key that isn't "<town>|<kind>": ${key}`);
+    failedLately[key] = asWholeNumber(day, `world.failedLately.${key}`, 0);
+  }
   // Offers for the player's businesses (none in worlds from before them).
   const offers: Record<string, SaleOffer> = {};
   for (const [id, raw] of Object.entries(world.offers === undefined ? {} : asObject(world.offers, 'world.offers'))) {
@@ -1017,6 +1024,8 @@ function asWorldState(value: unknown): WorldState {
     departed,
     ...(world.debtsForgiven === undefined ? {} : { debtsForgiven: asWholeNumber(world.debtsForgiven, 'world.debtsForgiven', 0) }),
     ...(world.moneyPrinted === undefined ? {} : { moneyPrinted: asWholeNumber(world.moneyPrinted, 'world.moneyPrinted', 0) }),
+    // Which economy the world runs on (2026-12-10): 2 for the new one; missing for older saves, which keep the old one.
+    ...(world.economy === undefined ? {} : { economy: asEconomy(world.economy) }),
     councils,
     property,
     banks,
@@ -1036,6 +1045,7 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(offers).length > 0 ? { offers } : {}),
     ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}),
     ...(Object.keys(repairs).length > 0 ? { repairs } : {}),
+    ...(Object.keys(failedLately).length > 0 ? { failedLately } : {}),
     ...(Object.keys(shipping).length > 0 ? { shipping } : {}),
     events:asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
@@ -1802,6 +1812,11 @@ function asInteger(value: unknown, what: string): number {
 function asWholeInteger(value: unknown, what: string): number {
   if (typeof value !== 'number' || !Number.isInteger(value)) throw new Error(`${what} is not a whole number`);
   return value;
+}
+
+function asEconomy(value: unknown): 2 {
+  if (value !== 2) throw new Error(`world.economy must be 2 (the new economy) or missing, not ${JSON.stringify(value)}`);
+  return 2;
 }
 
 function asWholeNumber(value: unknown, what: string, min: number): number {

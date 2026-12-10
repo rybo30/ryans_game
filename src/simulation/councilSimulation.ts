@@ -26,8 +26,8 @@
 import type { PersonState } from './people';
 import { wageBill, type Worker } from './workSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
-import { COUNCIL_RULES, POLICY_RANGES, SPENDING_VALVE, UTILITY_RULES, WEALTH_RULES } from '../config/economy';
-export { COUNCIL_RULES, POLICY_RANGES, SPENDING_VALVE, UTILITY_RULES, WEALTH_RULES };
+import { COUNCIL_RULES, COUNTY_RULES, POLICY_RANGES, QE_RULES, SPENDING_VALVE, UTILITY_RULES, WEALTH_RULES } from '../config/economy';
+export { COUNCIL_RULES, COUNTY_RULES, POLICY_RANGES, QE_RULES, SPENDING_VALVE, UTILITY_RULES, WEALTH_RULES };
 
 /** The wealth tax due on savings (cash plus deposits), in whole coins: each band's coins at its percentage. */
 export function wealthTaxDue(savings: number): number {
@@ -133,35 +133,6 @@ export interface CouncilState {
   /** Whether the council is printing money for its food chain right now (2026-12-08). Missing: not. */
   printing?: boolean;
 }
-
-/**
- * County work (2026-12-08): people in debt work for the council unpaid, and what they make is food for the shops that
- * have run out. The council only receives money for it, so it never goes into debt.
- */
-export const COUNTY_RULES = {
-  /** Food one person in debt makes for the council each day. */
-  foodPerWorkerDay: 2,
-  /** The most food the council keeps in stock. */
-  maxFoodStock: 60,
-  /** The most a shop with an empty shelf buys from the council in a day. */
-  unitsPerShopDay: 6,
-} as const;
-
-/**
- * Quantitative easing (2026-12-08): when a town's shops start running out, its council prints money for the food
- * chain's businesses that are short of cash, and stops once shelves are full again. Printed coins are recorded
- * (WorldState.moneyPrinted) so the money check still shows the original stock.
- */
-export const QE_RULES = {
-  /** A town's printing switches on when this percent of its shops have empty shelves. */
-  onAboveEmptyPercent: 30,
-  /** It switches off again when fewer than this percent do. */
-  offBelowEmptyPercent: 10,
-  /** Food-chain businesses are topped up to this much cash. */
-  floatCoins: 100,
-  /** The most printed for any one business in a day. */
-  maxPerMarketDay: 30,
-} as const;
 
 /** A council with nothing yet. */
 export function createCouncil(): CouncilState {

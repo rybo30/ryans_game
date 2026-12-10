@@ -16,16 +16,9 @@
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import type { MovingStaff } from './workSimulation';
 
-export const CREATURE_STORE_RULES = {
-  /** Customers one pair of hands sees to in a day before the store wants help. */
-  customersPerHand: 15,
-  /** The most people a store takes on, besides the owner. */
-  maxStaff: 2,
-  /** Days to wait after taking someone on before taking on or letting go another. */
-  daysBetweenChanges: 7,
-  /** It lets someone go when this many customers' worth of time went unused in a day. */
-  idleToLetGo: 20,
-} as const;
+// (The CREATURE_STORE_RULES settings are in config/economy.ts.)
+import { CREATURE_STORE_RULES } from '../config/economy';
+export { CREATURE_STORE_RULES };
 
 /** How a creature store staffs up and down. */
 export const CREATURE_STORE_STAFF: MovingStaff = {

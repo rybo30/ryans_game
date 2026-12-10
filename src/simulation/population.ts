@@ -18,6 +18,7 @@ import { WORLD_BUILDINGS, type WorldBuilding } from '../world/worldMap';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import { createPerson, townOfBuilding, type PersonState } from './people';
 import { SeededRandom } from './random';
+import { FOOD_PRICE } from '../config/economy';
 import { hire, WORK_RULES } from './workSimulation';
 
 /** How a town's people and shops start out. Numbers are inclusive ranges. */
@@ -43,7 +44,7 @@ export const TOWN_PROFILES: Readonly<Record<string, TownProfile>> = {
     residentsPerHome: [1, 2],
     savings: [150, 900],
     ownerSavings: [300, 1200],
-    basePrice: [10, 14],
+    basePrice: [FOOD_PRICE.basePrice, FOOD_PRICE.basePrice],
     startsWithWorkerPercent: 70,
     emptyStorefronts: 1,
   },

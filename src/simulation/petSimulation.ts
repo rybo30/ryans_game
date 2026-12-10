@@ -24,20 +24,9 @@ import type { Creature } from '../creatures/creature';
 import { MAX_PARTY_SIZE } from '../player/playerState';
 import { LUXURY_RULES } from './luxurySimulation';
 
-export const CREATURE_OWNER_RULES = {
-  /** Savings above the comfortable line (see luxurySimulation.ts) it takes to want each creature after the first. */
-  savingsPerCreature: 500,
-  /** The most of their savings, in percent, someone would spend in a year boarding creatures beyond the 6 they carry. */
-  boardBudgetPercent: 5,
-  /** How keen anyone is to buy a pet, as a multiple of the chance from their savings (2026-12-08: pets should be a real outlet for spare money). */
-  keenness: 3,
-  /** Gang members are this many times as keen again. */
-  gangKeenness: 2,
-  /** Each full 25 points of ambition (0 to 100) wants one more pet on top of what their savings allow. */
-  ambitionPerExtraPet: 25,
-  /** The chance, in percent, that someone's creature gets hurt in a scuffle on a given day. */
-  scuffleChancePercent: 3,
-} as const;
+// (The CREATURE_OWNER_RULES settings are in config/economy.ts.)
+import { CREATURE_OWNER_RULES } from '../config/economy';
+export { CREATURE_OWNER_RULES };
 
 /**
  * How many creatures someone with these savings wants to keep, with `fee`

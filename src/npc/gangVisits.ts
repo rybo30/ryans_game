@@ -42,8 +42,9 @@ export interface VisitScript {
   arrestedId: string | null;
 }
 
-/** When the first visit of the day starts, and how far apart they are. */
-export const VISIT_TIMING = { firstAt: 0.25, spacing: 0.06, lastAt: 0.6, membersWhoCome: 2 } as const;
+// (The VISIT_TIMING settings are in config/economy.ts.)
+import { VISIT_TIMING } from '../config/economy';
+export { VISIT_TIMING };
 
 const firstName = (world: WorldState, id: string) => knownAs(world.people[id]);
 

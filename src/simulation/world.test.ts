@@ -19,6 +19,7 @@ import {
 } from './world';
 import { POLITICS_RULES } from './politicsSimulation';
 import { CAREER_RULES } from './careerSimulation';
+import { GANG_RULES } from './gangSimulation';
 import { foodCost, WORK_RULES } from './workSimulation';
 import { tutorialWorld } from './tutorialWorld';
 
@@ -136,11 +137,14 @@ describe('endDay', () => {
     expect(savedSomething).toBe(true);
   });
 
-  it('starts with the Tin Street Crew targeting Marta, first visiting on day 3', () => {
+  it('starts with the Tin Street Crew targeting Marta, first visiting on day 3, for 10% of what the shop earned', () => {
     const world = tutorialWorld(1);
-    expect(world.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ demand: 50, nextCollectionDay: 3 });
+    expect(world.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ demand: GANG_RULES.startingDemand, nextCollectionDay: 3 });
     const events = runDays(world, 3).events;
-    expect(events.filter((e) => e.type === 'protection').map((e) => e.day)).toEqual([3]);
+    const visits = events.filter((e) => e.type === 'protection');
+    // No visit before day 3. On day 3 the gang asks 10% of the days that earned something; nothing earned, no visit.
+    expect(visits.every((e) => e.day === 3)).toBe(true);
+    for (const visit of visits) expect(visit.type === 'protection' ? visit.demand : 0).toBeGreaterThan(0);
   });
 
   it("keeps money accounted for: everything the gang has came from Marta, less its bribes", () => {
@@ -352,7 +356,8 @@ describe('the gang, the officer and the owner', () => {
     expect(offers).toHaveLength(1);
     const firstVisit = events.findIndex((e) => e.type === 'protection');
     // (Whoever owns the shop that day gets the offer: after a buyout, that is the buyer, not Marta.)
-    expect(events[firstVisit + 1]).toMatchObject({ type: 'police-offer', day: 3, fee: 40 });
+    // (The gang's first visit is on day 3 if the shop earned anything by then; with nothing to take, it comes back 3 days later. 2026-12-10.)
+    expect(events[firstVisit + 1]).toMatchObject({ type: 'police-offer', day: events[firstVisit].day, fee: 40 });
     expect(typeof (events[firstVisit + 1] as { ownerId: string }).ownerId).toBe('string');
     // (Joining, leaving and paying the force are news too, but not offers or visits.)
     expect(events.slice(0, firstVisit).some((e) => e.type === 'police-offer' || e.type === 'police-visit')).toBe(false);

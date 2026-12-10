@@ -22,7 +22,8 @@ function guardedWorld(guard: Creature, memberBeast: Creature | null): { world: W
       ...world,
       people,
       markets: { ...world.markets, [marketId]: { ...world.markets[marketId], guard, wrecked: false } },
-      gangs: { ...world.gangs, [gangId]: { ...gang, rackets: { ...gang.rackets, [marketId]: { ...gang.rackets[marketId], nextCollectionDay: world.day } } } },
+      // (2026-12-10: a gang asks 10% of what the business earned since its last visit, so it has seen 500 earned: a demand of 50.)
+      gangs: { ...world.gangs, [gangId]: { ...gang, rackets: { ...gang.rackets, [marketId]: { ...gang.rackets[marketId], nextCollectionDay: world.day, incomeSeen: 500, demand: 50 } } } },
     },
     gangId,
     marketId,

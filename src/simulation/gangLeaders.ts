@@ -14,14 +14,9 @@ import type { PersonState } from './people';
 import type { FoodMarketState } from './foodMarketSimulation';
 import type { GangState } from './gangSimulation';
 
-export const LEADER_RULES = {
-  /** Savings worth one point of a member's leadership score. */
-  coinsPerPoint: 100,
-  /** Points for each business a member owns. */
-  businessPoints: 10,
-  /** The mood toward a leader runs from this far against them (the members overthrow them) to this far for them. */
-  moodLimit: 10,
-} as const;
+// (The leader settings are in config/economy.ts, as LEADER_RULES.)
+import { LEADER_RULES } from '../config/economy';
+export { LEADER_RULES };
 
 /** A member's score: the attack of their creatures, plus their money, plus their businesses. */
 export function leaderScore(personId: string, people: Readonly<Record<string, PersonState>>, markets: Readonly<Record<string, FoodMarketState>>): number {

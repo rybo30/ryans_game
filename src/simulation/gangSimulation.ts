@@ -1,7 +1,7 @@
 import type { FoodMarketState } from './foodMarketSimulation';
 import { HOMES, isPlayer, TIN_STREET_CREW_MEMBERS, type PersonState } from './people';
 import { pickByScore, pickWeighted } from './random';
-import { GANG_RULES } from '../config/economy';
+import { GANG_DECISION_RULES, GANG_RULES } from '../config/economy';
 export { GANG_RULES };
 
 /**
@@ -103,7 +103,7 @@ export function chooseCollectors(
   const chosen: string[] = [];
   while (chosen.length < GANG_RULES.collectorsPerVisit && chosen.length < free.length) {
     const left = free.filter((id) => !chosen.includes(id));
-    const picked = pickWeighted(left.map((id) => ({ item: id, weight: 0.2 + people[id].traits.nerve })), roll);
+    const picked = pickWeighted(left.map((id) => ({ item: id, weight: GANG_DECISION_RULES.collectorBaseWeight + people[id].traits.nerve })), roll);
     if (!picked) break;
     chosen.push(picked);
   }
@@ -161,10 +161,10 @@ export function scoreOwnerResponse(
 ): Record<OwnerResponse, number> {
   if (ownerMoney < racket.demand) return { pay: 0, refuse: 1 };
   const burden = demandBurden(racket.demand, recentIncome);
-  const fear = Math.min(racket.timesPunished, 3);
+  const fear = Math.min(racket.timesPunished, GANG_DECISION_RULES.fearCap);
   return {
-    pay: (4 + fear) * Math.max(0, 1.25 - burden),
-    refuse: 0.5 + 4 * burden ** 2,
+    pay: (GANG_DECISION_RULES.payBase + fear) * Math.max(0, GANG_DECISION_RULES.payBurdenLimit - burden),
+    refuse: GANG_DECISION_RULES.refuseBase + GANG_DECISION_RULES.refuseBurdenWeight * burden ** 2,
   };
 }
 
@@ -187,10 +187,10 @@ export function scoreGangResponse(
 ): Record<GangResponse, number> {
   const burden = demandBurden(racket.demand, recentIncome);
   if (outcome === 'pay') {
-    return { raise: 4 * Math.max(0, 1 - burden), keep: 1 + 2 * burden, lower: 0, punish: 0 };
+    return { raise: GANG_DECISION_RULES.raiseWeight * Math.max(0, 1 - burden), keep: GANG_DECISION_RULES.keepBase + GANG_DECISION_RULES.keepBurdenWeight * burden, lower: 0, punish: 0 };
   }
   const canLower = racket.demand > GANG_RULES.minDemand;
-  return { raise: 0, keep: 0, lower: canLower ? 4 * burden : 0, punish: 2 + racket.strikes };
+  return { raise: 0, keep: 0, lower: canLower ? GANG_DECISION_RULES.lowerWeight * burden : 0, punish: GANG_DECISION_RULES.punishBase + racket.strikes };
 }
 
 /** What a punishment does, getting worse with each refusal in a row. */
@@ -198,7 +198,7 @@ export type Punishment = 'stole-half' | 'stole-all' | 'wrecked';
 
 export function punishmentFor(strikes: number): Punishment {
   if (strikes <= 1) return 'stole-half';
-  if (strikes === 2) return 'stole-all';
+  if (strikes === GANG_DECISION_RULES.stealAllAtStrike) return 'stole-all';
   return 'wrecked';
 }
 
@@ -218,11 +218,22 @@ export interface Collection {
   recentIncome: number;
 }
 
-/** The gang notes a day's earnings at a market it targets. */
+/**
+ * The gang notes a day's earnings at a market it targets. Only a day that earned something counts (the user, 2026-12-10): a day
+ * of zero or a loss adds nothing to what the gang can ask for.
+ */
 export function watchMarket(gang: GangState, marketId: string, dayIncome: number): GangState {
   const racket = gang.rackets[marketId];
-  if (!racket) return gang;
+  if (!racket || dayIncome <= 0) return gang;
   return { ...gang, rackets: { ...gang.rackets, [marketId]: { ...racket, incomeSeen: racket.incomeSeen + dayIncome } } };
+}
+
+/**
+ * What a gang demands at a visit (the user, 2026-12-10): `demandPercentOfEarnings` of what the business earned on the days since
+ * the last visit (see watchMarket), rounded down. Nothing earned, nothing to take.
+ */
+export function demandFor(incomeSeen: number): number {
+  return Math.floor((Math.max(0, incomeSeen) * GANG_RULES.demandPercentOfEarnings) / 100);
 }
 
 /** Whether the gang comes to collect from this market today. A wrecked market is left alone. */
@@ -262,7 +273,8 @@ export function collect(
   ownerChoice?: OwnerResponse,
   ownerSavings: number = ownerBank,
 ): { gang: GangState; market: FoodMarketState; ownerBank: number; collection: Collection } {
-  const racket = gang.rackets[market.id];
+  // The demand is worked out afresh from what the business earned since the last visit (2026-12-10).
+  const racket = { ...gang.rackets[market.id], demand: demandFor(gang.rackets[market.id].incomeSeen) };
   const recentIncome = racket.incomeSeen;
   const canBear = bearable(recentIncome, ownerSavings);
   const ownerMoney = ownerBank + Math.max(0, market.cash);
@@ -292,18 +304,15 @@ export function collect(
         stolen = market.stock;
         nextMarket = { ...market, stock: 0, wrecked: true };
       } else {
-        stolen = punishment === 'stole-all' ? market.stock : Math.ceil(market.stock / 2);
+        stolen = punishment === 'stole-all' ? market.stock : Math.ceil(market.stock / GANG_DECISION_RULES.stealHalfDivisor);
         nextMarket = { ...market, stock: market.stock - stolen };
       }
     }
   }
 
-  const nextDemand =
-    response === 'raise'
-      ? Math.round(racket.demand * (1 + GANG_RULES.raisePercent / 100))
-      : response === 'lower'
-        ? Math.max(GANG_RULES.minDemand, Math.round(racket.demand * (1 - GANG_RULES.lowerPercent / 100)))
-        : racket.demand;
+  // (2026-12-10: no more raising or lowering. The next demand is set from the earnings at the next visit; until then the gang
+  // remembers this one, which is what it reckons on when weighing recruits.)
+  const nextDemand = racket.demand;
 
   const nextRacket: RacketState = {
     demand: nextDemand,

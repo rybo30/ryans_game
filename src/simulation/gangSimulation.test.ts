@@ -5,6 +5,7 @@ import {
   collect,
   createTinStreetCrew,
   demandBurden,
+  demandFor,
   GANG_RULES,
   isCollectionDue,
   punishmentFor,
@@ -49,9 +50,16 @@ describe('the Tin Street Crew', () => {
 });
 
 describe('watching and timing', () => {
-  it("adds up the market's daily profit", () => {
-    const watched = watchMarket(watchMarket(gang({ incomeSeen: 0 }), MARKET, 40), MARKET, -10);
-    expect(watched.rackets[MARKET].incomeSeen).toBe(30);
+  it("adds up the market's daily earnings, leaving out days of zero or a loss", () => {
+    const watched = watchMarket(watchMarket(watchMarket(gang({ incomeSeen: 0 }), MARKET, 40), MARKET, -10), MARKET, 0);
+    expect(watched.rackets[MARKET].incomeSeen).toBe(40);
+  });
+
+  it('demands 10% of what the business earned since the last visit, rounded down, and nothing when it earned nothing', () => {
+    expect(demandFor(200)).toBe(20);
+    expect(demandFor(39)).toBe(3);
+    expect(demandFor(9)).toBe(0);
+    expect(demandFor(0)).toBe(0);
   });
 
   it('ignores markets it has no racket on', () => {
@@ -128,27 +136,22 @@ describe('rich owners', () => {
     expect(bearable(200, -50)).toBe(200);
   });
 
-  it('are pressed harder: a demand that is too much for a poor owner\'s till is one a rich owner pays and the gang raises', () => {
-    const heavy = gang({ demand: 150, incomeSeen: 100 });
-    const poor = scoreOwnerResponse(heavy.rackets[MARKET], 5000, bearable(100, 0));
-    const rich = scoreOwnerResponse(heavy.rackets[MARKET], 5000, bearable(100, 1_000_000));
-    expect(rich.pay / rich.refuse).toBeGreaterThan(poor.pay / poor.refuse);
-    // Paid by someone with a fortune, the gang sees room for more.
-    const paidRich = collect(heavy, market(), 5000, 3, rolls(0, 0), 'pay', 1_000_000);
-    expect(paidRich.collection.response).toBe('raise');
-    const paidPoor = collect(heavy, market(), 5000, 3, rolls(0, 0), 'pay', 0);
-    expect(paidPoor.collection.response).not.toBe('raise');
+  it('are no longer asked for more: the demand is 10% of the business\'s earnings, however rich the owner (2026-12-10)', () => {
+    const rich = collect(gang({ demand: 150, incomeSeen: 100 }), market(), 5000, 3, rolls(0, 0), 'pay', 1_000_000);
+    const poor = collect(gang({ demand: 150, incomeSeen: 100 }), market(), 5000, 3, rolls(0, 0), 'pay', 0);
+    expect(rich.collection).toMatchObject({ demand: 10, nextDemand: 10 });
+    expect(poor.collection).toMatchObject({ demand: 10, nextDemand: 10 });
   });
 });
 
 describe('collect', () => {
   it('when the owner pays: money moves from savings, then the till, to the gang', () => {
-    // Roll 0 picks the first option: the owner pays, the gang raises.
-    const result = collect(gang({ demand: 50 }), market({ cash: 30 }), 40, 3, rolls(0, 0));
-    expect(result.collection).toMatchObject({ outcome: 'pay', response: 'raise', nextDemand: 60, recentIncome: 200 });
+    // Roll 0 picks the first option: the owner pays. The demand is 10% of the 200 earned since the last visit.
+    const result = collect(gang({ demand: 50 }), market({ cash: 30 }), 15, 3, rolls(0, 0));
+    expect(result.collection).toMatchObject({ outcome: 'pay', demand: 20, nextDemand: 20, recentIncome: 200 });
     expect(result.ownerBank).toBe(0);
-    expect(result.market.cash).toBe(20);
-    expect(result.gang.bank).toBe(50);
+    expect(result.market.cash).toBe(25);
+    expect(result.gang.bank).toBe(20);
   });
 
   it('when the owner pays: strikes reset, the next visit is booked, and the income count starts over', () => {
@@ -178,9 +181,9 @@ describe('collect', () => {
   });
 
   it('the gang can back off after a refusal', () => {
-    // A huge demand: the owner refuses; roll 0 then picks 'lower', the gang's first possible option.
-    const result = collect(gang({ demand: 500 }), market(), 1000, 3, rolls(0.99, 0));
-    expect(result.collection).toMatchObject({ outcome: 'refuse', response: 'lower', nextDemand: 400, punishment: null });
+    // The owner refuses (roll 0.99); roll 0 then picks 'lower', the gang's first possible option: it lets it go this time.
+    const result = collect(gang({ incomeSeen: 5000 }), market(), 1000, 3, rolls(0.99, 0));
+    expect(result.collection).toMatchObject({ outcome: 'refuse', response: 'lower', demand: 500, nextDemand: 500, punishment: null });
     expect(result.market.stock).toBe(20);
   });
 });

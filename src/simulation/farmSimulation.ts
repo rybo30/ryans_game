@@ -26,17 +26,25 @@ import { isFactoryId, isMineId, MINE_RULES } from './industrySimulation';
 import { isDepotId } from './depotSimulation';
 import { isWarehouseId } from './distributorSimulation';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
-import type { MovingStaff, Worker } from './workSimulation';
-import { FARM_RULES } from '../config/economy';
+import { wageToOffer, type MovingStaff, type Worker } from './workSimulation';
+import { FARM_RULES, FOOD_MARKET_RULES } from '../config/economy';
 export { FARM_RULES };
 
 /** How a farm takes on and lets go its truck drivers (see workSimulation.ts). */
 export const FARM_DRIVER_STAFF: MovingStaff = {
   maxStaff: FARM_RULES.maxDrivers,
   daysBetweenChanges: FARM_RULES.daysBetweenChanges,
-  idleToLetGo: 2,
+  idleToLetGo: FARM_RULES.idleHandsToLetGo,
   hireWhenShort: true,
 };
+
+/**
+ * Whether a farm hand pays for itself: the food a hand makes in a day, sold at the farm gate price,
+ * must cover the wage the farm would offer. `gatePrice` is what the warehouse pays per food.
+ */
+export function farmHandPays(farm: FoodMarketState, gatePrice: number): boolean {
+  return FARM_RULES.foodPerHandPerDay * gatePrice >= wageToOffer(farm);
+}
 
 /** Whether a worker works the fields (rather than driving the farm's truck). */
 export const worksTheFields = (worker: Worker) => worker.duty !== 'driver';
@@ -85,18 +93,18 @@ const perHandPerDay = (farm: FoodMarketState) => (farm.kind === 'mine' ? MINE_RU
 
 /** How many people a farm's fields have work for, the owner included (at least the owner). */
 export function fieldHands(farm: FoodMarketState): number {
-  return Math.max(1, Math.floor(fieldsOf(farm.buildingId) / tilesPerHand(farm)));
+  return Math.max(FOOD_MARKET_RULES.minFieldHands, Math.floor(fieldsOf(farm.buildingId) / tilesPerHand(farm)));
 }
 
 /** Room for farm hands: everyone the fields have work for, besides the owner. */
 export function farmHandRoom(farm: FoodMarketState): number {
-  return Math.max(0, fieldHands(farm) - 1);
+  return Math.max(0, fieldHands(farm) - FOOD_MARKET_RULES.ownerHands);
 }
 
 /** What a farm grows in a day: the owner and hands working the fields, as far as the fields go. */
 export function dailyHarvest(farm: FoodMarketState): number {
   if (farm.wrecked) return 0;
-  return perHandPerDay(farm) * Math.min(handsOf(farm).length + 1, fieldHands(farm));
+  return perHandPerDay(farm) * Math.min(handsOf(farm).length + FOOD_MARKET_RULES.ownerHands, fieldHands(farm));
 }
 
 /** The most food a farm's store holds. */
@@ -138,12 +146,11 @@ export function dig(mine: FoodMarketState): FoodMarketState {
 }
 
 /**
- * A farm after a day's harvest. It grows only what its warehouses ordered
- * (see distributorSimulation.ts), up to a day's harvest, and the order is used up.
+ * A farm after a day's harvest. It grows a full day's harvest into its store (2026-12-09: no orders; the store is kept full).
  */
 export function harvest(farm: FoodMarketState): FoodMarketState {
-  const grown = Math.min(dailyHarvest(farm), farm.requested ?? 0);
-  return { ...farm, stock: Math.min(farmStore(farm), farm.stock + grown), requested: 0 };
+  const grown = dailyHarvest(farm);
+  return { ...farm, stock: Math.min(farmStore(farm), farm.stock + grown) };
 }
 
 /** A new farm, with an empty store. */

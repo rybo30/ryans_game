@@ -2,6 +2,8 @@
 
 An original top-down 2D open-world sandbox RPG with a retro pixel-art feel, built for the browser. See [`docs/GAME_VISION.md`](docs/GAME_VISION.md) for the concept and [`docs/ROADMAP.md`](docs/ROADMAP.md) for current progress.
 
+**Playing the game?** Read [`HOW_TO_PLAY.md`](HOW_TO_PLAY.md): controls, making money, how the businesses connect, the risks of each investment, gangs, police and elections.
+
 ## Tech stack
 
 - [Phaser 4](https://phaser.io/) — 2D rendering, input, cameras, scenes

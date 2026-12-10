@@ -12,7 +12,8 @@
     "test:watch": "vitest",
     "world": "vitest run --config vitest.world.config.ts --silent=false --reporter=dot worldReport",
     "towns": "vitest run --config vitest.world.config.ts --silent=false --reporter=dot townPreview",
-    "board": "vitest run --config vitest.world.config.ts --silent=false --reporter=dot boardPreview"
+    "board": "vitest run --config vitest.world.config.ts --silent=false --reporter=dot boardPreview",
+    "economy": "vitest run --config vitest.world.config.ts --silent=false --reporter=dot economyReport"
   },
   "dependencies": {
     "phaser": "4.2.1"

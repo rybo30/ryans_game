@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { FOOD_PRICE } from '../config/economy';
 import {
   affordableRestock,
   applyMarketAction,
@@ -33,18 +34,18 @@ function sales(overrides: Partial<DaySales> = {}): DaySales {
 }
 
 describe("Marta's market", () => {
-  it('sells its average product for 15 coins', () => {
-    expect(createMartasMarket()).toMatchObject({ basePrice: 15, price: 15, ownerId: 'marta' });
+  it('sells its average product at the food price', () => {
+    expect(createMartasMarket()).toMatchObject({ basePrice: FOOD_PRICE.basePrice, price: FOOD_PRICE.basePrice, ownerId: 'marta' });
   });
 
-  it('pays rent of 7 a day, and 25% of the average product price per item to the supplier', () => {
-    expect(dailyRent(market())).toBe(7);
-    expect(supplierCost(market())).toBe(6);
+  it('pays its rent, and 40% of the food price per item to the supplier', () => {
+    expect(dailyRent(market())).toBe(FOOD_MARKET_RULES.martaShopRent);
+    expect(supplierCost(market())).toBeCloseTo(FOOD_PRICE.basePrice * FOOD_MARKET_RULES.supplierCostPercent / 100);
   });
 
-  it('needs only 1 sale a day to cover the rent', () => {
-    const marginPerItem = 15 - supplierCost(market());
-    expect(1 * marginPerItem).toBeGreaterThan(dailyRent(market()));
+  it('makes a margin on every item it sells', () => {
+    const marginPerItem = FOOD_PRICE.basePrice - supplierCost(market());
+    expect(marginPerItem).toBeGreaterThan(0);
   });
 });
 
@@ -52,45 +53,50 @@ describe('the rules are shared by every food market', () => {
   it("work out a market's costs from its base price", () => {
     const big = createFoodMarket('big', 'someone', 20, 'b');
     expect(dailyRent(big)).toBe(20);
-    expect(supplierCost(big)).toBe(8);
-    expect(minPrice(big)).toBe(10);
+    // (The even split, 2026-12-10: the depot charges 75% of the price, and owners never sell below it.)
+    expect(supplierCost(big)).toBe(15);
+    expect(minPrice(big)).toBe(15);
     expect(maxPrice(big)).toBe(40);
     expect(creditLimit(big)).toBe(20 * FOOD_MARKET_RULES.creditLimitDaysOfRent);
   });
 
   it('round restock bills up to whole coins when the supplier cost is fractional', () => {
-    const cheap = createFoodMarket('cheap', 'someone', 5, 'b'); // 2 coins per item
-    expect(restockCost(cheap, 3)).toBe(6);
+    const cheap = createFoodMarket('cheap', 'someone', 5, 'b'); // 3.75 coins per item
+    expect(restockCost(cheap, 3)).toBe(12);
   });
 });
 
 describe('expectedCustomers', () => {
   it('is the base number at the base price, and drops as the price rises', () => {
-    expect(expectedCustomers(market({ price: 15 }))).toBe(FOOD_MARKET_RULES.baseCustomers);
-    expect(expectedCustomers(market({ price: 30 }))).toBe(FOOD_MARKET_RULES.baseCustomers / 4);
-    expect(expectedCustomers(market({ price: 10 }))).toBeGreaterThanOrEqual(FOOD_MARKET_RULES.baseCustomers);
+    const P = FOOD_PRICE.basePrice;
+    expect(expectedCustomers(market({ price: P }))).toBe(FOOD_MARKET_RULES.baseCustomers);
+    expect(expectedCustomers(market({ price: 2 * P }))).toBe(FOOD_MARKET_RULES.baseCustomers / 4);
+    expect(expectedCustomers(market({ price: P / 2 }))).toBeGreaterThanOrEqual(FOOD_MARKET_RULES.baseCustomers);
   });
 });
 
 describe('tradeOneDay', () => {
   it('sells to passing trade and townsfolk, takes the money, and pays rent', () => {
-    // random() = 0.5 is an average day: exactly the expected passing trade. Townsfolk bring 60 coins: 4 items at 15.
+    // random() = 0.5 is an average day: exactly the expected passing trade. Townsfolk bring 4 items' worth of coins.
+    const P = FOOD_PRICE.basePrice;
+    const budget = 4 * P;
     const passing = FOOD_MARKET_RULES.passingTradeOn ? FOOD_MARKET_RULES.baseCustomers : 0;
-    const result = tradeOneDay(market({ cash: 40, stock: 20, price: 15 }), () => 0.5, 60);
-    expect(result.sales).toEqual({ customers: 4 + passing, sold: 4 + passing, turnedAway: 0, takings: 15 * (4 + passing), localSpending: 60, outsideSold: passing });
-    expect(result.market).toMatchObject({ stock: 20 - 4 - passing, cash: 40 + 15 * (4 + passing) - dailyRent(market()), regulars: 4 });
+    const result = tradeOneDay(market({ cash: 40, stock: 20, price: P }), () => 0.5, budget);
+    expect(result.sales).toEqual({ customers: 4 + passing, sold: 4 + passing, turnedAway: 0, takings: P * (4 + passing), localSpending: budget, outsideSold: passing });
+    expect(result.market).toMatchObject({ stock: 20 - 4 - passing, cash: 40 + P * (4 + passing) - dailyRent(market()), regulars: 4 });
   });
 
   it('with no townsfolk spending, only passing trade comes in', () => {
     const passing = FOOD_MARKET_RULES.passingTradeOn ? FOOD_MARKET_RULES.baseCustomers : 0;
-    const result = tradeOneDay(market({ cash: 40, stock: 20, price: 15 }), () => 0.5);
-    expect(result.sales).toEqual({ customers: passing, sold: passing, turnedAway: 0, takings: 15 * passing, localSpending: 0, outsideSold: passing });
+    const result = tradeOneDay(market({ cash: 40, stock: 20, price: FOOD_PRICE.basePrice }), () => 0.5);
+    expect(result.sales).toEqual({ customers: passing, sold: passing, turnedAway: 0, takings: FOOD_PRICE.basePrice * passing, localSpending: 0, outsideSold: passing });
   });
 
   it('turns customers away once the shelves are empty, serving townsfolk first', () => {
     const passing = FOOD_MARKET_RULES.passingTradeOn ? FOOD_MARKET_RULES.baseCustomers : 0;
-    const result = tradeOneDay(market({ cash: 0, stock: 4 }), () => 0.5, 60);
-    expect(result.sales).toMatchObject({ sold: 4, turnedAway: passing, takings: 60, localSpending: 60 });
+    const budget = 4 * FOOD_PRICE.basePrice;
+    const result = tradeOneDay(market({ cash: 0, stock: 4 }), () => 0.5, budget);
+    expect(result.sales).toMatchObject({ sold: 4, turnedAway: passing, takings: budget, localSpending: budget });
     expect(result.market.stock).toBe(0);
   });
 
@@ -109,7 +115,7 @@ describe('affordableRestock', () => {
     const cost = supplierCost(m);
     const withCash = Math.floor((100 - dailyRent(m)) / cost);
     const onCredit = Math.min(FOOD_MARKET_RULES.emergencyOrder, Math.floor((100 + creditLimit(m)) / cost));
-    expect(affordableRestock(m)).toBe(Math.max(withCash, onCredit));
+    expect(affordableRestock(m)).toBe(Math.min(FOOD_MARKET_RULES.maxStock, Math.max(withCash, onCredit)));
   });
 
   it('never overfills the shelves', () => {
@@ -117,7 +123,7 @@ describe('affordableRestock', () => {
   });
 
   it('allows a small order on credit when money is tight', () => {
-    expect(affordableRestock(market({ cash: 0, stock: 0 }))).toBe(Math.floor(creditLimit(market()) / supplierCost(market())));
+    expect(affordableRestock(market({ cash: 0, stock: 0 }))).toBe(Math.min(FOOD_MARKET_RULES.maxStock, FOOD_MARKET_RULES.emergencyOrder, Math.floor(creditLimit(market()) / supplierCost(market()))));
   });
 
   it('allows nothing more once the credit limit is reached', () => {
@@ -137,7 +143,8 @@ describe('scoreMarketActions', () => {
   });
 
   it('considers a price cut after a slow day', () => {
-    expect(scoreMarketActions(market({ cash: 100, stock: 20 }), sales({ sold: 3 }))['lower-price']).toBeGreaterThan(0);
+    // (Priced above the floor: since 2026-12-10 an owner never sells below what the item cost them.)
+    expect(scoreMarketActions(market({ cash: 100, stock: 20, price: maxPrice(market()) }), sales({ sold: 3 }))['lower-price']).toBeGreaterThan(0);
   });
 
   it('respects the price limits', () => {

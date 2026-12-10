@@ -34,7 +34,9 @@ let sample: WorldState | null = null;
 function sampleWorld(): WorldState {
   if (sample) return structuredClone(sample);
   // (Elections start on day 50, so the sample's own history has none: withElectionNews adds them.)
-  const wanted = ['market-day', 'protection', 'police-offer', 'police-visit', 'buyout-offer', 'job'];
+  // (2026-12-10: since gangs take only 10% of earnings, Officer Pike rarely needs to visit Marta's shop in the first
+  // weeks, so a police visit is added by hand below when the world has none.)
+  const wanted = ['market-day', 'protection', 'police-offer', 'buyout-offer', 'job'];
   // (2026-12-08: a buyout of Marta's shop is rare now, so the search runs longer; seed 136 on day 37 qualifies.)
   for (let seed = 1; seed <= 300; seed++) {
     let world = tutorialWorld(seed);
@@ -45,9 +47,11 @@ function sampleWorld(): WorldState {
         wanted.every((t) => types.has(t as WorldEvent['type'])) &&
         world.events.some((e) => e.type === 'buyout-offer' && e.marketId === 'marta-shop') &&
         world.officers['officer-pike'].beats['marta-shop'] &&
-        world.markets['marta-shop']?.ownerId === 'marta';
+        world.markets['marta-shop']?.ownerId === 'marta' &&
+        // (The Tin Street Crew may have broken up in some worlds; the gang news below needs it. 2026-12-10.)
+        world.gangs['tin-street-crew'] !== undefined;
       if (ready) {
-        sample = withMartaWorker(world);
+        sample = withMartaWorker(withPoliceVisit(world));
         return structuredClone(sample);
       }
     }
@@ -69,6 +73,29 @@ function withMartaWorker(world: WorldState): WorldState {
   if (!id) throw new Error('No unemployed person to give the shop a worker');
   const hired = hire(shop, id, WORK_RULES.minimumWage, world.day);
   return { ...world, markets: { ...world.markets, 'marta-shop': hired }, people: { ...world.people, [id]: { ...world.people[id], role: 'worker' } } };
+}
+
+/** Adds a police visit to Marta's shop to the history, if the world has none: Pike sends the crew away. */
+function withPoliceVisit(world: WorldState): WorldState {
+  if (world.events.some((e) => e.type === 'police-visit')) return world;
+  const crew = world.gangs['tin-street-crew'];
+  const visit = {
+    type: 'police-visit' as const,
+    day: world.day - 1,
+    officerId: 'officer-pike',
+    officerName: 'Officer Pike',
+    gangId: crew.id,
+    gangName: crew.name,
+    marketId: 'marta-shop',
+    ownerId: 'marta',
+    fee: 40,
+    lookedAway: false,
+    gangReaction: null,
+    bribe: 0,
+    trust: 0.6,
+    collectorIds: crew.memberIds.slice(0, 2),
+  };
+  return { ...world, events: [...world.events, visit] };
 }
 
 /** Adds an election in Crestview, where a gang member and an officer win seats and leave their posts. */
@@ -227,6 +254,15 @@ describe('parseSave', () => {
     const save = structuredClone(validSave());
     save.world.people.marta.bank = -40;
     expect(parseSave(JSON.parse(JSON.stringify(save)))).toEqual({ ok: true, save });
+  });
+
+  it('keeps when each kind of business last failed in each town, and refuses a key that is not "<town>|<kind>"', () => {
+    const save = structuredClone(validSave());
+    save.world.failedLately = { 'tin-street|vet': 40, 'crestview|shop': 12 };
+    expect(parseSave(JSON.parse(JSON.stringify(save)))).toEqual({ ok: true, save });
+    const bad = structuredClone(save) as unknown as { world: { failedLately: Record<string, number> } };
+    bad.world.failedLately = { vet: 40 };
+    expect(parseSave(bad).ok).toBe(false);
   });
 
   it('survives a round trip through JSON', () => {

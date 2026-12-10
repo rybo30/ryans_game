@@ -27,11 +27,10 @@
  */
 
 import { buildingById, countyOf, gateOf } from '../world/worldMap';
-import { createFoodMarket, dailyRent, type FoodMarketState } from './foodMarketSimulation';
+import { createFoodMarket, dailyRent, middlemanReserve, type FoodMarketState } from './foodMarketSimulation';
 import type { SupplyChain } from './supplyChain';
 import type { MovingStaff, Worker, Workload } from './workSimulation';
-import { DISTRIBUTOR_RULES } from '../config/economy';
-import { dailyHarvest } from './farmSimulation';
+import { DISTRIBUTOR_RULES, FOOD_MARKET_RULES } from '../config/economy';
 export { DISTRIBUTOR_RULES };
 
 /** Whether a business id is a warehouse's: they are always named "<town>-warehouse-<n>". */
@@ -56,7 +55,7 @@ export function warehouseStore(): number {
 
 /** Cash a warehouse owner keeps in the till: enough to fill the store from the farms, and a couple of days' rent. */
 export function warehouseReserve(warehouse: FoodMarketState): number {
-  return Math.ceil(warehouseStore() * farmGatePrice(warehouse)) + 2 * dailyRent(warehouse);
+  return middlemanReserve(warehouse, warehouseStore(), farmGatePrice(warehouse), DISTRIBUTOR_RULES.cashDaysOfRent);
 }
 
 /** A business's truck drivers: a farm's, mine's or factory's drivers, or everyone working for a warehouse. */
@@ -70,7 +69,7 @@ export function driversOf(business: FoodMarketState): Worker[] {
  * (2026-12-07: a warehouse can run with its owner alone, and hires a driver when its trucks are short). A wrecked one sends none out.
  */
 export function roadPerDay(business: FoodMarketState): number {
-  const owner = business.kind === 'distributor' ? 1 : 0;
+  const owner = business.kind === 'distributor' ? FOOD_MARKET_RULES.ownerHands : 0;
   return business.wrecked ? 0 : (driversOf(business).length + owner) * DISTRIBUTOR_RULES.roadPerDriverPerDay;
 }
 
@@ -85,7 +84,7 @@ export function runLength(fromTown: string, toTown: string): number {
     const a = gateOf(fromTown);
     const b = gateOf(toTown);
     // The roads run along the board's grid, so the way between two gates is about their distance across plus down.
-    length = 2 * (Math.abs(a.x - b.x) + Math.abs(a.y - b.y));
+    length = DISTRIBUTOR_RULES.routeTripFactor * (Math.abs(a.x - b.x) + Math.abs(a.y - b.y));
     runLengths.set(key, length);
   }
   return length;
@@ -192,8 +191,8 @@ export function collectFromFarms(
   const town = townOf(warehouse);
   const county = countyOf(town);
   const price = farmGatePrice(warehouse);
-  // It buys only what its depots have ordered, as far as its store has room and its till can pay.
-  const wanted = warehouse.wrecked ? 0 : Math.min(Math.max(0, (warehouse.requested ?? 0) - warehouse.stock), warehouseStore() - warehouse.stock);
+  // It fills its store from the farms, as far as its till can pay (2026-12-09: no orders; a warehouse is kept full).
+  const wanted = warehouse.wrecked ? 0 : Math.max(0, warehouseStore() - warehouse.stock);
   const affordable = Math.max(0, Math.floor((warehouse.cash + Math.max(0, ownerBank) - dailyRent(warehouse)) / price));
   let left = Math.min(wanted, affordable);
   const farms = { ...chain.farms };
@@ -220,15 +219,9 @@ export function collectFromFarms(
     spent += coins;
     farms[f.id] = { ...f, stock: f.stock - hauled.carried };
   }
-  // What the warehouse could not get from its own farm-side stock is still ordered from every farm of the county, nearest first, so they grow it.
-  const inCounty = Object.values(chain.farms)
-    .filter((f) => !f.wrecked && countyOf(townOf(f)) === county)
-    .map((f) => ({ f, length: runLength(town, townOf(f)) }))
-    .sort((a, b) => a.length - b.length || a.f.id.localeCompare(b.f.id));
-  const asks = spreadOrder(inCounty.map((o) => o.f), wanted, dailyHarvest);
-  const after = { ...warehouse, stock: warehouse.stock + bought, cash: warehouse.cash - spent, requested: 0 };
+  const after = { ...warehouse, stock: warehouse.stock + bought, cash: warehouse.cash - spent };
   return {
-    chain: { ...chain, farms: addRequests(farms, asks), warehouses: { ...chain.warehouses, [warehouseId]: after }, trucks },
+    chain: { ...chain, farms, warehouses: { ...chain.warehouses, [warehouseId]: after }, trucks },
     paid,
     spent,
   };

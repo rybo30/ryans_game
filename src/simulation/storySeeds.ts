@@ -10,6 +10,7 @@
 
 import { createStartingPeople, HOMES, type PersonState } from './people';
 import type { StoryPerson, StorySeed } from './worldGenerator';
+import { FOOD_PRICE } from '../config/economy';
 
 const cast = createStartingPeople();
 
@@ -35,7 +36,7 @@ export const TIN_STREET_STORY: StorySeed = {
     [`resident:${HOMES.southHouse}:2`]: written('wren-halloway'),
   },
   markets: {
-    [`market:${MARTAS_SHOP}`]: { id: 'marta-shop', basePrice: 8 },
+    [`market:${MARTAS_SHOP}`]: { id: 'marta-shop', basePrice: FOOD_PRICE.basePrice },
   },
   gangs: {
     'gang:tin-street:0': { id: 'tin-street-crew', name: 'the Tin Street Crew' },

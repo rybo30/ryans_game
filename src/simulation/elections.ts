@@ -15,14 +15,9 @@
  * first elections are the ones on day 50 and after.
  */
 
-export const ELECTION_RULES = {
-  /** Days from one election to the next, for each town and for the county. */
-  everyDays: 50,
-  /** The day in each cycle on which the county's Federal election falls. */
-  federalCycleDay: 25,
-  /** One council seat for every this many buildings in a town (at least one seat). Matches the seats the world starts with (worldGenerator.ts). */
-  buildingsPerSeat: 12,
-} as const;
+// (The ELECTION_RULES settings are in config/economy.ts.)
+import { ELECTION_RULES } from '../config/economy';
+export { ELECTION_RULES };
 
 /** The day in each cycle on which a town of this position in the sorted list votes. */
 export function townCycleDay(townIndex: number): number {

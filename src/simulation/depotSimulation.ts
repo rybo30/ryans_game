@@ -21,11 +21,11 @@
  */
 
 import { buildingById, countyOf } from '../world/worldMap';
-import { addRequests, haul, payer, runLength, spreadOrder, startTruckDay, townOf, warehouseStore } from './distributorSimulation';
-import { createFoodMarket, dailyRent, type FoodMarketState } from './foodMarketSimulation';
+import { haul, payer, runLength, startTruckDay, townOf } from './distributorSimulation';
+import { createFoodMarket, dailyRent, middlemanReserve, type FoodMarketState } from './foodMarketSimulation';
 import type { SupplyChain } from './supplyChain';
 import type { MovingStaff, Workload } from './workSimulation';
-import { DEPOT_RULES } from '../config/economy';
+import { DEPOT_RULES, FOOD_MARKET_RULES } from '../config/economy';
 export { DEPOT_RULES };
 
 /** How a depot staffs up and down (see workSimulation.ts). */
@@ -53,12 +53,12 @@ export function depotBuyPrice(depot: FoodMarketState): number {
 
 /** Cash a depot owner keeps in the till: enough to fill the store, and a couple of days' rent. */
 export function depotReserve(depot: FoodMarketState): number {
-  return Math.ceil(DEPOT_RULES.store * depotBuyPrice(depot)) + 2 * dailyRent(depot);
+  return middlemanReserve(depot, DEPOT_RULES.store, depotBuyPrice(depot), DEPOT_RULES.cashDaysOfRent);
 }
 
 /** How many items a depot's people can cart to the shops in a day. A wrecked depot carts none. */
 export function cartingPerDay(depot: FoodMarketState): number {
-  return depot.wrecked ? 0 : (depot.workers.length + 1) * DEPOT_RULES.itemsPerHandPerDay;
+  return depot.wrecked ? 0 : (depot.workers.length + FOOD_MARKET_RULES.ownerHands) * DEPOT_RULES.itemsPerHandPerDay;
 }
 
 /** A depot's people over one day: how much more they can cart, and whether they had more to cart than they could. */
@@ -113,8 +113,8 @@ export function restockDepot(
   const county = countyOf(town);
   const price = depotBuyPrice(depot);
   const affordable = Math.max(0, Math.floor((depot.cash + Math.max(0, ownerBank) - dailyRent(depot)) / price));
-  // It buys only what its shops have asked for, as far as its store has room and its till can pay.
-  const wanted = depot.wrecked ? 0 : Math.min(Math.max(0, (depot.requested ?? 0) - depot.stock), DEPOT_RULES.store - depot.stock);
+  // It fills its store from the county's warehouses, as far as its till can pay (2026-12-09: no orders; a depot is kept full).
+  const wanted = depot.wrecked ? 0 : Math.max(0, DEPOT_RULES.store - depot.stock);
   let left = Math.min(wanted, affordable);
   const warehouses = { ...chain.warehouses };
   const trucks = { ...chain.trucks };
@@ -140,8 +140,6 @@ export function restockDepot(
     spent += coins;
     warehouses[w.id] = { ...warehouses[w.id], stock: warehouses[w.id].stock - hauled.carried };
   }
-  // The order goes to the county's warehouses nearest first, whether or not they have stock yet.
-  const asks = spreadOrder(inCounty.map((o) => o.w), wanted, () => warehouseStore());
-  const after = { ...depot, stock: depot.stock + bought, cash: depot.cash - spent, requested: 0 };
-  return { chain: { ...chain, warehouses: addRequests(warehouses, asks), trucks, depots: { ...chain.depots, [depotId]: after } }, paid, spent };
+  const after = { ...depot, stock: depot.stock + bought, cash: depot.cash - spent };
+  return { chain: { ...chain, warehouses, trucks, depots: { ...chain.depots, [depotId]: after } }, paid, spent };
 }

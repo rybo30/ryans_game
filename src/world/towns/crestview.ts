@@ -13,6 +13,7 @@
  */
 import { townProfile } from '../townTypes';
 import type { Town } from '../worldMap';
+import { FOOD_PRICE } from '../../config/economy';
 
 export const CRESTVIEW: Town = {
   id: 'crestview',
@@ -28,7 +29,7 @@ export const CRESTVIEW: Town = {
     residentsPerHome: [1, 2],
     savings: [150, 900],
     ownerSavings: [300, 1200],
-    basePrice: [10, 14],
+    basePrice: [FOOD_PRICE.basePrice, FOOD_PRICE.basePrice],
     startsWithWorkerPercent: 70,
     emptyStorefronts: 1,
   }),

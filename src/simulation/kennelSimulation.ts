@@ -30,24 +30,9 @@ import { MAX_PARTY_SIZE } from '../player/playerState';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import type { MovingStaff } from './workSimulation';
 
-export const KENNEL_RULES = {
-  /** A new kennel's fee: coins a day for each creature it boards. */
-  usualFee: 1,
-  /** An NPC owner never asks more than this a day. */
-  maxFee: 10,
-  /** How often an NPC owner reviews the fee, in days. */
-  priceReviewDays: 30,
-  /** Creatures one pair of hands (the owner's, or a worker's) looks after before the kennel wants help. */
-  boardersPerHand: 40,
-  /** The most people a kennel takes on, besides the owner. */
-  maxStaff: 2,
-  /** Days to wait after taking someone on before taking on or letting go another. */
-  daysBetweenChanges: 7,
-  /** It lets someone go when this many creatures' worth of looking after went unused. */
-  idleToLetGo: 60,
-  /** Besides their own town, people look this many nearest towns away for a kennel. */
-  nearbyTowns: 3,
-} as const;
+// (The KENNEL_RULES settings are in config/economy.ts.)
+import { KENNEL_RULES } from '../config/economy';
+export { KENNEL_RULES };
 
 /** How a kennel staffs up and down: by how many it boards, against what its hands look after. */
 export const KENNEL_STAFF: MovingStaff = {

@@ -21,21 +21,9 @@ import type { PersonState } from './people';
 import type { SeatBid, TownGang } from './voting';
 import { fightStrength } from './voting';
 
-export const DECISION_RULES = {
-  /** The chance, in percent, that an ordinary adult with average ambition stands in a town's election. Ambition scales it: runPercent times (0.5 + ambition). */
-  runPercent: 5,
-  /** People with less than the town's median savings are this many times as likely to stand. */
-  poorRunFactor: 1.5,
-  /** Gang members and police are this many times as likely to stand: winning is a way out. */
-  wayOutRunFactor: 2,
-  /** A candidate bids only if they are at least this ruthless (0 to 1). */
-  bribeRuthlessness: 0.4,
-  /** A candidate bids only with at least this much savings, in coins. */
-  minBribe: 100,
-  /** A bid is this share of savings, plus this much per unit of ruthlessness. */
-  bidShareBase: 0.1,
-  bidShareRuthless: 0.3,
-} as const;
+// (The DECISION_RULES settings are in config/economy.ts.)
+import { DECISION_RULES } from '../config/economy';
+export { DECISION_RULES };
 
 /** The chance, from 0 to 1, that someone stands in this election. */
 export function runChance(person: PersonState, medianSavings: number): number {

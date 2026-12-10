@@ -43,6 +43,7 @@ import {
   bearable,
   chooseCollectors,
   creditCollectors,
+  demandFor,
   isCollectionDue,
   slackers,
   newOwner,
@@ -98,12 +99,15 @@ import {
   shareTakings,
   willTakeOn,
 } from './careerSimulation';
-import { foodSpendOf, readyToHire } from './workSimulation';
+import { foodCost, foodSpendOf, readyToHire } from './workSimulation';
+import { spendToday } from './spending';
 import { exportFeeOn, hubFor, runShippingHub, startingHubs, type ShippingHub } from './shippingSimulation';
 import { blackMarketItem, runBlackMarket } from './blackMarket';
-import { FOOD_MARKET_RULES } from '../config/economy';
+import { DISTRIBUTOR_RULES, FOOD_MARKET_RULES, FOOD_STAFFING_RULES, GANG_RULES } from '../config/economy';
+import { foodStaffTarget, staffCount } from './foodStaffing';
+import { addFoodFlow, emptyFoodFlows, type FoodFlows } from './foodStats';
 import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice, newShopPrices, openingCost, openShop } from './businessSimulation';
-import { BANKRUPTCY_RULES } from './bankruptcy';
+import { BANKRUPTCY_RULES, hasLosingWeek } from './bankruptcy';
 import { addNotoriety, arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
 import { homeWithRoom, MIGRATION_RULES, nearestTowns, rememberDeparture, townToMoveTo, type DepartedPerson } from './migrationSimulation';
 import { countyOf } from '../world/worldMap';
@@ -195,7 +199,7 @@ import {
   type Worker,
   type Workload,
 } from './workSimulation';
-import { businessWord, createFarm, dig, FARM_DRIVER_STAFF, FARM_RULES, farmHandRoom, handTooMany, harvest, worksTheFields } from './farmSimulation';
+import { businessWord, createFarm, dig, farmHandPays, FARM_DRIVER_STAFF, FARM_RULES, farmHandRoom, handTooMany, harvest, worksTheFields } from './farmSimulation';
 import {
   collectFromFarms,
   createDistributor,
@@ -209,7 +213,8 @@ import {
 import { cartWorkload, createDepot, DEPOT_STAFF, depotBuyPrice, depotReserve, restockDepot, startCartDay } from './depotSimulation';
 import type { Creature } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
-import { buyStock, chainLinkReady, foodReachesTown, emptySupplyChain, type SupplyChain } from './supplyChain';
+import { buyStock, emptySupplyChain, type SupplyChain } from './supplyChain';
+import { businessKindFor, canOpenHere, isChainKind, isLastLink, supplyReady } from './openingRules';
 import { MAX_PARTY_SIZE } from '../player/playerState';
 
 /** How long one world day lasts in real time while the game is open. */
@@ -275,6 +280,11 @@ export interface WorldState {
   debtsForgiven?: number;
   /** Money printed by councils for their food chains, quantitative easing (2026-12-08). Subtracted in totalMoney. Missing: none. */
   moneyPrinted?: number;
+  /**
+   * Which economy the world runs on (2026-12-10): 2 for the new one (docs/ECONOMY_ENGINE.md), which every new game
+   * starts on. Missing: the old one, for saves from before it (the user's choice: only new games get the new economy).
+   */
+  economy?: 2;
   /** People who have left town, by their old id, remembered so old news can still name them. */
   departed: Record<string, DepartedPerson>;
   /**
@@ -293,6 +303,12 @@ export interface WorldState {
   campaigns?: Record<string, AdCampaign>;
   /** Repairs builder firms are doing, by the wrecked business's id (see RepairJob). Missing if none. */
   repairs?: Record<string, RepairJob>;
+  /**
+   * The day a business of a kind last failed in a town, by "<town>|<kind>" (2026-12-10): nobody opens that kind there
+   * again for BUSINESS_RULES.reopenAfterFailureDays, so a town doesn't open the same losing business over and over.
+   * Only recent failures are kept. Missing if none.
+   */
+  failedLately?: Record<string, number>;
   /** Ports and railroads, by id: privately owned hubs that take the export fees (see shippingSimulation.ts). Missing if none. */
   shipping?: Record<string, ShippingHub>;
   /** Offers people have made for the player's businesses, by offerId (see SaleOffer). Missing if none. */
@@ -1195,6 +1211,8 @@ export function createWorldState(
   if (options.guaranteed) guaranteeBusinesses(generated, seed >>> 0, towns);
   const shipping = startingHubs(towns, generated.people, seed >>> 0);
   return {
+    // Every new game is on the new economy (see WorldState.economy).
+    economy: 2,
     day: 1,
     towns,
     msIntoDay: 0,
@@ -1337,7 +1355,7 @@ export function handOverBusiness(
  * members living at their gang's house stay free), and the day counter
  * moves on.
  */
-export function endDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]; money: MoneyFlows } {
+export function endDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]; money: MoneyFlows; food: FoodFlows } {
   // Repairs get a day further on before anything else happens: the council
   // crews' (from before builder firms did them), and businesses whose
   // builders laid the last load yesterday open again.
@@ -1355,6 +1373,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const staffed = staffPolice(clinicDay.world);
   const world = staffed.world;
   const money = createMoneyFlows();
+  /** Food flows for the world report (see foodStats.ts). */
+  const food = emptyFoodFlows();
   const random = new SeededRandom(world.rngSeed);
   const roll = () => random.next();
   // Creatures' comings and goings (catchers, owners' upkeep and trade) draw from their own stream, so they don't shift the rest of the day's luck.
@@ -1521,6 +1541,19 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   // Ports and railroads take each business's export fee (2026-12-08): the fees collected today, by hub id.
   const hubList = Object.values(world.shipping ?? {}).sort((a, b) => a.id.localeCompare(b.id));
   const hubFees: Record<string, number> = {};
+  // Depots are filled from the warehouses before the shops trade (2026-12-09). Otherwise the shops use up the warehouses' stock
+  // first, and a depot never gets any. The shops then order from the depots that are full.
+  const depotStockAfterRestock: Record<string, number> = {};
+  const depotStockBefore: Record<string, number> = {};
+  const depotSpent: Record<string, number> = {};
+  for (const id of Object.keys(chain.depots).sort()) {
+    const restockedFirst = restockDepot(id, chain, personOf(people, chain.depots[id].ownerId).bank);
+    depotStockBefore[id] = chain.depots[id].stock;
+    chain = restockedFirst.chain;
+    addSales(restockedFirst.paid);
+    depotStockAfterRestock[id] = chain.depots[id].stock;
+    depotSpent[id] = restockedFirst.spent;
+  }
   // Everything is visited in sorted id order, so the order of random rolls
   // never depends on object key order.
   for (const id of Object.keys(world.markets).sort()) {
@@ -1567,6 +1600,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     people[acted.ownerId] = { ...owner, bank: settled.ownerBank };
     // The day's profit: sales, less what those goods cost, less rent, wages and sales tax.
     const dayIncome = traded.sales.takings - restockCost(traded.market, traded.sales.sold) - traded.market.rent - wages - salesTax - exportFee;
+    addFoodFlow(food, 'shop', { unitsOut: traded.sales.sold, unitsIn: action.kind === 'restock' ? action.amount : 0, coinsIn: traded.sales.takings, coinsOut: action.kind === 'restock' ? restockCost(paidUp, action.amount) : 0, wages, rent: traded.market.rent, profit: dayIncome, turnedAway: traded.sales.turnedAway, unitsToOutsiders: traded.sales.outsideSold });
     const staffed = runStaffing(rememberProfit(settled.market, dayIncome), people, world.day, roll, shopWorkload(traded));
     markets[id] = staffed.market;
     people = staffed.people;
@@ -1596,10 +1630,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   // out, the owner takes the profit or covers the loss, and they take on or
   // let go a hand. A wrecked depot is repaired once it can pay.
   for (const id of Object.keys(chain.depots).sort()) {
-    const sold = world.markets[id].stock - chain.depots[id].stock;
-    const restocked = restockDepot(id, chain, personOf(people, chain.depots[id].ownerId).bank);
-    chain = restocked.chain;
-    addSales(restocked.paid);
+    // What the shops took today: the stock after the depot was filled, less what is left after the shops have traded.
+    const sold = depotStockAfterRestock[id] - chain.depots[id].stock;
     const sales = supplySales[id] ?? 0;
     const wages = wageBill(chain.depots[id]);
     let depot: FoodMarketState = { ...chain.depots[id], cash: chain.depots[id].cash + sales - chain.depots[id].rent - wages };
@@ -1615,7 +1647,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     people[depot.ownerId] = { ...owner, bank: settled.ownerBank };
     // The day's profit: what the shops paid, less what that food cost from the warehouse, less rent and wages.
     const profit = sales - Math.ceil(sold * depotBuyPrice(depot)) - depot.rent - wages;
-    const staffed = runStaffing(rememberProfit(settled.market, profit), people, world.day, roll, cartWorkload(chain.carts[id], depot.stock));
+    addFoodFlow(food, 'depot', { unitsOut: sold, unitsIn: depotStockAfterRestock[id] - depotStockBefore[id], coinsIn: sales, coinsOut: depotSpent[id], wages, rent: depot.rent, profit });
+    const staffed = runStaffing(rememberProfit(settled.market, profit), people, world.day, roll, cartWorkload(chain.carts[id], depot.stock), foodStaffTarget(settled.market, markets, people));
     markets[id] = staffed.market;
     people = staffed.people;
     if (staffed.unfilled) townsNeedingWorkers.add(townOfBuilding(staffed.market.buildingId));
@@ -1629,6 +1662,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   // let go a driver. A wrecked warehouse is repaired once it can pay.
   for (const id of Object.keys(chain.warehouses).sort()) {
     const sold = world.markets[id].stock - chain.warehouses[id].stock;
+    const warehouseStockBefore = chain.warehouses[id].stock;
     const collected = collectFromFarms(id, chain, personOf(people, chain.warehouses[id].ownerId).bank);
     chain = collected.chain;
     addSales(collected.paid);
@@ -1647,7 +1681,9 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     people[warehouse.ownerId] = { ...owner, bank: settled.ownerBank };
     // The day's profit: what the shops paid, less what that food cost at the farm gate, less rent and wages.
     const profit = sales - Math.ceil(sold * farmGatePrice(warehouse)) - warehouse.rent - wages;
-    const staffed = runStaffing(rememberProfit(settled.market, profit), people, world.day, roll, truckWorkload(chain.trucks[id]));
+    addFoodFlow(food, 'distributor', { unitsOut: sold, unitsIn: chain.warehouses[id].stock - warehouseStockBefore, coinsIn: sales, coinsOut: collected.spent, wages, rent: warehouse.rent, profit });
+    addFoodFlow(food, 'farm', { unitsOut: chain.warehouses[id].stock - warehouseStockBefore });
+    const staffed = runStaffing(rememberProfit(settled.market, profit), people, world.day, roll, truckWorkload(chain.trucks[id]), foodStaffTarget(settled.market, markets, people));
     markets[id] = staffed.market;
     people = staffed.people;
     if (staffed.unfilled) townsNeedingWorkers.add(townOfBuilding(staffed.market.buildingId));
@@ -1675,7 +1711,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     const settled = settleWithOwner(farm, owner.bank);
     people[farm.ownerId] = { ...owner, bank: settled.ownerBank };
     const profit = sales - farm.rent - wages;
-    const staffed = runStaffing(rememberProfit(settled.market, profit), people, world.day, roll, truckWorkload(chain.trucks[id]));
+    addFoodFlow(food, 'farm', { coinsIn: sales, wages, rent: farm.rent, profit });
+    const staffed = runStaffing(rememberProfit(settled.market, profit), people, world.day, roll, truckWorkload(chain.trucks[id]), foodStaffTarget(settled.market, markets, people));
     markets[id] = staffed.market;
     people = staffed.people;
     if (staffed.unfilled) townsNeedingWorkers.add(townOfBuilding(staffed.market.buildingId));
@@ -2736,13 +2773,27 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
   }
 
+  // How many times each owner has been squeezed today (2026-12-10, the user: once a day at most, by anyone). The player's own
+  // threats count: an owner the player leaned on today is left alone by the gangs until tomorrow.
+  const squeezedToday = new Map<string, number>();
+  for (const id of Object.keys(people)) if (people[id].threatenedDay === world.day) squeezedToday.set(id, 1);
   for (const gangId of Object.keys(gangs).sort()) {
     for (const marketId of Object.keys(gangs[gangId].rackets).sort()) {
       const market = markets[marketId];
       if (!market || !isCollectionDue(gangs[gangId].rackets[marketId], market, world.day)) continue;
+      // Nothing earned since the last visit, nothing to take (2026-12-10): the gang comes back on its next round.
+      const demandNow = demandFor(gangs[gangId].rackets[marketId].incomeSeen);
+      if (demandNow <= 0) {
+        gangs[gangId] = turnAway(gangs[gangId], marketId, world.day);
+        continue;
+      }
+      // An owner already squeezed today: the gang comes back tomorrow (the visit stays due, and the earnings keep counting).
+      if ((squeezedToday.get(market.ownerId) ?? 0) >= GANG_RULES.squeezesPerOwnerPerDay) continue;
       // Nobody free to go (all in the cells, say): no collection.
       const collectorIds = chooseCollectors(gangs[gangId], people, roll);
       if (collectorIds.length === 0) continue;
+      squeezedToday.set(market.ownerId, (squeezedToday.get(market.ownerId) ?? 0) + 1);
+      gangs[gangId] = { ...gangs[gangId], rackets: { ...gangs[gangId].rackets, [marketId]: { ...gangs[gangId].rackets[marketId], demand: demandNow } } };
       // A guard on its feet fights the collectors' strongest beast for the demand (see guardSimulation.ts),
       // and the loser pays (the user, 2026-12-04): the guard wins, and the gang pays the owner the demand
       // from its bank; the gang wins, and it steals the guard and the owner pays the demand, no refusing.
@@ -3052,7 +3103,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     });
   }
 
-  const business = runBusinesses({ people, markets, gangs, officers, councils }, world.day, roll, world.towns, { inTheBank, takeOut }, built, sites, repairs);
+  const business = runBusinesses({ people, markets, gangs, officers, councils }, world.day, roll, world.towns, { inTheBank, takeOut }, built, sites, repairs, world.failedLately ?? {});
   ({ people, gangs, officers } = business);
   for (const id of Object.keys(markets)) delete markets[id];
   Object.assign(markets, business.markets);
@@ -3129,7 +3180,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
 
   // Debts worked off or written off today (see debtsForgiven on WorldState).
   let debtsForgivenToday = 0;
-  // Coins printed today for food chains (see moneyPrinted on WorldState).
+  // Coins printed today: for food chains, and for newborns' wallets (see moneyPrinted on WorldState).
   let moneyPrintedToday = 0;
   // Every 20 days the oldest NPC dies of old age. Their homes go to the council (unowned), their businesses close
   // (the till to the council, a debt covered as far as the council can, the rest written off), and their savings go to the council.
@@ -3264,8 +3315,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       if (!townId) continue;
       const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
       const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
-      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', 0, homeWithRoom(townId, people, built), townId);
+      // (With the newborn money printed into their wallet, 2026-12-10.)
+      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', MIGRATION_RULES.newbornMoney, homeWithRoom(townId, people, built), townId);
       people[id] = { ...person, arrivedDay: world.day };
+      moneyPrintedToday += MIGRATION_RULES.newbornMoney;
       events.push({ type: 'came-of-age', day: world.day, marketId: null, ownerId: id, townId });
     }
   }
@@ -3277,8 +3330,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const townId = withRoom[(world.day / MIGRATION_RULES.birthEveryDays) % withRoom.length];
       const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
       const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
-      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', 0, homeWithRoom(townId, people, built), townId);
+      // (With the newborn money printed into their wallet, 2026-12-10.)
+      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', MIGRATION_RULES.newbornMoney, homeWithRoom(townId, people, built), townId);
       people[id] = { ...person, arrivedDay: world.day };
+      moneyPrintedToday += MIGRATION_RULES.newbornMoney;
       events.push({ type: 'born', day: world.day, marketId: null, ownerId: id, townId });
     }
   }
@@ -3297,7 +3352,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         ? ({ kind: 'free' } as const)
         : housingFor(id, people[id], property, people[id].homeId ? rents.get(townOfBuilding(people[id].homeId!)) : 100);
       // Anyone short in hand (say, after a luxury) takes the rest from the bank.
-      const pre = foodSpendOf(people[id], !isPlayer(id));
+      // (On the new economy: needs plus a share of everything they have above a cushion, so the rich spend the most.)
+      const pre = world.economy === 2 ? spendToday(people[id], people[id].bank + inTheBank(id), isPlayer(id)) : foodSpendOf(people[id], !isPlayer(id));
       const due = pre + (housing.kind === 'rent' ? housing.amount : 0);
       if (people[id].bank < due) withdrawFor(id, due - Math.max(0, people[id].bank));
       const person = people[id];
@@ -3609,11 +3665,11 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
   }
 
-  // What each council has beyond its reserve goes to everyone in its town as a daily allowance, enough to cover
-  // food (the user, 2026-12-09: no savings test; the rich pay it back through the wealth and sales taxes).
+  // What each council has beyond its reserve goes to its hungry people as a daily allowance: those who still can't pay for a
+  // day's food after buying what they could (2026-12-09). Each gets food plus 2 coins, so they eat and have 2 over.
   const eligible = new Map<string, string[]>();
   for (const id of Object.keys(people).sort()) {
-    if (isJailed(people[id])) continue;
+    if (isJailed(people[id]) || people[id].bank >= foodCost(people[id])) continue;
     const list = eligible.get(people[id].townId);
     if (list) list.push(id);
     else eligible.set(people[id].townId, [id]);
@@ -3782,6 +3838,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       ...(Object.keys(offers).length > 0 ? { offers } : {}),
       ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}),
       ...(Object.keys(repairs).length > 0 ? { repairs } : {}),
+      ...(Object.keys(business.failedLately).length > 0 ? { failedLately: business.failedLately } : {}),
       // (Port staff who have since become politicians or gone to the cells are no longer on the books.)
       ...(Object.keys(shipping).length > 0
         ? { shipping: Object.fromEntries(Object.entries(shipping).map(([id, h]) => [id, { ...h, staff: h.staff.filter((w) => people[w.personId]?.role === 'worker') }])) }
@@ -3795,6 +3852,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     },
     events,
     money,
+    food,
   };
 }
 
@@ -3824,6 +3882,8 @@ function runBusinesses(
   sites: Readonly<Record<string, BuildingSite>>,
   /** Repairs booked, which count as builders' work too. */
   repairs: Readonly<Record<string, RepairJob>> = {},
+  /** When each kind of business last failed in each town (see WorldState.failedLately). */
+  failedBefore: Readonly<Record<string, number>> = {},
 ): {
   people: Record<string, PersonState>;
   markets: Record<string, FoodMarketState>;
@@ -3832,8 +3892,15 @@ function runBusinesses(
   events: WorldEvent[];
   /** Debt written off today, from businesses that went bankrupt (see bankruptcy.ts). */
   forgiven: number;
+  /** When each kind of business last failed in each town, today's failures added and old ones dropped. */
+  failedLately: Record<string, number>;
 } {
   const people = { ...start.people };
+  // Failures older than the wait are forgotten.
+  const failedLately = Object.fromEntries(Object.entries(failedBefore).filter(([, d]) => d > day - BUSINESS_RULES.reopenAfterFailureDays));
+  const failedKey = (townId: string, kind: string) => `${townId}|${kind}`;
+  /** Whether a business of this kind failed in this town too recently for anyone to try it again. */
+  const coolingOff = (townId: string, kind: string) => failedLately[failedKey(townId, kind)] !== undefined;
   let forgiven = 0;
   const markets = { ...start.markets };
   const gangs = { ...start.gangs };
@@ -3893,7 +3960,17 @@ function runBusinesses(
     const owner = people[market.ownerId];
     // A declared bankruptcy closes the business at once; a shop that fails on its own closes as before (see hasFailed).
     const declared = market.bankruptcyDeclared === true && market.kind !== 'bank';
-    if (!declared && !hasFailed(market, owner.bank)) continue;
+    // So does a business its owner chose to close, and (2026-12-10, the user) an NPC's business after a losing week, whatever
+    // the owner is like. Banks and the Colosseum never close this way (see closingRefusal).
+    const closable = market.kind !== 'bank' && buildingById(market.buildingId).kind !== 'arena';
+    const chosen = closable && market.closeDeclared === true;
+    // A builder firm with work on its books is waiting for bricks, not failing: it isn't judged until the work is done.
+    const booked = market.kind === 'builder' && (Object.values(sites).some((x) => x.builderId === id) || Object.values(repairs).some((r) => r.builderId === id && r.laid < r.loads));
+    // The last working link of its kind in its area stays open through a losing week, as long as its owner can carry it
+    // (the user, 2026-12-10: keep the chain intact as long as possible). It still closes if it fails outright.
+    const lastLink = isLastLink(market, markets);
+    const losingWeek = closable && !booked && !lastLink && !isPlayer(market.ownerId) && hasLosingWeek(market);
+    if (!declared && !chosen && !losingWeek && !hasFailed(market, owner.bank)) continue;
     // A bank doesn't close: someone with the money takes it on, paying its
     // debts (with the vault and accounts as they are). If nobody can, it
     // carries on in debt.
@@ -3913,6 +3990,8 @@ function runBusinesses(
       continue;
     }
     delete markets[id];
+    // A business that failed (not one its owner simply chose to close) puts others off its kind in that town for a while.
+    if (!chosen) failedLately[failedKey(townOfBuilding(market.buildingId), market.kind)] = day;
     for (const worker of market.workers) people[worker.personId] = { ...people[worker.personId], role: 'unemployed' };
     const stillOwns = Object.values(markets).some((m) => m.ownerId === market.ownerId);
     // A breeder's creatures go home with its owner (the player keeps no more than a party's worth; the rest are let go).
@@ -3989,8 +4068,12 @@ function runBusinesses(
   };
   for (const storefront of emptyStorefronts) {
     if (roll() * 100 >= BUSINESS_RULES.openChancePercent) continue;
-    // A farm, warehouse or depot opens only once the link after it is working in its area (see supplyChain.ts).
-    if (!chainLinkReady(storefront.kind, storefront.townId, markets)) continue;
+    // A farm, warehouse, depot, mine or factory opens only with a working link below it and room beside it (see openingRules.ts, 2026-12-10).
+    const chainKind = businessKindFor(storefront.kind);
+    if (chainKind && !canOpenHere(chainKind, storefront.townId, markets)) continue;
+    // A kind that failed in this town lately is passed over: the storefront goes to the next kind on the list (2026-12-10).
+    // Links in a supply chain never wait (the user, 2026-12-10): a broken link should be mended as soon as someone can.
+    const fresh = (kind: BusinessKind) => isChainKind(kind) || !coolingOff(storefront.townId, kind);
     const [low, high] = newShopPrices(storefront.townId);
     const rolled = low + Math.min(high - low, Math.floor(roll() * (high - low + 1)));
     const basePrice = storefront.kind === 'warehouse' || storefront.kind === 'depot' ? middlemanPrice([low, high]) : rolled;
@@ -4000,12 +4083,15 @@ function runBusinesses(
     const county = countyOf(storefront.townId);
     const builderFirm =
       storefront.kind === 'storefront' &&
+      fresh('builder') &&
       TOWNS[storefront.townId].type !== 'rural' &&
-      wantsAnotherBuilder(Object.values(markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county), sites, repairs);
+      wantsAnotherBuilder(Object.values(markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county), sites, repairs) &&
+      // ...and only with a working brickworks in the county to buy bricks from (2026-12-10).
+      supplyReady('builder', storefront.townId, markets);
     // A vet, in a town with none (the user: one in every town).
-    const vetClinic = !builderFirm && storefront.kind === 'storefront' && !Object.values(markets).some((m) => m.kind === 'vet' && townOfBuilding(m.buildingId) === storefront.townId);
+    const vetClinic = !builderFirm && storefront.kind === 'storefront' && fresh('vet') && !Object.values(markets).some((m) => m.kind === 'vet' && townOfBuilding(m.buildingId) === storefront.townId);
     // Then a breeder and a kennel, in a town with none (the user: a vet, a breeder and a kennel in every town if possible).
-    const noneHere = (kind: BusinessKind) => !Object.values(markets).some((m) => m.kind === kind && townOfBuilding(m.buildingId) === storefront.townId);
+    const noneHere = (kind: BusinessKind) => fresh(kind) && !Object.values(markets).some((m) => m.kind === kind && townOfBuilding(m.buildingId) === storefront.townId);
     const breeder = !builderFirm && !vetClinic && storefront.kind === 'storefront' && noneHere('breeder');
     const kennel = !builderFirm && !vetClinic && !breeder && storefront.kind === 'storefront' && noneHere('kennel');
     // A creature store, in a town with none (one in every town, after those).
@@ -4014,16 +4100,20 @@ function runBusinesses(
     const pit =
       !builderFirm && !vetClinic && !breeder && !kennel && !creatureStore && storefront.kind === 'storefront' && noneHere('pit') &&
       Object.values(people).filter((p) => p.townId === storefront.townId && (p.creatures?.length ?? 0) > 0).length >= PIT_RULES.ownersToOpen;
-    const mediaCompany = !builderFirm && !vetClinic && !creatureStore && !breeder && !kennel && !pit && storefront.kind === 'storefront' && wantsMedia(county);
-    const luxuryStore = !builderFirm && !mediaCompany && !pit && storefront.kind === 'storefront' && wantsLuxury(storefront.townId);
+    const mediaCompany = !builderFirm && !vetClinic && !creatureStore && !breeder && !kennel && !pit && storefront.kind === 'storefront' && fresh('media') && wantsMedia(county);
+    // A luxury store needs a working factory making its line in the county (2026-12-10).
+    const luxuryLine = lineFor(storefront.townId, Object.values(markets).filter((m) => m.kind === 'luxury'));
+    const luxuryStore =
+      !builderFirm && !mediaCompany && !pit && storefront.kind === 'storefront' && fresh('luxury') && wantsLuxury(storefront.townId) && supplyReady('luxury', storefront.townId, markets, luxuryLine);
     const word = builderFirm ? 'builder' : vetClinic ? 'vet' : creatureStore ? 'creature-store' : breeder ? 'breeder' : kennel ? 'kennel' : pit ? 'pit' : mediaCompany ? 'media' : luxuryStore ? 'luxury' : storefront.kind === 'storefront' ? 'shop' : storefront.kind;
     // A plain shop opens only where the town's people have food money enough to keep one more shop going (2026-12-07).
     const plainShop = storefront.kind === 'storefront' && !builderFirm && !vetClinic && !breeder && !kennel && !creatureStore && !pit && !mediaCompany && !luxuryStore;
     const townShops = Object.values(markets).filter((m) => m.kind === 'shop' && townOfBuilding(m.buildingId) === storefront.townId).length;
     const townFoodMoney = Object.values(people).filter((p) => p.townId === storefront.townId && !isJailed(p)).reduce((sum, p) => sum + foodSpendOf(p), 0);
     if (plainShop && townFoodMoney < BUSINESS_RULES.foodPerShopToOpen * (townShops + 1)) continue;
-  // A shop only opens where food can reach it: a depot in its town, or a warehouse in its county (2026-12-07).
-  if (plainShop && !foodReachesTown(storefront.townId, markets)) continue;
+    // A shop only opens where food can reach it from a working depot in its town or warehouse in its county, and where
+    // every shop already there is thriving (2026-12-10, see openingRules.ts).
+    if (plainShop && (!fresh('shop') || !canOpenHere('shop', storefront.townId, markets))) continue;
     if (!ownerId || !raise(ownerId, cost)) continue;
     const before = people[ownerId];
     const material = industryOf(storefront.townId);
@@ -4061,7 +4151,7 @@ function runBusinesses(
                       price: luxuryPrice(basePrice),
                       stock: 0,
                       cash: cost,
-                      material: lineFor(storefront.townId, Object.values(markets).filter((m) => m.kind === 'luxury')),
+                      material: luxuryLine,
                     }
                   : openShop(marketId, ownerId, basePrice, storefront.id);
     // The stock a new shop starts with, bought from outside the world, is paid to the town's council.
@@ -4071,7 +4161,7 @@ function runBusinesses(
     takeOn(ownerId, storefront.id, cost);
     events.push({ type: 'shop-opened', day, marketId, ownerId, cost, formerRole: before.role });
   }
-  return { people, markets, gangs, officers, events, forgiven };
+  return { people, markets, gangs, officers, events, forgiven, failedLately };
 }
 
 /**
@@ -4705,6 +4795,11 @@ function shopWorkload(traded: { market: FoodMarketState; sales: { sold: number; 
   };
 }
 
+/** What a farm gets per food from the warehouses in its town: a warehouse's base price is the town's bottom price (see middlemanPrice), and it pays farms the farm gate share of that. */
+function farmGateAt(townId: string): number {
+  return (middlemanPrice(newShopPrices(townId)) * DISTRIBUTOR_RULES.farmGatePercent) / 100;
+}
+
 function runStaffing(
   market: FoodMarketState,
   people: Record<string, PersonState>,
@@ -4712,6 +4807,8 @@ function runStaffing(
   roll: () => number,
   /** How a warehouse's or depot's day went, which tells it whether it needs another pair of hands or has one too many. */
   workload?: Workload,
+  /** For farms, warehouses and depots: how many workers the formula wants (see foodStaffing.ts). */
+  target?: number,
 ): { market: FoodMarketState; people: Record<string, PersonState>; events: JobEvent[]; unfilled?: boolean } {
   // An owner who staffs it by hand hires and lets go themselves.
   if (market.staffByHand) return { market, people, events: [] };
@@ -4736,11 +4833,14 @@ function runStaffing(
   // warehouse whose trucks, or a depot whose hands stood idle has someone
   // too many.
   // A necessity business keeps its last worker (see necessityStaffing.ts): letting them go would only get them rehired.
+  const settledStaffing = target !== undefined && day - Math.max(-Infinity, ...market.workers.map((w) => w.hiredDay)) >= FOOD_STAFFING_RULES.daysBetweenChanges;
   const keepsLastHand = NECESSITY_JOBS[market.kind] !== undefined && market.workers.length <= 1;
   const letGoWhich: ((w: Worker) => boolean) | null = keepsLastHand
     ? null
     : mustLetSomeoneGo(market, personOf(people, market.ownerId).bank)
     ? () => true
+    : target !== undefined && settledStaffing && staffCount(market) > target
+      ? (farm ? worksTheFields : () => true)
     : farm && handTooMany(market, day)
       ? worksTheFields
       : factory && makerTooMany(market, day)
@@ -4768,14 +4868,17 @@ function runStaffing(
   let wants: boolean;
   // What a hand's day brings a mine or factory (others go by their profit).
   const worth = market.kind === 'mine' || factory ? workerEarns(market) : undefined;
-  if (moving !== null) wants = workload !== undefined && wantsHelp(market, workload, day, moving);
+  const farmDriverWanted = farm && workload !== undefined && wantsHelp(market, workload, day, FARM_DRIVER_STAFF, farmDrivers);
+  if (target !== undefined && !farmDriverWanted) {
+    wants = settledStaffing && staffCount(market) < target && !market.wrecked && (!farm || farmHandPays(market, farmGateAt(townOfBuilding(market.buildingId))));
+  } else if (moving !== null) wants = workload !== undefined && wantsHelp(market, workload, day, moving);
   else if (farm && workload !== undefined && wantsHelp(market, workload, day, FARM_DRIVER_STAFF, farmDrivers)) {
     wants = true;
     duty = 'driver';
   } else if (farm) {
     // Farms staff to their land, not just when they run out (2026-12-08): a farm short of hands grows less, and no buyer can
     // pull food out of an idle farm. Too much unsold food still lets a hand go (see farmSimulation).
-    wants = readyToHire(market, day, farmHandRoom(market) + farmDrivers, FARM_RULES.daysBetweenChanges);
+    wants = readyToHire(market, day, farmHandRoom(market) + farmDrivers, FARM_RULES.daysBetweenChanges) && farmHandPays(market, farmGateAt(townOfBuilding(market.buildingId)));
   }
   else if (factory && workload !== undefined && wantsHelp(market, workload, day, FACTORY_DRIVER_STAFF, farmDrivers)) {
     wants = true;
@@ -4790,7 +4893,7 @@ function runStaffing(
   // Nobody looking for work: the owner will have to offer more to tempt someone. Plenty looking: they can offer less.
   if (seekers.length === 0) return { market: raiseOffer(market, mostToBid(market, worth)), people, events: [], unfilled: true };
   const chosen = seekers[Math.min(seekers.length - 1, Math.floor(roll() * seekers.length))];
-  const wage = wageToOffer(market);
+  const wage = wageToOffer(market) + (target !== undefined && market.kind === 'distributor' ? FOOD_STAFFING_RULES.truckDriverExtraWage : 0);
   const hired = hire(market, chosen, wage, day, duty);
   return {
     market: seekers.length >= WORK_RULES.plentyOfSeekers ? easeOffer(hired) : hired,
@@ -4814,8 +4917,9 @@ export interface Bargain {
   until: number;
 }
 
-/** The councillor's bargains: a discount on a business's value, open for this many days. */
-export const BARGAIN_RULES = { discountPercent: 40, days: 7 } as const;
+/** The councillor's bargains are set in config/economy.ts (BARGAIN_RULES). */
+import { BARGAIN_RULES } from '../config/economy';
+export { BARGAIN_RULES };
 
 /** The councillor was told of a bargain: a business in their town was robbed or wrecked by a gang. */
 export interface BargainOfferedEvent {

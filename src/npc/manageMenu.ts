@@ -8,9 +8,9 @@
 
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { businessWord } from '../simulation/farmSimulation';
-import { BANKRUPTCY_RULES, bankruptcyRefusal } from '../simulation/bankruptcy';
+import { BANKRUPTCY_RULES, bankruptcyRefusal, closingRefusal, hasLosingWeek } from '../simulation/bankruptcy';
 import { savingsOf } from '../simulation/bankSimulation';
-import { canAdvertise, canSetCut, canSetPrice, costPerPiece, MANAGE_RULES, PIT_CUT_CHOICES, priceOptions, usualPrice, type ManageOutcome } from '../simulation/management';
+import { canAdvertise, canSetCut, canSetPrice, costPerPiece, isLandmark, MANAGE_RULES, PIT_CUT_CHOICES, priceOptions, usualPrice, type ManageOutcome } from '../simulation/management';
 import { campaignCost } from '../simulation/advertisingSimulation';
 import { PIT_RULES } from '../simulation/pitSimulation';
 import { knownAs, PLAYER_ID } from '../simulation/people';
@@ -34,6 +34,8 @@ export type ManageChoice =
   | { kind: 'advertise'; marketId: string }
   | { kind: 'bankrupt-menu'; marketId: string }
   | { kind: 'bankrupt'; marketId: string }
+  | { kind: 'close-menu'; marketId: string }
+  | { kind: 'close'; marketId: string }
   | { kind: 'back'; marketId: string }
   | { kind: 'done' };
 
@@ -78,6 +80,8 @@ export function readManageChoice(id: string): ManageChoice | null {
     case 'advertise':
     case 'bankrupt-menu':
     case 'bankrupt':
+    case 'close-menu':
+    case 'close':
     case 'back':
       return { kind, marketId };
     default:
@@ -131,22 +135,40 @@ export function businessMenu(world: WorldState, marketId: string): { line: strin
   if (m.workers.length > 0) choices.push({ id: choiceId({ kind: 'let-go', marketId }), label: 'Let someone go' });
   if (m.staffByHand) choices.push({ id: choiceId({ kind: 'manager-staffs', marketId }), label: 'Let the manager do the hiring' });
   if (canAdvertise(m)) choices.push({ id: choiceId({ kind: 'advertise', marketId }), label: `Buy an advertising campaign (${coins(campaignCost(m))}, a week)` });
-  if (bankruptcyRefusal(m, savingsOf(world, PLAYER_ID)) === null) choices.push({ id: choiceId({ kind: 'bankrupt-menu', marketId }), label: 'Declare bankruptcy' });
+  if (bankruptcyRefusal(m, savingsOf(world, PLAYER_ID), isLandmark(m)) === null) choices.push({ id: choiceId({ kind: 'bankrupt-menu', marketId }), label: 'Declare bankruptcy' });
+  if (closingRefusal(m, isLandmark(m)) === null) choices.push({ id: choiceId({ kind: 'close-menu', marketId }), label: 'Close the business' });
   choices.push({ id: choiceId({ kind: 'done' }), label: 'Done' });
   return { line: businessLine(world, marketId), choices };
 }
 
-/** The bankruptcy menu: what it means, and whether to go ahead. Only offered when the business is insolvent (see bankruptcy.ts). */
+/** The bankruptcy menu: what it means, and whether to go ahead. Only offered when the business is insolvent or has gone a losing week (see bankruptcy.ts). */
 export function bankruptMenu(world: WorldState, marketId: string): { line: string; choices: ChoiceOption[] } {
   const m = world.markets[marketId];
   const savings = savingsOf(world, PLAYER_ID);
-  const line = `${capitalise(nameOf(world, marketId))} owes ${coins(-m.cash)}, and your savings (${coins(savings)}) can't cover it. `
+  const why = hasLosingWeek(m)
+    ? `${capitalise(nameOf(world, marketId))} hasn't made a coin in ${BANKRUPTCY_RULES.losingDaysToClose} days. `
+    : `${capitalise(nameOf(world, marketId))} owes ${coins(-m.cash)}, and your savings (${coins(savings)}) can't cover it. `;
+  const line = why
     + `Declare bankruptcy and the business closes at the end of the day. Your savings go to the creditors, the rest of the debt is written off, `
     + `and you can't open or take on a business for ${BANKRUPTCY_RULES.banDays} days.`;
   return {
     line,
     choices: [
       { id: choiceId({ kind: 'bankrupt', marketId }), label: 'Declare bankruptcy' },
+      { id: choiceId({ kind: 'back', marketId }), label: 'Never mind' },
+    ],
+  };
+}
+
+/** The closing menu (2026-12-10): what closing by choice means, and whether to go ahead. */
+export function closeMenu(world: WorldState, marketId: string): { line: string; choices: ChoiceOption[] } {
+  const m = world.markets[marketId];
+  const till = m.cash >= 0 ? `Its till (${coins(m.cash)}) comes to you.` : `It owes ${coins(-m.cash)}, paid from your savings; anything they can't cover is written off as a bankruptcy.`;
+  const line = `Close ${nameOf(world, marketId)} at the end of the day? ${till} The staff lose their jobs, and the building stands empty for someone else.`;
+  return {
+    line,
+    choices: [
+      { id: choiceId({ kind: 'close', marketId }), label: 'Close it' },
       { id: choiceId({ kind: 'back', marketId }), label: 'Never mind' },
     ],
   };
@@ -237,12 +259,14 @@ export function manageReply(world: WorldState, choice: ManageChoice, outcome: Ma
         return "You can't cover a campaign from your savings.";
       case 'bank':
         return "Banks don't go bankrupt. A failing bank is taken on by someone else.";
+      case 'landmark':
+        return 'The Colosseum never closes. You can sell it, though.';
       case 'not-in-debt':
-        return "It isn't in debt. There's nothing to go bankrupt over.";
+        return `It isn't in debt, and it hasn't gone ${BANKRUPTCY_RULES.losingDaysToClose} days without earning. You can still close it.`;
       case 'can-cover':
         return 'Your savings cover what it owes. You can pay it off yourself.';
       case 'already-declared':
-        return "You've already declared it. It closes at the end of the day.";
+        return "It's already closing at the end of the day.";
     }
   }
   const person = outcome.personId ? world.people[outcome.personId] : undefined;
@@ -264,6 +288,8 @@ export function manageReply(world: WorldState, choice: ManageChoice, outcome: Ma
       return `The campaign cost ${coins(outcome.cost ?? 0)} and runs until day ${outcome.until}. Let's see who walks in.`;
     case 'bankrupt':
       return 'You declare bankruptcy. It closes at the end of the day, and your creditors take what your savings will cover.';
+    case 'close':
+      return 'You put the sign in the window. It closes at the end of the day.';
     default:
       return '';
   }

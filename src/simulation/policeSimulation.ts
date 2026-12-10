@@ -16,18 +16,9 @@ import { scoreOwnerResponse, type GangState, type RacketState } from './gangSimu
  * be the one paying the officer to look away.
  */
 
-export const POLICE_RULES = {
-  /** What the officer charges an owner each time the gang comes to collect. */
-  protectionFee: 40,
-  /** A gang offers the officer this much more than the owner pays. */
-  bribeMarkupPercent: 25,
-  /** How much trust an owner loses when the officer they paid lets the gang in. */
-  trustLostPerBetrayal: 0.4,
-  /** How much trust returns each visit the owner isn't paying the officer. */
-  trustRegainedPerVisit: 0.1,
-  /** Owners prefer paying the law to paying criminals, by this factor, when they trust the officer. */
-  preferenceForPolice: 1.5,
-} as const;
+// (The police settings are in config/economy.ts: POLICE_RULES and POLICE_DECISION_RULES.)
+import { POLICE_DECISION_RULES, POLICE_RULES } from '../config/economy';
+export { POLICE_RULES };
 
 /**
  * A police officer's work. The officer is a person (same id in the world's
@@ -131,7 +122,7 @@ export function bribeOffer(beat: BeatState): number {
 export function scoreTurnedAway(gang: GangState, racket: RacketState, beat: BeatState): Record<TurnedAwayResponse, number> {
   const offer = bribeOffer(beat);
   const worthIt = gang.bank >= offer && racket.demand > offer;
-  return { bribe: worthIt ? 3 : 0, 'back-off': 1 };
+  return { bribe: worthIt ? POLICE_DECISION_RULES.bribeWeight : 0, 'back-off': POLICE_DECISION_RULES.backOffWeight };
 }
 
 // --- the officer's decision about a bribe ---
@@ -144,7 +135,8 @@ export type BribeResponse = 'accept' | 'refuse';
  * one rarely takes it.
  */
 export function scoreBribe(beat: BeatState, offer: number, ruthlessness: number): Record<BribeResponse, number> {
-  return { accept: 3 * (offer / beat.fee) * 8 * ruthlessness ** 3, refuse: 3 };
+  const { bribeTemptationWeight, bribeTemptationMultiplier, ruthlessnessExponent, bribeRefuseWeight } = POLICE_DECISION_RULES;
+  return { accept: bribeTemptationWeight * (offer / beat.fee) * bribeTemptationMultiplier * ruthlessness ** ruthlessnessExponent, refuse: bribeRefuseWeight };
 }
 
 export function updateBeat(officer: OfficerState, marketId: string, beat: BeatState): OfficerState {

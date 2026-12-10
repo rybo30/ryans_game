@@ -30,10 +30,21 @@ import type { TownType } from '../world/townTypes';
  * base price of each new shop is picked from it. Raised (2026-12-07) so
  * customers pay more and the chain has a margin to live on.
  */
+/**
+ * THE FOOD PRICE (2026-12-09). The usual price of one item of food, in coins. Every town, shop and
+ * starting business reads its price from here, so change it once to change the whole economy.
+ * Links to: TOWN_BASE_PRICES (below), the food chain percentages (FOOD_MARKET_RULES, DISTRIBUTOR_RULES, DEPOT_RULES),
+ * food cost per person (WORK_RULES.foodCost), and the chain's even split (farm 25%, warehouse 25%, depot 25%, store 25%; 2026-12-10).
+ */
+export const FOOD_PRICE = {
+  /** Coins for one item of food at its base price. */
+  basePrice: 2,
+} as const;
+
 export const TOWN_BASE_PRICES: Readonly<Record<TownType, readonly [number, number]>> = {
-  rural: [9, 14],
-  suburban: [14, 18],
-  urban: [15, 22],
+  rural: [FOOD_PRICE.basePrice, FOOD_PRICE.basePrice],
+  suburban: [FOOD_PRICE.basePrice, FOOD_PRICE.basePrice],
+  urban: [FOOD_PRICE.basePrice, FOOD_PRICE.basePrice],
 };
 
 // ---------------------------------------------------------------------------
@@ -42,23 +53,23 @@ export const TOWN_BASE_PRICES: Readonly<Record<TownType, readonly [number, numbe
 
 export const WORK_RULES = {
   /** What one person spends on living each day: food and a roof, in coins. */
-  livingCost: 16,
+  livingCost: 6,
   /** Of the living cost, how much goes on food from the town's shops. The rest is the roof. */
-  foodCost: 10,
+  foodCost: 2,
   /** What a homeless person spends on living each day. Living rough is cheaper. */
   homelessLivingCost: 2,
   /** The lowest daily wage any owner may pay, in coins. Raised to 12 (2026-12-07) with the higher prices; it is the one place this is set. */
-  minimumWage: 18,
+  minimumWage: 8,
   /** A new business can take on its first worker once it has this many days of profit on record (it used to wait the full 30 days, so new shops never hired). 2026-12-07. */
   firstHireAfterDays: 3,
   /** Set to 0 (2026-12-07): food spending is a fixed amount per person, not a share of savings. The savings share collapsed food money from about 3,900 to about 700 a day in 3 years as savings drained, so it is off until people have a steady income to base it on. */
-  foodPercentOfSavings: 0,
+  foodPercentOfSavings: 5,
   /** The most anyone spends on food in a day, however rich (2026-12-07). */
-  foodSpendCap: 250,
+  foodSpendCap: 1000000,
   /** Savings above this line are spent on top of the usual food (2026-12-07): the rich spend their excess in the shops, so money flows back to jobs. */
   richSavingsLine: 2000,
   /** Each day, this percentage of savings above the rich line is spent in the shops. */
-  richSpendPercent: 2,
+  richSpendPercent: 0,
   /** The most a rich person spends beyond their usual food in a day. */
   richSpendCap: 150,
   /** The highest wage an owner will pay, as a percentage of the minimum wage. */
@@ -107,8 +118,22 @@ export const POLICE_PAY = {
  * of the shop's base price (the usual price of its average product).
  */
 export const FOOD_MARKET_RULES = {
+  /** Starting food stock for a new shop, farm, depot, etc. in units. Links to: the owner's cash (startingCashDays). */
+  startingStock: 12,
+  /** Starting cash for a new food business, in days of its base price. Links to: startingStock. */
+  startingCashDays: 4,
+  /** How strongly the price drives customers away: a shop at double its base price keeps 1 ÷ (2 to this power) of its appeal. Links to: the shop's price and the owner's pricing rules (SHOP_OWNER_RULES). */
+  appealPriceExponent: 2,
+  /** How many hands the owner counts as in a farm, warehouse or depot (the owner works the business too). Used when counting who can work the fields, carry the goods, and drive the trucks. */
+  ownerHands: 1,
+  /** A farm's fields always have work for at least this many hands, however small they are. */
+  minFieldHands: 1,
+  /** Marta's starting corner shop: the price of its first items, in coins. */
+  martaShopPrice: FOOD_PRICE.basePrice,
+  /** Marta's starting corner shop: its rent, in coins a day. */
+  martaShopRent: 7,
   /** How many customers one person in a shop serves in a day, the owner included (2026-12-07). Customers beyond that are turned away, so busy shops need hands. */
-  customersPerPersonPerDay: 6,
+  customersPerPersonPerDay: 40,
   /** Daily rent for a new shop, as a percentage of its base price. 100 means rent equals one item's usual price. Fixed once the shop opens. */
   rentPercent: 100,
   /**
@@ -116,10 +141,14 @@ export const FOOD_MARKET_RULES = {
    * Lower than the shops' rent, because the middle links keep only a few percent of each item's price.
    */
   middlemanRentPercent: 25,
-  /** What the supplier charges for each item, as a percentage of the base price. 40 (2026-12-07): shops pay their suppliers more, so the chain can afford itself. */
-  supplierCostPercent: 40,
-  /** The lowest price an owner will set, as a percentage of the base price. */
-  minPricePercent: 50,
+  /**
+   * What the supplier (the depot) charges for each item, as a percentage of the base price.
+   * 75 (2026-12-10, the user's even split): farm, warehouse, depot and store each keep 25% of the price.
+   * The chain: farm sells at DISTRIBUTOR_RULES.farmGatePercent (25), warehouse at DEPOT_RULES.buyPercent (50), depot at this (75), store at 100.
+   */
+  supplierCostPercent: 75,
+  /** The lowest price an owner will set, as a percentage of the base price. 75 (2026-12-10): never below what the store pays its supplier (supplierCostPercent). */
+  minPricePercent: 75,
   /** The highest price an owner will set, as a percentage of the base price. */
   maxPricePercent: 200,
   /**
@@ -170,6 +199,8 @@ export const BUSINESS_RULES = {
   openingCostDaysOfRent: 5,
   /** The chance, in percent, that someone takes on an empty storefront on a given day (if they can afford it). */
   openChancePercent: 10,
+  /** After a business of a kind fails in a town, nobody opens that kind there for this many days (2026-12-10): stops a town opening the same losing business over and over. */
+  reopenAfterFailureDays: 90,
   /** A plain shop opens only if the town's people have at least this much food money a day for each shop there would be, counting the new one. 2026-12-07: stops shops opening into towns that can't feed them. */
   foodPerShopToOpen: 40,
   /** How much more likely someone is to take a storefront in their own town than someone from elsewhere. 3 means three times as likely. */
@@ -205,7 +236,7 @@ export const COUNCIL_RULES = {
   /** Anyone with less than this many coins saved (or less than the town's median, if that is higher) gets the council's daily allowance. */
   allowanceBelowSavings: 30,
   /** The most anyone gets from the council's allowance in a day, in coins. Set equal to the living cost. */
-  allowancePerDay: WORK_RULES.foodCost, // (2026-12-09: food only, the user's call: everyone eats, nobody is promised a roof.)
+  allowancePerDay: WORK_RULES.foodCost + 2, // (2026-12-09: enough to feed a hungry person and leave them 2 coins over; paid only to the hungry.)
   /** What the council pays a vet clinic each day to give free healthcare. */
   vetSubsidyPerDay: 20,
   /** The wage the council pays its own staff: the minimum wage. */
@@ -256,6 +287,18 @@ export const POLICY_RANGES = {
  * pool goes to its council. 100 means nothing carries over, so no pool builds up.
  */
 export const SPENDING_VALVE = { drainPercent: 100 } as const;
+
+/**
+ * Spending in the new economy (2026-12-10, see src/simulation/spending.ts and docs/ECONOMY_ENGINE.md): everyone buys
+ * their needs, and spends a share of what they have above a cushion on wants, so the rich spend the most. The numbers
+ * were found with the economy calculator (npm run economy).
+ */
+export const SPENDING_RULES = {
+  /** Coins a person keeps aside before spending any on wants. */
+  cushion: 100,
+  /** Of a person's savings (wallet and bank accounts) above the cushion, the share spent on wants each day, in percent. */
+  wantsPercentOfSavings: 5,
+} as const;
 
 /**
  * The wealth tax (2026-12-09, flat, the user's call): once every `everyDays` days, every coin a person holds in their
@@ -396,13 +439,17 @@ export const GANG_RULES = {
   maxMembers: 25,
   /** How often, in days, a gang collects from each shop. */
   collectEveryDays: 3,
-  /** The first demand a gang makes of a shop: a flat fee in coins. */
-  startingDemand: 50,
-  /** How much a gang's demand grows, in percent, when it asks for more. */
-  raisePercent: 20,
-  /** How much a gang's demand shrinks, in percent, when it backs off. */
-  lowerPercent: 20,
-  /** A gang never asks for less than this many coins. */
+  /**
+   * A gang's demand at each visit (the user, 2026-12-10): this percentage of what that one business earned on each day since the
+   * last visit. Days with no earnings (zero or a loss) add nothing, and a visit with nothing to take is skipped. The demand is
+   * worked out afresh at every visit, so it no longer climbs by raising.
+   */
+  demandPercentOfEarnings: 10,
+  /** An owner is squeezed at most once a day, by anyone (the user, 2026-12-10): a gang that finds them already squeezed today comes back tomorrow. */
+  squeezesPerOwnerPerDay: 1,
+  /** What a gang reckons a new shop will pay before its first visit (when weighing recruits). 0 since 2026-12-10: the first visit sets it. */
+  startingDemand: 0,
+  /** The least the player's extortion asks of a business (see extortionDemand). Gangs no longer have a floor (2026-12-10). */
   minDemand: 20,
   /** How many members go on each collection visit. */
   collectorsPerVisit: 2,
@@ -518,11 +565,35 @@ export const FACTORY_RULES = {
 // FARMS, WAREHOUSES AND DEPOTS (the food chain)
 // ---------------------------------------------------------------------------
 
+/**
+ * FOOD STAFFING: how many people it takes to make, move and sell the food.
+ * The world has no limit on people or farmland, so these are the only inputs:
+ * demand grows with the population, and each worker's output sets how many
+ * farm hands, truck drivers and depot hands are needed (rounded up, plus headroom).
+ * Links to: FARM_RULES, DISTRIBUTOR_RULES (trucks), DEPOT_RULES (carting), WORK_RULES (wages).
+ */
+export const FOOD_STAFFING_RULES = {
+  /** Food one farm hand grows and sells in a day. At a farm price of 0.5 (food at 2, the farm's 25%), a hand earns 20 a day against an 8-coin wage. */
+  foodPerFarmHand: 40,
+  /** Food one truck carries in a day. */
+  unitsPerTruck: 100,
+  /** Food one depot hand carts to the shops in a day. */
+  unitsPerDepotHand: 100,
+  /** Food one person needs each day. The rich may eat and spend more. */
+  foodPerPerson: 1,
+  /** Extra daily pay for a truck driver, on top of the minimum wage (8 + 2 = 10). */
+  truckDriverExtraWage: 2,
+  /** Spare capacity kept above demand, in percent, so a busy day doesn't leave shelves empty. */
+  headroomPercent: 10,
+  /** Days a farm, warehouse or depot waits between hiring or letting someone go, so staffing settles instead of flickering. */
+  daysBetweenChanges: 7,
+} as const;
+
 export const FARM_RULES = {
   /** One person can work this many tiles of farmland. */
   tilesPerHand: 40,
   /** Food one person working the fields grows in a day. */
-  foodPerHandPerDay: 20,
+  foodPerHandPerDay: FOOD_STAFFING_RULES.foodPerFarmHand,
   /** A farm's store holds this many days of its full harvest. 1 (2026-12-07): a farm grows only what it can sell soon, so unsold food stops production. */
   storeDays: 1,
   /** Days to wait after taking on a hand before taking on or letting go another. */
@@ -531,15 +602,19 @@ export const FARM_RULES = {
   overstockedDays: 2,
   /** The most truck drivers a farm takes on. */
   maxDrivers: 2,
+  /** A farm lets a hand go once its fields have been idle this many days in a row (the owner's count of idle hands). Links to: the harvest and the staffing above. */
+  idleHandsToLetGo: 2,
 } as const;
 
 export const DISTRIBUTOR_RULES = {
-  /** What a warehouse pays a farm per item, as a percentage of the warehouse's base price. Farms keep the rest of their price; warehouses keep the gap up to the depot price. */
-  farmGatePercent: 20,
+  /** What a warehouse pays a farm per item, as a percentage of the warehouse's base price. 25 (2026-12-10, the even split): the farm keeps a quarter of the price; see FOOD_MARKET_RULES.supplierCostPercent. */
+  farmGatePercent: 25,
   /** Tiles of road one driver covers in a day. */
   roadPerDriverPerDay: 1500,
+  /** A road run is counted both ways (there and back), so the trip length is multiplied by this. */
+  routeTripFactor: 2,
   /** Items one truck carries on one run. */
-  truckLoad: 100,
+  truckLoad: FOOD_STAFFING_RULES.unitsPerTruck,
   /** A run that stays in the warehouse's own town, there and back, in tiles. */
   localRunTiles: 20,
   /** A warehouse holds this many truckloads. 1 (2026-12-07): it buys only what it can move on soon. */
@@ -550,13 +625,15 @@ export const DISTRIBUTOR_RULES = {
   daysBetweenChanges: 7, // 2026-12-07: was 30. Staffing waited a month between changes, too slow to follow demand.
   /** A warehouse whose trucks left this many drivers' days of road unused lets one go. */
   idleDriversToLetGo: 2,
+  /** A warehouse must be able to pay for this many days of its own rent in cash before it buys stock. It links to: the rent, and the money the warehouse holds (its till). */
+  cashDaysOfRent: 2,
 } as const;
 
 export const DEPOT_RULES = {
-  /** What a depot pays a warehouse per item, as a percentage of the depot's base price. 30 (2026-12-07): the warehouse keeps the gap to this from its farm price. */
-  buyPercent: 30,
+  /** What a depot pays a warehouse per item, as a percentage of the depot's base price. 50 (2026-12-10, the even split): the warehouse keeps 25% (50 less the farm's 25). */
+  buyPercent: 50,
   /** Items one person (the owner included) carts to the shops in a day. */
-  itemsPerHandPerDay: 60,
+  itemsPerHandPerDay: FOOD_STAFFING_RULES.unitsPerDepotHand,
   /** The most food a depot holds. 60 (2026-12-07): about one day of carting for the owner and one hand. */
   store: 60,
   /** The most hands a depot takes on, besides the owner. */
@@ -565,4 +642,531 @@ export const DEPOT_RULES = {
   daysBetweenChanges: 7, // 2026-12-07: was 30. Staffing waited a month between changes, too slow to follow demand.
   /** A depot lets a hand go only when its whole crew has been idle. */
   idleHandsToLetGo: 4,
+  /** A depot must hold this many days of its own rent in cash before it buys stock. It links to: the rent, and the depot's till. */
+  cashDaysOfRent: 2,
+} as const;
+
+// ---------------------------------------------------------------------------
+// COUNTY FOOD, PRINTING MONEY, INVESTMENT, BARGAINS, BANKRUPTCY
+// (moved here from the simulation files on 2026-12-09; the values are unchanged)
+// ---------------------------------------------------------------------------
+
+/**
+ * County work: people who are in debt work for the council without pay, and
+ * what they make becomes food the council sells to shops that have run out.
+ * It links to: food shelves (FOOD_MARKET_RULES), debts (BANKRUPTCY_RULES).
+ */
+export const COUNTY_RULES = {
+  /** Food one indebted person makes for the council each day. */
+  foodPerWorkerDay: 2,
+  /** The most food the council keeps in stock at once. */
+  maxFoodStock: 60,
+  /** The most food one empty-shelved shop buys from the council in a day. */
+  unitsPerShopDay: 6,
+} as const;
+
+/**
+ * Printing money (quantitative easing): when a town's shops run out of food,
+ * its council prints money and gives it to food businesses that are short of
+ * cash. It stops once the shelves are full again. Printed coins are counted
+ * separately so the money check still shows the original stock.
+ * It links to: how many shops have empty shelves (see below), and the food
+ * chain's cash.
+ */
+export const QE_RULES = {
+  /** Printing starts when this percent of a town's shops have empty shelves. */
+  onAboveEmptyPercent: 30,
+  /** Printing stops when fewer than this percent have empty shelves. */
+  offBelowEmptyPercent: 10,
+  /** Food businesses are topped up with cash until they hold this many coins. */
+  floatCoins: 100,
+  /** The most a single business can be given in one day by printing. */
+  maxPerMarketDay: 30,
+} as const;
+
+/**
+ * Investment: how people decide whether to buy a business, and what they
+ * offer. Investors look at business values; the value of a business comes
+ * from its rent (see MARKET_RULES.valueDaysOfRent, in the simulation).
+ * It links to: the bank's interest rate (BANK_RULES), people's savings, and
+ * their nerve and ambition traits.
+ */
+export const INVEST_RULES = {
+  /** An investor wants this many times the return they'd get from lending money to a bank, because a business can fail. */
+  businessRiskMultiple: 8,
+  /** The most extra return an investor asks for, in percent a day, when every business is losing money. Scaled down by nerve. */
+  riskPremiumPercent: 2,
+  /** A seller asks this much more than a business is worth to them, in percent. */
+  attachmentPercent: 25,
+  /** ...and asks this much more again when they live above the business. */
+  homeAttachmentPercent: 25,
+  /** Only people with at least this many coins saved look at buying a business. */
+  minInvestorSavings: 1000,
+  /** Chance, in percent, that a person with the savings looks around on a given day. Scaled by ambition. */
+  lookChancePercent: 5,
+  /** An investor keeps at least this many coins after buying. */
+  keepAfterBuying: 200,
+  /** A bidder offers this much under what a business is worth to them, in percent, to get a bargain. */
+  bidMarginPercent: 10,
+} as const;
+
+/**
+ * Councillor bargains: when a gang robs or wrecks a business in the
+ * councillor's town, the owner may sell it to the councillor cheaply for a
+ * short time.
+ * It links to: business values (see INVEST_RULES) and gang activity.
+ */
+export const BARGAIN_RULES = {
+  /** The bargain price is this much under the business's value, in percent. */
+  discountPercent: 40,
+  /** A bargain stays open for this many days. */
+  days: 7,
+} as const;
+
+/**
+ * Bankruptcy: what happens when a business or its owner can't pay its debts.
+ * It links to: savings (people's money in the bank), which pays creditors
+ * first; the rest of the debt is written off.
+ */
+export const BANKRUPTCY_RULES = {
+  /** Days after going bankrupt before the owner can open or take on another business. */
+  banDays: 60,
+  /** True: a business that fails on its own goes bankrupt and its debt is written off. False: the debt passes to the owner to work off. */
+  failureIsBankruptcy: true,
+  /**
+   * A business that has earned nothing (zero or a loss) this many days in a row (the user, 2026-12-10): an NPC owner closes it
+   * at the end of that day, and the player may declare it bankrupt. A pit, which earns on one fight night a week, is judged on its
+   * total over the same days instead. A business needs this many days on record first, so a new one gets a week's grace.
+   */
+  losingDaysToClose: 7,
+  /** A business must have this many days on record before a losing week counts (a new one is still finding its feet). At most 30, the days an owner remembers. */
+  graceDays: 30,
+} as const;
+
+/**
+ * Shop owners' decisions. Each day an owner scores every choice (restock,
+ * change the price, call the builders, or carry on) and picks one, with a
+ * little chance. These are the scores and the thresholds behind that choice.
+ * Links to: FOOD_MARKET_RULES (stock target, rent), and the sales each day.
+ */
+export const SHOP_OWNER_RULES = {
+  /** Score for ordering new stock when the shelves are low. Higher than carrying on, so owners restock when they can. */
+  restockScore: 6,
+  /** Score for ordering a builder firm to repair a wrecked shop, when the money is there. */
+  repairScore: 6,
+  /** Score for carrying on with the day, when there's nothing better to do. */
+  carryOnScore: 2,
+  /** Score for carrying on in a wrecked shop, which has nothing to sell. */
+  wreckedCarryOnScore: 1,
+  /** Score for carrying on when the shelves are empty but the owner can't yet afford stock. Lower than carrying on normally. */
+  carryOnWhenShortScore: 0.5,
+  /** An owner needs enough cash to buy at least this many days of stock before they can restock. */
+  restockMinOrdersAffordable: 3,
+  /** Sales are "slow" when they're below this percent of what the owner expected. Slow sales push the price down. */
+  slowSalesPercent: 70,
+  /** Shelves are "too full" when there's more than this many days of sales on them. Too full pushes the price down a little. */
+  fullShelvesDaysFactor: 3,
+  /** Price change, in coins, from a slow shop lowering its price in a day. */
+  lowerPriceStep: 3,
+  /** Price change, in coins, from a shop with too-full shelves lowering its price in a day. Smaller than a slow-sales cut. */
+  smallLowerPriceStep: 1,
+  /** Price change, in coins, from a sold-out shop raising its price in a day. */
+  raisePriceStep: 3,
+  /** Price change, in coins, from a broke shop squeezing more out of its last stock. */
+  squeezePriceStep: 3,
+  /** A shop raises or lowers its price by this many coins at a time. */
+  priceStepCoins: 1,
+} as const;
+
+// ---------------------------------------------------------------------------
+// GANG LEADERS, GUARDS, POLICE, AND THE GANGS' AND OFFICERS' DECISIONS
+// (moved here from the simulation files on 2026-12-09; the values are unchanged)
+// ---------------------------------------------------------------------------
+
+/**
+ * Gang leaders: how members score their leader and how their mood toward
+ * the leader moves. The leader is the highest scorer; members turn on them
+ * when the gang shrinks.
+ * It links to: businesses (owned by members), people's savings, and the
+ * gang's mood (see gangLeaders.ts).
+ */
+export const LEADER_RULES = {
+  /** Savings worth one point of a member's leadership score. */
+  coinsPerPoint: 100,
+  /** Points for each business a member owns. */
+  businessPoints: 10,
+  /** The mood toward a leader runs from this far against them (the members overthrow them) to this far for them. */
+  moodLimit: 10,
+} as const;
+
+/**
+ * Guards: a shop can hire a guard beast to stop gang collectors.
+ * It links to: an owner's savings (affordTimes) and the gang's own pressure.
+ */
+export const GUARD_RULES = {
+  /** An owner who is being squeezed buys a guard when their savings are at least this many times the guard's price. */
+  affordTimes: 2,
+  /** An owner nobody is squeezing buys a guard anyway, this many times as keen, in percent (the "luxury" rule). */
+  unthreatenedKeennessPercent: 10,
+} as const;
+
+/**
+ * Police protection: a corrupt or honest officer can take money from a shop
+ * to keep gangs away. Owners pay the officer or the gang.
+ * It links to: how much owners trust the officer, and the gang's own
+ * demands (GANG_RULES, and the decision weights below).
+ */
+export const POLICE_RULES = {
+  /** What the officer charges an owner each time the gang comes to collect. */
+  protectionFee: 40,
+  /** A gang offers the officer this much more, in percent, than the owner pays. */
+  bribeMarkupPercent: 25,
+  /** How much trust an owner loses when the officer they paid lets the gang in. */
+  trustLostPerBetrayal: 0.4,
+  /** How much trust an owner gets back for each visit they don't pay the officer. */
+  trustRegainedPerVisit: 0.1,
+  /** Owners prefer paying the law to paying criminals, by this factor, when they trust the officer. */
+  preferenceForPolice: 1.5,
+} as const;
+
+/**
+ * Police staffing: how many officers each town has, what they earn, and how
+ * they are promoted.
+ * It links to: town population (residents), the council's money to pay
+ * salaries (see POLICE_PAY and COUNCIL_RULES), and bribes taken.
+ */
+export const STAFFING_RULES = {
+  /** One officer for every this many residents, with at least one officer in any town that has people. */
+  residentsPerOfficer: 20,
+  /** Each day, a jobless or working person in a short-staffed town takes the job with this chance, in percent. */
+  joinPercent: 3,
+  /** An officer's salary a day at rank 0, paid by the council. Set in POLICE_PAY. */
+  salary: POLICE_PAY.officerSalaryPerDay,
+  /** Extra salary a day for each rank above 0. */
+  rankRaise: 4,
+  /** The highest rank an officer can reach. */
+  maxRank: 2,
+  /** Bribes taken to reach rank 1. Each later rank needs this many more (so 5, then 15 in total for rank 2). */
+  bribesPerRank: 5,
+} as const;
+
+/**
+ * Gang decisions: how a gang picks its collectors, how owners respond to
+ * a demand, and how the gang responds to what the owner does. These are
+ * the weights behind those choices (a bigger weight is more likely).
+ * It links to: GANG_RULES (demands and visits), and each owner's recent
+ * income (the "burden" of a demand: how much of the owner's profit it takes).
+ */
+export const GANG_DECISION_RULES = {
+  /** Base weight for a member being picked to collect; their nerve adds to it. */
+  collectorBaseWeight: 0.2,
+  /** Punishments counted toward fear (a gang that has punished more is more feared). */
+  fearCap: 3,
+  /** Owner paying: base value of paying, before the burden is taken off. */
+  payBase: 4,
+  /** Owner paying: the burden at which paying stops being worth it (above this, pay value is 0). */
+  payBurdenLimit: 1.25,
+  /** Owner refusing: base value of refusing. */
+  refuseBase: 0.5,
+  /** Owner refusing: how much a heavier burden pushes toward refusing (multiplied by burden squared). */
+  refuseBurdenWeight: 4,
+  /** Gang after being paid: how keen it is to ask for more, scaled by room left in the owner's profit. */
+  raiseWeight: 4,
+  /** Gang after being paid: base value of keeping the demand as it is. */
+  keepBase: 1,
+  /** Gang after being paid: how much a heavy burden makes it content to keep things as they are. */
+  keepBurdenWeight: 2,
+  /** Gang after a refusal: how much it's willing to lower a demand that's too heavy. */
+  lowerWeight: 4,
+  /** Gang after a refusal: base value of punishing the owner, before each refusal in a row adds to it. */
+  punishBase: 2,
+  /** A gang punishes with "stole all" (not half) when it has been refused this many times in a row. */
+  stealAllAtStrike: 2,
+  /** A gang that steals half takes 1 ÷ this of the owner's stock, rounded up. */
+  stealHalfDivisor: 2,
+} as const;
+
+/**
+ * Police decisions: whether an officer takes a bribe, and whether a gang
+ * offers one when an officer turns it away. These are the weights behind
+ * those choices.
+ * It links to: GANG_RULES (what the gang can afford), the bribe offer
+ * (POLICE_RULES.bribeMarkupPercent), and each officer's ruthlessness trait.
+ */
+export const POLICE_DECISION_RULES = {
+  /** A gang that can afford it and expects to squeeze more than the bribe costs scores a bribe at this weight. */
+  bribeWeight: 3,
+  /** A gang that doesn't bribe scores backing off at this weight. */
+  backOffWeight: 1,
+  /** An officer's score for accepting a bribe: how much it beats the owner's fee, times this... */
+  bribeTemptationWeight: 3,
+  /** ...times this again, so a tempting bribe is taken more often. */
+  bribeTemptationMultiplier: 8,
+  /** ...and the officer's ruthlessness, raised to this power (so only ruthless officers take bribes often). */
+  ruthlessnessExponent: 3,
+  /** An officer's score for refusing a bribe. */
+  bribeRefuseWeight: 3,
+} as const;
+
+// ---------------------------------------------------------------------------
+// PIT FIGHTS, THE COLOSSEUM, BETTING, ELECTIONS, PLATFORMS, VOTING AND GANG VISIT TIMING
+// (moved here from the simulation files on 2026-12-09; the values are unchanged)
+// ---------------------------------------------------------------------------
+
+export const PIT_RULES = {
+  /** What a seat costs on fight night (the pit's price). */
+  admission: 3,
+  /** What each fighter puts in; the winner takes both. */
+  entryFee: 10,
+  /** An owner enters with savings of at least this many entry fees. 0: everyone (2026-12-08: all creature owners fight in the pits). */
+  entrySavingsTimes: 0,
+  /** The chance, in percent, an owner with a creature on its feet enters. 100: all of them (2026-12-08). */
+  enterChancePercent: 100,
+  /** A creature (NPCs’; the player keeps theirs) that loses this many bouts in a row goes back to the wild (2026-12-08). */
+  defeatsToLeaveWild: 2,
+  /** The most bouts on one fight night (40 since 2026-12-08, so most owners fight). */
+  boutsPerNight: 40,
+  /** The pit's cut of every betting pool, in percent: always 5 (the user's call, 2026-12-05). Pits earn from admission and tickets. */
+  cutPercent: 5,
+  /** The chance, in percent, someone with spare savings comes to watch. */
+  attendChancePercent: 40, // (2026-12-08: was 25.)
+  /** Fighters and crowds come from the pit's town and this many nearest. */
+  nearbyTowns: 2,
+  /** A town gets a pit only with at least this many people owning a creature (0: any town may open one, the user's call 2026-12-05). */
+  ownersToOpen: 0,
+  /** Spectators one pair of hands sees to on a fight night before the pit wants help. */
+  crowdPerHand: 30,
+  maxStaff: 3,
+  daysBetweenChanges: 7,
+  idleToLetGo: 45,
+} as const;
+
+/**
+ * The fighters' ladder (the user's design, 2026-12-05). A fighter's place is
+ * a rung, from 0 (the bottom) to `topRung`. Five wins in a row raise them a
+ * rung; three losses in a row drop them one. Each rung widens where they
+ * fight: their own town and its nearest towns (`reachTowns`, the last rung
+ * is the whole county). The Colosseum takes only top-rung fighters, unless
+ * there aren't enough of them. No creature's level is needed.
+ */
+export const LADDER_RULES = {
+  winsToRise: 5,
+  lossesToFall: 3,
+  /** Nearest towns a fighter draws from, by rung (Infinity: every town). */
+  reachTowns: [2, 5, Infinity] as readonly number[],
+  topRung: 2,
+  /** The fewest top-rung fighters the Colosseum takes before it takes anyone from the county (by level). */
+  colosseumMinimum: 2,
+} as const;
+
+/** A rung's seats: rural pits 50, suburbs 100 to 300 (a fixed number per town, see pitSeats), other city pits 300. */
+export const PIT_SEATS = { rural: 50, suburbanMin: 100, suburbanMax: 300, city: 300 } as const;
+
+/**
+ * The colosseum: the same fights as a pit, bigger (the user's design, 2026-12-04).
+ * 500 people in three tiers: standing room for anyone who can pay, seats
+ * for the comfortable, boxes for the rich. Each tier's admission is the
+ * pit's price times its multiple.
+ */
+export const ARENA_RULES = {
+  standing: 300,
+  seats: 150,
+  boxes: 50,
+  /** Savings needed to take a seat, and a box. */
+  seatSavings: 400,
+  boxSavings: 3000,
+  /** Admission as a multiple of the pit's price, by tier. */
+  multiple: { standing: 1, seats: 2, boxes: 5 },
+} as const;
+
+/**
+ * How much people bet at the pits (the user, 2026-12-04). Anyone, the player
+ * included, bets a stake of at least `minStake` coins and at most
+ * `maxSavingsPercent` of their savings. An NPC's stake is a share of their
+ * savings that rises with their recent results: after a run of wins they
+ * bet more, after losses less, from `minSavingsPercent` to the cap. A
+ * person whose minimum stake would be more than the cap can't bet.
+ */
+export const BET_RULES = {
+  minStake: 10,
+  minSavingsPercent: 1,
+  maxSavingsPercent: 75,
+  /** An even record bets this share of savings, in percent. */
+  basePercent: 15, // (2026-12-08: was 10.)
+  /** Each win in a row multiplies the share by this, and each loss in a row divides it. */
+  perResultFactor: 1.6,
+  /** The record counts at most this many results either way. */
+  maxStreak: 5,
+} as const;
+
+export const ELECTION_RULES = {
+  /** Days from one election to the next, for each town and for the county. */
+  everyDays: 50,
+  /** The day in each cycle on which the county's Federal election falls. */
+  federalCycleDay: 25,
+  /** One council seat for every this many buildings in a town (at least one seat). Matches the seats the world starts with (worldGenerator.ts). */
+  buildingsPerSeat: 12,
+} as const;
+
+export const DECISION_RULES = {
+  /** The chance, in percent, that an ordinary adult with average ambition stands in a town's election. Ambition scales it: runPercent times (0.5 + ambition). */
+  runPercent: 5,
+  /** People with less than the town's median savings are this many times as likely to stand. */
+  poorRunFactor: 1.5,
+  /** Gang members and police are this many times as likely to stand: winning is a way out. */
+  wayOutRunFactor: 2,
+  /** A candidate bids only if they are at least this ruthless (0 to 1). */
+  bribeRuthlessness: 0.4,
+  /** A candidate bids only with at least this much savings, in coins. */
+  minBribe: 100,
+  /** A bid is this share of savings, plus this much per unit of ruthlessness. */
+  bidShareBase: 0.1,
+  bidShareRuthless: 0.3,
+} as const;
+
+export const PLATFORM_RULES = {
+  /** Sales tax every candidate campaigns on when the town is short of money: this at a treasury of 0, falling to half of it at its reserve target. */
+  shortTaxAtEmpty: 10,
+  shortTaxAtTarget: 5,
+} as const;
+
+export const VOTING_RULES = {
+  /** A candidate's appeal to voters: 1, plus their savings in thousands, capped at this many thousands. */
+  appealCapThousands: 10,
+} as const;
+
+/** When the first visit of the day starts, and how far apart they are. */
+export const VISIT_TIMING = { firstAt: 0.25, spacing: 0.06, lastAt: 0.6, membersWhoCome: 2 } as const;
+
+// ---------------------------------------------------------------------------
+// BREEDERS, CATCHERS, KENNELS, VETS, CREATURE STORES, CREATURE OWNERS, CLINICS AND CREATURE EXPERIENCE
+// (moved here from the simulation files on 2026-12-09; the values are unchanged)
+// ---------------------------------------------------------------------------
+
+export const BREEDER_RULES = {
+  /** A breeder pays this share of a creature's list price, in percent. */
+  buysAtPercent: 90,
+  /** A breeder asks more for each creature as its pens empty: this many percent extra per empty pen (2026-12-08). */
+  emptyPenPercent: 5,
+  /** It only sells creatures up to this level (the user: keep it simple for now). */
+  maxLevelSold: 10,
+  /** The most creatures its pens hold. */
+  pens: 9,
+  /** Customers one pair of hands sees to in a day before it wants help. */
+  customersPerHand: 10,
+  /** The most people a breeder takes on, besides the owner. */
+  maxStaff: 2,
+  /** Days to wait after taking someone on before taking on or letting go another. */
+  daysBetweenChanges: 7,
+  /** It lets someone go when this many customers' worth of time went unused in a day. */
+  idleToLetGo: 15,
+} as const;
+
+export const CATCHER_RULES = {
+  /** Trips into the grass a day. */
+  tripsPerDay: 2,
+  /** The chance, in percent, of catching something on a trip with store food. */
+  catchPercentWithFood: 40,
+  /** ...and with only scraps. */
+  catchPercentWithScraps: 20,
+  /** The level of what they catch: wild creatures near town (see wildCreatures.ts). */
+  catchLevel: 4,
+  /** The most unsold creatures a catcher keeps; with this many they stay home. */
+  maxKept: 3,
+  /** The most catchers a town supports. */
+  maxPerTown: 4,
+  /** Besides their own, how many of the nearest towns' breeders a catcher will sell to. */
+  nearbyTowns: 3,
+  /** A catcher with less than this (the price of a food) may give it up... */
+  giveUpBelowCoins: 1,
+  /** ...with this chance, in percent, on a given day. */
+  giveUpChancePercent: 20,
+  /** A catcher whose hands are full with nowhere to sell waits for the pens to empty, giving up with this chance a day. */
+  stuckGiveUpChancePercent: 5,
+  /** A worker only leaves a job for catching when a breeder within reach has at most this many creatures in its pens (it's short of stock). */
+  shortOfStockAtMost: 3,
+} as const;
+
+export const KENNEL_RULES = {
+  /** A new kennel's fee: coins a day for each creature it boards. */
+  usualFee: 1,
+  /** An NPC owner never asks more than this a day. */
+  maxFee: 10,
+  /** How often an NPC owner reviews the fee, in days. */
+  priceReviewDays: 30,
+  /** Creatures one pair of hands (the owner's, or a worker's) looks after before the kennel wants help. */
+  boardersPerHand: 40,
+  /** The most people a kennel takes on, besides the owner. */
+  maxStaff: 2,
+  /** Days to wait after taking someone on before taking on or letting go another. */
+  daysBetweenChanges: 7,
+  /** It lets someone go when this many creatures' worth of looking after went unused. */
+  idleToLetGo: 60,
+  /** Besides their own town, people look this many nearest towns away for a kennel. */
+  nearbyTowns: 3,
+} as const;
+
+export const VET_RULES = {
+  /** What a visit costs: every creature the customer has, healed fully. */
+  fee: 2,
+  /** Customers one pair of hands (the owner's, or a worker's) sees to in a day before the vet wants help. */
+  customersPerHand: 10,
+  /** The most people a vet takes on, besides the owner. */
+  maxStaff: 2,
+  /** Days to wait after taking someone on before taking on or letting go another. */
+  daysBetweenChanges: 7,
+  /** It lets someone go when this many customers' worth of time went unused in a day. */
+  idleToLetGo: 15,
+  /** A creature heals this share of its full health a day on its own, in percent (at least 1 point). */
+  restHealPercent: 10,
+} as const;
+
+export const CREATURE_STORE_RULES = {
+  /** Customers one pair of hands sees to in a day before the store wants help. */
+  customersPerHand: 15,
+  /** The most people a store takes on, besides the owner. */
+  maxStaff: 2,
+  /** Days to wait after taking someone on before taking on or letting go another. */
+  daysBetweenChanges: 7,
+  /** It lets someone go when this many customers' worth of time went unused in a day. */
+  idleToLetGo: 20,
+} as const;
+
+export const CREATURE_OWNER_RULES = {
+  /** Savings above the comfortable line (see luxurySimulation.ts) it takes to want each creature after the first. */
+  savingsPerCreature: 500,
+  /** The most of their savings, in percent, someone would spend in a year boarding creatures beyond the 6 they carry. */
+  boardBudgetPercent: 5,
+  /** How keen anyone is to buy a pet, as a multiple of the chance from their savings (2026-12-08: pets should be a real outlet for spare money). */
+  keenness: 3,
+  /** Gang members are this many times as keen again. */
+  gangKeenness: 2,
+  /** Each full 25 points of ambition (0 to 100) wants one more pet on top of what their savings allow. */
+  ambitionPerExtraPet: 25,
+  /** The chance, in percent, that someone's creature gets hurt in a scuffle on a given day. */
+  scuffleChancePercent: 3,
+} as const;
+
+export const CLINIC_RULES = {
+  /** The base price of a clinic's practice (the visit fee is set by the vet itself). */
+  basePrice: 8,
+  /** The council's money put into the clinic's till when it opens, so its first rent and wages don't leave it short. */
+  openingCash: 50,
+} as const;
+
+/**
+ * How creatures grow (the user, 2026-12-03, "start simple"): the winner of
+ * a fight gets 30% of the damage it did to the loser's health as
+ * experience, and going from level L to L + 1 takes L experience. Two level
+ * 50 creatures: the winner did 50 damage, gets 15, and needs 50 to reach
+ * 51. Levels run from 1 to 99. A level is also a point of max health, so a
+ * creature that levels up gains that point of health too, and a point of
+ * attack (the user, 2026-12-03: attack goes up by 1 with each level, so the
+ * two keep pace; something more dynamic can come later).
+ */
+export const EXPERIENCE_RULES = {
+  /** The share of the damage done that the winner gets as experience, in percent. */
+  sharePercent: 30,
+  /** No creature goes above this level. */
+  maxLevel: 99,
 } as const;

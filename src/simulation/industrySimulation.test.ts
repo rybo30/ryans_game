@@ -10,6 +10,8 @@ import {
   FACTORY_RULES,
   factoryPace,
   GOODS,
+  isFactoryId,
+  isMineId,
   lineFor,
   make,
   makerTooMany,
@@ -157,9 +159,9 @@ describe('the chain in a running world', () => {
 
   it('miners dig, factories take on makers and drivers, and the stores sell their own line\'s goods', () => {
     const hired = events.filter((e) => e.type === 'job' && e.change === 'hired');
-    const at = (kind: string) => hired.filter((e) => e.type === 'job' && world.markets[e.marketId]?.kind === kind);
-    expect(at('factory').length).toBeGreaterThan(0);
-    expect(at('mine').length).toBeGreaterThan(0);
+    // (By the business's id, not the world at the end: a factory may have hired and then closed. 2026-12-10.)
+    expect(hired.filter((e) => e.type === 'job' && isFactoryId(e.marketId)).length).toBeGreaterThan(0);
+    expect(hired.filter((e) => e.type === 'job' && isMineId(e.marketId)).length).toBeGreaterThan(0);
     const sales = events.filter((e) => e.type === 'luxury-sales');
     expect(sales.length).toBeGreaterThan(0);
     for (const sale of sales) {

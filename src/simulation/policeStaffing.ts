@@ -9,25 +9,13 @@
 
 import { SeededRandom } from './random';
 import { isPlayer, type PersonState } from './people';
-import { POLICE_PAY } from '../config/economy';
 import type { OfficerState } from './policeSimulation';
 import { createCouncil, type CouncilState } from './councilSimulation';
 import type { WorldEvent, WorldState } from './world';
 
-export const STAFFING_RULES = {
-  /** One officer for every this many residents (at least one in a town with anyone in it). */
-  residentsPerOfficer: 20,
-  /** Each day, a jobless or working person in a short town takes the job with this chance (in percent). */
-  joinPercent: 3,
-  /** An officer's salary a day at rank 0, paid by the council. */
-  salary: POLICE_PAY.officerSalaryPerDay,
-  /** Extra salary a day for each rank above 0. */
-  rankRaise: 4,
-  /** The highest rank an officer can reach. */
-  maxRank: 2,
-  /** Bribes taken to reach rank 1; each rank after needs this many more (so 5, then 15 in total for rank 2). */
-  bribesPerRank: 5,
-} as const;
+// (The staffing settings are in config/economy.ts, as STAFFING_RULES.)
+import { STAFFING_RULES } from '../config/economy';
+export { STAFFING_RULES };
 
 /** How many officers a town of this many people should have. */
 export function officersWanted(residents: number): number {

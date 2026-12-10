@@ -36,24 +36,9 @@ import { salePrice, type Relationships } from './relationships';
 import { MARKET_RULES } from './propertySimulation';
 import { averageProfit, WORK_RULES } from './workSimulation';
 
-export const INVEST_RULES = {
-  /** Buyers want this many times the return they'd want of lending, for a business: it can fail. */
-  businessRiskMultiple: 8,
-  /** At most (every business losing money), the risk premium is this many percent a day, before nerve. */
-  riskPremiumPercent: 2,
-  /** An owner asks this much over their own value of the business, in percent... */
-  attachmentPercent: 25,
-  /** ...and this much more again if they live above it. */
-  homeAttachmentPercent: 25,
-  /** Only people with at least this much saved look at buying a business. */
-  minInvestorSavings: 1000,
-  /** The chance, in percent, that someone with the savings looks around on a given day (times 0.5 + ambition). */
-  lookChancePercent: 5,
-  /** They keep at least this much after paying. */
-  keepAfterBuying: 200,
-  /** A bidder for a business someone is selling offers this much under what it's worth to them, in percent: they want a bargain. */
-  bidMarginPercent: 10,
-} as const;
+// (The investment settings are in config/economy.ts, as INVEST_RULES.)
+import { INVEST_RULES } from '../config/economy';
+export { INVEST_RULES };
 
 /** The market's interest rate, in percent a day: the banks' charge on a loan, spread over its days. */
 export function interestPercentPerDay(): number {

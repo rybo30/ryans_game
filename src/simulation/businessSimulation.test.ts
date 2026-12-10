@@ -186,9 +186,12 @@ describe('money and shops across whole worlds', () => {
       }
       for (const gang of Object.values(after.gangs)) expect(gang.rackets[e.marketId]).toBeUndefined();
       for (const officer of Object.values(after.officers)) expect(officer.beats[e.marketId]).toBeUndefined();
-      // (Unless they left town, or found a new roof, the same day.)
-      if (before.people[e.ownerId].homeId === before.markets[e.marketId].buildingId && after.people[e.ownerId] && !boughtAHome) {
-        expect(after.people[e.ownerId]).toMatchObject({ homeless: true, homeId: null });
+      // The owner loses the flat upstairs. (Unless they left town, bought a home, or opened a business in the same storefront,
+      // the same day. Since 2026-12-10 owners with savings close too, and may rent a room elsewhere that day.)
+      const building = before.markets[e.marketId].buildingId;
+      const reopened = events.some((o) => o.day === e.day && o.type === 'shop-opened' && o.ownerId === e.ownerId && after.markets[o.marketId]?.buildingId === building);
+      if (before.people[e.ownerId].homeId === building && after.people[e.ownerId] && !boughtAHome && !reopened) {
+        expect(after.people[e.ownerId].homeId).not.toBe(building);
       }
     }
   }, 20_000);

@@ -10,9 +10,10 @@
 import { it } from 'vitest';
 import { DEPOT_RULES } from '../simulation/depotSimulation';
 import { DISTRIBUTOR_RULES } from '../simulation/distributorSimulation';
-import { DRIVER_BONUS, FOOD_MARKET_RULES, WORK_RULES } from '../config/economy';
+import { DRIVER_BONUS, FOOD_MARKET_RULES, FOOD_PRICE, WORK_RULES } from '../config/economy';
 import { createWorldState } from '../simulation/world';
 import { runWorld, type WorldSnapshot } from '../simulation/worldRunner';
+import { FOOD_LINKS, type LinkFlow, type LinkSnapshot } from '../simulation/foodStats';
 
 /** Settings from the environment (Node's `process.env`; this file only ever runs under Node). */
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
@@ -122,10 +123,10 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     `World report: ${seeds} ${withStory ? 'worlds with the Tin Street tutorial' : 'fully generated worlds'}${guaranteed ? ', every storefront business kind guaranteed at the start' : ''}, ${years} years each (averages across worlds; "richest 10%" is their share of everyone's savings)`,
     '',
   ];
-  // The supply chain's money, worked out from the settings (no simulation needed), for a town whose usual base price is 9 coins.
+  // The supply chain's money, worked out from the settings (no simulation needed), at the game's usual food price.
   // Each middle link keeps the gap between what it pays and what it charges; the gap has to cover its rent and wages.
   {
-    const base = 9;
+    const base = FOOD_PRICE.basePrice;
     const pct = (p: number) => (base * p) / 100;
     const farmGate = pct(DISTRIBUTOR_RULES.farmGatePercent);
     const warehouseSells = pct(DEPOT_RULES.buyPercent);
@@ -187,6 +188,30 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
   for (const group of groupNames) {
     const cells = Array.from({ length: years + 1 }, (_, i) => Math.round(pooled(group, i).average).toString());
     lines.push([group, ...cells, (pooled(group, years).people / seeds).toFixed(1)].map((c) => c.padStart(16)).join(''));
+  }
+
+  // Food supply chain (2026-12-09): per link, the flows during each year, and where each link stood at each year's end.
+  // Both are averaged across the worlds.
+  const fmt = (n: number) => (Math.abs(n) >= 100 || Number.isInteger(n) ? Math.round(n).toString() : n.toFixed(1));
+  const row = (label: string, values: number[]) => [label.padEnd(20), ...values.map((v) => fmt(v).padStart(12))].join('');
+  const flowKeys: (keyof LinkFlow)[] = ['unitsOut', 'unitsToOutsiders', 'unitsIn', 'coinsIn', 'coinsOut', 'wages', 'rent', 'profit', 'turnedAway'];
+  const snapKeys: (keyof LinkSnapshot)[] = ['businesses', 'staff', 'target', 'stock', 'empty', 'wrecked', 'cash', 'profit'];
+  const flowAt = (link: (typeof FOOD_LINKS)[number], key: keyof LinkFlow, y: number) => reports.reduce((sum, r) => sum + (r.foodYears[y]?.[link][key] ?? 0), 0) / seeds;
+  const snapAt = (link: (typeof FOOD_LINKS)[number], key: keyof LinkSnapshot, at: number) => reports.reduce((sum, r) => sum + (r.foodSnapshots[at]?.[link][key] ?? 0), 0) / seeds;
+  const yearHeads = (prefix: string, count: number, start: number) => [prefix.padEnd(20), ...Array.from({ length: count }, (_, i) => `year ${i + start}`.padStart(12))].join('');
+  lines.push('', 'FOOD SUPPLY CHAIN. Flows are totals during each year. Snapshots are taken at the end of each year. Both are averages per world.');
+  for (const link of FOOD_LINKS) {
+    lines.push('', `${link}: flows during each year`, yearHeads('', years, 1));
+    for (const key of flowKeys) lines.push(row(key, Array.from({ length: years }, (_, i) => flowAt(link, key, i))));
+    if (link === 'shop') {
+      // Food eaten per person per day: the shops' units sold, over the year, per person at that year's end.
+      lines.push(row('local units/person/day', Array.from({ length: years }, (_, i) => {
+        const people = reports.reduce((sum, r) => sum + (r.snapshots[i + 1]?.people ?? 0), 0) / seeds;
+        return people === 0 ? 0 : (flowAt(link, 'unitsOut', i) - flowAt(link, 'unitsToOutsiders', i)) / 365 / people;
+      })));
+    }
+    lines.push(`${link}: at each year end`, yearHeads('', years + 1, 0));
+    for (const key of snapKeys) lines.push(row(key, Array.from({ length: years + 1 }, (_, i) => snapAt(link, key, i))));
   }
 
   // The richest people in each world, at the start of each year: what they hold, and how their money came in since the start.

@@ -19,10 +19,9 @@
 
 import type { PersonState } from './people';
 
-export const VOTING_RULES = {
-  /** A candidate's appeal to voters: 1, plus their savings in thousands, capped at this many thousands. */
-  appealCapThousands: 10,
-} as const;
+// (The VOTING_RULES settings are in config/economy.ts.)
+import { VOTING_RULES } from '../config/economy';
+export { VOTING_RULES };
 
 /** How hard someone is to push around in a fight: from 0.5 to 1.5, by ruthlessness. */
 export function fightStrength(person: PersonState): number {

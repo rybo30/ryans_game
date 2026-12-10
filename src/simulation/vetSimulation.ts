@@ -20,20 +20,9 @@ import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import type { PersonState } from './people';
 import type { MovingStaff } from './workSimulation';
 
-export const VET_RULES = {
-  /** What a visit costs: every creature the customer has, healed fully. */
-  fee: 2,
-  /** Customers one pair of hands (the owner's, or a worker's) sees to in a day before the vet wants help. */
-  customersPerHand: 10,
-  /** The most people a vet takes on, besides the owner. */
-  maxStaff: 2,
-  /** Days to wait after taking someone on before taking on or letting go another. */
-  daysBetweenChanges: 7,
-  /** It lets someone go when this many customers' worth of time went unused in a day. */
-  idleToLetGo: 15,
-  /** A creature heals this share of its full health a day on its own, in percent (at least 1 point). */
-  restHealPercent: 10,
-} as const;
+// (The VET_RULES settings are in config/economy.ts.)
+import { VET_RULES } from '../config/economy';
+export { VET_RULES };
 
 /** How a vet staffs up and down: by how many came in, against what its hands see to. */
 export const VET_STAFF: MovingStaff = {

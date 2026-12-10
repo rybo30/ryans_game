@@ -31,30 +31,9 @@ import { CREATURES } from '../creatures/creatures';
 import { FOOD_IDS, ITEMS, type FoodId } from '../creatures/items';
 import { breederOffer } from './breederSimulation';
 
-export const CATCHER_RULES = {
-  /** Trips into the grass a day. */
-  tripsPerDay: 2,
-  /** The chance, in percent, of catching something on a trip with store food. */
-  catchPercentWithFood: 40,
-  /** ...and with only scraps. */
-  catchPercentWithScraps: 20,
-  /** The level of what they catch: wild creatures near town (see wildCreatures.ts). */
-  catchLevel: 4,
-  /** The most unsold creatures a catcher keeps; with this many they stay home. */
-  maxKept: 3,
-  /** The most catchers a town supports. */
-  maxPerTown: 4,
-  /** Besides their own, how many of the nearest towns' breeders a catcher will sell to. */
-  nearbyTowns: 3,
-  /** A catcher with less than this (the price of a food) may give it up... */
-  giveUpBelowCoins: 1,
-  /** ...with this chance, in percent, on a given day. */
-  giveUpChancePercent: 20,
-  /** A catcher whose hands are full with nowhere to sell waits for the pens to empty, giving up with this chance a day. */
-  stuckGiveUpChancePercent: 5,
-  /** A worker only leaves a job for catching when a breeder within reach has at most this many creatures in its pens (it's short of stock). */
-  shortOfStockAtMost: 3,
-} as const;
+// (The CATCHER_RULES settings are in config/economy.ts.)
+import { CATCHER_RULES } from '../config/economy';
+export { CATCHER_RULES };
 
 /** What a catcher can expect to make a day when everything sells: the catches at the breeder's price, less the food. */
 export function catcherEarnings(): number {

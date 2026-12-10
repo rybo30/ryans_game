@@ -24,7 +24,9 @@ import {
   shareTakings,
   willTakeOn,
 } from './careerSimulation';
-import { WORK_RULES } from './workSimulation';
+import { foodSpendOf, WORK_RULES } from './workSimulation';
+import { spendToday } from './spending';
+import { WEALTH_RULES } from '../config/economy';
 import { tutorialWorld } from './tutorialWorld';
 
 const broke = (ruthlessness: number, homeless = false): PersonState => ({
@@ -87,7 +89,9 @@ describe('the gang life against a low wage', () => {
 });
 
 describe('gangs taking people on', () => {
-  const crew = createTinStreetCrew('marta-shop');
+  // (A gang now reckons on what it last collected; this one last took 50 from Marta's shop.)
+  const fresh = createTinStreetCrew('marta-shop');
+  const crew = { ...fresh, rackets: { 'marta-shop': { ...fresh.rackets['marta-shop'], demand: 50 } } };
 
   it('a gang can work one shop for every 3 members', () => {
     expect(racketsFor(2)).toBe(0);
@@ -338,7 +342,7 @@ describe('careers across whole worlds', () => {
         const voted = new Set(
           events.flatMap((e) => (e.type === 'council-election' && e.day === day ? [e.supervisor?.candidateId, ...e.leftGangs] : [])),
         );
-        // (Leaving out anyone fined, killed or gone today, anyone who opened a business today, anyone who voted with money or left the gang today, and anyone with a home of their own, paying for it or renting it out.)
+        // (Leaving out anyone fined, killed or gone today, anyone who bought a creature or opened a business today, anyone who voted with money or left the gang today, and anyone with a home of their own, paying for it or renting it out.)
         const atHome = crew.memberIds.filter(
           (id) =>
             before.people[id].homeId === crew.homeId &&
@@ -350,12 +354,24 @@ describe('careers across whole worlds', () => {
             !hasProperty(states[day], id) &&
             !Object.values(before.markets).some((m) => m.ownerId === id) &&
             allowanceIn(events.filter((e) => e.day === day), id) === 0 &&
-            luxurySpentIn(events.filter((e) => e.day === day), id) === 0,
+            luxurySpentIn(events.filter((e) => e.day === day), id) === 0 &&
+            // (Nor on a wealth tax day: the tax takes a share of savings above its threshold, not rent.)
+            (day - 1) % WEALTH_RULES.everyDays !== 0 &&
+            day % WEALTH_RULES.everyDays !== 0 &&
+            // (Nor anyone who bought a cleaner name or bet at a fight night today: that's spending, not rent. 2026-12-10.)
+            !events.some((e) => e.day === day && (e.type === 'media-sales' || e.type === 'pit-night') && JSON.stringify(e).includes(`"${id}"`)) &&
+            // (Nor anyone who bought a creature today: that's shopping, not rent.)
+            (states[day].people[id]?.creatures ?? []).length <= (before.people[id].creatures ?? []).length,
         );
         // (Members shop too, and townsfolk pay prices that follow relationships, so a member who dislikes a shop's owner
         // can be a few coins down on the day. Rent for the house would be far more than that.)
-        const changes = atHome.map((id) => savingsOf(states[day], id) - savingsOf(before, id));
-        for (const change of changes) expect(change).toBeGreaterThanOrEqual(-2 * WORK_RULES.livingCost);
+        // (Food spending grows with savings, so a member with money in the bank eats out more; that's not rent either.)
+        for (const id of atHome) {
+          const change = savingsOf(states[day], id) - savingsOf(before, id);
+          // (On the new economy, spending is needs plus a share of everything they have above a cushion.)
+          const spends = before.economy === 2 ? spendToday(before.people[id], savingsOf(before, id)) : foodSpendOf(before.people[id]);
+          expect(change).toBeGreaterThanOrEqual(-2 * WORK_RULES.livingCost - spends);
+        }
         checked += atHome.length;
       }
     }
