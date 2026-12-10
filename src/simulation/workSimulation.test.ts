@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createMartasMarket, FOOD_MARKET_RULES, tradeOneDay, type FoodMarketState } from './foodMarketSimulation';
+import { createMartasMarket, type FoodMarketState } from './foodMarketSimulation';
 import { createPerson } from './people';
 import {
   averageProfit,
@@ -14,7 +14,6 @@ import {
   maxWage,
   mustLetSomeoneGo,
   offeredWage,
-  payLivingCosts,
   rememberProfit,
   reviewStaffForNewOwner,
   wageBill,
@@ -37,18 +36,6 @@ describe('living costs', () => {
     expect(WORK_RULES.homelessLivingCost).toBeLessThan(WORK_RULES.livingCost);
   });
 
-  it('are paid from savings each day', () => {
-    const paid = payLivingCosts(createPerson('Abel Coyle', 'unemployed', 50, 'home'));
-    expect(paid.person.bank).toBe(50 - WORK_RULES.livingCost);
-    expect(paid.short).toBe(0);
-  });
-
-  it("go unpaid when the money runs out, and savings never go below nothing", () => {
-    const paid = payLivingCosts(createPerson('Abel Coyle', 'unemployed', 2, 'home'));
-    expect(paid.person.bank).toBe(0);
-    expect(paid.short).toBe(WORK_RULES.livingCost - 2);
-  });
-
   it('the minimum wage only just covers living costs', () => {
     expect(WORK_RULES.minimumWage).toBeGreaterThan(WORK_RULES.livingCost);
     // (The minimum wage was kept just above living costs; from 2026-12-07 it is set higher on purpose, so only the ordering is checked.)
@@ -69,16 +56,6 @@ describe("how the business is doing", () => {
     expect(averageProfit(createMartasMarket())).toBe(0);
   });
 
-  it('each person in the shop serves a set number of customers a day, the owner included', () => {
-    // Customers beyond what the staff can serve are turned away (2026-12-07).
-    const stocked = { ...createMartasMarket(), stock: 1000, cash: 1000 };
-    const staffed = hire(stocked, 'abel-coyle', WORK_RULES.minimumWage, 1);
-    const big = () => 0; // a roll that keeps the day's mood high enough that customers overflow
-    const alone = tradeOneDay(stocked, big, 100_000).sales.sold;
-    const withHelp = tradeOneDay(staffed, big, 100_000).sales.sold;
-    expect(alone).toBe(FOOD_MARKET_RULES.customersPerPersonPerDay);
-    expect(withHelp).toBe(2 * FOOD_MARKET_RULES.customersPerPersonPerDay);
-  });
 });
 
 describe('hiring', () => {

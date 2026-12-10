@@ -47,7 +47,7 @@ Before prices moved and newborns got money, 10% growth fell to 59% working by ye
 Decided with the user, 2026-12-10:
 
 1. **Whole coins.** Prices move in whole coins (a 3-coin meal goes to 4). The calculator does the same (`wholeCoins`).
-2. **Saves.** Only new games get the new economy. `WorldState.economy` is `2` for them; older saves have no such field and keep the old rules.
+2. **Saves.** First decided: only new games get the new economy. Then (2026-12-10, the user: "remove any legacy logic... a full reset of game logic") the old food code was deleted, so old saves run on the new engine too: their farms, warehouses, depots and shops carry on under the new rules.
 3. **The order:**
    - spending (needs plus a share of savings above a cushion), replacing today's food spending;
    - then the chain engine with moving wages and prices, food first;
@@ -60,3 +60,41 @@ Decided with the user, 2026-12-10:
 - **Newborn money (done):** each newborn gets 300 printed coins (`MIGRATION_RULES.newbornMoney`), counted in `moneyPrinted`.
 
 World report (2 worlds, year 3), before → after spending at 5%: workers 305 → 311, can't afford a day's food 439 → 293, in gangs 483 → 475, shops 88 → 115, deposits 666k → 591k. At 2%, every number got worse (workers 237, can't afford 530). The real gains should come from the next step, the chain engine with moving wages and prices.
+
+- **The chain engine, food first (done, 2026-12-10):** `src/simulation/chainEngine.ts`, data in `FOOD_INDUSTRY` and `CHAIN_RULES` (`src/config/economy.ts`). It follows the calculator:
+  - shops sell what people pay for at the food price, with nothing stocked or trucked;
+  - every coin is shared up the chain (farm 40%, warehouse 20%, depot 15%, shop 25%), split evenly between a link's businesses near the shop, and a missing link's share stays with the shop;
+  - each business hires one worker per `itemsPerWorker` meals a day (smoothed over 7 days) and lets go anyone beyond that;
+  - wages move between 8 and 20; when nobody is out of work, a short business hires a worker away from one paying less (workers take the best-paying jobs);
+  - the food price moves between 50% and 200% of 3 coins.
+- **Removed with it:**
+  - stock, harvests, trucks and carts for food;
+  - shops' restocking and pricing decisions;
+  - the formula staffing targets;
+  - passing trade and its sales burn;
+  - export fees on shop sales;
+  - the council's food stock;
+  - printing money for food chains (QE);
+  - the food-money valve;
+  - the old food spending rule (`foodSpendOf`).
+
+  Trucks and drivers moved to `trucking.ts` for the mines and factories.
+- **A town with no open shop buys at the nearest town that has one** (`routeToShops` in `spending.ts`). Without this, most of the world's money ended up waiting in the pools of towns whose shops had closed.
+
+World report, 2 worlds, year 3, before the engine (spending at 5%) → with it:
+
+| | Before | With the engine |
+|---|---|---|
+| Workers | 311 | 743 |
+| Out of work | 114 | 3 |
+| Can't afford a day's food | 293 | 33 |
+| In gangs | 475 | 1 |
+| Shops | 115 | 225 |
+| Richest 10%'s share of savings | 83% | 49% |
+| Average wage | 8–9 | 21 |
+| Food price | 2 | 6 (the top of its range) |
+
+Open points:
+- With every want going into food, the chain needs more workers than there are people. The food price sits at its top, and shops stay short of staff because other links pay more. New industries (housing, clothing, the tavern, the barber) should spread the spending and the work.
+- Gangs have all but vanished: nobody is broke enough to join one. The user wanted gangs to struggle to pull people from jobs, not to disappear.
+- Mines, factories, luxury stores and builders still run on their old code; they move onto the engine next.

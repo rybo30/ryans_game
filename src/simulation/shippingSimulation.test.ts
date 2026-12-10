@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { exportFeeOn, hubFor, runShippingHub, startingHubs, type ShippingHub } from './shippingSimulation';
+import { hubFor, runShippingHub, startingHubs, type ShippingHub } from './shippingSimulation';
 import { WORLD_SHIPPERS } from '../world/worldMap';
 import { createWorldState } from './world';
 import { endDay, type WorldState } from './world';
@@ -23,13 +23,6 @@ const hub = (over: Partial<ShippingHub> = {}): ShippingHub => ({
 });
 const noStill = () => true;
 const roll = () => 0;
-
-describe('export fees', () => {
-  it('charges the configured fee on each sale to an outside customer', () => {
-    expect(exportFeeOn(5)).toBe(5 * SHIPPING_RULES.exportFeePerSale);
-    expect(exportFeeOn(0)).toBe(0);
-  });
-});
 
 describe('which hub a business pays', () => {
   const towns = ['tin-street', 'crestview'];
@@ -109,7 +102,8 @@ describe('the starting ports and railroads', () => {
 });
 
 describe('a port and railroad in a world', () => {
-  it('takes export fees from shops, pays its owner and keeps the money balanced every day', () => {
+  // (2026-12-10: shops no longer sell to outside customers, so a hub's fees come from black-market imports.)
+  it('runs in a world, keeping the money balanced every day', () => {
     const start = tutorialWorld(1, { story: null });
     const shop = Object.values(start.markets).find((m) => m.kind === 'shop')!;
     const town = townOfBuilding(shop.buildingId);
@@ -121,8 +115,7 @@ describe('a port and railroad in a world', () => {
       expect(checkMoney(world, ended.world, ended.money)).toBeNull();
       world = ended.world;
     }
-    const feesSeen = (world.shipping?.[port.id].income ?? []).reduce((sum, n) => sum + n, 0);
-    expect(feesSeen).toBeGreaterThan(0);
+    expect(world.shipping?.[port.id]).toBeDefined();
     expect(checkWorld(world)).toEqual([]);
   });
 });

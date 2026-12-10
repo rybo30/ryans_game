@@ -38,32 +38,6 @@ export function foodCost(person: PersonState): number {
   return person.homeless ? WORK_RULES.homelessLivingCost : WORK_RULES.foodCost;
 }
 
-/**
- * The person pays for today's living, as far as their money goes: food
- * first, then the roof. `food` is what they spent on food (which goes to
- * the town's shops); `short` is what they couldn't pay.
- */
-export function payLivingCosts(person: PersonState): { person: PersonState; food: number; short: number } {
-  const cost = livingCost(person);
-  const paid = Math.min(cost, Math.max(0, person.bank));
-  return { person: { ...person, bank: person.bank - paid }, food: Math.min(paid, foodCost(person)), short: cost - paid };
-}
-
-/**
- * What someone spends on food each day: the food cost, or a share of their
- * savings (WORK_RULES.foodPercentOfSavings) if that is more, as far as
- * their money goes. 2026-12-07: food spending follows what people have.
- */
-export function foodSpendOf(person: PersonState, spendsSurplus = true): number {
-  const share = Math.floor((Math.max(0, person.bank) * WORK_RULES.foodPercentOfSavings) / 100);
-  const usual = Math.min(WORK_RULES.foodSpendCap, Math.max(foodCost(person), share));
-  // The rich spend part of their excess savings too (2026-12-07), so idle money reaches the shops.
-  const excess = Math.max(0, person.bank - WORK_RULES.richSavingsLine);
-  // The player spends their own savings by choice, so the surplus rule is for NPCs only (2026-12-07).
-  const rich = spendsSurplus ? Math.min(WORK_RULES.richSpendCap, Math.floor((excess * WORK_RULES.richSpendPercent) / 100)) : 0;
-  return Math.min(Math.max(0, person.bank), usual + rich);
-}
-
 // --- how the business is doing ---
 
 /** Adds a day's profit to what the owner remembers, forgetting the oldest days. */

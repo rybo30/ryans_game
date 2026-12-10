@@ -69,11 +69,6 @@ export function maxStaffOf(kind: HubKind): number {
   return kind === 'port' ? SHIPPING_RULES.maxStaffPort : SHIPPING_RULES.maxStaffRailroad;
 }
 
-/** The export fee a business pays on its sales to outside customers today, in coins. */
-export function exportFeeOn(outsideSales: number): number {
-  return Math.max(0, outsideSales) * SHIPPING_RULES.exportFeePerSale;
-}
-
 /**
  * The hub a business in `townId` pays its export fee to: the one in its own town, or else the nearest town (by road) that
  * has one. Null if there are no hubs at all. `hubs` is in a fixed order, so the choice is the same every time.

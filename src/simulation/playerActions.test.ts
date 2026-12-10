@@ -44,7 +44,12 @@ import {
   workplaceOf,
 } from './playerActions';
 import { tutorialWorld } from './tutorialWorld';
-import { hiringLine, staffRoom, wageToOffer, wantsToHire, WORK_RULES } from './workSimulation';
+import { hiringLine, WORK_RULES } from './workSimulation';
+import { startingWage, tillLink, wagePaid, workersNeeded } from './chainEngine';
+import { FOOD_INDUSTRY } from '../config/economy';
+
+/** The food chain's till: the shops (see chainEngine.ts). */
+const SHOP_LINK = tillLink(FOOD_INDUSTRY);
 import { createWorldState, endDay, offerId, OFFER_RULES, type MarketDayEvent, type WorldState } from './world';
 import { runWorld } from './worldRunner';
 import { buildingById } from '../world/worldMap';
@@ -62,6 +67,8 @@ function hiringShop(world: WorldState): { world: WorldState; shop: FoodMarketSta
     wrecked: false,
     workers: [],
     profitHistory: Array(WORK_RULES.profitDaysRemembered).fill(hiringLine() * 3),
+    // (2026-12-10, the chain engine: a shop hires while the meals it sells need more workers. This one needs three.)
+    handled: 3 * SHOP_LINK.itemsPerWorker,
   };
   // Anyone who worked there is out of work now.
   const people = { ...world.people };
@@ -94,11 +101,11 @@ describe('the player joining the world', () => {
 });
 
 describe('asking for work', () => {
-  it('a business doing well, with room, takes the player on at the wage it would offer anyone', () => {
+  it('a business that needs more workers takes the player on at its going wage', () => {
     const { world, shop } = hiringShop(newGame());
-    // The same thing the owner decides at the end of the day.
-    expect(wantsToHire(shop, world.day, staffRoom(buildingById(shop.buildingId)))).toBe(true);
-    expect(jobAnswer(world, shop.id)).toEqual({ hired: true, wage: wageToOffer(shop) });
+    // The same thing the business decides at the end of the day (see chainEngine.ts).
+    expect(workersNeeded(SHOP_LINK, shop.handled!)).toBeGreaterThan(shop.workers.length);
+    expect(jobAnswer(world, shop.id)).toEqual({ hired: true, wage: wagePaid(startingWage()) });
   });
 
   it('hires the player at once: on the staff, a worker, and in the news', () => {
@@ -116,7 +123,7 @@ describe('asking for work', () => {
     const hired = askForJob(world, shop.id).world;
     const ended = endDay(hired);
     const day = ended.events.find((e): e is MarketDayEvent => e.type === 'market-day' && e.marketId === shop.id)!;
-    expect(day.wages).toBe(wageToOffer(shop));
+    expect(day.wages).toBe(wagePaid(startingWage()));
     expect(workplaceOf(ended.world, PLAYER_ID)?.id).toBe(shop.id);
     expect(checkWorld(ended.world)).toEqual([]);
   });
@@ -127,20 +134,13 @@ describe('asking for work', () => {
     const answer = (w: WorldState) => jobAnswer(w, shop.id);
 
     expect(answer(withShop({ wrecked: true }))).toEqual({ hired: false, reason: 'wrecked' });
-    expect(answer(withShop({ profitHistory: [hiringLine() * 3] }))).toEqual({ hired: false, reason: 'too-new' });
-    expect(answer(withShop({ profitHistory: Array(WORK_RULES.profitDaysRemembered).fill(0) }))).toEqual({ hired: false, reason: 'not-earning' });
-
-    const room = staffRoom(buildingById(shop.buildingId));
+    // No meals to sell, or as many workers as its meals need: no work.
+    expect(answer(withShop({ handled: 0 }))).toEqual({ hired: false, reason: 'no-work' });
     const others = Object.keys(world.people).filter((id) => id !== PLAYER_ID && world.people[id].role === 'unemployed');
-    const staff = others.slice(0, room).map((personId) => ({ personId, wage: WORK_RULES.minimumWage, hiredDay: world.day - 30 }));
+    const staff = others.slice(0, 3).map((personId) => ({ personId, wage: WORK_RULES.minimumWage, hiredDay: world.day - 30 }));
     const full = withShop({ workers: staff });
     for (const w of staff) full.people[w.personId] = { ...full.people[w.personId], role: 'worker' };
-    expect(answer(full)).toEqual({ hired: false, reason: 'no-room' });
-
-    if (room > 1) {
-      const justHired = withShop({ workers: [{ personId: others[0], wage: WORK_RULES.minimumWage, hiredDay: world.day }] });
-      expect(answer(justHired)).toEqual({ hired: false, reason: 'just-hired' });
-    }
+    expect(answer(full)).toEqual({ hired: false, reason: 'no-work' });
 
     const notorious = { ...world, people: { ...world.people, [PLAYER_ID]: { ...playerOf(world), notoriety: 100 } } };
     expect(answer(notorious)).toEqual({ hired: false, reason: 'notorious' });
@@ -171,7 +171,7 @@ describe('asking for work', () => {
       .find((id) => id !== shop.id && world.markets[id].kind === 'shop')!;
     world = {
       ...world,
-      markets: { ...world.markets, [second]: { ...world.markets[second], wrecked: false, workers: [], profitHistory: Array(WORK_RULES.profitDaysRemembered).fill(hiringLine() * 3) } },
+      markets: { ...world.markets, [second]: { ...world.markets[second], wrecked: false, workers: [], handled: 3 * SHOP_LINK.itemsPerWorker } },
     };
     for (const w of tutorialWorld(1).markets[second].workers) world.people[w.personId] = { ...world.people[w.personId], role: 'unemployed' };
     const result = askForJob(world, second);
@@ -223,13 +223,8 @@ describe('the world never chooses for the player', () => {
   it('a working player can still be let go, by the same rules as anyone', () => {
     let { world, shop } = hiringShop(newGame());
     world = askForJob(world, shop.id).world;
-    // The shop starts losing money, and the owner's savings won't cover the wages.
-    world = {
-      ...world,
-      markets: { ...world.markets, [shop.id]: { ...world.markets[shop.id], cash: 0, rent: 1000, profitHistory: Array(WORK_RULES.profitDaysRemembered).fill(-50) } },
-      people: { ...world.people, [shop.ownerId]: { ...world.people[shop.ownerId], bank: 0 } },
-      banks: Object.fromEntries(Object.entries(world.banks).map(([id, b]) => [id, { ...b, accounts: Object.fromEntries(Object.entries(b.accounts).filter(([p]) => p !== shop.ownerId)) }])),
-    };
+    // The shop is wrecked: it sells nothing, so it needs nobody (see chainEngine.ts).
+    world = { ...world, markets: { ...world.markets, [shop.id]: { ...world.markets[shop.id], wrecked: true } } };
     const ended = endDay(world);
     expect(ended.events).toContainEqual(expect.objectContaining({ type: 'job', change: 'fired', workerId: PLAYER_ID }));
     expect(playerOf(ended.world).role).toBe('unemployed');
@@ -315,14 +310,13 @@ describe('demanding a job', () => {
   it('always works, adding the player to the staff without anyone losing their job', () => {
     const { world, shop } = hiringShop(newGame());
     const others = Object.keys(world.people).filter((id) => id !== PLAYER_ID && world.people[id].role === 'unemployed');
-    const room = staffRoom(buildingById(shop.buildingId));
-    const staff = others.slice(0, room).map((personId) => ({ personId, wage: WORK_RULES.minimumWage, hiredDay: 1 }));
+    const staff = others.slice(0, 3).map((personId) => ({ personId, wage: WORK_RULES.minimumWage, hiredDay: 1 }));
     const full: WorldState = { ...world, markets: { ...world.markets, [shop.id]: { ...shop, workers: staff, wrecked: true } } };
     for (const w of staff) full.people[w.personId] = { ...full.people[w.personId], role: 'worker' };
     expect(jobAnswer(full, shop.id).hired).toBe(false);
 
     const result = demandJob(full, shop.id);
-    expect(result.outcome).toEqual({ hired: true, wage: wageToOffer(shop) });
+    expect(result.outcome).toEqual({ hired: true, wage: wagePaid(startingWage()) });
     expect(result.world.markets[shop.id].workers.map((w) => w.personId)).toEqual([...staff.map((w) => w.personId), PLAYER_ID]);
     expect(playerOf(result.world)).toMatchObject({ role: 'worker', notoriety: PLAYER_RULES.notorietyForDemandingJob });
     expect(result.events.map((e) => e.type)).toEqual(['threat', 'job']);

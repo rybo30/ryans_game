@@ -37,9 +37,68 @@ import type { TownType } from '../world/townTypes';
  * food cost per person (WORK_RULES.foodCost), and the chain's even split (farm 25%, warehouse 25%, depot 25%, store 25%; 2026-12-10).
  */
 export const FOOD_PRICE = {
-  /** Coins for one item of food at its base price. */
-  basePrice: 2,
+  /** Coins for one item of food at its base price: the food industry's starting price (2026-12-10, from the calculator). */
+  basePrice: 3,
 } as const;
+
+// ---------------------------------------------------------------------------
+// THE CHAIN ENGINE (2026-12-10, see src/simulation/chainEngine.ts and docs/ECONOMY_ENGINE.md)
+// ---------------------------------------------------------------------------
+
+/**
+ * How wages and prices move in every industry, as in the economy calculator (src/economy/economySettings.ts).
+ * - A business short of workers raises its wage, if its takings can pay it. One fully staffed lowers it while people
+ *   in its county are out of work, or while it loses money. Wages stay between the minimum wage and `wageMax`.
+ * - An industry with a link short of workers raises its price; with people out of work it lowers it. Prices stay in
+ *   `priceRangePercent` of the starting price, and never so low that a link's worker brings in less than the minimum wage.
+ */
+export const CHAIN_RULES = {
+  /** The highest wage a business pays, in coins a day (the lowest is WORK_RULES.minimumWage). */
+  wageMax: 20,
+  /** How far a business moves its wage in a day, in percent of it. */
+  wageStepPercent: 2,
+  /** Out-of-work people, as a percent of those who could work, above which wages and prices come down. */
+  joblessToLowerPercent: 3,
+  /** The range an industry's price moves in, in percent of its starting price. */
+  priceRangePercent: { min: 50, max: 200 },
+  /** How far an industry moves its price in a day, in percent of it. */
+  priceStepPercent: 1,
+  /** A business staffs for the items it handled over about this many days (smoothed), so one slow day sacks nobody. */
+  handledDays: 7,
+} as const;
+
+/** One link of an industry's chain, as the game runs it: a kind of business, its share of each coin, and its work. */
+export interface ChainLinkRule {
+  kind: 'farm' | 'distributor' | 'depot' | 'shop';
+  /** Its share of each coin spent at the till, in percent. An industry's shares add up to 100. */
+  sharePercent: number;
+  /** Items one worker handles in a day (grows, carries, sells). */
+  itemsPerWorker: number;
+  /** Where it serves a till from: its own town (falling back to the county), or anywhere in the county. */
+  area: 'town' | 'county';
+}
+
+/** An industry: its starting price and its chain, from the bottom to the till (the last link). */
+export interface IndustryRule {
+  id: string;
+  price: number;
+  links: readonly ChainLinkRule[];
+}
+
+/**
+ * Food (the calculator's numbers, 2026-12-10). The bottom of the chain takes the biggest share, so it employs the most
+ * people: per 1,000 meals a day, 100 on the farms, 50 in the warehouses, 40 at the depots and 67 in the shops.
+ */
+export const FOOD_INDUSTRY: IndustryRule = {
+  id: 'food',
+  price: FOOD_PRICE.basePrice,
+  links: [
+    { kind: 'farm', sharePercent: 40, itemsPerWorker: 10, area: 'county' },
+    { kind: 'distributor', sharePercent: 20, itemsPerWorker: 20, area: 'county' },
+    { kind: 'depot', sharePercent: 15, itemsPerWorker: 25, area: 'town' },
+    { kind: 'shop', sharePercent: 25, itemsPerWorker: 15, area: 'town' },
+  ],
+};
 
 export const TOWN_BASE_PRICES: Readonly<Record<TownType, readonly [number, number]>> = {
   rural: [FOOD_PRICE.basePrice, FOOD_PRICE.basePrice],
@@ -53,25 +112,15 @@ export const TOWN_BASE_PRICES: Readonly<Record<TownType, readonly [number, numbe
 
 export const WORK_RULES = {
   /** What one person spends on living each day: food and a roof, in coins. */
-  livingCost: 6,
-  /** Of the living cost, how much goes on food from the town's shops. The rest is the roof. */
-  foodCost: 2,
+  livingCost: 7,
+  /** Of the living cost, how much goes on food from the town's shops: a meal at the food industry's starting price. The rest (4) is the roof. */
+  foodCost: FOOD_PRICE.basePrice,
   /** What a homeless person spends on living each day. Living rough is cheaper. */
   homelessLivingCost: 2,
   /** The lowest daily wage any owner may pay, in coins. Raised to 12 (2026-12-07) with the higher prices; it is the one place this is set. */
   minimumWage: 8,
   /** A new business can take on its first worker once it has this many days of profit on record (it used to wait the full 30 days, so new shops never hired). 2026-12-07. */
   firstHireAfterDays: 3,
-  /** Set to 0 (2026-12-07): food spending is a fixed amount per person, not a share of savings. The savings share collapsed food money from about 3,900 to about 700 a day in 3 years as savings drained, so it is off until people have a steady income to base it on. */
-  foodPercentOfSavings: 5,
-  /** The most anyone spends on food in a day, however rich (2026-12-07). */
-  foodSpendCap: 1000000,
-  /** Savings above this line are spent on top of the usual food (2026-12-07): the rich spend their excess in the shops, so money flows back to jobs. */
-  richSavingsLine: 2000,
-  /** Each day, this percentage of savings above the rich line is spent in the shops. */
-  richSpendPercent: 0,
-  /** The most a rich person spends beyond their usual food in a day. */
-  richSpendCap: 150,
   /** The highest wage an owner will pay, as a percentage of the minimum wage. */
   maxWagePercent: 1000,
   /** A shop has room for one worker for every this many floor tiles (the building's width times its height). */
@@ -147,35 +196,8 @@ export const FOOD_MARKET_RULES = {
    * The chain: farm sells at DISTRIBUTOR_RULES.farmGatePercent (25), warehouse at DEPOT_RULES.buyPercent (50), depot at this (75), store at 100.
    */
   supplierCostPercent: 75,
-  /** The lowest price an owner will set, as a percentage of the base price. 75 (2026-12-10): never below what the store pays its supplier (supplierCostPercent). */
-  minPricePercent: 75,
-  /** The highest price an owner will set, as a percentage of the base price. */
-  maxPricePercent: 200,
-  /**
-   * Passing trade: customers from outside the world, who bring money into it.
-   * true means they come. false means they don't, and the world shrinks.
-   */
-  passingTradeOn: true as boolean,
-  /**
-   * With passing trade on: how many outside customers come on an average day
-   * when the price is the base price. 2 keeps the world from shrinking over
-   * three years (set to 0 in testing, which collapsed the economy). Back to 2 on 2026-12-08, as the user chose, after the closed economy kept failing.
-   */
-  baseCustomers: 2,
-  /** Share of each day's passing-trade takings burned (taken out of the world, and measured in the money flows). 2026-12-08. */
-  passingTradeBurnPercent: 30,
-  /** The lowest mood factor a day's footfall can have (footfall is multiplied by a random factor). */
-  moodMin: 0.6,
-  /** The highest mood factor a day's footfall can have. */
-  moodMax: 1.4,
   /** The most items a shop can keep on its shelves. */
   maxStock: 50,
-  /** A shop keeps this many days of expected sales on its shelves. A restock is due when it falls below. */
-  stockDays: 2, // 2026-12-07: was 3. Shops keep fewer days of stock, so they stop tying up cash in goods nobody buys.
-  /** How far into debt a supplier lets a shop go for stock, in days of rent. */
-  creditLimitDaysOfRent: 7,
-  /** The most items a supplier sends on credit at one time. */
-  emergencyOrder: 25,
   /** Cash the owner keeps in the till, in days of rent, on top of a full restock. Anything above that goes to the owner's bank. */
   reserveDaysOfRent: 2,
   /** What repairing a wrecked building costs, in days of rent. */
@@ -261,8 +283,6 @@ export const UTILITY_RULES = {
  * rest. A hub hires only while its fees can pay for the staff.
  */
 export const SHIPPING_RULES = {
-  /** The export fee: coins a business pays its nearest port or railroad for each sale to an outside customer. */
-  exportFeePerSale: 2,
   /** The most people a port employs. */
   maxStaffPort: 50,
   /** The most people a railroad employs. */
@@ -281,12 +301,6 @@ export const POLICY_RANGES = {
   /** The daily allowance a council can set, in coins. */
   allowancePerDay: { min: 0, max: 20 },
 } as const;
-
-/**
- * The food-money valve: each day, this percentage of each town's food-spending
- * pool goes to its council. 100 means nothing carries over, so no pool builds up.
- */
-export const SPENDING_VALVE = { drainPercent: 100 } as const;
 
 /**
  * Spending in the new economy (2026-12-10, see src/simulation/spending.ts and docs/ECONOMY_ENGINE.md): everyone buys
@@ -565,41 +579,13 @@ export const FACTORY_RULES = {
 // FARMS, WAREHOUSES AND DEPOTS (the food chain)
 // ---------------------------------------------------------------------------
 
-/**
- * FOOD STAFFING: how many people it takes to make, move and sell the food.
- * The world has no limit on people or farmland, so these are the only inputs:
- * demand grows with the population, and each worker's output sets how many
- * farm hands, truck drivers and depot hands are needed (rounded up, plus headroom).
- * Links to: FARM_RULES, DISTRIBUTOR_RULES (trucks), DEPOT_RULES (carting), WORK_RULES (wages).
- */
-export const FOOD_STAFFING_RULES = {
-  /** Food one farm hand grows and sells in a day. At a farm price of 0.5 (food at 2, the farm's 25%), a hand earns 20 a day against an 8-coin wage. */
-  foodPerFarmHand: 40,
-  /** Food one truck carries in a day. */
-  unitsPerTruck: 100,
-  /** Food one depot hand carts to the shops in a day. */
-  unitsPerDepotHand: 100,
-  /** Food one person needs each day. The rich may eat and spend more. */
-  foodPerPerson: 1,
-  /** Extra daily pay for a truck driver, on top of the minimum wage (8 + 2 = 10). */
-  truckDriverExtraWage: 2,
-  /** Spare capacity kept above demand, in percent, so a busy day doesn't leave shelves empty. */
-  headroomPercent: 10,
-  /** Days a farm, warehouse or depot waits between hiring or letting someone go, so staffing settles instead of flickering. */
-  daysBetweenChanges: 7,
-} as const;
-
 export const FARM_RULES = {
   /** One person can work this many tiles of farmland. */
   tilesPerHand: 40,
   /** Food one person working the fields grows in a day. */
-  foodPerHandPerDay: FOOD_STAFFING_RULES.foodPerFarmHand,
-  /** A farm's store holds this many days of its full harvest. 1 (2026-12-07): a farm grows only what it can sell soon, so unsold food stops production. */
-  storeDays: 1,
+  foodPerHandPerDay: 40,
   /** Days to wait after taking on a hand before taking on or letting go another. */
   daysBetweenChanges: 7, // 2026-12-07: was 30. Staffing waited a month between changes, too slow to follow demand.
-  /** A farm with more than this many days of its harvest left unsold lets a hand go. */
-  overstockedDays: 2,
   /** The most truck drivers a farm takes on. */
   maxDrivers: 2,
   /** A farm lets a hand go once its fields have been idle this many days in a row (the owner's count of idle hands). Links to: the harvest and the staffing above. */
@@ -607,82 +593,20 @@ export const FARM_RULES = {
 } as const;
 
 export const DISTRIBUTOR_RULES = {
-  /** What a warehouse pays a farm per item, as a percentage of the warehouse's base price. 25 (2026-12-10, the even split): the farm keeps a quarter of the price; see FOOD_MARKET_RULES.supplierCostPercent. */
-  farmGatePercent: 25,
   /** Tiles of road one driver covers in a day. */
   roadPerDriverPerDay: 1500,
   /** A road run is counted both ways (there and back), so the trip length is multiplied by this. */
   routeTripFactor: 2,
   /** Items one truck carries on one run. */
-  truckLoad: FOOD_STAFFING_RULES.unitsPerTruck,
+  truckLoad: 100,
   /** A run that stays in the warehouse's own town, there and back, in tiles. */
   localRunTiles: 20,
-  /** A warehouse holds this many truckloads. 1 (2026-12-07): it buys only what it can move on soon. */
-  storeLoads: 1,
-  /** The most drivers a warehouse takes on. */
-  maxDrivers: 6,
-  /** Days to wait after taking on a driver before taking on or letting go another. */
-  daysBetweenChanges: 7, // 2026-12-07: was 30. Staffing waited a month between changes, too slow to follow demand.
-  /** A warehouse whose trucks left this many drivers' days of road unused lets one go. */
-  idleDriversToLetGo: 2,
-  /** A warehouse must be able to pay for this many days of its own rent in cash before it buys stock. It links to: the rent, and the money the warehouse holds (its till). */
-  cashDaysOfRent: 2,
-} as const;
-
-export const DEPOT_RULES = {
-  /** What a depot pays a warehouse per item, as a percentage of the depot's base price. 50 (2026-12-10, the even split): the warehouse keeps 25% (50 less the farm's 25). */
-  buyPercent: 50,
-  /** Items one person (the owner included) carts to the shops in a day. */
-  itemsPerHandPerDay: FOOD_STAFFING_RULES.unitsPerDepotHand,
-  /** The most food a depot holds. 60 (2026-12-07): about one day of carting for the owner and one hand. */
-  store: 60,
-  /** The most hands a depot takes on, besides the owner. */
-  maxHands: 3,
-  /** Days to wait after taking on a hand before taking on or letting go another. */
-  daysBetweenChanges: 7, // 2026-12-07: was 30. Staffing waited a month between changes, too slow to follow demand.
-  /** A depot lets a hand go only when its whole crew has been idle. */
-  idleHandsToLetGo: 4,
-  /** A depot must hold this many days of its own rent in cash before it buys stock. It links to: the rent, and the depot's till. */
-  cashDaysOfRent: 2,
 } as const;
 
 // ---------------------------------------------------------------------------
 // COUNTY FOOD, PRINTING MONEY, INVESTMENT, BARGAINS, BANKRUPTCY
 // (moved here from the simulation files on 2026-12-09; the values are unchanged)
 // ---------------------------------------------------------------------------
-
-/**
- * County work: people who are in debt work for the council without pay, and
- * what they make becomes food the council sells to shops that have run out.
- * It links to: food shelves (FOOD_MARKET_RULES), debts (BANKRUPTCY_RULES).
- */
-export const COUNTY_RULES = {
-  /** Food one indebted person makes for the council each day. */
-  foodPerWorkerDay: 2,
-  /** The most food the council keeps in stock at once. */
-  maxFoodStock: 60,
-  /** The most food one empty-shelved shop buys from the council in a day. */
-  unitsPerShopDay: 6,
-} as const;
-
-/**
- * Printing money (quantitative easing): when a town's shops run out of food,
- * its council prints money and gives it to food businesses that are short of
- * cash. It stops once the shelves are full again. Printed coins are counted
- * separately so the money check still shows the original stock.
- * It links to: how many shops have empty shelves (see below), and the food
- * chain's cash.
- */
-export const QE_RULES = {
-  /** Printing starts when this percent of a town's shops have empty shelves. */
-  onAboveEmptyPercent: 30,
-  /** Printing stops when fewer than this percent have empty shelves. */
-  offBelowEmptyPercent: 10,
-  /** Food businesses are topped up with cash until they hold this many coins. */
-  floatCoins: 100,
-  /** The most a single business can be given in one day by printing. */
-  maxPerMarketDay: 30,
-} as const;
 
 /**
  * Investment: how people decide whether to buy a business, and what they
@@ -741,41 +665,6 @@ export const BANKRUPTCY_RULES = {
   losingDaysToClose: 7,
   /** A business must have this many days on record before a losing week counts (a new one is still finding its feet). At most 30, the days an owner remembers. */
   graceDays: 30,
-} as const;
-
-/**
- * Shop owners' decisions. Each day an owner scores every choice (restock,
- * change the price, call the builders, or carry on) and picks one, with a
- * little chance. These are the scores and the thresholds behind that choice.
- * Links to: FOOD_MARKET_RULES (stock target, rent), and the sales each day.
- */
-export const SHOP_OWNER_RULES = {
-  /** Score for ordering new stock when the shelves are low. Higher than carrying on, so owners restock when they can. */
-  restockScore: 6,
-  /** Score for ordering a builder firm to repair a wrecked shop, when the money is there. */
-  repairScore: 6,
-  /** Score for carrying on with the day, when there's nothing better to do. */
-  carryOnScore: 2,
-  /** Score for carrying on in a wrecked shop, which has nothing to sell. */
-  wreckedCarryOnScore: 1,
-  /** Score for carrying on when the shelves are empty but the owner can't yet afford stock. Lower than carrying on normally. */
-  carryOnWhenShortScore: 0.5,
-  /** An owner needs enough cash to buy at least this many days of stock before they can restock. */
-  restockMinOrdersAffordable: 3,
-  /** Sales are "slow" when they're below this percent of what the owner expected. Slow sales push the price down. */
-  slowSalesPercent: 70,
-  /** Shelves are "too full" when there's more than this many days of sales on them. Too full pushes the price down a little. */
-  fullShelvesDaysFactor: 3,
-  /** Price change, in coins, from a slow shop lowering its price in a day. */
-  lowerPriceStep: 3,
-  /** Price change, in coins, from a shop with too-full shelves lowering its price in a day. Smaller than a slow-sales cut. */
-  smallLowerPriceStep: 1,
-  /** Price change, in coins, from a sold-out shop raising its price in a day. */
-  raisePriceStep: 3,
-  /** Price change, in coins, from a broke shop squeezing more out of its last stock. */
-  squeezePriceStep: 3,
-  /** A shop raises or lowers its price by this many coins at a time. */
-  priceStepCoins: 1,
 } as const;
 
 // ---------------------------------------------------------------------------

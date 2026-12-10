@@ -24,9 +24,10 @@ import {
   shareTakings,
   willTakeOn,
 } from './careerSimulation';
-import { foodSpendOf, WORK_RULES } from './workSimulation';
+import { WORK_RULES } from './workSimulation';
 import { spendToday } from './spending';
-import { WEALTH_RULES } from '../config/economy';
+import { tillPrice } from './chainEngine';
+import { FOOD_INDUSTRY, WEALTH_RULES } from '../config/economy';
 import { tutorialWorld } from './tutorialWorld';
 
 const broke = (ruthlessness: number, homeless = false): PersonState => ({
@@ -369,7 +370,7 @@ describe('careers across whole worlds', () => {
         for (const id of atHome) {
           const change = savingsOf(states[day], id) - savingsOf(before, id);
           // (On the new economy, spending is needs plus a share of everything they have above a cushion.)
-          const spends = before.economy === 2 ? spendToday(before.people[id], savingsOf(before, id)) : foodSpendOf(before.people[id]);
+          const spends = spendToday(before.people[id], savingsOf(before, id), false, tillPrice(FOOD_INDUSTRY, before.prices?.food));
           expect(change).toBeGreaterThanOrEqual(-2 * WORK_RULES.livingCost - spends);
         }
         checked += atHome.length;

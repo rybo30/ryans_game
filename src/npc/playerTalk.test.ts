@@ -34,7 +34,8 @@ const kinds = (choices: { id: string }[]) => choices.map((c) => readPlayerTalkCh
 
 /** The world with that shop hiring, and the player working there. */
 function workingThere(): WorldState {
-  const shop = { ...world.markets[shopId], wrecked: false, workers: [], profitHistory: Array(WORK_RULES.profitDaysRemembered).fill(hiringLine() * 3) };
+  // (2026-12-10: a shop hires while the meals it sells need more workers; see chainEngine.ts. This one needs three.)
+  const shop = { ...world.markets[shopId], wrecked: false, workers: [], profitHistory: Array(WORK_RULES.profitDaysRemembered).fill(hiringLine() * 3), handled: 45 };
   const people = { ...world.people };
   for (const w of world.markets[shopId].workers) people[w.personId] = { ...people[w.personId], role: 'unemployed' };
   return askForJob({ ...world, people, markets: { ...world.markets, [shopId]: shop } }, shopId).world;

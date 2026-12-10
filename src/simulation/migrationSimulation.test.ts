@@ -4,7 +4,7 @@ import { homeWithRoom, MIGRATION_RULES, nearestTowns, rememberDeparture, townToM
 import { createPerson, type PersonState } from './people';
 import { endDay, type CameOfAgeEvent, type MovedEvent, type WorldEvent, type WorldState } from './world';
 import { tutorialWorld } from './tutorialWorld';
-import { runLength } from './distributorSimulation';
+import { runLength } from './trucking';
 
 describe('moving to another town', () => {
   it('is one of the choices for someone struggling, and the bold are likelier to take it', () => {

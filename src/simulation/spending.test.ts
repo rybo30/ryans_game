@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createPerson } from './people';
-import { spendToday, SPENDING_RULES, wantsToday } from './spending';
-import { foodCost } from './workSimulation';
-import { createWorldState } from './world';
+import { routeToShops, spendToday, SPENDING_RULES, wantsToday } from './spending';
+import { createFoodMarket } from './foodMarketSimulation';
+import { buildingsIn } from '../world/worldMap';
+import { WORK_RULES } from './workSimulation';
 
 const traits = { ambition: 0.5, ruthlessness: 0.5, nerve: 0.5 };
 const person = (bank: number) => createPerson('Test Person', 'worker', bank, null, traits, 'tin-street');
@@ -15,16 +16,21 @@ describe('spending in the new economy', () => {
 
   it('counts the bank accounts too, so the rich spend the most', () => {
     const p = person(50);
-    expect(spendToday(p, 50)).toBe(foodCost(p));
+    expect(spendToday(p, 50)).toBe(WORK_RULES.foodCost);
     expect(spendToday(p, 50 + 10_000)).toBeGreaterThan(spendToday(p, 50 + 1_000));
   });
 
   it('never spends more than someone has, and spends only the needs for the player', () => {
     expect(spendToday(person(1), 1)).toBe(1);
-    expect(spendToday(person(5000), 5000, true)).toBe(foodCost(person(5000)));
+    expect(spendToday(person(5000), 5000, true, 4)).toBe(4);
   });
 
-  it('every new game is on the new economy', () => {
-    expect(createWorldState(1).economy).toBe(2);
+  it("sends a town's food money to the nearest town with an open shop, and leaves a town with one alone", () => {
+    const front = (town: string) => buildingsIn(town).find((b) => b.kind === 'storefront')!.id;
+    const markets = { s: createFoodMarket('s', 'o', 3, front('crestview')) };
+    const routed = routeToShops({ 'tin-street': 50, crestview: 20 }, markets, ['tin-street', 'crestview']);
+    expect(routed).toEqual({ 'tin-street': 0, crestview: 70 });
+    const wrecked = { s: { ...markets.s, wrecked: true } };
+    expect(routeToShops({ 'tin-street': 50 }, wrecked, ['tin-street', 'crestview'])).toEqual({ 'tin-street': 50 });
   });
 });

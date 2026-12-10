@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { countyOf } from '../world/worldMap';
-import { townOf } from './distributorSimulation';
+import { townOf } from './trucking';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { canOpenHere, isLastLink, isThriving, isWorking, roomFor, supplyNeed, supplyReady } from './openingRules';
 import { createWorldState } from './world';

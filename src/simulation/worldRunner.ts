@@ -1,4 +1,6 @@
-import { foodCost, foodSpendOf } from './workSimulation';
+import { spendToday } from './spending';
+import { tillPrice } from './chainEngine';
+import { FOOD_INDUSTRY } from '../config/economy';
 import { JUSTICE_RULES } from './justiceSimulation';
 /**
  * The world runner: runs a world by itself, with no game attached, for as
@@ -87,7 +89,17 @@ export interface WorldSnapshot {
   homeOwners: number;
   /** People with little enough saved to get the council's allowance (below their town's line). */
   onAllowance: number;
-  /** What people spend on food in a day, all together, and the average per shop (see foodSpendOf in workSimulation.ts). */
+  /** The food price at the till today (see chainEngine.ts). */
+  foodPrice: number;
+  /** Food money waiting in the towns' pools, not yet spent at a shop. */
+  foodMoneyWaiting: number;
+  /** Money the gangs hold. */
+  gangBanks: number;
+  /** Money in the businesses' tills. */
+  businessTills: number;
+  /** The average wage paid by businesses. */
+  averageWage: number;
+  /** What people spend at the shops in a day, all together, and the average per shop (see spending.ts). */
   foodMoney: number;
   foodMoneyPerShop: number;
   /** People with less cash in hand than a day's food costs them (they can't afford to eat), not in the cells. */
@@ -218,6 +230,12 @@ export function snapshot(world: WorldState): WorldSnapshot {
     for (const [id, coins] of Object.entries(bank.accounts)) accounts.set(id, (accounts.get(id) ?? 0) + coins);
   }
   const savingsOf = (id: string) => world.people[id].bank + (accounts.get(id) ?? 0);
+  const meal = tillPrice(FOOD_INDUSTRY, world.prices?.food);
+  // What everyone spends at the shops today (see spending.ts): a meal, and a share of their savings above a cushion.
+  const foodMoney = () =>
+    Object.entries(world.people)
+      .filter(([, p]) => p.jailedUntil === null)
+      .reduce((sum, [id, p]) => sum + spendToday(p, savingsOf(id), id === 'player', meal), 0);
   const savings = Object.keys(world.people)
     .map(savingsOf)
     .sort((a, b) => b - a);
@@ -325,13 +343,20 @@ export function snapshot(world: WorldState): WorldSnapshot {
       const lines = new Map([...byTown].map(([t, s]) => [t, allowanceLine(s)]));
       return Object.entries(world.people).filter(([id, p]) => getsAllowance({ ...p, bank: savingsOf(id) }, lines.get(p.townId))).length;
     })(),
-    foodMoney: Object.values(world.people).filter((p) => p.jailedUntil === null).reduce((sum, p) => sum + foodSpendOf(p), 0),
+    foodMoney: foodMoney(),
     foodMoneyPerShop: (() => {
       const shops = Object.values(world.markets).filter((m) => m.kind === 'shop' && !m.wrecked).length;
-      const food = Object.values(world.people).filter((p) => p.jailedUntil === null).reduce((sum, p) => sum + foodSpendOf(p), 0);
-      return shops === 0 ? 0 : food / shops;
+      return shops === 0 ? 0 : foodMoney() / shops;
     })(),
-    cantAffordFood: Object.values(world.people).filter((p) => p.jailedUntil === null && p.bank < foodCost(p)).length,
+    cantAffordFood: Object.entries(world.people).filter(([id, p]) => p.jailedUntil === null && savingsOf(id) < meal).length,
+    foodPrice: meal,
+    foodMoneyWaiting: Object.values(world.spending).reduce((a, b) => a + b, 0),
+    gangBanks: Object.values(world.gangs).reduce((sum, g) => sum + g.bank, 0),
+    businessTills: Object.values(world.markets).reduce((sum, m) => sum + m.cash, 0),
+    averageWage: (() => {
+      const wages = Object.values(world.markets).flatMap((m) => m.workers.map((w) => w.wage));
+      return wages.length === 0 ? 0 : wages.reduce((a, b) => a + b, 0) / wages.length;
+    })(),
     bricksInYards: Object.values(world.markets).filter((m) => m.kind === 'builder').reduce((sum, m) => sum + m.stock, 0),
     treasuries: Object.values(world.councils).reduce((sum, c) => sum + c.treasury, 0),
     banks: bankMarkets.length,

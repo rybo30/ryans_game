@@ -1,4 +1,7 @@
 import { savingsOf } from './bankSimulation';
+import { spendToday } from './spending';
+import { FOOD_INDUSTRY } from '../config/economy';
+import { tillPrice } from './chainEngine';
 import { describe, expect, it } from 'vitest';
 import { allowanceIn, luxurySpentIn, hasProperty, housingToday } from './housingForTests';
 import {
@@ -658,9 +661,18 @@ describe('the politician', () => {
         if (hasProperty(days[i].before, buyer)) continue;
         const before = savingsOf(days[i].before, buyer);
         const after = savingsOf(days[i + 1].before, buyer);
-        // Just his living costs: all of them, or (when he is short) whatever he had.
-        const cost = days[i].before.people[buyer].homeless ? WORK_RULES.homelessLivingCost : WORK_RULES.livingCost;
-        if (before - after === Math.min(before, cost)) continue;
+        // Just his day's spending (a meal and a share of his savings, see spending.ts) and his roof, as far as his money went.
+        const meal = tillPrice(FOOD_INDUSTRY, days[i].before.prices?.food);
+        const roof = days[i].before.people[buyer].homeless ? WORK_RULES.homelessLivingCost : 3 * WORK_RULES.livingCost;
+        const cost = spendToday(days[i].before.people[buyer], before, false, meal) + roof;
+        if (before - after > 0 && before - after <= Math.min(before, cost)) continue;
+        // A share of the council's surplus, paid to every resident without news of it (the basic income, 2026-12-07): since
+        // 2026-12-10 the wealth tax fills the treasury, so this is often paid. Never more than the treasury held.
+        const town = days[i].before.people[buyer].townId;
+        if (after > before && after - before <= (days[i].before.councils[town]?.treasury ?? 0)) continue;
+        // Goods smuggled in through a port (see blackMarket.ts) are paid for without news; the goods they hold show it.
+        const held = (day: WorldState) => Object.values(day.people[buyer]?.goods ?? {}).reduce((n: number, c) => n + (c ?? 0), 0);
+        if (held(days[i + 1].before) > held(days[i].before)) continue;
         // Every way money reaches or leaves them is in the news that day: a sale, their shops, wages, the council's allowance,
         // or a bribe to a gang at an election (the gang is paid, and it is in the election's news).
         const explained = days[i].events.some((e) => {
@@ -670,7 +682,9 @@ describe('the politician', () => {
             paid.ownerId === buyer ||
             paid.workerId === buyer ||
             (paid.recipientIds ?? []).includes(buyer) ||
-            (e.type === 'council-election' && e.supervisor?.candidateId === buyer)
+            (e.type === 'council-election' && e.supervisor?.candidateId === buyer) ||
+            // (Or a bet at a fight night: with the new spending people have money to bet. 2026-12-10.)
+            (e.type === 'pit-night' && JSON.stringify(e).includes(buyer))
           );
         });
         expect(explained).toBe(true);

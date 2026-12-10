@@ -11,7 +11,7 @@
  * they are to try.
  */
 
-import { createFoodMarket, dailyRent, restockCost, type FoodMarketState } from './foodMarketSimulation';
+import { createFoodMarket, dailyRent, type FoodMarketState } from './foodMarketSimulation';
 import type { PersonState } from './people';
 import { isBanned } from './bankruptcy';
 import { TOWNS } from '../world/worldMap';
@@ -70,12 +70,7 @@ export function keennessToOpen(person: PersonState, cost: number, townId: string
   return person.traits.ambition * savings * local;
 }
 
-/**
- * A new shop in an empty storefront. The opening money goes into its first
- * stock and its till.
- */
+/** A new shop in an empty storefront. The opening money goes into its till (2026-12-10: food isn't stocked any more). */
 export function openShop(id: string, ownerId: string, basePrice: number, buildingId: string): FoodMarketState {
-  const market = createFoodMarket(id, ownerId, basePrice, buildingId);
-  const stock = BUSINESS_RULES.openingStock;
-  return { ...market, stock, cash: openingCost(basePrice) - restockCost(market, stock) };
+  return { ...createFoodMarket(id, ownerId, basePrice, buildingId), stock: 0, cash: openingCost(basePrice) };
 }

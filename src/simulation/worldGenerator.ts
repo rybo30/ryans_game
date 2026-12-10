@@ -12,10 +12,10 @@
 
 import { buildingById, buildingsIn, TOWNS, gateOf, type WorldBuilding } from '../world/worldMap';
 import { newGangName } from './careerSimulation';
-import { createDepot, DEPOT_RULES } from './depotSimulation';
+import { createDepot } from './depotSimulation';
 import { middlemanPrice } from './businessSimulation';
-import { createDistributor, DISTRIBUTOR_RULES } from './distributorSimulation';
-import { createFarm, harvest } from './farmSimulation';
+import { createDistributor } from './distributorSimulation';
+import { createFarm, dig } from './farmSimulation';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import { newRacket, type GangState } from './gangSimulation';
 import { createPit } from './pitSimulation';
@@ -281,7 +281,7 @@ function generateTown(
       .forEach((building, i) => {
         const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
         const mine = createMine(`${townId}-mine-${i + 1}`, ownerId, between(profile.basePrice), building.id, material);
-        world.markets[mine.id] = harvest(mine);
+        world.markets[mine.id] = dig(mine);
       });
     buildings
       .filter((b) => b.kind === 'factory')
@@ -302,14 +302,14 @@ function generateTown(
       world.markets[colosseum.id] = colosseum;
     });
 
-  // Farms: each run by someone who lives there, with a day's harvest already in store.
+  // Farms: each run by someone who lives there.
   buildings
     .filter((b) => b.kind === 'farm')
     .sort(byDoor)
     .forEach((building, i) => {
       const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
       const farm = createFarm(`${townId}-farm-${i + 1}`, ownerId, between(profile.basePrice), building.id);
-      world.markets[farm.id] = harvest(farm);
+      world.markets[farm.id] = farm;
     });
 
   // Warehouses: each run by someone who lives there, with a truckload already in store.
@@ -319,7 +319,7 @@ function generateTown(
     .forEach((building, i) => {
       const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
       const warehouse = createDistributor(`${townId}-warehouse-${i + 1}`, ownerId, middlemanPrice(profile.basePrice), building.id);
-      world.markets[warehouse.id] = { ...warehouse, stock: DISTRIBUTOR_RULES.truckLoad };
+      world.markets[warehouse.id] = warehouse;
     });
 
   // Depots: each run by someone who lives there, with a third of a store's worth of food in.
@@ -329,7 +329,7 @@ function generateTown(
     .forEach((building, i) => {
       const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
       const depot = createDepot(`${townId}-depot-${i + 1}`, ownerId, middlemanPrice(profile.basePrice), building.id);
-      world.markets[depot.id] = { ...depot, stock: Math.floor(DEPOT_RULES.store / 3) };
+      world.markets[depot.id] = depot;
     });
 }
 

@@ -21,7 +21,7 @@
 import { BUILDING_LINE, type Material } from '../world/industry';
 import { countyOf } from '../world/worldMap';
 import { BANKRUPTCY_RULES, hasLosingWeek } from './bankruptcy';
-import { townOf } from './distributorSimulation';
+import { townOf } from './trucking';
 import type { BusinessKind, FoodMarketState } from './foodMarketSimulation';
 import { industryOf } from './industrySimulation';
 

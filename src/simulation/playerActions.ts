@@ -18,9 +18,10 @@ import { CREATURE_STORE_STAFF } from './creatureStoreSimulation';
 import { BREEDER_STAFF } from './breederSimulation';
 import { KENNEL_STAFF } from './kennelSimulation';
 import { PIT_STAFF } from './pitSimulation';
-import { DEPOT_STAFF } from './depotSimulation';
-import { driversOf, WAREHOUSE_STAFF } from './distributorSimulation';
-import { FARM_RULES, farmHandRoom, sellingOut } from './farmSimulation';
+import { driversOf } from './trucking';
+import { FARM_RULES, farmHandRoom } from './farmSimulation';
+import { linkOf, startingWage, wagePaid, workersNeeded } from './chainEngine';
+import { FOOD_INDUSTRY } from '../config/economy';
 import { FOOD_MARKET_RULES, repairBill, type FoodMarketState } from './foodMarketSimulation';
 import { crewPace } from './constructionSimulation';
 import { FACTORY_RULES, wantsMaker, workerEarns } from './industrySimulation';
@@ -104,13 +105,12 @@ export type JobAnswer = { hired: true; wage: number } | { hired: false; reason: 
  */
 export function hiringRules(market: FoodMarketState): { room: number; daysBetweenHires: number; workToDo: boolean; workerEarns?: number } {
   switch (market.kind) {
-    case 'farm':
     case 'mine':
       return {
         room: farmHandRoom(market) + driversOf(market).length,
         daysBetweenHires: FARM_RULES.daysBetweenChanges,
-        workToDo: sellingOut(market),
-        ...(market.kind === 'mine' ? { workerEarns: workerEarns(market) } : {}),
+        workToDo: true,
+        workerEarns: workerEarns(market),
       };
     case 'factory':
       return {
@@ -119,10 +119,6 @@ export function hiringRules(market: FoodMarketState): { room: number; daysBetwee
         workToDo: wantsMaker(market),
         workerEarns: workerEarns(market),
       };
-    case 'distributor':
-      return { room: WAREHOUSE_STAFF.maxStaff, daysBetweenHires: WAREHOUSE_STAFF.daysBetweenChanges, workToDo: true };
-    case 'depot':
-      return { room: DEPOT_STAFF.maxStaff, daysBetweenHires: DEPOT_STAFF.daysBetweenChanges, workToDo: true };
     case 'builder':
       return { room: BUILDER_STAFF.maxStaff, daysBetweenHires: BUILDER_STAFF.daysBetweenChanges, workToDo: true };
     case 'media':
@@ -161,6 +157,13 @@ export function jobAnswer(world: WorldState, marketId: string, personId: string 
   if (isJailed(person)) return no('jailed');
   if (!isHireable(person)) return no('notorious');
   if (market.wrecked) return no('wrecked');
+  // The food chain (2026-12-10, see chainEngine.ts): a business takes someone on while it has fewer workers than the
+  // items it handles need, at its going wage.
+  const link = linkOf(FOOD_INDUSTRY, market.kind);
+  if (link) {
+    if (market.workers.length >= workersNeeded(link, market.handled ?? 0)) return no('no-work');
+    return { hired: true, wage: market.setWage ?? wagePaid(market.wageLevel ?? startingWage()) };
+  }
   const rules = hiringRules(market);
   if (market.workers.length >= rules.room) return no('no-room');
   if (!rules.workToDo) return no('no-work');
@@ -411,7 +414,8 @@ export function demandJob(world: WorldState, marketId: string): { world: WorldSt
   if (market.ownerId === PLAYER_ID) return no('own-business');
   if (market.workers.some((w) => w.personId === PLAYER_ID)) return no('works-here');
   if (player.role !== 'unemployed' && player.role !== 'worker') return no('not-free');
-  const wage = wageToOffer(market);
+  // (A food-chain business pays its going wage; see chainEngine.ts.)
+  const wage = linkOf(FOOD_INDUSTRY, market.kind) ? market.setWage ?? wagePaid(market.wageLevel ?? startingWage()) : wageToOffer(market);
   const left = leaveJob(world);
   const hiredAt = left.world.markets[marketId];
   const job: JobEvent = { type: 'job', day: world.day, marketId, ownerId: market.ownerId, workerId: PLAYER_ID, change: 'hired', wage };

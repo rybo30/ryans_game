@@ -109,7 +109,9 @@ describe('declaring bankruptcy', () => {
 
   it('an NPC whose shop fails goes bankrupt too, with no debt passed on to them to work off', () => {
     const { world } = ownShop(0);
-    const id = Object.keys(world.markets).sort().find((m) => world.markets[m].kind === 'shop' && world.markets[m].ownerId !== PLAYER_ID)!;
+    // (An owner with no other business: since 2026-12-10 another shop's profits would keep them afloat.)
+    const ownsOne = (ownerId: string) => Object.values(world.markets).filter((m) => m.ownerId === ownerId).length === 1;
+    const id = Object.keys(world.markets).sort().find((m) => world.markets[m].kind === 'shop' && world.markets[m].ownerId !== PLAYER_ID && ownsOne(world.markets[m].ownerId))!;
     const owner = world.markets[id].ownerId;
     // Deep enough in debt to fail on its own (see hasFailed), with the owner's savings at nothing.
     const failing = inDebt(emptyAccounts(withBank(world, owner, 0), owner), id, -dailyRent(world.markets[id]) * 100);

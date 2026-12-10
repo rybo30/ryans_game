@@ -73,14 +73,13 @@ Every day, everybody pays to live.
 
 | Cost (current numbers) | Coins a day |
 |---|---|
-| Living cost (food + a roof) | 6 |
-| ...of which food, spent at the town's shops | 2 |
-| ...of which rent for your room | 4 |
-| Living rough (homeless) | 2 |
-| Minimum wage | 8 |
+| A meal, at the town's shops | the food price: starts at 3, moves between 2 and 6 |
+| Rent for your room | about 4 |
+| Living rough (homeless) | no rent |
+| Wages | 8 (the minimum) to 20, set by each business |
 
 ### Spending grows with what you have
-Everyone in town buys their food, and then spends **5% of everything they have above 100 coins** (cash in hand plus bank deposits) at their town's shops each day. So people with nothing to spare spend only on what they need, and the rich spend the most. That money keeps the shops, and the farms, warehouses and depots behind them, hiring. (For now it all goes to food shops; taverns, clothing stores and barbers are coming.) You only pay your own food: what else you buy is up to you.
+Everyone in town buys their food, and then spends **5% of everything they have above 100 coins** (cash in hand plus bank deposits) at their town's shops each day (or the nearest town's, if theirs has no shop open). So people with nothing to spare spend only on what they need, and the rich spend the most. That money keeps the shops, and the farms, warehouses and depots behind them, hiring. (For now it all goes to food shops; taverns, clothing stores and barbers are coming.) You only pay your own food: what else you buy is up to you.
 
 **Newborns** arrive with **300 coins** of their own, printed by the game, so the money supply grows with the population.
 
@@ -216,25 +215,33 @@ Every building starts out owned by its **town council**. Buy them from the busin
 Nothing in this economy stands alone. Each business is someone else's supplier or customer, so trouble in one place spreads.
 
 ```
-FOOD        Farms ──► Warehouses (trucks) ──► Depots ──► Food shops ──► everyone's daily food
+FOOD        Farms ──► Warehouses ──► Depots ──► Food shops ──► everyone's meals (and, for now, their other spending)
 LUXURY      Mines (gold, silver, gems) ──► Factories ──► Luxury stores ──► the comfortable and the rich
 BUILDING    Stone quarries ──► Brickworks ──► Builder firms ──► repairs, new homes and shops, new streets
 CREATURES   Wild creatures ──► Catchers ──► Breeders ──► owners ──► vets, creature stores, kennels, fighting pits
-TRADE       Shops' outside sales ──► Ports & railroads (export fees)
-            Smugglers ──► Ports & railroads ──► Creature stores (black-market goods)
+TRADE       Smugglers ──► Ports & railroads ──► Creature stores (black-market goods)
 MONEY       Banks lend everyone's deposits ──► buyers of buildings and businesses
 REPUTATION  Crime ──► notoriety ──► Media companies
 ```
 
 ### The food chain
-- **Farms** grow food. Their only real cost is their hands' wages.
-- Each link keeps **a quarter of the food's price**: the farm sells at 25%, the warehouse at 50%, the depot at 75%, and the shop at 100%. At the usual price of 2 coins, each link keeps 50 coins per 100 items.
-- **Warehouses** buy from farms and truck it out (drivers get 2 coins over the minimum wage).
-- **Depots** in the city cart it to the shops.
-- **Food shops** sell it to everyone. Each shop sets its own price; at double the usual price a shop keeps only a quarter of its appeal, so customers drift to cheaper shops. NPC owners never price below what the food cost them.
-- **When the chain breaks** (shelves empty in 30% or more of a town's shops), the council **prints money** and tops up the town's short food businesses until shelves refill. People working off debts also make food the council sells to empty shops.
+Every coin spent at a food shop is shared up the chain. Each link takes its share and hires one worker for every so many meals it handles a day:
 
-**Why it matters to you:** a food shop is only as good as its supply. If the farms near you have no hands, or the depots run dry, your shelves empty and your customers leave.
+| Link | Share of each coin | One worker handles |
+|---|---|---|
+| **Farm** (in the county) | 40% | 10 meals a day |
+| **Warehouse** (in the county) | 20% | 20 meals a day |
+| **Depot** (in the town, or the county) | 15% | 25 meals a day |
+| **Food shop** | 25% | 15 meals a day |
+
+- The bottom of the chain takes the biggest share because it employs the most people: for every 1,000 meals a day, about 100 farm hands, 50 drivers, 40 depot hands and 67 shop staff.
+- Nothing is stocked or trucked: a meal sold at a shop was grown, carried and carted by the links behind it. Shelves never run empty.
+- If a link is missing near a shop (say, no depot in the county), the shop keeps that share.
+- **Wages move.** A business short of workers raises its wage (if its takings can pay it); one with all the workers it needs lowers it while people are out of work. Wages stay between 8 and 20. When nobody is out of work, a business can hire a worker away from one paying less.
+- **The food price moves** for the whole world: up when businesses can't find workers, down when people are out of work, between 2 and 6.
+- Shops share their town's food money by how appealing they are (more staff, lower prices).
+
+**Why it matters to you:** owning several links of a chain in one county means taking several shares of the same coin.
 
 ### Luxury
 - **Mines** dig gold, silver and gems. **Factories** turn them into finished pieces. **Luxury stores** sell them at about 10 times the price of food.
@@ -251,7 +258,6 @@ REPUTATION  Crime ──► notoriety ──► Media companies
 - Shops buy **guard creatures** from breeders to protect themselves from gangs.
 
 ### Ports and railroads
-- Every sale a shop makes to an outside customer pays the nearest port or railroad a **2-coin export fee**.
 - Smugglers bring black-market goods in through them and pay a fee per item.
 - A hub's owner pays the staff from the fees and keeps the rest.
 

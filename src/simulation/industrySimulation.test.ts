@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isLuxuryLine, LUXURY_LINES, MATERIALS } from '../world/industry';
 import { buildingById, buildingsIn, countyOf, quarryIn, TOWNS } from '../world/worldMap';
-import { startTruckDay } from './distributorSimulation';
+import { startTruckDay } from './trucking';
 import { dailyHarvest, fieldHands } from './farmSimulation';
 import { checkWorld } from './healthChecks';
 import {

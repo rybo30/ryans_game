@@ -70,9 +70,16 @@ function withMartaWorker(world: WorldState): WorldState {
   const town = world.people['marta'].townId;
   const unemployed = Object.keys(world.people).sort().filter((p) => p !== 'marta' && world.people[p].role === 'unemployed');
   const id = unemployed.find((p) => world.people[p].townId === town) ?? unemployed[0];
-  if (!id) throw new Error('No unemployed person to give the shop a worker');
-  const hired = hire(shop, id, WORK_RULES.minimumWage, world.day);
-  return { ...world, markets: { ...world.markets, 'marta-shop': hired }, people: { ...world.people, [id]: { ...world.people[id], role: 'worker' } } };
+  if (id) {
+    const hired = hire(shop, id, WORK_RULES.minimumWage, world.day);
+    return { ...world, markets: { ...world.markets, 'marta-shop': hired }, people: { ...world.people, [id]: { ...world.people[id], role: 'worker' } } };
+  }
+  // (2026-12-10: with the chain engine nearly everyone has a job, so a worker moves over from another business.)
+  const from = Object.values(world.markets).sort((a, b) => a.id.localeCompare(b.id)).find((m) => m.id !== 'marta-shop' && m.workers.length > 0);
+  if (!from) throw new Error('Nobody to give the shop a worker');
+  const worker = from.workers[from.workers.length - 1];
+  const hired = hire(shop, worker.personId, WORK_RULES.minimumWage, world.day);
+  return { ...world, markets: { ...world.markets, [from.id]: { ...from, workers: from.workers.slice(0, -1) }, 'marta-shop': hired } };
 }
 
 /** Adds a police visit to Marta's shop to the history, if the world has none: Pike sends the crew away. */

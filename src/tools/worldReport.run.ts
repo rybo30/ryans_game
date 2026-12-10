@@ -8,9 +8,7 @@
  * game's TypeScript without extra tools.
  */
 import { it } from 'vitest';
-import { DEPOT_RULES } from '../simulation/depotSimulation';
-import { DISTRIBUTOR_RULES } from '../simulation/distributorSimulation';
-import { DRIVER_BONUS, FOOD_MARKET_RULES, FOOD_PRICE, WORK_RULES } from '../config/economy';
+import { FOOD_INDUSTRY, WORK_RULES } from '../config/economy';
 import { createWorldState } from '../simulation/world';
 import { runWorld, type WorldSnapshot } from '../simulation/worldRunner';
 import { FOOD_LINKS, type LinkFlow, type LinkSnapshot } from '../simulation/foodStats';
@@ -39,7 +37,12 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['council', (s) => s.councilWorkers, 0],
     ['home owners', (s) => s.homeOwners, 0],
     ['on allowance', (s) => s.onAllowance, 0],
+    ['food price', (s) => s.foodPrice, 0],
+    ['average wage', (s) => s.averageWage, 1],
     ['food money a day', (s) => s.foodMoney, 0],
+    ['food money waiting', (s) => s.foodMoneyWaiting, 0],
+    ['gang banks', (s) => s.gangBanks, 0],
+    ['business tills', (s) => s.businessTills, 0],
     ['food money per shop', (s) => s.foodMoneyPerShop, 1],
     ["can't afford a day's food", (s) => s.cantAffordFood, 0],
     ['bricks in yards', (s) => s.bricksInYards, 0],
@@ -123,28 +126,16 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     `World report: ${seeds} ${withStory ? 'worlds with the Tin Street tutorial' : 'fully generated worlds'}${guaranteed ? ', every storefront business kind guaranteed at the start' : ''}, ${years} years each (averages across worlds; "richest 10%" is their share of everyone's savings)`,
     '',
   ];
-  // The supply chain's money, worked out from the settings (no simulation needed), at the game's usual food price.
-  // Each middle link keeps the gap between what it pays and what it charges; the gap has to cover its rent and wages.
+  // The food chain's links, from the settings (no simulation needed): each link's share of a meal, and what one of its
+  // workers brings in a day at the starting price (it must be at least the minimum wage, or the link can't pay).
   {
-    const base = FOOD_PRICE.basePrice;
-    const pct = (p: number) => (base * p) / 100;
-    const farmGate = pct(DISTRIBUTOR_RULES.farmGatePercent);
-    const warehouseSells = pct(DEPOT_RULES.buyPercent);
-    const depotSells = pct(FOOD_MARKET_RULES.supplierCostPercent);
-    const warehouseRent = (base * FOOD_MARKET_RULES.middlemanRentPercent) / 100;
-    const depotRent = warehouseRent;
-    const driverPay = WORK_RULES.minimumWage + DRIVER_BONUS;
-    const handPay = WORK_RULES.minimumWage;
-    const row = (name: string, buysAt: number, sellsAt: number, dailyCost: number) => {
-      const keeps = sellsAt - buysAt;
-      const breakEven = keeps > 0 ? Math.ceil(dailyCost / keeps) : Infinity;
-      return [name.padEnd(26), buysAt.toFixed(2).padStart(10), sellsAt.toFixed(2).padStart(10), keeps.toFixed(2).padStart(10), dailyCost.toFixed(1).padStart(10), String(breakEven).padStart(14)].join("");
-    };
-    lines.push("", `Supply chain check (example: base price ${base} coins; costs per day: rent plus wages):`);
-    lines.push(["link".padEnd(26), "buys at".padStart(10), "sells at".padStart(10), "keeps".padStart(10), "costs/day".padStart(10), "items to break even/day".padStart(24)].join(""));
-    lines.push(row("farm (1 hand)", 0, farmGate, (base * FOOD_MARKET_RULES.rentPercent) / 100 + handPay));
-    lines.push(row("warehouse (1 driver)", farmGate, warehouseSells, warehouseRent + driverPay));
-    lines.push(row("depot (1 hand)", warehouseSells, depotSells, depotRent + handPay));
+    const price = FOOD_INDUSTRY.price;
+    lines.push('', `Food chain (chainEngine.ts): price ${price} coins, minimum wage ${WORK_RULES.minimumWage}:`);
+    lines.push(['link'.padEnd(14), 'share'.padStart(8), 'coins/meal'.padStart(12), 'meals/worker'.padStart(14), 'worker brings in'.padStart(18)].join(''));
+    for (const link of FOOD_INDUSTRY.links) {
+      const perMeal = (price * link.sharePercent) / 100;
+      lines.push([link.kind.padEnd(14), `${link.sharePercent}%`.padStart(8), perMeal.toFixed(2).padStart(12), String(link.itemsPerWorker).padStart(14), (perMeal * link.itemsPerWorker).toFixed(1).padStart(18)].join(''));
+    }
   }
   // One row per statistic and one column per year, so it fits on screen and reads down the page.
   const yearHeaders = reports[0].snapshots.map((_, at) => `year ${at}`);
@@ -194,8 +185,8 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
   // Both are averaged across the worlds.
   const fmt = (n: number) => (Math.abs(n) >= 100 || Number.isInteger(n) ? Math.round(n).toString() : n.toFixed(1));
   const row = (label: string, values: number[]) => [label.padEnd(20), ...values.map((v) => fmt(v).padStart(12))].join('');
-  const flowKeys: (keyof LinkFlow)[] = ['unitsOut', 'unitsToOutsiders', 'unitsIn', 'coinsIn', 'coinsOut', 'wages', 'rent', 'profit', 'turnedAway'];
-  const snapKeys: (keyof LinkSnapshot)[] = ['businesses', 'staff', 'target', 'stock', 'empty', 'wrecked', 'cash', 'profit'];
+  const flowKeys: (keyof LinkFlow)[] = ['unitsOut', 'coinsIn', 'wages', 'rent', 'profit'];
+  const snapKeys: (keyof LinkSnapshot)[] = ['businesses', 'staff', 'target', 'wrecked', 'cash', 'profit'];
   const flowAt = (link: (typeof FOOD_LINKS)[number], key: keyof LinkFlow, y: number) => reports.reduce((sum, r) => sum + (r.foodYears[y]?.[link][key] ?? 0), 0) / seeds;
   const snapAt = (link: (typeof FOOD_LINKS)[number], key: keyof LinkSnapshot, at: number) => reports.reduce((sum, r) => sum + (r.foodSnapshots[at]?.[link][key] ?? 0), 0) / seeds;
   const yearHeads = (prefix: string, count: number, start: number) => [prefix.padEnd(20), ...Array.from({ length: count }, (_, i) => `year ${i + start}`.padStart(12))].join('');
@@ -207,7 +198,7 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
       // Food eaten per person per day: the shops' units sold, over the year, per person at that year's end.
       lines.push(row('local units/person/day', Array.from({ length: years }, (_, i) => {
         const people = reports.reduce((sum, r) => sum + (r.snapshots[i + 1]?.people ?? 0), 0) / seeds;
-        return people === 0 ? 0 : (flowAt(link, 'unitsOut', i) - flowAt(link, 'unitsToOutsiders', i)) / 365 / people;
+        return people === 0 ? 0 : flowAt(link, 'unitsOut', i) / 365 / people;
       })));
     }
     lines.push(`${link}: at each year end`, yearHeads('', years + 1, 0));

@@ -26,8 +26,8 @@
 import type { PersonState } from './people';
 import { wageBill, type Worker } from './workSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
-import { COUNCIL_RULES, COUNTY_RULES, POLICY_RANGES, QE_RULES, SPENDING_VALVE, UTILITY_RULES, WEALTH_RULES } from '../config/economy';
-export { COUNCIL_RULES, COUNTY_RULES, POLICY_RANGES, QE_RULES, SPENDING_VALVE, UTILITY_RULES, WEALTH_RULES };
+import { COUNCIL_RULES, POLICY_RANGES, UTILITY_RULES, WEALTH_RULES } from '../config/economy';
+export { COUNCIL_RULES, POLICY_RANGES, UTILITY_RULES, WEALTH_RULES };
 
 /** The wealth tax due on savings (cash plus deposits), in whole coins: each band's coins at its percentage. */
 export function wealthTaxDue(savings: number): number {
@@ -128,10 +128,6 @@ export interface CouncilState {
   councillors?: string[];
   /** Its mayor (the top vote-getter), or null. */
   mayor?: string | null;
-  /** Food made by county work and not yet sold (2026-12-08). Missing: none. */
-  food?: number;
-  /** Whether the council is printing money for its food chain right now (2026-12-08). Missing: not. */
-  printing?: boolean;
 }
 
 /** A council with nothing yet. */

@@ -649,6 +649,9 @@ function asWorldState(value: unknown): WorldState {
       ...(market.material === undefined ? {} : { material: asOneOf(market.material, MATERIALS, `${what}.material`) as Material }),
       ...(market.materials === undefined ? {} : { materials: asWholeNumber(market.materials, `${what}.materials`, 0) }),
       ...(market.wageOffer === undefined ? {} : { wageOffer: asWholeNumber(market.wageOffer, `${what}.wageOffer`, 0) }),
+      // The chain engine's smoothed items a day and drifting wage (2026-12-10, see chainEngine.ts).
+      ...(market.handled === undefined ? {} : { handled: asNonNegative(market.handled, `${what}.handled`) }),
+      ...(market.wageLevel === undefined ? {} : { wageLevel: asNonNegative(market.wageLevel, `${what}.wageLevel`) }),
       ...(market.usualRent === undefined ? {} : { usualRent: asWholeNumber(market.usualRent, `${what}.usualRent`, 0) }),
       ...(market.requested === undefined ? {} : { requested: asWholeNumber(market.requested, `${what}.requested`, 0) }),
       ...(market.setPrice === undefined ? {} : { setPrice: asWholeNumber(market.setPrice, `${what}.setPrice`, 1) }),
@@ -807,8 +810,7 @@ function asWorldState(value: unknown): WorldState {
       ...(policies === undefined ? {} : { policies: parsePolicies(policies) }),
       ...(council.councillors === undefined ? {} : { councillors: asArray(council.councillors, `${what}.councillors`).map((id, i) => asString(id, `${what}.councillors[${i}]`)) }),
       ...(council.mayor === undefined ? {} : { mayor: council.mayor === null ? null : asString(council.mayor, `${what}.mayor`) }),
-      ...(council.food === undefined ? {} : { food: asWholeNumber(council.food, `${what}.food`, 0) }),
-      ...(council.printing === undefined ? {} : { printing: council.printing === true }),
+      // (A council's food stock and printing press, from 2026-12-08, went with the chain engine on 2026-12-10: old saves' are dropped.)
     };
   }
   const property: Record<string, PropertyState> = {};
@@ -1024,8 +1026,8 @@ function asWorldState(value: unknown): WorldState {
     departed,
     ...(world.debtsForgiven === undefined ? {} : { debtsForgiven: asWholeNumber(world.debtsForgiven, 'world.debtsForgiven', 0) }),
     ...(world.moneyPrinted === undefined ? {} : { moneyPrinted: asWholeNumber(world.moneyPrinted, 'world.moneyPrinted', 0) }),
-    // Which economy the world runs on (2026-12-10): 2 for the new one; missing for older saves, which keep the old one.
-    ...(world.economy === undefined ? {} : { economy: asEconomy(world.economy) }),
+    // Each industry's drifting price (2026-12-10, see chainEngine.ts).
+    ...(world.prices === undefined ? {} : { prices: asPrices(world.prices) }),
     councils,
     property,
     banks,
@@ -1814,9 +1816,21 @@ function asWholeInteger(value: unknown, what: string): number {
   return value;
 }
 
-function asEconomy(value: unknown): 2 {
-  if (value !== 2) throw new Error(`world.economy must be 2 (the new economy) or missing, not ${JSON.stringify(value)}`);
-  return 2;
+function asNonNegative(value: unknown, what: string): number {
+  const n = asFiniteNumber(value, what);
+  if (n < 0) throw new Error(`${what} must not be below 0`);
+  return n;
+}
+
+function asPrices(value: unknown): Record<string, number> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('world.prices is not a list of prices');
+  const out: Record<string, number> = {};
+  for (const [id, price] of Object.entries(value)) {
+    const n = asNonNegative(price, `world.prices.${id}`);
+    if (n <= 0) throw new Error(`world.prices.${id} must be above 0`);
+    out[id] = n;
+  }
+  return out;
 }
 
 function asWholeNumber(value: unknown, what: string, min: number): number {

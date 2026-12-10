@@ -73,7 +73,10 @@ describe('guards in the world', () => {
     const rich = { ...world, gangs: { ...world.gangs, [gangId]: { ...world.gangs[gangId], bank: 10_000 } } };
     const demand = rich.gangs[gangId].rackets[marketId].demand;
     const { world: after, events } = endDay(rich);
-    expect(fightsAt(events, marketId)).toMatchObject([{ winner: 'guard', paid: demand }]);
+    // (The demand is 10% of what it earned since the last visit, today's sales included, so at least the 50 set up.)
+    const [fight] = fightsAt(events, marketId);
+    expect(fight).toMatchObject({ winner: 'guard' });
+    expect(fight.type === 'guard-fight' && fight.paid).toBeGreaterThanOrEqual(demand);
     expect(events.some((e) => e.type === 'protection' && e.marketId === marketId)).toBe(false);
     expect(after.markets[marketId].guard).toBeDefined();
     expect(checkWorld(after)).toEqual([]);
@@ -86,7 +89,8 @@ describe('guards in the world', () => {
     const demand = rich.gangs[gangId].rackets[marketId].demand;
     const { world: after, events } = endDay(rich);
     const [foughtOff] = fightsAt(events, marketId);
-    expect(foughtOff).toMatchObject({ winner: 'gang', paid: demand });
+    expect(foughtOff).toMatchObject({ winner: 'gang' });
+    expect(foughtOff.type === 'guard-fight' && foughtOff.paid).toBeGreaterThanOrEqual(demand);
     // No ordinary collection after it: the fight settled it.
     expect(events.some((e) => e.type === 'protection' && e.marketId === marketId)).toBe(false);
     expect(after.markets[marketId].guard).toBeUndefined();

@@ -34,7 +34,7 @@
 
 import { LUXURY_LINES, MATERIAL_NAMES, type LuxuryLine, type Material } from '../world/industry';
 import { countyOf, TOWNS } from '../world/worldMap';
-import { haul, payer, runLength, startTruckDay, townOf, type TruckDay } from './distributorSimulation';
+import { haul, payer, runLength, startTruckDay, townOf, type TruckDay } from './trucking';
 import { createFoodMarket, dailyRent, type FoodMarketState } from './foodMarketSimulation';
 import { luxuryPrice } from './luxurySimulation';
 import type { MovingStaff, Worker } from './workSimulation';

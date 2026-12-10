@@ -12,7 +12,7 @@
 
 import type { PersonState } from './people';
 import { buildingsInWorld } from '../world/worldMap';
-import { runLength } from './distributorSimulation';
+import { runLength } from './trucking';
 
 export const MIGRATION_RULES = {
   /** The chance, in percent, that someone from a nearby town moves over on a day when a town has work nobody can take. */
