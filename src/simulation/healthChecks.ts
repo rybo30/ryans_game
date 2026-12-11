@@ -15,6 +15,9 @@ import { isPlayer, ROLES } from './people';
 import type { MoneyFlows, WorldState } from './world';
 import { buildingById, plotIsOpen, readPlotBuildingId, readStreetId, streetId, streetsLaidIn, TOWNS } from '../world/worldMap';
 
+/** The clothing, tavern and barber chains' businesses: all in storefronts (2026-12-10). */
+const STOREFRONT_CHAIN_KINDS: readonly string[] = ['mill', 'workshop', 'clothing', 'brewery', 'tavern', 'barber'];
+
 /** All the money in the world: everyone's cash, the businesses' tills, the gangs' funds, the towns' food money, the councils' treasuries, and the banks' vaults and income not yet settled. (Accounts are what the banks owe their depositors, not more money.) */
 export function totalMoney(world: WorldState): number {
   const sum = (values: number[]) => values.reduce((total, n) => total + n, 0);
@@ -155,7 +158,7 @@ export function checkWorld(world: WorldState): string[] {
     else if (m.kind === 'farm' && buildingById(m.buildingId).kind !== 'farm') problem(`${id} is a farm in a building that isn't a farm`);
     else if (m.kind === 'distributor' && buildingById(m.buildingId).kind !== 'warehouse') problem(`${id} is a distributor in a building that isn't a warehouse`);
     else if (m.kind === 'depot' && buildingById(m.buildingId).kind !== 'depot') problem(`${id} is a depot in a building that isn't a depot`);
-    else if ((m.kind === 'bank' || m.kind === 'luxury' || m.kind === 'builder' || m.kind === 'media' || m.kind === 'vet' || m.kind === 'creatureStore' || m.kind === 'breeder' || m.kind === 'kennel' || m.kind === 'pit') && buildingById(m.buildingId).kind !== 'storefront' && !(m.kind === 'pit' && buildingById(m.buildingId).kind === 'arena') && !(m.kind === 'vet' && buildingById(m.buildingId).kind === 'municipal')) problem(`${id} is a ${m.kind} business in a building that isn't a storefront`);
+    else if ((m.kind === 'bank' || m.kind === 'luxury' || m.kind === 'builder' || m.kind === 'media' || m.kind === 'vet' || m.kind === 'creatureStore' || m.kind === 'breeder' || m.kind === 'kennel' || m.kind === 'pit' || STOREFRONT_CHAIN_KINDS.includes(m.kind)) && buildingById(m.buildingId).kind !== 'storefront' && !(m.kind === 'pit' && buildingById(m.buildingId).kind === 'arena') && !(m.kind === 'vet' && buildingById(m.buildingId).kind === 'municipal')) problem(`${id} is a ${m.kind} business in a building that isn't a storefront`);
     else if ((m.kind === 'mine' || m.kind === 'factory') && buildingById(m.buildingId).kind !== m.kind) problem(`${id} is a ${m.kind} in a building that isn't one`);
     if (m.pens && m.kind !== 'breeder') problem(`${id} has pens but isn't a breeder`);
     if (m.guard && (m.guard.level < 1 || m.guard.level > EXPERIENCE_RULES.maxLevel || m.guard.health < 0 || m.guard.health > m.guard.level)) {
@@ -165,7 +168,7 @@ export function checkWorld(world: WorldState): string[] {
     for (const [i, c] of (m.pens ?? []).entries()) {
       if (c.level < 1 || c.level > EXPERIENCE_RULES.maxLevel || c.health < 0 || c.health > c.level) problem(`${id}'s penned creature ${i} is level ${c.level} with ${c.health} health`);
     }
-    if (!['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'pit'].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
+    if (!['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'pit', ...STOREFRONT_CHAIN_KINDS].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
     // Lines: every mine, factory and luxury store has one; a mine's or factory's is its town's.
     const lined = m.kind === 'mine' || m.kind === 'factory' || m.kind === 'luxury' || m.kind === 'builder';
     if (m.kind === 'builder' && m.material !== BUILDING_LINE) problem(`${id} is a builder buying ${m.material}, not ${BUILDING_LINE}`);
@@ -175,8 +178,7 @@ export function checkWorld(world: WorldState): string[] {
     if ((m.kind === 'mine' || m.kind === 'factory') && isBuilding(m.buildingId) && m.material !== TOWNS[buildingById(m.buildingId).townId]?.industry) {
       problem(`${id} works ${m.material}, but its town's industry is ${TOWNS[buildingById(m.buildingId).townId]?.industry ?? 'none'}`);
     }
-    if (m.kind === 'factory' && (!Number.isInteger(m.materials) || (m.materials ?? -1) < 0)) problem(`${id} holds ${m.materials} material`);
-    if (m.kind !== 'factory' && m.materials !== undefined) problem(`${id} is a ${m.kind} holding material`);
+    if (m.crop !== undefined && m.kind !== 'farm') problem(`${id} is a ${m.kind} growing ${m.crop}`);
     if (m.kind === 'bank' && !world.banks[id]) problem(`${id} is a bank with no vault`);
     if (storefronts.has(m.buildingId)) problem(`${id} and ${storefronts.get(m.buildingId)} share a building`);
     storefronts.set(m.buildingId, id);

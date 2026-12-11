@@ -213,7 +213,7 @@ export function buyBuilding(world: WorldState, buildingId: string, downPercent: 
 /** What kind of building it is, in a word or two ("home", "shop", "farm"...). */
 export function buildingWord(world: WorldState, buildingId: string): string {
   const business = Object.values(world.markets).find((m) => m.buildingId === buildingId);
-  if (business) return business.kind === 'luxury' ? 'luxury store' : business.kind === 'distributor' ? 'warehouse' : business.kind === 'builder' ? 'builder firm' : business.kind === 'media' ? 'media company' : business.kind === 'vet' ? 'vet clinic' : business.kind === 'creatureStore' ? 'creature store' : business.kind === 'pit' ? 'fighting pit' : business.kind;
+  if (business) return business.kind === 'luxury' ? 'luxury store' : business.kind === 'distributor' ? 'warehouse' : business.kind === 'builder' ? 'builder firm' : business.kind === 'media' ? 'media company' : business.kind === 'vet' ? 'vet clinic' : business.kind === 'creatureStore' ? 'creature store' : business.kind === 'pit' ? 'fighting pit' : business.kind === 'clothing' ? 'clothing store' : business.kind;
   return buildingById(buildingId).kind === 'home' ? 'home' : 'building';
 }
 

@@ -10,7 +10,7 @@ import type { ChoiceOption } from '../dialogue/Conversation';
 import { businessWord } from '../simulation/farmSimulation';
 import { BANKRUPTCY_RULES, bankruptcyRefusal, closingRefusal, hasLosingWeek } from '../simulation/bankruptcy';
 import { savingsOf } from '../simulation/bankSimulation';
-import { canAdvertise, canSetCut, canSetPrice, costPerPiece, isLandmark, MANAGE_RULES, PIT_CUT_CHOICES, priceOptions, usualPrice, type ManageOutcome } from '../simulation/management';
+import { canAdvertise, canSetCut, canSetPrice, isLandmark, MANAGE_RULES, PIT_CUT_CHOICES, priceOptions, usualPrice, type ManageOutcome } from '../simulation/management';
 import { campaignCost } from '../simulation/advertisingSimulation';
 import { PIT_RULES } from '../simulation/pitSimulation';
 import { knownAs, PLAYER_ID } from '../simulation/people';
@@ -178,15 +178,12 @@ export function closeMenu(world: WorldState, marketId: string): { line: string; 
 export function priceMenu(world: WorldState, marketId: string): { line: string; choices: ChoiceOption[] } {
   const m = world.markets[marketId];
   const usual = usualPrice(m);
-  const cost = costPerPiece(m);
   const label = (p: number) => {
     const note = p === usual ? 'usual' : p < usual ? 'more customers' : 'fewer customers, more each';
-    const loss = cost !== null && p < cost ? ', below cost!' : '';
-    return `${coins(p)} (${note}${loss})${m.setPrice === p ? ' ◀' : ''}`;
+    return `${coins(p)} (${note})${m.setPrice === p ? ' ◀' : ''}`;
   };
-  const costNote = cost !== null ? ` Each piece costs you ${coins(Math.ceil(cost))} from the factory.` : '';
   return {
-    line: `What should ${nameOf(world, marketId)} charge? Cheaper draws more customers; dearer, fewer.${costNote}`,
+    line: `What should ${nameOf(world, marketId)} charge? Cheaper draws more customers; dearer, fewer.`,
     choices: [
       ...priceOptions(m).map((p) => ({ id: choiceId({ kind: 'price', marketId, price: p }), label: label(p) })),
       { id: choiceId({ kind: 'price', marketId, price: null }), label: `Let the manager decide${m.setPrice === undefined ? ' ◀' : ''}` },

@@ -49,6 +49,12 @@ export const FAMILY_OF: Readonly<Record<BusinessKind, MapFamily>> = {
   breeder: 'creatures',
   kennel: 'creatures',
   pit: 'creatures',
+  mill: 'supply',
+  workshop: 'supply',
+  brewery: 'supply',
+  clothing: 'shops',
+  tavern: 'shops',
+  barber: 'shops',
 };
 
 const EMPTY: BuildingKindInfo = { sign: 'EMPTY', name: 'empty storefront' };
@@ -74,6 +80,12 @@ export const BUSINESS_KINDS: Readonly<Record<BusinessKind, BuildingKindInfo>> = 
   breeder: { sign: 'BREEDER', name: 'breeder' },
   kennel: { sign: 'KENNEL', name: 'kennel' },
   pit: { sign: 'PIT', name: 'fighting pit' },
+  mill: { sign: 'MILL', name: 'mill' },
+  workshop: { sign: 'WORKSHOP', name: 'workshop' },
+  clothing: { sign: 'CLOTHES', name: 'clothing store' },
+  brewery: { sign: 'BREWERY', name: 'brewery' },
+  tavern: { sign: 'TAVERN', name: 'tavern' },
+  barber: { sign: 'BARBER', name: 'barber' },
 };
 
 /**

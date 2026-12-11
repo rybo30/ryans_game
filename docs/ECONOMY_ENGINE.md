@@ -97,4 +97,57 @@ World report, 2 worlds, year 3, before the engine (spending at 5%) → with it:
 Open points:
 - With every want going into food, the chain needs more workers than there are people. The food price sits at its top, and shops stay short of staff because other links pay more. New industries (housing, clothing, the tavern, the barber) should spread the spending and the work.
 - Gangs have all but vanished: nobody is broke enough to join one. The user wanted gangs to struggle to pull people from jobs, not to disappear.
-- Mines, factories, luxury stores and builders still run on their old code; they move onto the engine next.
+- ~~Mines, factories, luxury stores and builders still run on their old code.~~ Moved onto the engine (below).
+
+**Growth (the user, 2026-12-10):** towns grow forever, since the economy should last forever. They build out into the grass, with no street cap, and up, with high-rises for homes and businesses wherever there's demand (highest in cities). Cottage towns keep their look and add high-rises only when they need them. This comes after housing moves onto the engine.
+
+- **Luxury and building on the engine (done, 2026-12-10):** `LUXURY_INDUSTRY` (gold, silver or gems: mine 40% → factory 35% → luxury store 25%) and `BUILDING_INDUSTRY` (stone: quarry 30% → brickworks 25% → builder 45%). Nothing is stocked or trucked. A builder lays what its crew can, so it never waits for bricks; every load it lays pays the quarry and brickworks their share. A builder hires for the work booked (`buildersWanted`: one builder for every 5 days of work waiting). Builders no longer need a brickworks before they open. Wages have no top any more (the user): a short business pays whatever it can afford.
+- **Wants split (the user, 2026-12-10):** wants are 2% of savings above the cushion, as in the calculator, split food 40%, jewellery 20%, clothing 20%, taverns 10%, barbers 10% (`SPENDING_RULES.wantsSplitPercent`). Prices rise only when more than 3% of an industry's needed workers are missing; otherwise they fall a step.
+- **Clothing, taverns and barbers (done, 2026-12-10):** the calculator's numbers, in `CLOTHING_INDUSTRY`, `TAVERN_INDUSTRY` and `BARBER_INDUSTRY`.
+  - Clothing costs 5: cotton farm 35% → mill 25% → workshop 20% → clothing store 20%.
+  - A drink costs 3: grain farm 30% → brewery 30% → tavern 40%.
+  - A haircut costs 4, all to the barber.
+  - About 1 farm in 9 in a county grows cotton and as many grow grain (`withCrops`, and a v29 save upgrade). A new farm grows whichever crop its county lacks.
+  - Mills, workshops, breweries, clothing stores, taverns and barbers open in empty storefronts, from the bottom up, like food.
+  - People spend each industry's share of their wants at the tills in their town, or the nearest town that has one (`buyWants` in `world.ts`).
+- **Living wage (the user, 2026-12-10):** no chain business pays less than a meal at today's food price, plus a room's rent, plus 2 coins (`livingWage` in `chainEngine.ts`). Prices may rise above their usual top if that's what pays it.
+- **Owners work their own business (2026-12-10):** the owner serves the first worker's worth of customers, and staff are hired only for a full worker's work beyond that (`workersNeeded`), so a business never pays wages its sales can't cover. Without this, the starting shops (too many for food's 40% of wants) each paid a full worker for a few coins of sales and almost all closed in the first month, Marta's included.
+- **Empty storefronts (2026-12-10):** a storefront that could open as a food shop or one of the new chains' businesses picks one at random, weighted by spending (food 100, then each industry's share of wants), divided by how many of that kind the town already has.
+
+World report with all six industries (2 worlds, year 3), before them (eng10) → with them:
+
+| | Before | With them |
+|---|---|---|
+| Workers | 778 | 695 |
+| Out of work | 8 | 18 |
+| Can't afford a day's food | 379 | 279 |
+| In gangs | 81 | 74 |
+| Food shops (per world) | 65 | 25 |
+| Richest 10%'s share of savings | 72% | 64% |
+| Average wage | 9.1 | 10.4 |
+
+Open points:
+- Heavy churn: in year 3, 289 food shops opened and 322 closed (also 136 barbers opened and 110 closed, and 148 clothing stores opened and 137 closed). A new business opens as soon as the ones in its town are making a profit, splits their customers, and then one of them fails to cover its rent. Opening should look at whether the town's spending can carry one more till.
+- Builder firms are down to about 1 per world, with little building booked (sites about 1).
+
+**Tuning toward the user's targets (2026-12-10):** about 100 in gangs, the richest 10% at 50% or less, 700+ workers, and far fewer who can't afford food. Changes:
+- The living wage follows each town's rent.
+- A haircut costs 5 at most.
+- Wants are 3% of savings.
+- A business opens beside others only if each would keep its owner and a worker busy (`busyEnough` in `openingRules.ts`).
+- Gangs bid for members like employers, with no cap on their cut (`nextCut` in `gangSimulation.ts`). A gang raises its cut while its members earn less than its county's average wage and it has room for the members its rackets need plus one more racket's worth (3 each). Once it has them, it lowers its cut.
+
+Year 3, 2 worlds:
+
+| | Gangs bid only for current rackets | Gangs bid for one more racket |
+|---|---|---|
+| In gangs | 0 (gangs died out) | 152 |
+| Workers | 774 | 631 |
+| Can't afford a day's food | 41 | 111 |
+| Richest 10% | 48% | 50% |
+
+Two members per racket instead of three changed nothing (151).
+
+**Gangs prey on the lowest earners (the user, 2026-12-10):** a gang bids to beat the living wage where it's based, not the average wage, and lowers its cut once its members get more than 25% over it (`overWageToBeatPercent`): it pays no more than it must. Year 3, 2 worlds: 123 in gangs, 665 workers, 89 can't afford a day's food, richest 10% 46%, average wage about 20.
+
+Next (the user, 2026-12-10): housing on the engine, then endless streets, then high-rises, then a player "develop" menu.

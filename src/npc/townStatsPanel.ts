@@ -30,6 +30,12 @@ const KIND_LABELS: Record<BusinessKind, string> = {
   breeder: 'Breeders',
   kennel: 'Kennels',
   pit: 'Fighting pits',
+  mill: 'Mills',
+  workshop: 'Workshops',
+  clothing: 'Clothing stores',
+  brewery: 'Breweries',
+  tavern: 'Taverns',
+  barber: 'Barbers',
 };
 
 const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;

@@ -1,7 +1,7 @@
 import type { FoodMarketState } from './foodMarketSimulation';
 import { HOMES, isPlayer, TIN_STREET_CREW_MEMBERS, type PersonState } from './people';
 import { pickByScore, pickWeighted } from './random';
-import { GANG_DECISION_RULES, GANG_RULES } from '../config/economy';
+import { CAREER_RULES, GANG_DECISION_RULES, GANG_RULES } from '../config/economy';
 export { GANG_RULES };
 
 /**
@@ -44,6 +44,8 @@ export interface GangState {
    * wage. Missing until the gang first shares out.
    */
   recentShare?: number;
+  /** The gang's cut: the percentage of a business's earnings it demands (missing means `startingCutPercent`). It moves daily. */
+  cutPercent?: number;
 }
 
 export interface RacketState {
@@ -229,11 +231,33 @@ export function watchMarket(gang: GangState, marketId: string, dayIncome: number
 }
 
 /**
- * What a gang demands at a visit (the user, 2026-12-10): `demandPercentOfEarnings` of what the business earned on the days since
- * the last visit (see watchMarket), rounded down. Nothing earned, nothing to take.
+ * What a gang demands at a visit: its cut of what the business earned on the days since the last visit (see watchMarket),
+ * rounded down. Nothing earned, nothing to take.
  */
-export function demandFor(incomeSeen: number): number {
-  return Math.floor((Math.max(0, incomeSeen) * GANG_RULES.demandPercentOfEarnings) / 100);
+export function demandFor(incomeSeen: number, cutPercent: number = GANG_RULES.startingCutPercent): number {
+  return Math.floor((Math.max(0, incomeSeen) * cutPercent) / 100);
+}
+
+/** A gang's cut today, in percent. */
+export function cutOf(gang: GangState): number {
+  return gang.cutPercent ?? GANG_RULES.startingCutPercent;
+}
+
+/**
+ * A gang's cut tomorrow (the user, 2026-12-10: gangs bid for members like employers): up a step while it has room for
+ * the members its rackets need and its share per member is below `wageToBeat`, down a step once it's full, otherwise as it is.
+ */
+export function nextCut(gang: GangState, wageToBeat: number): number {
+  const cut = cutOf(gang);
+  const step = 1 + GANG_RULES.cutStepPercent / 100;
+  // The members it can use: three for each business it squeezes, and three more to take on another, up to a full gang.
+  const wanted = Math.min(GANG_RULES.maxMembers, (Object.keys(gang.rackets).length + 1) * CAREER_RULES.membersPerRacket);
+  const full = gang.memberIds.length >= wanted;
+  const share = gang.recentShare ?? 0;
+  // It pays no more than it must: well over the wage to beat, it lowers its cut too.
+  const overpaying = share > (wageToBeat * (100 + GANG_RULES.overWageToBeatPercent)) / 100;
+  const next = full || overpaying ? cut / step : share < wageToBeat ? cut * step : cut;
+  return Math.min(GANG_RULES.cutPercent.max, Math.max(GANG_RULES.cutPercent.min, next));
 }
 
 /** Whether the gang comes to collect from this market today. A wrecked market is left alone. */
@@ -274,7 +298,7 @@ export function collect(
   ownerSavings: number = ownerBank,
 ): { gang: GangState; market: FoodMarketState; ownerBank: number; collection: Collection } {
   // The demand is worked out afresh from what the business earned since the last visit (2026-12-10).
-  const racket = { ...gang.rackets[market.id], demand: demandFor(gang.rackets[market.id].incomeSeen) };
+  const racket = { ...gang.rackets[market.id], demand: demandFor(gang.rackets[market.id].incomeSeen, cutOf(gang)) };
   const recentIncome = racket.incomeSeen;
   const canBear = bearable(recentIncome, ownerSavings);
   const ownerMoney = ownerBank + Math.max(0, market.cash);

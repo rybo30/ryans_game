@@ -48,17 +48,27 @@ export const FOOD_PRICE = {
 /**
  * How wages and prices move in every industry, as in the economy calculator (src/economy/economySettings.ts).
  * - A business short of workers raises its wage, if its takings can pay it. One fully staffed lowers it while people
- *   in its county are out of work, or while it loses money. Wages stay between the minimum wage and `wageMax`.
+ *   in its county are out of work, or while it loses money. Wages never go below the minimum wage, and have no top
+ *   (the user, 2026-12-10): a business only raises them while its takings can pay, so each job's wage is held to what
+ *   one worker brings in.
  * - An industry with a link short of workers raises its price; with people out of work it lowers it. Prices stay in
  *   `priceRangePercent` of the starting price, and never so low that a link's worker brings in less than the minimum wage.
  */
 export const CHAIN_RULES = {
-  /** The highest wage a business pays, in coins a day (the lowest is WORK_RULES.minimumWage). */
-  wageMax: 20,
   /** How far a business moves its wage in a day, in percent of it. */
   wageStepPercent: 2,
   /** Out-of-work people, as a percent of those who could work, above which wages and prices come down. */
   joblessToLowerPercent: 3,
+  /**
+   * An industry raises its price only when, across the world, its businesses are short by more than this share of the
+   * workers they need, in percent (2026-12-10: rising on any one business short kept every price at its top).
+   */
+  shortToRaisePercent: 3,
+  /**
+   * The living wage (the user, 2026-12-10): no chain business pays less than a meal at today's food price, a room's rent,
+   * and this many coins over, so a full-time worker can always live and save a little. It follows the food price.
+   */
+  livingWageSpare: 2,
   /** The range an industry's price moves in, in percent of its starting price. */
   priceRangePercent: { min: 50, max: 200 },
   /** How far an industry moves its price in a day, in percent of it. */
@@ -69,7 +79,7 @@ export const CHAIN_RULES = {
 
 /** One link of an industry's chain, as the game runs it: a kind of business, its share of each coin, and its work. */
 export interface ChainLinkRule {
-  kind: 'farm' | 'distributor' | 'depot' | 'shop';
+  kind: 'farm' | 'distributor' | 'depot' | 'shop' | 'mine' | 'factory' | 'luxury' | 'builder' | 'mill' | 'workshop' | 'clothing' | 'brewery' | 'tavern' | 'barber';
   /** Its share of each coin spent at the till, in percent. An industry's shares add up to 100. */
   sharePercent: number;
   /** Items one worker handles in a day (grows, carries, sells). */
@@ -83,6 +93,16 @@ export interface IndustryRule {
   id: string;
   price: number;
   links: readonly ChainLinkRule[];
+  /**
+   * The materials its mines and factories work, where the same kinds of business serve more than one industry: a
+   * business is in the industry only if its material is one of these, and a till's coins go only to businesses of its
+   * own material (a jeweller's to the gold mines and goldsmiths). Undefined: every business of its kinds.
+   */
+  materials?: readonly ('gold' | 'silver' | 'gems' | 'stone')[];
+  /** What its farms grow, if not food (a farm is in the industry only if it grows this). */
+  crop?: 'cotton' | 'grain';
+  /** The most its price may reach, if less than the top of its usual range (never below what pays the living wage). */
+  maxPrice?: number;
 }
 
 /**
@@ -99,6 +119,77 @@ export const FOOD_INDUSTRY: IndustryRule = {
     { kind: 'shop', sharePercent: 25, itemsPerWorker: 15, area: 'town' },
   ],
 };
+
+/**
+ * Luxury goods (the calculator's numbers, 2026-12-10): mines dig gold, silver or gems, factories make them into
+ * pieces, and luxury stores sell them. Each store's coins go to the mines and factories of its own line in its county.
+ */
+export const LUXURY_INDUSTRY: IndustryRule = {
+  id: 'luxury',
+  price: FOOD_PRICE.basePrice * 10,
+  materials: ['gold', 'silver', 'gems'],
+  links: [
+    { kind: 'mine', sharePercent: 40, itemsPerWorker: 1, area: 'county' },
+    { kind: 'factory', sharePercent: 35, itemsPerWorker: 1.2, area: 'county' },
+    { kind: 'luxury', sharePercent: 25, itemsPerWorker: 1.6, area: 'town' },
+  ],
+};
+
+/**
+ * Building (2026-12-10): stone quarries (mines of stone) dig it, brickworks (factories of stone) fire it into bricks,
+ * and builder firms lay them, a load at a time. The price is what a developer or a repair pays for each load laid.
+ * Nothing is stocked: a load laid was dug and fired by the links behind it, so builders never run out of bricks.
+ * A quarry hand digs, and a brickworks hand fires, 2 loads a day; a builder lays 1.
+ */
+export const BUILDING_INDUSTRY: IndustryRule = {
+  id: 'building',
+  price: 30,
+  materials: ['stone'],
+  links: [
+    { kind: 'mine', sharePercent: 30, itemsPerWorker: 2, area: 'county' },
+    { kind: 'factory', sharePercent: 25, itemsPerWorker: 2, area: 'county' },
+    { kind: 'builder', sharePercent: 45, itemsPerWorker: 1, area: 'town' },
+  ],
+};
+
+/**
+ * Clothing (the calculator's numbers, 2026-12-10): cotton farms grow it, mills spin it, workshops sew it, and clothing
+ * stores sell it.
+ */
+export const CLOTHING_INDUSTRY: IndustryRule = {
+  id: 'clothing',
+  price: 5,
+  crop: 'cotton',
+  links: [
+    { kind: 'farm', sharePercent: 35, itemsPerWorker: 7, area: 'county' },
+    { kind: 'mill', sharePercent: 25, itemsPerWorker: 9, area: 'county' },
+    { kind: 'workshop', sharePercent: 20, itemsPerWorker: 11, area: 'county' },
+    { kind: 'clothing', sharePercent: 20, itemsPerWorker: 11, area: 'town' },
+  ],
+};
+
+/** Taverns (the calculator's numbers, 2026-12-10): grain farms grow it, breweries brew it, and taverns pour it. */
+export const TAVERN_INDUSTRY: IndustryRule = {
+  id: 'tavern',
+  price: 3,
+  crop: 'grain',
+  links: [
+    { kind: 'farm', sharePercent: 30, itemsPerWorker: 12, area: 'county' },
+    { kind: 'brewery', sharePercent: 30, itemsPerWorker: 12, area: 'county' },
+    { kind: 'tavern', sharePercent: 40, itemsPerWorker: 9, area: 'town' },
+  ],
+};
+
+/** Barbers (the calculator's numbers, 2026-12-10): a haircut needs nothing but the barber. 5 coins at most (the user). */
+export const BARBER_INDUSTRY: IndustryRule = {
+  id: 'barber',
+  price: 5,
+  maxPrice: 5,
+  links: [{ kind: 'barber', sharePercent: 100, itemsPerWorker: 3, area: 'town' }],
+};
+
+/** Every industry on the chain engine, in the order their tills settle each day. */
+export const INDUSTRIES: readonly IndustryRule[] = [FOOD_INDUSTRY, LUXURY_INDUSTRY, BUILDING_INDUSTRY, CLOTHING_INDUSTRY, TAVERN_INDUSTRY, BARBER_INDUSTRY];
 
 export const TOWN_BASE_PRICES: Readonly<Record<TownType, readonly [number, number]>> = {
   rural: [FOOD_PRICE.basePrice, FOOD_PRICE.basePrice],
@@ -311,7 +402,14 @@ export const SPENDING_RULES = {
   /** Coins a person keeps aside before spending any on wants. */
   cushion: 100,
   /** Of a person's savings (wallet and bank accounts) above the cushion, the share spent on wants each day, in percent. */
-  wantsPercentOfSavings: 5,
+  wantsPercentOfSavings: 3, // (the user, 2026-12-10: was 2, as in the calculator; 3 spends down the rich and makes more jobs)
+  /**
+   * How wants are shared between the industries, in percent (the user, 2026-12-10). An industry not in the game yet
+   * gives its share to food until it arrives (`inGame`).
+   */
+  wantsSplitPercent: { food: 40, luxury: 20, clothing: 20, tavern: 10, barber: 10 } as Readonly<Record<string, number>>,
+  /** The industries people can spend their wants at today. */
+  inGame: ['food', 'luxury', 'clothing', 'tavern', 'barber'] as readonly string[],
 } as const;
 
 /**
@@ -454,11 +552,20 @@ export const GANG_RULES = {
   /** How often, in days, a gang collects from each shop. */
   collectEveryDays: 3,
   /**
-   * A gang's demand at each visit (the user, 2026-12-10): this percentage of what that one business earned on each day since the
-   * last visit. Days with no earnings (zero or a loss) add nothing, and a visit with nothing to take is skipped. The demand is
-   * worked out afresh at every visit, so it no longer climbs by raising.
+   * A gang's demand at each visit: its cut, a percentage of what that one business earned on each day since the last visit.
+   * Days with no earnings (zero or a loss) add nothing, and a visit with nothing to take is skipped.
+   *
+   * The cut has no cap (the user, 2026-12-10, replacing a fixed 10%): a gang bids for members like an employer bids for workers.
+   * Each day, a gang with room for more members whose members get less than the living wage where it's based raises its cut a
+   * step (the user: gangs prey on the lowest earners); a gang with all the members it needs lowers it a step. Owners refuse more often as the cut grows (see scoreOwnerResponse).
    */
-  demandPercentOfEarnings: 10,
+  startingCutPercent: 10,
+  /** A gang whose members get more than this percentage over the wage to beat lowers its cut: it pays no more than it must. */
+  overWageToBeatPercent: 25,
+  /** How far a gang's cut moves in a day, in percent of itself (like a wage step). */
+  cutStepPercent: 5,
+  /** The least and most a gang's cut can be, in percent of earnings (the most is all of them). */
+  cutPercent: { min: 1, max: 100 },
   /** An owner is squeezed at most once a day, by anyone (the user, 2026-12-10): a gang that finds them already squeezed today comes back tomorrow. */
   squeezesPerOwnerPerDay: 1,
   /** What a gang reckons a new shop will pay before its first visit (when weighing recruits). 0 since 2026-12-10: the first visit sets it. */
@@ -502,8 +609,6 @@ export const CAREER_RULES = {
 export const LUXURY_RULES = {
   /** A luxury item costs this many times the town's usual food price. */
   priceMultiple: 10,
-  /** The most a luxury store keeps on its shelves. */
-  maxStock: 20,
   /** People only spend on luxuries from savings above this many coins. */
   comfortableSavings: 200,
   /** The share of savings above the comfort level that the least ambitious and bold person spends on luxuries each day, in percent. */
@@ -514,12 +619,6 @@ export const LUXURY_RULES = {
   competitorAtProfitMultiple: 3,
   /** How many luxury stores each kind of town starts with. An empty storefront opens a new one while there are fewer than this. */
   storesPerTown: { rural: 0, suburban: 1, urban: 2 } as Readonly<Record<TownType, number>>,
-  /** How far a luxury store's owner moves the price in a day, as a percentage. */
-  priceStepPercent: 5,
-  /** A luxury store never sells below what the item costs from the factory, plus this percentage. */
-  minMarginPercent: 20,
-  /** A luxury store never sells above this percentage of the list price. */
-  maxPricePercent: 100,
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -543,63 +642,15 @@ export const AD_RULES = {
 // MINES AND FACTORIES (building materials and luxury goods)
 // ---------------------------------------------------------------------------
 
-export const MINE_RULES = {
-  /** One person can work this many tiles of quarry. */
-  tilesPerMiner: 10,
-  /** How many units of material one miner digs out each day. Hard, slow work, so wages are a real cost. */
-  unitsPerMinerPerDay: 4, // 2026-12-07: was 1. Mines had only one or two miners, so the luxury and brick lines starved.
-  /** A mine's store holds this many days of its full dig. */
-  storeDays: 3,
-  /** What a factory pays a mine per unit, as a percentage of the factory's own luxury price. */
-  minePricePercent: 20,
-} as const;
-
-export const FACTORY_RULES = {
-  /** Finished pieces the owner and each maker make in a day, one unit of material each. */
-  goodsPerMakerPerDay: 1,
-  /** The most makers a factory takes on. */
-  maxMakers: 24,
-  /** The most truck drivers a factory takes on. */
-  maxDrivers: 2,
-  /** A factory holds this many days of material, at its full pace. */
-  materialDays: 3,
-  /** A factory holds this many days of finished goods, at its full pace. */
-  goodsDays: 3,
-  /** A factory with more than this many days of unsold goods lets a maker go. */
-  overstockedDays: 2,
-  /** Days a factory waits after taking someone on before taking on or letting go of another. */
-  daysBetweenChanges: 7,
-  /** What a store pays a factory per piece, as a percentage of the store's own price. */
-  wholesalePercent: 50,
-  /** A factory lets a truck driver go after this many days with nothing to carry. */
-  idleDaysToLetDriverGo: 2,
-} as const;
-
 // ---------------------------------------------------------------------------
 // FARMS, WAREHOUSES AND DEPOTS (the food chain)
 // ---------------------------------------------------------------------------
 
-export const FARM_RULES = {
-  /** One person can work this many tiles of farmland. */
-  tilesPerHand: 40,
-  /** Food one person working the fields grows in a day. */
-  foodPerHandPerDay: 40,
-  /** Days to wait after taking on a hand before taking on or letting go another. */
-  daysBetweenChanges: 7, // 2026-12-07: was 30. Staffing waited a month between changes, too slow to follow demand.
-  /** The most truck drivers a farm takes on. */
-  maxDrivers: 2,
-  /** A farm lets a hand go once its fields have been idle this many days in a row (the owner's count of idle hands). Links to: the harvest and the staffing above. */
-  idleHandsToLetGo: 2,
-} as const;
-
-export const DISTRIBUTOR_RULES = {
-  /** Tiles of road one driver covers in a day. */
-  roadPerDriverPerDay: 1500,
+/** Roads between towns, for how far apart they are (see trucking.ts). */
+export const ROAD_RULES = {
   /** A road run is counted both ways (there and back), so the trip length is multiplied by this. */
   routeTripFactor: 2,
-  /** Items one truck carries on one run. */
-  truckLoad: 100,
-  /** A run that stays in the warehouse's own town, there and back, in tiles. */
+  /** A run that stays inside one town, there and back, in tiles. */
   localRunTiles: 20,
 } as const;
 

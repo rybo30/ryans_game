@@ -8,8 +8,8 @@
  *   the workers the items they handle need (see chainEngine.ts).
  */
 import type { WorldState } from './world';
-import { FOOD_INDUSTRY } from '../config/economy';
-import { linkOf, workersNeeded } from './chainEngine';
+import { FOOD_INDUSTRY, type IndustryRule } from '../config/economy';
+import { linkFor, workersNeeded } from './chainEngine';
 
 export const FOOD_LINKS = ['farm', 'distributor', 'depot', 'shop'] as const;
 export type FoodLink = (typeof FOOD_LINKS)[number];
@@ -65,9 +65,14 @@ export interface LinkSnapshot {
 export type FoodSnapshot = Record<FoodLink, LinkSnapshot>;
 
 export function foodSnapshot(world: WorldState): FoodSnapshot {
-  const out = Object.fromEntries(FOOD_LINKS.map((link) => [link, { businesses: 0, staff: 0, target: 0, wrecked: 0, cash: 0, profit: 0 }])) as FoodSnapshot;
+  return industrySnapshot(world, FOOD_INDUSTRY) as FoodSnapshot;
+}
+
+/** Each link of an industry at the end of a day, by the link's kind of business (see chainEngine.ts). */
+export function industrySnapshot(world: WorldState, industry: IndustryRule): Record<string, LinkSnapshot> {
+  const out: Record<string, LinkSnapshot> = Object.fromEntries(industry.links.map((l) => [l.kind, { businesses: 0, staff: 0, target: 0, wrecked: 0, cash: 0, profit: 0 }]));
   for (const m of Object.values(world.markets)) {
-    const link = linkOf(FOOD_INDUSTRY, m.kind);
+    const link = linkFor(industry, m);
     if (!link) continue;
     const row = out[link.kind];
     row.businesses += 1;

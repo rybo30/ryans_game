@@ -28,7 +28,13 @@ export { FOOD_MARKET_RULES };
  * luxurySimulation.ts), a mine, digging a material, or a factory, making it
  * into fine goods for the luxury stores (see industrySimulation.ts).
  */
-export type BusinessKind = 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury' | 'mine' | 'factory' | 'builder' | 'media' | 'vet' | 'creatureStore' | 'breeder' | 'kennel' | 'pit';
+export type BusinessKind =
+  | 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury' | 'mine' | 'factory' | 'builder' | 'media' | 'vet' | 'creatureStore' | 'breeder' | 'kennel' | 'pit'
+  // The clothing, tavern and barber chains (2026-12-10, see config/economy.ts).
+  | 'mill' | 'workshop' | 'clothing' | 'brewery' | 'tavern' | 'barber';
+
+/** What a farm grows besides food (2026-12-10): cotton for the mills, or grain for the breweries. */
+export type Crop = 'cotton' | 'grain';
 
 export interface FoodMarketState {
   id: string;
@@ -64,8 +70,8 @@ export interface FoodMarketState {
   regulars: number;
   /** The line a mine digs, a factory works, or a luxury store sells (only those). */
   material?: Material;
-  /** The material a factory holds, waiting to be made into goods (only a factory). */
-  materials?: number;
+  /** What a farm grows, if not food: cotton or grain (only farms). */
+  crop?: Crop;
   /**
    * What the owner has had to bid to take someone on, when nobody was
    * looking for work (see WORK_RULES.bidStepCoins). Missing while the usual

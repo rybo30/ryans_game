@@ -1,4 +1,8 @@
 import { transferTaxOn } from './councilSimulation';
+import { livingWage, tillPrice } from './chainEngine';
+
+/** The living wage on a world's day: a meal at its food price, a room, and a little over (see chainEngine.ts). */
+const livingWageIn = (world: WorldState) => livingWage(tillPrice(FOOD_INDUSTRY, world.prices?.food));
 import { describe, expect, it } from 'vitest';
 import { savingsOf } from './bankSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
@@ -105,7 +109,7 @@ describe('asking for work', () => {
     const { world, shop } = hiringShop(newGame());
     // The same thing the business decides at the end of the day (see chainEngine.ts).
     expect(workersNeeded(SHOP_LINK, shop.handled!)).toBeGreaterThan(shop.workers.length);
-    expect(jobAnswer(world, shop.id)).toEqual({ hired: true, wage: wagePaid(startingWage()) });
+    expect(jobAnswer(world, shop.id)).toEqual({ hired: true, wage: wagePaid(startingWage(), livingWageIn(world)) });
   });
 
   it('hires the player at once: on the staff, a worker, and in the news', () => {
@@ -123,7 +127,7 @@ describe('asking for work', () => {
     const hired = askForJob(world, shop.id).world;
     const ended = endDay(hired);
     const day = ended.events.find((e): e is MarketDayEvent => e.type === 'market-day' && e.marketId === shop.id)!;
-    expect(day.wages).toBe(wagePaid(startingWage()));
+    expect(day.wages).toBe(wagePaid(startingWage(), livingWageIn(hired)));
     expect(workplaceOf(ended.world, PLAYER_ID)?.id).toBe(shop.id);
     expect(checkWorld(ended.world)).toEqual([]);
   });
@@ -316,7 +320,7 @@ describe('demanding a job', () => {
     expect(jobAnswer(full, shop.id).hired).toBe(false);
 
     const result = demandJob(full, shop.id);
-    expect(result.outcome).toEqual({ hired: true, wage: wagePaid(startingWage()) });
+    expect(result.outcome).toEqual({ hired: true, wage: wagePaid(startingWage(), livingWageIn(full)) });
     expect(result.world.markets[shop.id].workers.map((w) => w.personId)).toEqual([...staff.map((w) => w.personId), PLAYER_ID]);
     expect(playerOf(result.world)).toMatchObject({ role: 'worker', notoriety: PLAYER_RULES.notorietyForDemandingJob });
     expect(result.events.map((e) => e.type)).toEqual(['threat', 'job']);

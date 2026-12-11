@@ -1,40 +1,15 @@
 /**
- * Farms and mines. A farm is a business in a farm building (a barn, door 'b' on the map), the bottom of the food chain:
- * since 2026-12-10 the chain engine runs it (see chainEngine.ts and FOOD_INDUSTRY in config/economy.ts), taking its
- * share of every coin spent on food in its county and employing a farm hand for every 10 meals a day.
- *
- * A mine (kind 'mine', see industrySimulation.ts) works its town's quarry with the rules here: each of a town's mines
- * works an equal share of the quarry, and digs as much a day as its miners can, into its store. (Mines and factories
- * move onto the chain engine later.)
+ * Farms. A farm is a business in a farm building (a barn, door 'b' on the map), the bottom of the food chain: since
+ * 2026-12-10 the chain engine runs it (see chainEngine.ts and FOOD_INDUSTRY in config/economy.ts), taking its share of
+ * every coin spent on food in its county and employing a farm hand for every 10 meals a day. Mines and factories are
+ * on the engine too (see industrySimulation.ts).
  */
 
-import { buildingById, buildingsIn, farmlandIn, quarryIn } from '../world/worldMap';
-import { isFactoryId, isMineId, MINE_RULES } from './industrySimulation';
+import { isFactoryId, isMineId } from './industrySimulation';
 import { isDepotId } from './depotSimulation';
 import { isWarehouseId } from './distributorSimulation';
-import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
-import type { MovingStaff, Worker } from './workSimulation';
-import { FARM_RULES, FOOD_MARKET_RULES } from '../config/economy';
-export { FARM_RULES };
-
-/** A mine's store holds this many days of its full output. */
-const MINE_STORE_DAYS = 1;
-
-/** How a farm takes on and lets go its truck drivers (see workSimulation.ts). */
-export const FARM_DRIVER_STAFF: MovingStaff = {
-  maxStaff: FARM_RULES.maxDrivers,
-  daysBetweenChanges: FARM_RULES.daysBetweenChanges,
-  idleToLetGo: FARM_RULES.idleHandsToLetGo,
-  hireWhenShort: true,
-};
-
-/** Whether a worker works the fields (rather than driving the farm's truck). */
-export const worksTheFields = (worker: Worker) => worker.duty !== 'driver';
-
-/** A farm's hands: the workers in the fields. */
-export function handsOf(farm: FoodMarketState): Worker[] {
-  return farm.workers.filter(worksTheFields);
-}
+import { createFoodMarket, type Crop, type FoodMarketState } from './foodMarketSimulation';
+import { buildingById, countyOf } from '../world/worldMap';
 
 /** Whether a business id is a farm's: farms are always named "<town>-farm-<n>". */
 export function isFarmId(marketId: string): boolean {
@@ -42,7 +17,7 @@ export function isFarmId(marketId: string): boolean {
 }
 
 /** "farm", "warehouse", "depot" or "shop", for news about a business. */
-export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'builder' | 'media company' | 'vet' | 'creature store' | 'breeder' | 'kennel' | 'fighting pit' | 'shop' {
+export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'builder' | 'media company' | 'vet' | 'creature store' | 'breeder' | 'kennel' | 'fighting pit' | 'mill' | 'workshop' | 'clothing store' | 'brewery' | 'tavern' | 'barber' | 'shop' {
   if (isFarmId(marketId)) return 'farm';
   if (isMineId(marketId)) return 'mine';
   if (isFactoryId(marketId)) return 'factory';
@@ -58,48 +33,50 @@ export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' |
   if (/-breeder-\d+$/.test(id)) return 'breeder';
   if (/-kennel-\d+$/.test(id)) return 'kennel';
   if (/-pit-\d+$/.test(id)) return 'fighting pit';
+  if (/-mill-\d+$/.test(id)) return 'mill';
+  if (/-workshop-\d+$/.test(id)) return 'workshop';
+  if (/-clothing-\d+$/.test(id)) return 'clothing store';
+  if (/-brewery-\d+$/.test(id)) return 'brewery';
+  if (/-tavern-\d+$/.test(id)) return 'tavern';
+  if (/-barber-\d+$/.test(id)) return 'barber';
   return /-luxury-\d+$/.test(id) ? 'luxury store' : 'shop';
 }
 
-/** The farmland a farm works (or the quarry a mine works): an equal share of its town's. */
-export function fieldsOf(buildingId: string): number {
-  const { townId, kind } = buildingById(buildingId);
-  const farms = buildingsIn(townId).filter((b) => b.kind === kind).length;
-  const land = kind === 'mine' ? quarryIn(townId) : farmlandIn(townId);
-  return farms === 0 ? 0 : Math.floor(land / farms);
-}
+/** About one farm in this many grows cotton, and as many grow grain, in a county with enough farms (2026-12-10). */
+export const FARMS_PER_CROP = 9;
 
-/** What one person in a farm's fields (or a mine's quarry) works, in tiles, and brings in a day. */
-const tilesPerHand = (farm: FoodMarketState) => (farm.kind === 'mine' ? MINE_RULES.tilesPerMiner : FARM_RULES.tilesPerHand);
-const perHandPerDay = (farm: FoodMarketState) => (farm.kind === 'mine' ? MINE_RULES.unitsPerMinerPerDay : FARM_RULES.foodPerHandPerDay);
-
-/** How many people a farm's fields have work for, the owner included (at least the owner). */
-export function fieldHands(farm: FoodMarketState): number {
-  return Math.max(FOOD_MARKET_RULES.minFieldHands, Math.floor(fieldsOf(farm.buildingId) / tilesPerHand(farm)));
-}
-
-/** Room for farm hands: everyone the fields have work for, besides the owner. */
-export function farmHandRoom(farm: FoodMarketState): number {
-  return Math.max(0, fieldHands(farm) - FOOD_MARKET_RULES.ownerHands);
-}
-
-/** What a farm grows in a day: the owner and hands working the fields, as far as the fields go. */
-export function dailyHarvest(farm: FoodMarketState): number {
-  if (farm.wrecked) return 0;
-  return perHandPerDay(farm) * Math.min(handsOf(farm).length + FOOD_MARKET_RULES.ownerHands, fieldHands(farm));
-}
-
-/** The most food a farm's store holds. */
-export function farmStore(farm: FoodMarketState): number {
-  return MINE_STORE_DAYS * perHandPerDay(farm) * fieldHands(farm);
+/**
+ * Farms with their crops: in each county with three farms or more, about one in `FARMS_PER_CROP` grows cotton and as many
+ * grow grain, and at least one of each; the rest grow food. Farms that already have a crop keep it. (In id order.)
+ */
+export function withCrops(markets: Record<string, FoodMarketState>): Record<string, FoodMarketState> {
+  const after = { ...markets };
+  const byCounty = new Map<string, string[]>();
+  for (const id of Object.keys(after).sort()) {
+    if (after[id].kind !== 'farm') continue;
+    const county = countyOf(buildingById(after[id].buildingId).townId);
+    byCounty.set(county, [...(byCounty.get(county) ?? []), id]);
+  }
+  for (const ids of byCounty.values()) {
+    if (ids.length < 3 || ids.some((id) => after[id].crop)) continue;
+    const each = Math.max(1, Math.round(ids.length / FARMS_PER_CROP));
+    // From the end of the list: the last few grow cotton, the few before them grain.
+    ids.slice(-each).forEach((id) => (after[id] = { ...after[id], crop: 'cotton' }));
+    ids.slice(-2 * each, -each).forEach((id) => (after[id] = { ...after[id], crop: 'grain' }));
+  }
+  return after;
 }
 
 /**
- * A mine after a day's digging (2026-12-07): it digs a day's output into its store, whether or not anyone has ordered it yet.
- * Mines used to share the farm's order-driven harvest, so nothing ever came out of them, and no stone reached the brickworks.
+ * The crop a new farm in a county grows: whichever of cotton and grain the county has no farm growing (cotton first),
+ * once it has food farms; otherwise food (undefined).
  */
-export function dig(mine: FoodMarketState): FoodMarketState {
-  return { ...mine, stock: Math.min(farmStore(mine), mine.stock + dailyHarvest(mine)) };
+export function cropFor(county: string, markets: Readonly<Record<string, FoodMarketState>>): Crop | undefined {
+  const farms = Object.values(markets).filter((m) => m.kind === 'farm' && countyOf(buildingById(m.buildingId).townId) === county);
+  if (!farms.some((m) => m.crop === undefined)) return undefined;
+  if (!farms.some((m) => m.crop === 'cotton')) return 'cotton';
+  if (!farms.some((m) => m.crop === 'grain')) return 'grain';
+  return undefined;
 }
 
 /** A new farm. */

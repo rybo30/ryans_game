@@ -45,7 +45,8 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['business tills', (s) => s.businessTills, 0],
     ['food money per shop', (s) => s.foodMoneyPerShop, 1],
     ["can't afford a day's food", (s) => s.cantAffordFood, 0],
-    ['bricks in yards', (s) => s.bricksInYards, 0],
+    ['luxury price', (s) => s.luxuryPrice, 0],
+    ['price per load', (s) => s.loadPrice, 0],
     ['treasuries', (s) => s.treasuries, 0],
     ['tellers', (s) => s.tellers, 0],
     ['deposits', (s) => s.deposits, 0],
@@ -59,7 +60,6 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['miners', (s) => s.miners, 0],
     ['factories', (s) => s.factories, 0],
     ['makers', (s) => s.makers, 0],
-    ['ind. drivers', (s) => s.industryDrivers, 0],
     ['builder firms', (s) => s.builderFirms, 1],
     ['builders', (s) => s.builders, 1],
     ['built', (s) => s.built, 1],
@@ -203,6 +203,16 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     }
     lines.push(`${link}: at each year end`, yearHeads('', years + 1, 0));
     for (const key of snapKeys) lines.push(row(key, Array.from({ length: years + 1 }, (_, i) => snapAt(link, key, i))));
+  }
+
+  // The luxury and building chains (2026-12-10, on the chain engine): each link at each year end.
+  lines.push('', 'THE OTHER CHAINS, at each year end (averages per world).', yearHeads('till prices', years + 1, 0));
+  for (const id of Object.keys(reports[0].chainPrices[0])) lines.push(row(id, Array.from({ length: years + 1 }, (_, i) => reports.reduce((sum, r) => sum + (r.chainPrices[i]?.[id] ?? 0), 0) / seeds)));
+  for (const chain of Object.keys(reports[0].chainSnapshots[0])) {
+    for (const link of Object.keys(reports[0].chainSnapshots[0][chain])) {
+      lines.push('', `${chain} ${link}: at each year end`, yearHeads('', years + 1, 0));
+      for (const key of snapKeys) lines.push(row(key, Array.from({ length: years + 1 }, (_, i) => reports.reduce((sum, r) => sum + (r.chainSnapshots[i]?.[chain][link]?.[key] ?? 0), 0) / seeds)));
+    }
   }
 
   // The richest people in each world, at the start of each year: what they hold, and how their money came in since the start.

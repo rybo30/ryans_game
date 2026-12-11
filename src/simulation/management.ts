@@ -29,7 +29,6 @@ import { PIT_RULES } from './pitSimulation';
 import { KENNEL_RULES } from './kennelSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { luxuryPrice } from './luxurySimulation';
-import { wholesalePrice } from './industrySimulation';
 import { isHireable } from './justiceSimulation';
 import { isPlayer, PLAYER_ID, townOfBuilding } from './people';
 import { hiringRules } from './playerActions';
@@ -64,11 +63,6 @@ export function usualPrice(market: FoodMarketState): number {
   if (market.kind === 'kennel') return KENNEL_RULES.usualFee;
   if (market.kind === 'pit') return PIT_RULES.admission;
   return market.kind === 'luxury' ? luxuryPrice(market.basePrice) : market.basePrice;
-}
-
-/** What one of what it sells costs it (luxury pieces from the factory; a shop's food varies with where it comes from, so none is given). */
-export function costPerPiece(market: FoodMarketState): number | null {
-  return market.kind === 'luxury' ? wholesalePrice(market) : null;
 }
 
 /** The prices the player can choose for a business, in order, never below a coin. */

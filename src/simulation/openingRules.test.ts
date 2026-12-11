@@ -1,3 +1,4 @@
+import { FOOD_INDUSTRY } from '../config/economy';
 import { describe, expect, it } from 'vitest';
 import { countyOf } from '../world/worldMap';
 import { townOf } from './trucking';
@@ -20,11 +21,14 @@ const losing = (m: FoodMarketState): FoodMarketState => ({ ...m, profitHistory: 
 const earning = (m: FoodMarketState): FoodMarketState => ({ ...m, profitHistory: Array(30).fill(5) });
 const markets = (...ms: FoodMarketState[]) => Object.fromEntries(ms.map((m) => [m.id, m]));
 
+/** A shop's items per worker (see FOOD_INDUSTRY). */
+const SHOP_ITEMS = FOOD_INDUSTRY.links[FOOD_INDUSTRY.links.length - 1].itemsPerWorker;
+
 describe('working and thriving', () => {
-  it('a supplier works unless wrecked or in a losing week; a new one counts', () => {
+  it('a supplier works unless wrecked: one losing money for want of customers still counts (2026-12-10)', () => {
     expect(isWorking({ ...farm, profitHistory: [] })).toBe(true);
     expect(isWorking(earning(farm))).toBe(true);
-    expect(isWorking(losing(farm))).toBe(false);
+    expect(isWorking(losing(farm))).toBe(true);
     expect(isWorking({ ...earning(farm), wrecked: true })).toBe(false);
   });
 
@@ -49,17 +53,21 @@ describe('opening from the bottom up', () => {
     expect(supplyReady('shop', town, markets(earning(warehouse)))).toBe(true);
   });
 
-  it("can't open above a link that is failing", () => {
-    expect(supplyReady('shop', town, markets(losing(depot)))).toBe(false);
-    expect(supplyReady('depot', town, markets(losing(warehouse)))).toBe(false);
+  it("can't open above a link that is wrecked, but can above one waiting for customers", () => {
+    expect(supplyReady('shop', town, markets({ ...depot, wrecked: true }))).toBe(false);
+    expect(supplyReady('depot', town, markets({ ...warehouse, wrecked: true }))).toBe(false);
+    expect(supplyReady('shop', town, markets(losing(depot)))).toBe(true);
   });
 
-  it('opens beside others of its kind only while they all thrive', () => {
+  it('opens beside others of its kind only while they all thrive, and have work to spare', () => {
     expect(roomFor('shop', town, {})).toBe(true);
-    expect(roomFor('shop', town, markets(earning(shop)))).toBe(true);
+    // Busy enough to share: split two ways, each still has the owner's and a worker's worth (2026-12-10).
+    const busy = { ...earning(shop), handled: 4 * SHOP_ITEMS };
+    expect(roomFor('shop', town, markets(busy))).toBe(true);
+    expect(roomFor('shop', town, markets({ ...busy, handled: 3 * SHOP_ITEMS }))).toBe(false);
     expect(roomFor('shop', town, markets(losing(shop)))).toBe(false);
     expect(roomFor('shop', town, markets({ ...shop, profitHistory: [9] }))).toBe(false);
-    expect(canOpenHere('shop', town, markets(earning(depot), earning(shop)))).toBe(true);
+    expect(canOpenHere('shop', town, markets(earning(depot), busy))).toBe(true);
     expect(canOpenHere('shop', town, markets(earning(depot), losing(shop)))).toBe(false);
   });
 

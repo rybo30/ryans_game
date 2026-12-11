@@ -6,8 +6,9 @@
  * - **Wants:** `wantsPercentOfSavings` of everything a person has (wallet and bank accounts together) above a
  *   `cushion`. So someone with nothing to spare spends only on needs, and the rich spend the most.
  *
- * Until the businesses people want things from are built (taverns, clothing stores, barbers), the wants go into their
- * town's food money, so they still reach the shops and the farms, warehouses and depots behind them, and the jobs there.
+ * Wants are shared between the industries (the user, 2026-12-10): food 40%, jewellery (luxury) 20%, clothing 20%,
+ * taverns 10%, barbers 10%. Until clothing stores, taverns and barbers are built, their shares go to food, so they still
+ * reach the shops and the farms, warehouses and depots behind them, and the jobs there.
  *
  * The player spends by choice: only their needs are spent for them. No Phaser code.
  */
@@ -25,13 +26,26 @@ export function wantsToday(savings: number): number {
   return Math.floor((Math.max(0, savings - SPENDING_RULES.cushion) * SPENDING_RULES.wantsPercentOfSavings) / 100);
 }
 
+/** An industry's share of everyone's wants, in percent: food takes the shares of industries not in the game yet. */
+export function wantsShare(industryId: string): number {
+  const split = SPENDING_RULES.wantsSplitPercent;
+  if (industryId !== 'food') return SPENDING_RULES.inGame.includes(industryId) ? (split[industryId] ?? 0) : 0;
+  return 100 - Object.keys(split).filter((id) => id !== 'food' && SPENDING_RULES.inGame.includes(id)).reduce((sum, id) => sum + split[id], 0);
+}
+
+/** What a person spends on wants at an industry today: its share of their wants, in coins (not rounded). */
+export function wantsAt(industryId: string, savings: number): number {
+  return (wantsToday(savings) * wantsShare(industryId)) / 100;
+}
+
 /**
- * What a person spends at their town's shops today: their needs (a meal at `mealPrice`), and (unless they're the player)
- * their wants. `savings` is everything they have, wallet and bank accounts together. Never more than that.
+ * What a person spends at their town's food shops today: their needs (a meal at `mealPrice`), and (unless they're the
+ * player) food's share of their wants. `savings` is everything they have, wallet and bank accounts together. Never more
+ * than that.
  */
 export function spendToday(_person: PersonState, savings: number, isPlayer = false, mealPrice: number = WORK_RULES.foodCost): number {
   const needs = mealPrice;
-  const wants = isPlayer ? 0 : wantsToday(savings);
+  const wants = isPlayer ? 0 : Math.floor((wantsToday(savings) * wantsShare('food')) / 100);
   return Math.min(Math.max(0, savings), needs + wants);
 }
 

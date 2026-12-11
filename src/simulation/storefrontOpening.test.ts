@@ -90,20 +90,21 @@ describe('the menu of kinds at an empty storefront', () => {
 });
 
 describe('opening a business in an empty storefront', () => {
-  it("won't open a shop or a builder firm above a failing link: chains are built from the bottom up (2026-12-10)", () => {
+  it("won't open a shop above a wrecked link: chains are built from the bottom up; a builder firm needs no brickworks (2026-12-10)", () => {
     const world = richPlayer();
     const id = emptyStorefront(world, 'suburban');
     const county = countyOf(townOfBuilding(id));
-    // Every depot, warehouse and factory in the county has lost money for a month.
+    // Every depot, warehouse and factory in the county is wrecked.
     const failing = Object.fromEntries(
       Object.entries(world.markets).map(([mid, m]) =>
-        (m.kind === 'depot' || m.kind === 'distributor' || m.kind === 'factory') && countyOf(townOfBuilding(m.buildingId)) === county ? [mid, { ...m, profitHistory: Array(30).fill(-1) }] : [mid, m],
+        (m.kind === 'depot' || m.kind === 'distributor' || m.kind === 'factory') && countyOf(townOfBuilding(m.buildingId)) === county ? [mid, { ...m, wrecked: true }] : [mid, m],
       ),
     );
     const broken = { ...world, markets: failing };
     expect(openBusiness(broken, id, 'shop').outcome).toEqual({ done: false, reason: 'no-supply', kind: 'shop' });
     expect(openingOptions(broken, id).find((o) => o.kind === 'shop')!.warning).not.toBeNull();
-    if (TOWNS[townOfBuilding(id)].type !== 'rural') expect(openBusiness(broken, id, 'builder').outcome).toMatchObject({ reason: 'no-supply' });
+    // Builders are never held up for bricks (the user, 2026-12-10).
+    if (TOWNS[townOfBuilding(id)].type !== 'rural') expect(openBusiness(broken, id, 'builder').outcome).not.toMatchObject({ reason: 'no-supply' });
     // A vet needs no supplier.
     expect(openBusiness(broken, id, 'vet').outcome.done).toBe(true);
   });
@@ -192,13 +193,13 @@ describe('opening a farm, warehouse, depot, mine or factory (2026-12-10)', () =>
     expect(checkWorld(r.world)).toEqual(checkWorld(world));
   });
 
-  it("won't open a storefront kind in a farm, or a depot with no working warehouse in the county", () => {
+  it("won't open a storefront kind in a farm, or a depot with no working (unwrecked) warehouse in the county", () => {
     const { world, buildingId } = emptied('farm');
     expect(openBusiness(world, buildingId, 'shop').outcome).toEqual({ done: false, reason: 'not-openable' });
     const depot = emptied('depot');
     const county = countyOf(townOfBuilding(depot.buildingId));
     const markets = Object.fromEntries(
-      Object.entries(depot.world.markets).map(([id, m]) => [id, m.kind === 'distributor' && countyOf(townOfBuilding(m.buildingId)) === county ? { ...m, profitHistory: Array(30).fill(-1) } : m]),
+      Object.entries(depot.world.markets).map(([id, m]) => [id, m.kind === 'distributor' && countyOf(townOfBuilding(m.buildingId)) === county ? { ...m, wrecked: true } : m]),
     );
     expect(openBusiness({ ...depot.world, markets }, depot.buildingId, 'depot').outcome).toMatchObject({ done: false, reason: 'no-supply' });
   });

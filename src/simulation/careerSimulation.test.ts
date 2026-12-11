@@ -243,7 +243,8 @@ describe('a gang member opening a business', () => {
       ...world,
       markets,
       people: {
-        ...Object.fromEntries(Object.entries(world.people).map(([id, p]) => [id, { ...p, bank: Math.min(p.bank, 20) }])),
+        // (Below a storefront's opening cost: with food at 3 coins, a business opens for about 15. 2026-12-10.)
+        ...Object.fromEntries(Object.entries(world.people).map(([id, p]) => [id, { ...p, bank: Math.min(p.bank, 5) }])),
         [memberId]: { ...world.people[memberId], bank: 100_000, traits: { ...world.people[memberId].traits, ambition: 1 } },
         marta: { ...world.people.marta, role: 'unemployed' },
       },
@@ -253,6 +254,9 @@ describe('a gang member opening a business', () => {
     };
     let opened: { day: number; marketId: string } | undefined;
     for (let day = 0; day < 200 && !opened; day++) {
+      // Everyone else stays too poor to open one (2026-12-10: the chain engine pays owners every day, so a farm's owner
+      // could otherwise take the storefront first).
+      world = { ...world, people: Object.fromEntries(Object.entries(world.people).map(([id, p]) => [id, id === memberId ? p : { ...p, bank: Math.min(p.bank, 5) }])) };
       const ended = endDay(world);
       world = ended.world;
       const e = ended.events.find((x) => x.type === 'shop-opened' && x.ownerId === memberId);

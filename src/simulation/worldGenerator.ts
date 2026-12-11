@@ -15,7 +15,7 @@ import { newGangName } from './careerSimulation';
 import { createDepot } from './depotSimulation';
 import { middlemanPrice } from './businessSimulation';
 import { createDistributor } from './distributorSimulation';
-import { createFarm, dig } from './farmSimulation';
+import { createFarm, withCrops } from './farmSimulation';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import { newRacket, type GangState } from './gangSimulation';
 import { createPit } from './pitSimulation';
@@ -27,7 +27,7 @@ import { POLITICS_RULES, type PoliticianState } from './politicsSimulation';
 import { SeededRandom } from './random';
 import { hire, WORK_RULES } from './workSimulation';
 import { LUXURY_RULES, luxuryPrice } from './luxurySimulation';
-import { createFactory, createMine, FACTORY_RULES, withLines } from './industrySimulation';
+import { createFactory, createMine, withLines } from './industrySimulation';
 
 /** Rules for every town's institutions. */
 export const GENERATION_RULES = {
@@ -107,7 +107,7 @@ export function generateWorld(
     usedIds.add(p.id);
   }
   for (const townId of [...towns].sort()) generateTown(townId, world, seed, story, usedNames, usedIds, gangNames);
-  world.markets = withLines(world.markets);
+  world.markets = withCrops(withLines(world.markets));
   return world;
 }
 
@@ -264,15 +264,15 @@ function generateTown(
     world.markets[bank.id] = { ...bank, stock: 0 };
   }
 
-  // Luxury stores: each run by someone who lives above it, with a few fine things on the shelves (each takes up a line once every town is made).
+  // Luxury stores: each run by someone who lives above it (each takes up a line once every town is made).
   luxuryFronts.forEach((front, i) => {
     const ownerId = person(`owner:${front.id}`, 'shop-owner', between(profile.ownerSavings), front.id);
     const foodPrice = middlemanPrice(profile.basePrice);
     const store = createFoodMarket(`${townId}-luxury-${i + 1}`, ownerId, foodPrice, front.id, 'luxury');
-    world.markets[store.id] = { ...store, price: luxuryPrice(foodPrice), stock: Math.floor(LUXURY_RULES.maxStock / 4) };
+    world.markets[store.id] = { ...store, price: luxuryPrice(foodPrice) };
   });
 
-  // Mines and the factory: each run by someone who lives there, with a day's work already done.
+  // Mines and the factory: each run by someone who lives there.
   const material = TOWNS[townId].industry;
   if (material) {
     buildings
@@ -281,7 +281,7 @@ function generateTown(
       .forEach((building, i) => {
         const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
         const mine = createMine(`${townId}-mine-${i + 1}`, ownerId, between(profile.basePrice), building.id, material);
-        world.markets[mine.id] = dig(mine);
+        world.markets[mine.id] = mine;
       });
     buildings
       .filter((b) => b.kind === 'factory')
@@ -289,7 +289,7 @@ function generateTown(
       .forEach((building, i) => {
         const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
         const factory = createFactory(`${townId}-factory-${i + 1}`, ownerId, middlemanPrice(profile.basePrice), building.id, material);
-        world.markets[factory.id] = { ...factory, stock: FACTORY_RULES.goodsPerMakerPerDay, materials: FACTORY_RULES.goodsPerMakerPerDay };
+        world.markets[factory.id] = factory;
       });
   }
 

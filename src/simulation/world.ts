@@ -12,18 +12,16 @@ import {
 } from './foodMarketSimulation';
 import {
   BUILD_RULES,
-  BUILDER_STAFF,
+  buildersWanted,
   buildingWorth,
   createBuilder,
   crewPace,
   homeRent,
   leastBusy,
   loadsFor,
-  pricePerLoad,
   storefrontRent,
   templateFor,
   wantsAnotherBuilder,
-  workWaiting,
   landPrice,
   streetLoads,
   type BuildingSite,
@@ -38,7 +36,9 @@ import {
   bearable,
   chooseCollectors,
   creditCollectors,
+  cutOf,
   demandFor,
+  nextCut,
   isCollectionDue,
   slackers,
   newOwner,
@@ -94,16 +94,21 @@ import {
   shareTakings,
   willTakeOn,
 } from './careerSimulation';
-import { readyToHire } from './workSimulation';
-import { routeToShops, spendToday } from './spending';
+import { routeToShops, spendToday, wantsAt } from './spending';
 import { runShippingHub, startingHubs, type ShippingHub } from './shippingSimulation';
 import { blackMarketItem, runBlackMarket } from './blackMarket';
-import { FOOD_INDUSTRY, GANG_RULES } from '../config/economy';
+import { BARBER_INDUSTRY, BUILDING_INDUSTRY, CLOTHING_INDUSTRY, FOOD_INDUSTRY, GANG_RULES, LUXURY_INDUSTRY, SPENDING_RULES, TAVERN_INDUSTRY, type IndustryRule } from '../config/economy';
 
 /** Days of rent and wages a food-chain business keeps in its till; the owner takes the rest each day. */
 const FOOD_CHAIN_RESERVE_DAYS = 3;
-import { linkOf, nextPrice, nextWage, shareUpChain, smoothedHandled, startingWage, tillPrice, wagePaid, workersNeeded, type TillSale } from './chainEngine';
-import { addFoodFlow, emptyFoodFlows, type FoodFlows } from './foodStats';
+
+/** The clothing, tavern and barber chains' storefront businesses, in the order an empty storefront considers them: suppliers first. */
+const NEW_CHAIN_KINDS = ['mill', 'workshop', 'brewery', 'clothing', 'tavern', 'barber'] as const;
+
+/** A food shop's weight in an empty storefront's draw against the new chains (their weights are their shares of wants): food is everyone's need, so it counts as well over its 40% of wants. */
+const FOOD_STOREFRONT_WEIGHT = 100;
+import { chainOf, linkFor, livingWage, nextPrice, nextWage, shareUpChain, smoothedHandled, startingWage, tillLink, tillPrice, wagePaid, workersNeeded, type TillSale } from './chainEngine';
+import { addFoodFlow, emptyFoodFlows, type FoodFlows, type FoodLink } from './foodStats';
 import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice, newShopPrices, openingCost, openShop } from './businessSimulation';
 import { BANKRUPTCY_RULES, hasLosingWeek } from './bankruptcy';
 import { addNotoriety, arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
@@ -150,26 +155,9 @@ import { gangBeast, guardFor, GUARD_RULES, guardReady } from './guardSimulation'
 import { fight } from '../creatures/fight';
 import { ITEMS, REVIVE_HEALTH_PERCENT } from '../creatures/items';
 import { campaignsToday, cleaned, createMedia, groupCleaned, groupPriceFor, MEDIA_RULES, MEDIA_STAFF, mediaPrice, nextMediaPrice, wantsCleaning } from './mediaSimulation';
-import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice, nextLuxuryPrice } from './luxurySimulation';
+import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice } from './luxurySimulation';
 import { advertisingRandom, buyCampaigns, campaignBoost, type AdCampaign } from './advertisingSimulation';
-import {
-  createFactory,
-  createMine,
-  FACTORY_DRIVER_STAFF,
-  FACTORY_RULES,
-  GOODS,
-  industryOf,
-  lineFor,
-  make,
-  makerTooMany,
-  minePrice,
-  restockStore,
-  supplyFactory,
-  wantsMaker,
-  wholesalePrice,
-  workerEarns,
-  type IndustryChain,
-} from './industrySimulation';
+import { createFactory, createMine, GOODS, industryOf, lineFor } from './industrySimulation';
 import { TIN_STREET_STORY } from './storySeeds';
 import { generateWorld, type StorySeed } from './worldGenerator';
 import { guaranteeBusinesses } from './guaranteedBusinesses';
@@ -196,9 +184,11 @@ import {
   type Worker,
   type Workload,
 } from './workSimulation';
-import { businessWord, createFarm, dig, FARM_DRIVER_STAFF, FARM_RULES, farmHandRoom, worksTheFields } from './farmSimulation';
+import { businessWord, createFarm, cropFor } from './farmSimulation';
+
+/** A farm's crop, if it grows something other than food. */
+const withCrop = (crop: 'cotton' | 'grain' | undefined) => (crop ? { crop } : {});
 import { createDistributor } from './distributorSimulation';
-import { driversOf, startTruckDay, truckWorkload } from './trucking';
 import { createDepot } from './depotSimulation';
 import type { Creature } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
@@ -1386,6 +1376,9 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     councilIncome[townId] = (councilIncome[townId] ?? 0) + coins;
   };
 
+  // What a builder firm charges for each load it lays (see BUILDING_INDUSTRY): the building price where it stands today.
+  const loadPriceToday = world.prices?.building ?? BUILDING_INDUSTRY.price;
+
   // Buildings people own; everything else is the council's. A business pays
   // its rent to whoever owns its building: a person, or the council.
   const property: Record<string, PropertyState> = { ...world.property };
@@ -1407,11 +1400,18 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     const county = countyOf(townId);
     const firms = Object.values(world.markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county);
     const firm = leastBusy(firms, sites, repairs);
-    const perLoad = pricePerLoad(firm ?? createBuilder('', '', newShopPrices(townId)[0], ''));
+    const perLoad = loadPrice;
     repairs[business.id] = { builderId: firm?.id ?? null, loads: repairLoads(repairBill(business), perLoad), laid: 0, pricePerLoad: perLoad, startedDay: world.day };
   };
   /** Each town's rent level today (percent of the usual), from how things stood this morning. */
   const rents = rentLevels(world.towns, world.people, world.markets, world.gangs, built);
+  // The living wage (the user, 2026-12-10): no chain business pays less than a meal, a room at its town's rent, and a little
+  // over. Prices are floored by the living wage at the average rent.
+  const mealToday = tillPrice(FOOD_INDUSTRY, world.prices?.food ?? FOOD_INDUSTRY.price);
+  const livingWageIn = (townId: string) => livingWage(mealToday, rents.get(townId) ?? 100);
+  const averageRent = rents.size === 0 ? 100 : [...rents.values()].reduce((a, b) => a + b, 0) / rents.size;
+  const minWageToday = livingWage(mealToday, averageRent);
+  const loadPrice = tillPrice(BUILDING_INDUSTRY, loadPriceToday, minWageToday);
   /** Coins from a building's council sale: into the treasury, but not counted as income (so the council doesn't hire on a one-off). */
   const councilSale = (townId: string, coins: number) => {
     councils[townId] = { ...council(townId), treasury: council(townId).treasury + coins };
@@ -1542,7 +1542,6 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     spending[town] = (spending[town] ?? 0) - items * price;
     tillSales[id] = { coins: items * price, items };
   }
-  const takes = shareUpChain(FOOD_INDUSTRY, world.markets, tillSales);
 
   // Who is looking for work today, by county: the chain hires from them (its own county first).
   const seekersIn = new Map<string, string[]>();
@@ -1554,23 +1553,22 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     allSeekers.push(id);
   }
   const takenToday = new Set<string>();
+  // (Still looking when picked: the list is drawn up in the morning, and a bank or store may have hired someone since.)
+  const stillLooking = (s: string) => !takenToday.has(s) && people[s]?.role === 'unemployed' && isHireable(people[s]);
   const findSeeker = (county: string): string | null => {
-    const near = (seekersIn.get(county) ?? []).filter((s) => !takenToday.has(s));
-    const pool = near.length > 0 ? near : allSeekers.filter((s) => !takenToday.has(s));
+    const near = (seekersIn.get(county) ?? []).filter(stillLooking);
+    const pool = near.length > 0 ? near : allSeekers.filter(stillLooking);
     if (pool.length === 0) return null;
     const chosen = pool[Math.min(pool.length - 1, Math.floor(roll() * pool.length))];
     takenToday.add(chosen);
     return chosen;
   };
-  /** Workers each link needed today and had, across the world: a link short anywhere raises the price. */
-  const linkStaffing = new Map<string, { needed: number; have: number }>();
-
-  // The food chain's businesses as they stand during the day: a worker hired away from one leaves it at once.
+  // Every business on the chain engine as it stands during the day: a worker hired away from one leaves it at once.
   const chainNow: Record<string, FoodMarketState> = {};
-  for (const id of Object.keys(world.markets)) if (linkOf(FOOD_INDUSTRY, world.markets[id].kind)) chainNow[id] = world.markets[id];
+  for (const id of Object.keys(world.markets)) if (chainOf(world.markets[id])) chainNow[id] = world.markets[id];
   /**
-   * With nobody out of work, a business short of workers hires one away from a food-chain business in its county that
-   * pays less (2026-12-10, as in the calculator: workers take the best-paying jobs). The lowest-paid goes first.
+   * With nobody out of work, a business short of workers hires one away from a chain business in its county that pays
+   * less (2026-12-10, as in the calculator: workers take the best-paying jobs). The lowest-paid goes first.
    */
   const hireAway = (hirerId: string, county: string, pay: number): string | null => {
     let best: { from: string; worker: Worker } | null = null;
@@ -1587,92 +1585,125 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     const left = { ...chainNow[from], workers: chainNow[from].workers.filter((w) => w !== worker) };
     chainNow[from] = left;
     if (markets[from]) markets[from] = { ...markets[from], workers: markets[from].workers.filter((w) => w.personId !== worker.personId) };
-    events.push({ type: 'job', day: world.day, marketId: from, ownerId: left.ownerId, workerId: worker.personId, change: 'quit', wage: worker.wage });
+    events.push({ type: 'job', day: world.day, marketId: from, ownerId: left.ownerId, workerId: worker.personId, change: 'left', wage: worker.wage });
     return worker.personId;
   };
 
-  for (const id of Object.keys(world.markets).sort()) {
-    const link = linkOf(FOOD_INDUSTRY, world.markets[id].kind);
-    if (!link) continue;
-    const isShop = link.kind === 'shop';
-    const take = takes[id] ?? { coins: 0, items: 0 };
-    const town = townOfBuilding(world.markets[id].buildingId);
-    const county = countyOf(town);
-    let business: FoodMarketState = { ...chainNow[id], ...(isShop ? { price: chainNow[id].setPrice ?? mealPrice, regulars: take.items } : {}) };
-    const wages = wageBill(business);
-    // Sales tax on what the shop sold goes to the town council.
-    const salesTax = isShop ? salesTaxOn(tillSales[id]?.coins ?? 0, world.councils[town]) : 0;
-    payCouncil(town, salesTax);
-    payRent(business.buildingId, business.rent);
-    for (const worker of business.workers) {
-      const person = personOf(people, worker.personId);
-      people[worker.personId] = { ...person, bank: person.bank + paidOf(worker) };
-    }
-    const profit = take.coins - business.rent - wages - salesTax;
-    business = { ...business, cash: business.cash + profit };
-    // Wrecked: the owner calls in a builder firm once they can cover the repair.
-    orderRepair(business);
-    const owner = personOf(people, business.ownerId);
-    // The owner keeps a few days of rent and wages in the till, and takes the rest (or covers a debt from savings).
-    const settled = settleWithOwner(business, owner.bank, (business.rent + wages) * FOOD_CHAIN_RESERVE_DAYS);
-    people[business.ownerId] = { ...owner, bank: settled.ownerBank };
-
-    // Staffing: one worker for each `itemsPerWorker` items it handles a day, the owner working besides.
-    const handled = smoothedHandled(business.handled, take.items);
-    const needed = business.wrecked ? 0 : workersNeeded(link, handled);
-    let staffed: FoodMarketState = { ...rememberProfit(settled.market, profit), handled };
-    const level = business.wageLevel ?? startingWage();
-    const payToday = staffed.setWage ?? wagePaid(level);
-    if (!staffed.staffByHand) {
-      while (staffed.workers.length > needed) {
-        const gone = letGo(staffed);
-        staffed = gone.market;
-        people[gone.worker.personId] = { ...personOf(people, gone.worker.personId), role: 'unemployed' };
-        events.push({ type: 'job', day: world.day, marketId: id, ownerId: staffed.ownerId, workerId: gone.worker.personId, change: 'fired', wage: gone.worker.wage });
+  /**
+   * One industry's day on the chain engine (see chainEngine.ts): its tills' sales are shared up the chain; every
+   * business in it pays its tax (tills only), rent and workers, settles with its owner, staffs for what it handled and
+   * moves its wage. `price` is the till's price today; `taxOn` the tax on a till's takings (paid to its town);
+   * `neededAt` can set a business's workforce another way (a builder staffs for the work booked, not the work done);
+   * `afterTill` reports a till's day. Returns whether any link was short of workers, which raises the price tomorrow.
+   */
+  const settleChain = (
+    industry: IndustryRule,
+    price: number,
+    sales: Readonly<Record<string, TillSale>>,
+    options: {
+      taxOn?: (coins: number, town: string) => number;
+      neededAt?: (business: FoodMarketState, handled: number) => number | undefined;
+      afterTill?: (id: string, day: { business: FoodMarketState; wages: number; banked: number; cash: number; ownerBank: number }) => void;
+    } = {},
+  ): number => {
+    const takes = shareUpChain(industry, chainNow, sales);
+    const till = tillLink(industry);
+    // Workers the industry needed today, and had, across the world: its price rises only when it's short overall.
+    let neededAll = 0;
+    let haveAll = 0;
+    for (const id of Object.keys(chainNow).sort()) {
+      const link = linkFor(industry, chainNow[id]);
+      if (!link) continue;
+      const isTill = link === till;
+      const take = takes[id] ?? { coins: 0, items: 0 };
+      const town = townOfBuilding(chainNow[id].buildingId);
+      const county = countyOf(town);
+      let business: FoodMarketState = { ...chainNow[id], ...(isTill ? { price: chainNow[id].setPrice ?? price, regulars: take.items } : {}) };
+      const wages = wageBill(business);
+      // Tax on what the till sold goes to the town council.
+      const tax = isTill && options.taxOn ? options.taxOn(sales[id]?.coins ?? 0, town) : 0;
+      payCouncil(town, tax);
+      payRent(business.buildingId, business.rent);
+      for (const worker of business.workers) {
+        const person = personOf(people, worker.personId);
+        people[worker.personId] = { ...person, bank: person.bank + paidOf(worker) };
       }
-      while (staffed.workers.length < needed) {
-        const chosen = findSeeker(county) ?? hireAway(id, county, payToday);
-        if (chosen === null) break;
-        staffed = hire(staffed, chosen, payToday, world.day);
-        people[chosen] = { ...personOf(people, chosen), role: 'worker' };
-        events.push({ type: 'job', day: world.day, marketId: id, ownerId: staffed.ownerId, workerId: chosen, change: 'hired', wage: payToday });
-      }
-    }
-    const short = staffed.workers.length < needed;
-    if (short) townsNeedingWorkers.add(town);
-    const row = linkStaffing.get(link.kind) ?? { needed: 0, have: 0 };
-    linkStaffing.set(link.kind, { needed: row.needed + needed, have: row.have + Math.min(needed, staffed.workers.length) });
-    // The wage moves for tomorrow, and everyone here is paid it (unless the owner set the wage by hand).
-    const nextLevel = nextWage(level, { short, coins: take.coins, needed, profit, joblessPercent: joblessPercentIn(county) });
-    const pay = staffed.setWage ?? wagePaid(nextLevel);
-    staffed = { ...staffed, wageLevel: nextLevel, workers: staffed.workers.map((w) => (w.wage === pay ? w : { ...w, wage: pay })) };
-    markets[id] = staffed;
-    chainNow[id] = staffed;
+      const profit = take.coins - business.rent - wages - tax;
+      business = { ...business, cash: business.cash + profit };
+      // Wrecked: the owner calls in a builder firm once they can cover the repair.
+      orderRepair(business);
+      const owner = personOf(people, business.ownerId);
+      // The owner keeps a few days of rent and wages in the till, and takes the rest (or covers a debt from savings).
+      const settled = settleWithOwner(business, owner.bank, (business.rent + wages) * FOOD_CHAIN_RESERVE_DAYS);
+      people[business.ownerId] = { ...owner, bank: settled.ownerBank };
 
-    addFoodFlow(food, link.kind, { unitsOut: take.items, coinsIn: take.coins, wages, rent: business.rent, profit });
-    if (isShop) {
+      // Staffing: one worker for each `itemsPerWorker` items it handles a day, the owner working besides.
+      const handled = smoothedHandled(business.handled, take.items);
+      const booked = business.wrecked ? undefined : options.neededAt?.(business, handled);
+      const needed = business.wrecked ? 0 : (booked ?? workersNeeded(link, handled));
+      let staffed: FoodMarketState = { ...rememberProfit(settled.market, profit), handled };
+      const level = business.wageLevel ?? startingWage();
+      const payToday = staffed.setWage ?? wagePaid(level, livingWageIn(townOfBuilding(business.buildingId)));
+      if (!staffed.staffByHand) {
+        while (staffed.workers.length > needed) {
+          const gone = letGo(staffed);
+          staffed = gone.market;
+          people[gone.worker.personId] = { ...personOf(people, gone.worker.personId), role: 'unemployed' };
+          events.push({ type: 'job', day: world.day, marketId: id, ownerId: staffed.ownerId, workerId: gone.worker.personId, change: 'fired', wage: gone.worker.wage });
+        }
+        while (staffed.workers.length < needed) {
+          const chosen = findSeeker(county) ?? hireAway(id, county, payToday);
+          if (chosen === null) break;
+          staffed = hire(staffed, chosen, payToday, world.day);
+          people[chosen] = { ...personOf(people, chosen), role: 'worker' };
+          events.push({ type: 'job', day: world.day, marketId: id, ownerId: staffed.ownerId, workerId: chosen, change: 'hired', wage: payToday });
+        }
+      }
+      const short = staffed.workers.length < needed;
+      neededAll += needed;
+      haveAll += Math.min(needed, staffed.workers.length);
+      if (short) {
+        townsNeedingWorkers.add(town);
+      }
+      // The wage moves for tomorrow, and everyone here is paid it (unless the owner set the wage by hand).
+      // (A business staffing for work booked, like a builder, can pay what that work will bring, not only what today's
+      // short-handed crew brought in: each worker's loads at the till's price and its share.)
+      const willBring = booked === undefined ? 0 : (needed * price * link.sharePercent * link.itemsPerWorker) / 100;
+      const nextLevel = nextWage(level, { short, coins: Math.max(take.coins, willBring), needed, profit, joblessPercent: joblessPercentIn(county), minWage: livingWageIn(townOfBuilding(business.buildingId)) });
+      const pay = staffed.setWage ?? wagePaid(nextLevel, livingWageIn(townOfBuilding(business.buildingId)));
+      staffed = { ...staffed, wageLevel: nextLevel, workers: staffed.workers.map((w) => (w.wage === pay ? w : { ...w, wage: pay })) };
+      markets[id] = staffed;
+      chainNow[id] = staffed;
+
+      if (industry === FOOD_INDUSTRY) addFoodFlow(food, link.kind as FoodLink, { unitsOut: take.items, coinsIn: take.coins, wages, rent: business.rent, profit });
+      if (isTill) options.afterTill?.(id, { business: staffed, wages, banked: settled.transfer, cash: settled.market.cash, ownerBank: settled.ownerBank });
+      for (const gangId of Object.keys(gangs)) gangs[gangId] = watchMarket(gangs[gangId], id, profit);
+    }
+    return neededAll > 0 ? (100 * (neededAll - haveAll)) / neededAll : 0;
+  };
+
+  const foodShortPercent = settleChain(FOOD_INDUSTRY, mealPrice, tillSales, {
+    taxOn: (coins, town) => salesTaxOn(coins, world.councils[town]),
+    afterTill: (id, day) =>
       events.push({
         type: 'market-day',
         day: world.day,
         marketId: id,
-        ownerId: staffed.ownerId,
+        ownerId: day.business.ownerId,
         sold: tillSales[id]?.items ?? 0,
         turnedAway: 0,
         takings: tillSales[id]?.coins ?? 0,
         closed: world.markets[id].wrecked,
         action: 'carry-on',
         amount: 0,
-        wages,
-        banked: settled.transfer,
-        cash: settled.market.cash,
-        ownerBank: settled.ownerBank,
-      });
-    }
-    for (const gangId of Object.keys(gangs)) gangs[gangId] = watchMarket(gangs[gangId], id, profit);
-  }
+        wages: day.wages,
+        banked: day.banked,
+        cash: day.cash,
+        ownerBank: day.ownerBank,
+      }),
+  });
   // The food price moves for tomorrow: up if a link was short of workers anywhere, down while too many are out of work.
-  const foodLinkShort = [...linkStaffing.values()].some((r) => r.have < r.needed);
-  const foodPriceTomorrow = nextPrice(FOOD_INDUSTRY, foodPriceToday, foodLinkShort, worldJoblessPercent);
+  const foodPriceTomorrow = nextPrice(FOOD_INDUSTRY, foodPriceToday, foodShortPercent, worldJoblessPercent, minWageToday);
 
   // Deposit interest (2026-12-08): each bank pays its depositors from its income, from the till into the vault and their
   // accounts, so nothing is made. A bank can only pay what it took in that day.
@@ -1719,33 +1750,6 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     for (const gangId of Object.keys(gangs)) gangs[gangId] = watchMarket(gangs[gangId], id, profit);
   }
 
-  // Industry (see industrySimulation.ts): the mines dig, people with savings
-  // to spare buy at the luxury stores (their town's, or the nearest town's),
-  // then everyone settles up from the stores back to the mines. Each store
-  // fills its shelves from its line's factory, which fills its store of
-  // material from the mines and works it into goods for tomorrow. Rent and
-  // wages go out, the stores' sales tax to the council, owners take the
-  // profit or cover the loss, and they take on or let go a worker. Anything
-  // wrecked sells nothing until it's repaired.
-  let industry: IndustryChain = { mines: {}, factories: {}, trucks: {} };
-  const luxury: Record<string, FoodMarketState> = {};
-  for (const id of Object.keys(world.markets).sort()) {
-    const business = world.markets[id];
-    if (business.kind === 'luxury') luxury[id] = business;
-    if (business.kind === 'mine') {
-      industry.mines[id] = dig(business);
-      industry.trucks[id] = startTruckDay(business);
-    }
-    if (business.kind === 'factory') {
-      industry.factories[id] = business;
-      industry.trucks[id] = startTruckDay(business);
-    }
-  }
-  /** What each factory and mine was paid today. */
-  const industrySales: Record<string, number> = {};
-  const addIndustrySales = (paid: Record<string, number>) => {
-    for (const [sellerId, coins] of Object.entries(paid)) industrySales[sellerId] = (industrySales[sellerId] ?? 0) + coins;
-  };
   /** Pays a business's workers their wages. */
   const payWorkers = (business: FoodMarketState) => {
     for (const worker of business.workers) {
@@ -1771,95 +1775,95 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     for (const gangId of Object.keys(gangs)) gangs[gangId] = watchMarket(gangs[gangId], business.id, profit);
   };
 
-  const luxuryIn = new Map<string, string[]>();
-  for (const id of Object.keys(luxury)) {
-    const town = townOfBuilding(luxury[id].buildingId);
-    luxuryIn.set(town, [...(luxuryIn.get(town) ?? []), id]);
-  }
-  const nearestLuxury = new Map<string, string[]>();
-  const luxuryFor = (townId: string): string[] => {
-    if (!nearestLuxury.has(townId)) {
-      const town = luxuryIn.has(townId) ? townId : nearestTowns(townId, world.towns).find((t) => luxuryIn.has(t));
-      nearestLuxury.set(townId, town ? luxuryIn.get(town)! : []);
+  // LUXURY (2026-12-10, on the chain engine, see chainEngine.ts): people with savings to spare buy at the luxury stores
+  // (their town's, or the nearest town's) at the luxury price. Each piece's coins are shared up the store's line in its
+  // county: gold mines 40% and goldsmiths 35% for a jeweller, and so on. Nothing is stocked or trucked.
+  const luxuryPriceToday = world.prices?.luxury ?? LUXURY_INDUSTRY.price;
+  const piecePrice = tillPrice(LUXURY_INDUSTRY, luxuryPriceToday, minWageToday);
+  /**
+   * People spend an industry's share of their wants at its tills (2026-12-10, see spending.ts): at their town's, or the
+   * nearest town's that has one, the cheaper drawing more buyers. As many whole items as their share buys, and a chance of
+   * one more for what's left over, so on average they spend just their share. Returns what each till sold, and who
+   * bought each item there.
+   */
+  const buyWants = (industry: IndustryRule, price: number): { sales: Record<string, TillSale>; buyers: Record<string, string[]> } => {
+    const till = tillLink(industry);
+    const tillsIn = new Map<string, string[]>();
+    for (const id of Object.keys(chainNow).sort()) {
+      if (linkFor(industry, chainNow[id]) !== till) continue;
+      const town = townOfBuilding(chainNow[id].buildingId);
+      tillsIn.set(town, [...(tillsIn.get(town) ?? []), id]);
     }
-    return nearestLuxury.get(townId)!;
-  };
-  const luxuryBuyers: Record<string, string[]> = {};
-  const luxuryItems: Record<string, string[]> = {};
-  if (Object.keys(luxury).length > 0) {
+    const sales: Record<string, TillSale> = {};
+    const buyers: Record<string, string[]> = {};
+    if (tillsIn.size === 0) return { sales, buyers };
+    const nearest = new Map<string, string[]>();
+    const tillsFor = (townId: string): string[] => {
+      if (!nearest.has(townId)) {
+        const town = tillsIn.has(townId) ? townId : nearestTowns(townId, world.towns).find((t) => tillsIn.has(t));
+        nearest.set(townId, town ? tillsIn.get(town)! : []);
+      }
+      return nearest.get(townId)!;
+    };
+    const priceAt = (tillId: string) => chainNow[tillId].setPrice ?? price;
     for (const id of Object.keys(people).sort()) {
       if (people[id].jailedUntil !== null || isPlayer(id)) continue;
-      const open = luxuryFor(people[id].townId).filter((s) => luxury[s].stock > 0 && !luxury[s].wrecked);
+      const open = tillsFor(people[id].townId).filter((s) => !chainNow[s].wrecked);
       if (open.length === 0) continue;
-      // The cheaper stores draw more buyers.
-      const storeId = pickWeighted(open.map((s) => ({ item: s, weight: luxuryAppeal(luxury[s].price) })), roll)!;
-      const price = luxury[storeId].price;
-      if (roll() >= buyLuxuryChance(people[id].bank + inTheBank(id), price, people[id].traits)) continue;
-      if (people[id].bank < price) withdrawFor(id, price - people[id].bank);
-      if (people[id].bank < price) continue;
-      const line = luxury[storeId].material;
-      const goods = GOODS[line && isLuxuryLine(line) ? line : 'gold'];
-      const item = goods[Math.min(goods.length - 1, Math.floor(roll() * goods.length))];
-      people[id] = { ...people[id], bank: people[id].bank - price };
-      luxury[storeId] = { ...luxury[storeId], stock: luxury[storeId].stock - 1, cash: luxury[storeId].cash + price };
-      luxuryBuyers[storeId] = [...(luxuryBuyers[storeId] ?? []), id];
-      luxuryItems[storeId] = [...(luxuryItems[storeId] ?? []), item];
+      const tillId = pickWeighted(open.map((s) => ({ item: s, weight: luxuryAppeal(priceAt(s)) })), roll)!;
+      const each = priceAt(tillId);
+      const budget = wantsAt(industry.id, people[id].bank + inTheBank(id)) / each;
+      const items = Math.floor(budget) + (roll() < budget - Math.floor(budget) ? 1 : 0);
+      if (items === 0) continue;
+      if (people[id].bank < items * each) withdrawFor(id, items * each - people[id].bank);
+      const bought = Math.min(items, Math.floor(Math.max(0, people[id].bank) / each));
+      if (bought === 0) continue;
+      people[id] = { ...people[id], bank: people[id].bank - bought * each };
+      const sale = (sales[tillId] ??= { coins: 0, items: 0 });
+      sale.coins += bought * each;
+      sale.items += bought;
+      buyers[tillId] = [...(buyers[tillId] ?? []), ...Array.from({ length: bought }, () => id)];
     }
+    return { sales, buyers };
+  };
+
+  const { sales: luxurySales, buyers: luxuryBuyers } = buyWants(LUXURY_INDUSTRY, piecePrice);
+  // Which piece each buyer took, for the news.
+  const luxuryItems: Record<string, string[]> = {};
+  for (const storeId of Object.keys(luxuryBuyers).sort()) {
+    const line = chainNow[storeId].material;
+    const goods = GOODS[line && isLuxuryLine(line) ? line : 'gold'];
+    luxuryItems[storeId] = luxuryBuyers[storeId].map(() => goods[Math.min(goods.length - 1, Math.floor(roll() * goods.length))]);
+  }
+  const luxuryShortPercent = settleChain(LUXURY_INDUSTRY, piecePrice, luxurySales, {
+    taxOn: (coins, town) => salesTaxOn(coins, world.councils[town]) + luxuryTaxOn(coins),
+    afterTill: (id, day) => {
+      if (!luxuryBuyers[id]) return;
+      events.push({ type: 'luxury-sales', day: world.day, marketId: id, ownerId: day.business.ownerId, price: day.business.price, buyerIds: luxuryBuyers[id], items: luxuryItems[id] });
+    },
+  });
+  const luxuryPriceTomorrow = nextPrice(LUXURY_INDUSTRY, luxuryPriceToday, luxuryShortPercent, worldJoblessPercent, minWageToday);
+
+  // CLOTHING, TAVERNS AND BARBERS (2026-12-10, on the chain engine): people spend their shares of their wants there, and
+  // each coin is shared up the chain (see CLOTHING_INDUSTRY, TAVERN_INDUSTRY and BARBER_INDUSTRY). Each moves its price.
+  const wantsPricesTomorrow: Record<string, number> = {};
+  for (const industry of [CLOTHING_INDUSTRY, TAVERN_INDUSTRY, BARBER_INDUSTRY]) {
+    const today = world.prices?.[industry.id] ?? industry.price;
+    const price = tillPrice(industry, today, minWageToday);
+    const { sales } = buyWants(industry, price);
+    const short = settleChain(industry, price, sales, { taxOn: (coins, town) => salesTaxOn(coins, world.councils[town]) });
+    wantsPricesTomorrow[industry.id] = nextPrice(industry, today, short, worldJoblessPercent, minWageToday);
   }
 
-  // The stores settle up, and fill their shelves from the factories for tomorrow.
-  for (const id of Object.keys(luxury).sort()) {
-    const sold = luxuryBuyers[id]?.length ?? 0;
-    if (sold > 0) {
-      events.push({
-        type: 'luxury-sales',
-        day: world.day,
-        marketId: id,
-        ownerId: luxury[id].ownerId,
-        price: luxury[id].price,
-        buyerIds: luxuryBuyers[id],
-        items: luxuryItems[id],
-      });
-    }
-    const wages = wageBill(luxury[id]);
-    const luxuryTakings = sold * luxury[id].price;
-    const salesTax = salesTaxOn(luxuryTakings, world.councils[townOfBuilding(luxury[id].buildingId)]) + luxuryTaxOn(luxuryTakings);
-    let store: FoodMarketState = { ...luxury[id], cash: luxury[id].cash - luxury[id].rent - wages - salesTax, regulars: sold };
-    payRent(store.buildingId, store.rent);
-    payCouncil(townOfBuilding(store.buildingId), salesTax);
-    payWorkers(store);
-    store = repairIfWrecked(store);
-    const restocked = restockStore(store, LUXURY_RULES.maxStock, industry, personOf(people, store.ownerId).bank);
-    industry = restocked.chain;
-    addIndustrySales(restocked.paid);
-    store = restocked.store;
-    // The day's profit: sales, less what those pieces cost from the factory, less rent, wages and sales tax.
-    const profit = sold * luxury[id].price - Math.ceil(sold * wholesalePrice(store)) - store.rent - wages - salesTax;
-    // Tomorrow's price, against how today went and the cheapest other luxury store in town (buyers take any line).
-    const town = townOfBuilding(store.buildingId);
-    const rival = (luxuryIn.get(town) ?? [])
-      .filter((r) => r !== id)
-      .map((r) => ({ price: luxury[r].price, sold: luxuryBuyers[r]?.length ?? 0 }))
-      .sort((a, b) => a.price - b.price || b.sold - a.sold)[0];
-    const price = nextLuxuryPrice(luxury[id].price, luxuryPrice(store.basePrice), wholesalePrice(store), {
-      sold,
-      unsold: luxury[id].stock,
-      rival: rival ?? null,
-    });
-    store = { ...store, price: store.setPrice ?? price };
-    settleAndStaff(store, profit);
-  }
-
-  // Builder firms (see constructionSimulation.ts): the owner and builders lay
-  // bricks at the firm's sites, oldest first, the developer paying for each
-  // load as it goes in. A building with every load in is finished, and its
-  // developer owns it. Then the firm pays its rent and wages, buys tomorrow's
-  // bricks from the brickworks, and takes on or lets go a builder.
-  for (const id of Object.keys(world.markets).sort()) {
-    if (world.markets[id].kind !== 'builder') continue;
-    let firm: FoodMarketState = world.markets[id];
+  // BUILDING (2026-12-10, on the chain engine): builder firms lay loads at their repairs and sites, oldest first, the
+  // owner or developer paying for each load as it goes in. A building with every load in is finished, and its developer
+  // owns it. Each load's coins are shared with the county's stone quarries (30%) and brickworks (25%), so a builder never
+  // runs out of bricks: a load laid was dug and fired behind it. A firm staffs for the work booked, not the work done.
+  const builderSales: Record<string, TillSale> = {};
+  for (const id of Object.keys(chainNow).sort()) {
+    if (chainNow[id].kind !== 'builder') continue;
+    const firm = chainNow[id];
     let hands = crewPace(firm);
-    let bricks = firm.stock;
     let laid = 0;
     let takings = 0;
     // Repairs come first: the owner pays for each load from their own pocket.
@@ -1869,7 +1873,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     for (const marketId of fixes) {
       const job = repairs[marketId];
       const payerId = markets[marketId]?.ownerId ?? world.markets[marketId]?.ownerId;
-      let loads = Math.min(hands, bricks, job.loads - job.laid);
+      let loads = Math.min(hands, job.loads - job.laid);
       if (loads <= 0 || !payerId || !people[payerId]) continue;
       const due = loads * job.pricePerLoad;
       if (people[payerId].bank < due) withdrawFor(payerId, due - Math.max(0, people[payerId].bank));
@@ -1878,7 +1882,6 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       people[payerId] = { ...people[payerId], bank: people[payerId].bank - loads * job.pricePerLoad };
       takings += loads * job.pricePerLoad;
       hands -= loads;
-      bricks -= loads;
       laid += loads;
       repairs[marketId] = { ...job, laid: job.laid + loads };
       if (repairDone(repairs[marketId])) events.push({ type: 'repaired', day: world.day, marketId, ownerId: payerId, builderId: id, price: job.loads * job.pricePerLoad });
@@ -1889,7 +1892,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     for (const siteId of jobs) {
       const site = sites[siteId];
       const developerId = site.developerId;
-      let loads = Math.min(hands, bricks, site.loads - site.laid);
+      let loads = Math.min(hands, site.loads - site.laid);
       if (loads <= 0 || !people[developerId]) continue;
       const due = loads * site.pricePerLoad;
       if (people[developerId].bank < due) withdrawFor(developerId, due - Math.max(0, people[developerId].bank));
@@ -1898,7 +1901,6 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       people[developerId] = { ...people[developerId], bank: people[developerId].bank - loads * site.pricePerLoad };
       takings += loads * site.pricePerLoad;
       hands -= loads;
-      bricks -= loads;
       laid += loads;
       if (site.laid + loads < site.loads) {
         sites[siteId] = { ...site, laid: site.laid + loads };
@@ -1915,46 +1917,12 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       }
       events.push({ type: 'building-finished', day: world.day, marketId: id, ownerId: developerId, townId: townOfBuilding(siteId), buildingId: siteId });
     }
-    const wages = wageBill(firm);
-    // Tomorrow's bricks come from the county's brickworks (the stone line), nearest first as far as the firm can pay for them.
-    // (2026-12-07: nothing ever restocked a builder's bricks, so no building was ever finished.)
-    const brickCounty = countyOf(townOfBuilding(firm.buildingId));
-    const brickOrder = Math.max(0, crewPace(firm) * 2 - bricks);
-    const brickworks = Object.values(markets)
-      .filter((m) => m.kind === 'factory' && m.material === 'stone' && !m.wrecked && m.stock > 0 && countyOf(townOfBuilding(m.buildingId)) === brickCounty)
-      .sort((x, y) => x.id.localeCompare(y.id));
-    // The till pays first; the owner covers the rest from their savings (2026-12-07: a new firm's till is empty, so its bricks would never come).
-    let ordered = 0;
-    let fromOwner = 0;
-    for (const works of brickworks) {
-      if (ordered >= brickOrder) break;
-      const spare = Math.max(0, firm.cash) + Math.max(0, people[firm.ownerId]?.bank ?? 0) - fromOwner;
-      const affordable = Math.floor(spare / Math.max(1, works.price));
-      const take = Math.min(works.stock, brickOrder - ordered, affordable);
-      if (take <= 0) continue;
-      ordered += take;
-      const cost = take * works.price;
-      const fromTill = Math.min(cost, Math.max(0, firm.cash));
-      firm = { ...firm, cash: firm.cash - fromTill };
-      fromOwner += cost - fromTill;
-      markets[works.id] = { ...works, stock: works.stock - take, cash: works.cash + cost };
-    }
-    if (fromOwner > 0 && people[firm.ownerId]) {
-      people[firm.ownerId] = { ...people[firm.ownerId], bank: people[firm.ownerId].bank - fromOwner };
-    }
-    firm = { ...firm, stock: bricks + ordered, cash: firm.cash + takings - firm.rent - wages, regulars: laid };
-    payRent(firm.buildingId, firm.rent);
-    payWorkers(firm);
-    firm = repairIfWrecked(firm);
-    const waiting = workWaiting(id, sites, repairs);
-    const restocked = restockStore(firm, Math.min(crewPace(firm), waiting), industry, personOf(people, firm.ownerId).bank);
-    industry = restocked.chain;
-    addIndustrySales(restocked.paid);
-    firm = restocked.store;
-    // The day's profit: what the developers paid, less the bricks laid, rent and wages.
-    const profit = takings - Math.ceil(laid * wholesalePrice(firm)) - firm.rent - wages;
-    settleAndStaff(firm, profit, { short: waiting > crewPace(firm), idle: Math.max(0, crewPace(firm) - laid) });
+    builderSales[id] = { coins: takings, items: laid };
   }
+  const buildingShortPercent = settleChain(BUILDING_INDUSTRY, loadPrice, builderSales, {
+    neededAt: (b) => (b.kind === 'builder' ? buildersWanted(b.id, sites, repairs) : undefined),
+  });
+  const loadPriceTomorrow = nextPrice(BUILDING_INDUSTRY, loadPriceToday, buildingShortPercent, worldJoblessPercent, minWageToday);
 
   // Media companies (see mediaSimulation.ts): anyone whose name is too bad to
   // be hired, and who has the price, may pay the cheapest-looking company in
@@ -2571,37 +2539,6 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     settleAndStaff(shop, earned - store.rent - wages, quietNight ? { short: false, idle: 0 } : { short: customers > hands, idle: Math.max(0, hands - customers) });
   }
 
-  // The factories settle up: what the stores paid comes in, they fill their
-  // store of material from the mines, and work it into goods for tomorrow.
-  for (const id of Object.keys(industry.factories).sort()) {
-    const sold = world.markets[id].stock - industry.factories[id].stock;
-    const sales = industrySales[id] ?? 0;
-    const wages = wageBill(industry.factories[id]);
-    let factory: FoodMarketState = { ...industry.factories[id], cash: industry.factories[id].cash + sales - industry.factories[id].rent - wages };
-    payRent(factory.buildingId, factory.rent);
-    payWorkers(factory);
-    factory = repairIfWrecked(factory);
-    const supplied = supplyFactory(factory, industry, personOf(people, factory.ownerId).bank);
-    industry = supplied.chain;
-    addIndustrySales(supplied.paid);
-    factory = make(supplied.factory);
-    industry = { ...industry, factories: { ...industry.factories, [id]: factory } };
-    // The day's profit: what the stores paid, less what the material in those pieces cost, less rent and wages.
-    const profit = sales - Math.ceil(sold * minePrice(factory)) - factory.rent - wages;
-    settleAndStaff(factory, profit, truckWorkload(industry.trucks[id]));
-  }
-
-  // The mines settle up: what the factories paid comes in.
-  for (const id of Object.keys(industry.mines).sort()) {
-    const sales = industrySales[id] ?? 0;
-    const wages = wageBill(industry.mines[id]);
-    let mine: FoodMarketState = { ...industry.mines[id], cash: industry.mines[id].cash + sales - industry.mines[id].rent - wages };
-    payRent(mine.buildingId, mine.rent);
-    payWorkers(mine);
-    mine = repairIfWrecked(mine);
-    settleAndStaff(mine, sales - mine.rent - wages, truckWorkload(industry.trucks[id]));
-  }
-
   // Silent partners take their share of the day's profit, from the owner (who
   // has just settled up with the business), as far as the owner can pay.
   for (const id of Object.keys(markets).sort()) {
@@ -2736,7 +2673,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const market = markets[marketId];
       if (!market || !isCollectionDue(gangs[gangId].rackets[marketId], market, world.day)) continue;
       // Nothing earned since the last visit, nothing to take (2026-12-10): the gang comes back on its next round.
-      const demandNow = demandFor(gangs[gangId].rackets[marketId].incomeSeen);
+      const demandNow = demandFor(gangs[gangId].rackets[marketId].incomeSeen, cutOf(gangs[gangId]));
       if (demandNow <= 0) {
         gangs[gangId] = turnAway(gangs[gangId], marketId, world.day);
         continue;
@@ -3009,7 +2946,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       const canGrow = free < 0 && next <= growthStreetsOf(townId) && !goingUp.has(`${townId}:street`);
       if (free < 0 && !canGrow) continue;
       // (With no builder in the county yet, what one would charge there.)
-      const perLoad = pricePerLoad(firm ?? createBuilder('', '', newShopPrices(townId)[0], ''));
+      const perLoad = loadPrice;
       for (const use of ['home', 'shop'] as const) {
         const rent = rentIfWanted(townId, use);
         if (rent <= 0) continue;
@@ -3198,7 +3135,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
   }
 
-  const careers = runCareers(people, gangs, markets, world.day, roll, world.towns, creatureRoll);
+  const careers = runCareers(people, gangs, markets, world.day, roll, world.towns, creatureRoll, livingWageIn);
   ({ people, gangs } = careers);
   // Anyone out of a gang (it fell apart, or they were jailed) who owns a business runs it.
   const ownsBusiness = new Set(Object.values(markets).map((m) => m.ownerId));
@@ -3584,7 +3521,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   // day's food after buying what they could (2026-12-09). Each gets food plus 2 coins, so they eat and have 2 over.
   const eligible = new Map<string, string[]>();
   for (const id of Object.keys(people).sort()) {
-    if (isJailed(people[id]) || people[id].bank >= mealPrice) continue;
+    if (isJailed(people[id]) || people[id].bank + inTheBank(id) >= mealPrice) continue;
     const list = eligible.get(people[id].townId);
     if (list) list.push(id);
     else eligible.set(people[id].townId, [id]);
@@ -3735,7 +3672,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       day: world.day + 1,
       rngSeed: random.seed,
       // The food price where it has drifted to (see chainEngine.ts).
-      prices: { ...(world.prices ?? {}), food: foodPriceTomorrow },
+      prices: { ...(world.prices ?? {}), food: foodPriceTomorrow, luxury: luxuryPriceTomorrow, building: loadPriceTomorrow, ...wantsPricesTomorrow },
       people,
       markets,
       gangs: withoutGoneRackets(gangs, markets, new Set(events.filter((e) => e.type === 'shop-closed').map((e) => (e as { marketId: string }).marketId))),
@@ -3983,6 +3920,24 @@ function runBusinesses(
     const customers = Object.values(people).filter((p) => wantsCleaning(p) && countyOf(p.townId) === county).length;
     return customers >= MEDIA_RULES.customersToOpen;
   };
+  /**
+   * Which of the new chains' businesses (or a food shop, undefined) an empty storefront opens as (2026-12-10): of the kinds
+   * that can open here, one picked at random, weighted by its industry's share of people's spending (food counts its needs
+   * as well) over the number of that kind already in the town plus one, so each industry gets storefronts in step with its
+   * customers. A food shop is in the draw whenever it could open.
+   */
+  const pickNewChain = (townId: string): (typeof NEW_CHAIN_KINDS)[number] | undefined => {
+    const here = (kind: string) => Object.values(markets).filter((m) => m.kind === kind && townOfBuilding(m.buildingId) === townId).length;
+    const options: { item: (typeof NEW_CHAIN_KINDS)[number] | 'shop'; weight: number }[] = [];
+    if (canOpenHere('shop', townId, markets)) options.push({ item: 'shop', weight: FOOD_STOREFRONT_WEIGHT / (here('shop') + 1) });
+    for (const kind of NEW_CHAIN_KINDS) {
+      if (!canOpenHere(kind, townId, markets)) continue;
+      const industry = kind === 'mill' || kind === 'workshop' || kind === 'clothing' ? 'clothing' : kind === 'brewery' || kind === 'tavern' ? 'tavern' : 'barber';
+      options.push({ item: kind, weight: SPENDING_RULES.wantsSplitPercent[industry] / (here(kind) + 1) });
+    }
+    const picked = pickWeighted(options, roll);
+    return picked === 'shop' || !picked ? undefined : picked;
+  };
   for (const storefront of emptyStorefronts) {
     if (roll() * 100 >= BUSINESS_RULES.openChancePercent) continue;
     // A farm, warehouse, depot, mine or factory opens only with a working link below it and room beside it (see openingRules.ts, 2026-12-10).
@@ -4002,9 +3957,8 @@ function runBusinesses(
       storefront.kind === 'storefront' &&
       fresh('builder') &&
       TOWNS[storefront.townId].type !== 'rural' &&
-      wantsAnotherBuilder(Object.values(markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county), sites, repairs) &&
-      // ...and only with a working brickworks in the county to buy bricks from (2026-12-10).
-      supplyReady('builder', storefront.townId, markets);
+      // (It needs no brickworks: builders are never held up for bricks, the user, 2026-12-10. See BUILDING_INDUSTRY.)
+      wantsAnotherBuilder(Object.values(markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county), sites, repairs);
     // A vet, in a town with none (the user: one in every town).
     const vetClinic = !builderFirm && storefront.kind === 'storefront' && fresh('vet') && !Object.values(markets).some((m) => m.kind === 'vet' && townOfBuilding(m.buildingId) === storefront.townId);
     // Then a breeder and a kennel, in a town with none (the user: a vet, a breeder and a kennel in every town if possible).
@@ -4022,8 +3976,14 @@ function runBusinesses(
     const luxuryLine = lineFor(storefront.townId, Object.values(markets).filter((m) => m.kind === 'luxury'));
     const luxuryStore =
       !builderFirm && !mediaCompany && !pit && storefront.kind === 'storefront' && fresh('luxury') && wantsLuxury(storefront.townId) && supplyReady('luxury', storefront.townId, markets, luxuryLine);
-    const word = builderFirm ? 'builder' : vetClinic ? 'vet' : creatureStore ? 'creature-store' : breeder ? 'breeder' : kennel ? 'kennel' : pit ? 'pit' : mediaCompany ? 'media' : luxuryStore ? 'luxury' : storefront.kind === 'storefront' ? 'shop' : storefront.kind;
-    const plainShop = storefront.kind === 'storefront' && !builderFirm && !vetClinic && !breeder && !kennel && !creatureStore && !pit && !mediaCompany && !luxuryStore;
+    // The clothing, tavern and barber chains (2026-12-10), from the bottom up: a mill, workshop or brewery where its supplier
+    // works in the county, then a clothing store, tavern or barber, each where there's room (see openingRules.ts).
+    const newChain =
+      storefront.kind === 'storefront' && !builderFirm && !vetClinic && !breeder && !kennel && !creatureStore && !pit && !mediaCompany && !luxuryStore
+        ? pickNewChain(storefront.townId)
+        : undefined;
+    const word = builderFirm ? 'builder' : vetClinic ? 'vet' : creatureStore ? 'creature-store' : breeder ? 'breeder' : kennel ? 'kennel' : pit ? 'pit' : mediaCompany ? 'media' : luxuryStore ? 'luxury' : newChain ? newChain : storefront.kind === 'storefront' ? 'shop' : storefront.kind;
+    const plainShop = storefront.kind === 'storefront' && !builderFirm && !vetClinic && !breeder && !kennel && !creatureStore && !pit && !mediaCompany && !luxuryStore && !newChain;
     // A shop only opens where food can reach it from a working depot in its town or warehouse in its county, and where
     // every shop already there is thriving (2026-12-10, see openingRules.ts).
     if (plainShop && (!fresh('shop') || !canOpenHere('shop', storefront.townId, markets))) continue;
@@ -4035,7 +3995,7 @@ function runBusinesses(
     // A new farm, warehouse or depot starts with its opening money in the till and an empty store; a shop spends some on its first stock.
     markets[marketId] =
       storefront.kind === 'farm'
-        ? { ...createFarm(marketId, ownerId, basePrice, storefront.id), cash: cost }
+        ? { ...createFarm(marketId, ownerId, basePrice, storefront.id), cash: cost, ...withCrop(cropFor(countyOf(storefront.townId), markets)) }
         : storefront.kind === 'warehouse'
           ? { ...createDistributor(marketId, ownerId, basePrice, storefront.id), cash: cost }
           : storefront.kind === 'depot'
@@ -4066,6 +4026,8 @@ function runBusinesses(
                       cash: cost,
                       material: luxuryLine,
                     }
+                  : newChain
+                  ? { ...createFoodMarket(marketId, ownerId, basePrice, storefront.id, newChain), stock: 0, cash: cost }
                   : openShop(marketId, ownerId, basePrice, storefront.id);
     // The stock a new shop starts with, bought from outside the world, is paid to the town's council.
     const outside = cost - markets[marketId].cash;
@@ -4508,14 +4470,20 @@ function runCareers(
   roll: () => number,
   towns: readonly string[] = [],
   creatureRoll: () => number = roll,
+  /** The living wage in a town today: what a gang has to beat to win recruits (see nextCut). */
+  livingWageIn: (townId: string) => number = () => WORK_RULES.minimumWage,
 ): { people: Record<string, PersonState>; gangs: Record<string, GangState>; events: WorldEvent[]; leaving: string[]; quit: string[] } {
   const people = { ...startPeople };
   const gangs = { ...startGangs };
   const events: WorldEvent[] = [];
 
+  // The wage a gang has to beat to win recruits (the user, 2026-12-10): the living wage where it's based. Gangs prey on the
+  // lowest earners, paying just enough to beat the least a job pays.
+  const baseOf = (gang: GangState) => (gang.homeId ? townOfBuilding(gang.homeId) : (people[gang.memberIds[0]]?.townId ?? towns[0] ?? ''));
   for (const gangId of Object.keys(gangs).sort()) {
     const shared = shareTakings(gangs[gangId]);
-    gangs[gangId] = shared.gang;
+    // The gang bids for members (the user, 2026-12-10): its cut moves toward what beats the living wage.
+    gangs[gangId] = { ...shared.gang, cutPercent: nextCut(shared.gang, livingWageIn(baseOf(shared.gang))) };
     if (shared.each === 0) continue;
     for (const memberId of shared.gang.memberIds) {
       people[memberId] = { ...people[memberId], bank: people[memberId].bank + shared.each };
@@ -4712,29 +4680,19 @@ function runStaffing(
     wage,
     ...(duty ? { duty } : {}),
   });
-  // A mine is staffed like a farm: miners for its quarry, and drivers.
-  const farm = market.kind === 'farm' || market.kind === 'mine';
-  const factory = market.kind === 'factory';
-  const farmDrivers = farm || factory ? driversOf(market).length : 0;
-  const moving = market.kind === 'builder' ? BUILDER_STAFF : market.kind === 'media' ? MEDIA_STAFF : market.kind === 'vet' ? VET_STAFF : market.kind === 'creatureStore' ? CREATURE_STORE_STAFF : market.kind === 'breeder' ? BREEDER_STAFF : market.kind === 'kennel' ? KENNEL_STAFF : market.kind === 'pit' ? PIT_STAFF : null;
+  // (Farms, warehouses, depots, food shops, mines, factories, luxury stores and builders are staffed by the chain engine.)
+  const moving = market.kind === 'media' ? MEDIA_STAFF : market.kind === 'vet' ? VET_STAFF : market.kind === 'creatureStore' ? CREATURE_STORE_STAFF : market.kind === 'breeder' ? BREEDER_STAFF : market.kind === 'kennel' ? KENNEL_STAFF : market.kind === 'pit' ? PIT_STAFF : null;
 
-  // Money running out: the newest worker goes. A farm with more in store
-  // than it sells grows too much: it lets a hand go. A farm whose truck, a
-  // warehouse whose trucks, or a depot whose hands stood idle has someone
-  // too many.
+  // Money running out: the newest worker goes. Hands standing idle: one too many.
   // A necessity business keeps its last worker (see necessityStaffing.ts): letting them go would only get them rehired.
   const keepsLastHand = NECESSITY_JOBS[market.kind] !== undefined && market.workers.length <= 1;
   const letGoWhich: ((w: Worker) => boolean) | null = keepsLastHand
     ? null
     : mustLetSomeoneGo(market, personOf(people, market.ownerId).bank)
     ? () => true
-    : factory && makerTooMany(market, day)
-        ? worksTheFields
-        : (farm || factory) && workload !== undefined && helpTooMany(market, workload, day, factory ? FACTORY_DRIVER_STAFF : FARM_DRIVER_STAFF, farmDrivers)
-        ? (w: Worker) => !worksTheFields(w)
-        : moving !== null && workload !== undefined && helpTooMany(market, workload, day, moving)
-          ? () => true
-          : null;
+    : moving !== null && workload !== undefined && helpTooMany(market, workload, day, moving)
+      ? () => true
+      : null;
   if (letGoWhich) {
     const { market: smaller, worker } = letGo(market, letGoWhich);
     const person = personOf(people, worker.personId);
@@ -4745,28 +4703,13 @@ function runStaffing(
     };
   }
 
-  // A farm takes on a driver when the warehouses wanted food its truck
-  // couldn't bring, and a hand when it's selling what it grows (its store
-  // ran low today). A warehouse or depot only takes someone on when it
-  // couldn't get to everything today.
-  let duty: 'driver' | undefined;
-  let wants: boolean;
-  // What a hand's day brings a mine or factory (others go by their profit).
-  const worth = market.kind === 'mine' || factory ? workerEarns(market) : undefined;
-  if (moving !== null) wants = workload !== undefined && wantsHelp(market, workload, day, moving);
-  else if (farm && workload !== undefined && wantsHelp(market, workload, day, FARM_DRIVER_STAFF, farmDrivers)) {
-    wants = true;
-    duty = 'driver';
-  } else if (farm) {
-    // Farms staff to their land, not just when they run out (2026-12-08): a farm short of hands grows less, and no buyer can
-    // pull food out of an idle farm. Too much unsold food still lets a hand go (see farmSimulation).
-    wants = readyToHire(market, day, farmHandRoom(market) + farmDrivers, FARM_RULES.daysBetweenChanges) && (worth === undefined || worth > wageToOffer(market));
-  }
-  else if (factory && workload !== undefined && wantsHelp(market, workload, day, FACTORY_DRIVER_STAFF, farmDrivers)) {
-    wants = true;
-    duty = 'driver';
-  } else if (factory) wants = wantsMaker(market) && wantsToHire(market, day, FACTORY_RULES.maxMakers + farmDrivers, FACTORY_RULES.daysBetweenChanges, worth);
-  else wants = wantsToHire(market, day, staffRoom(buildingById(market.buildingId)), WORK_RULES.daysBetweenHires);
+  // A business with a workload takes someone on when it couldn't get to everything today; others when they make money.
+  const duty: 'driver' | undefined = undefined;
+  const worth: number | undefined = undefined;
+  const wants =
+    moving !== null
+      ? workload !== undefined && wantsHelp(market, workload, day, moving)
+      : wantsToHire(market, day, staffRoom(buildingById(market.buildingId)), WORK_RULES.daysBetweenHires);
   if (!wants) return { market, people, events: [] };
   // Nobody hires someone in the cells, or with a name for crime.
   const seekers = Object.keys(people)
@@ -5320,7 +5263,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         worker: `${who} gave up a job on the till and put`,
         unemployed: `${who} put`,
       };
-      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', builder: 'setting up as a builder', 'media company': 'opening a media company', vet: 'opening a vet clinic', 'creature store': 'opening a creature store', breeder: 'setting up as a breeder', kennel: 'opening a kennel', 'fighting pit': 'opening a fighting pit', shop: 'opening a shop' }[businessWord(event.marketId)];
+      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', builder: 'setting up as a builder', 'media company': 'opening a media company', vet: 'opening a vet clinic', 'creature store': 'opening a creature store', breeder: 'setting up as a breeder', kennel: 'opening a kennel', 'fighting pit': 'opening a fighting pit', mill: 'opening a mill', workshop: 'opening a workshop', 'clothing store': 'opening a clothing store', brewery: 'opening a brewery', tavern: 'opening a tavern', barber: 'setting up as a barber', shop: 'opening a shop' }[businessWord(event.marketId)];
       return `${before[event.formerRole] ?? `${who} put`} ${coins(event.cost)} of savings into ${what}.`;
     }
     case 'released':
@@ -5417,6 +5360,12 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
         breeder: `${boss} took on ${worker} at the breeder's pens for ${coins(event.wage)} a day.`,
         kennel: `${boss} took on ${worker} as a kennel hand for ${coins(event.wage)} a day.`,
         'fighting pit': `${boss} took on ${worker} to take bets at the pit for ${coins(event.wage)} a day.`,
+        mill: `${boss} took on ${worker} at the mill for ${coins(event.wage)} a day.`,
+        workshop: `${boss} took on ${worker} at the sewing bench for ${coins(event.wage)} a day.`,
+        'clothing store': `${boss} took on ${worker} at the clothing store for ${coins(event.wage)} a day.`,
+        brewery: `${boss} took on ${worker} at the brewery for ${coins(event.wage)} a day.`,
+        tavern: `${boss} took on ${worker} behind the bar for ${coins(event.wage)} a day.`,
+        barber: `${boss} took on ${worker} as a barber for ${coins(event.wage)} a day.`,
         shop: `${boss} took on ${worker} at the shop for ${coins(event.wage)} a day.`,
       }[place];
     case 'fired':
@@ -5444,6 +5393,12 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
         breeder: `With too few creatures changing hands, ${boss} let ${worker} go from the pens.`,
         kennel: `With too few creatures boarding, ${boss} let ${worker} go from the kennel.`,
         'fighting pit': `With the crowds thinning, ${boss} let ${worker} go from the pit.`,
+        mill: `With too little cloth wanted, ${boss} let ${worker} go from the mill.`,
+        workshop: `With too few clothes wanted, ${boss} let ${worker} go from the sewing bench.`,
+        'clothing store': `With too few customers, ${boss} let ${worker} go from the clothing store.`,
+        brewery: `With too little ale wanted, ${boss} let ${worker} go from the brewery.`,
+        tavern: `With the bar too quiet, ${boss} let ${worker} go.`,
+        barber: `With too few heads to cut, ${boss} let ${worker} go.`,
         shop: `The shop kept losing money, and ${boss} had to let ${worker} go.`,
       }[place];
     case 'fired-by-new-owner':

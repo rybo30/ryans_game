@@ -11,8 +11,8 @@ import {
   leastBusy,
   repairDone,
   repairLoads,
+  buildersWanted,
   loadsFor,
-  pricePerLoad,
   storefrontRent,
   streetLoads,
   templateFor,
@@ -20,9 +20,7 @@ import {
   workWaiting,
   type BuildingSite,
 } from './constructionSimulation';
-import { wholesalePrice } from './industrySimulation';
 import { peoplePerHome, roofRent } from './propertySimulation';
-import { wageToOffer } from './workSimulation';
 import { createWorldState, endDay, type WorldEvent, type WorldState } from './world';
 import { checkWorld } from './healthChecks';
 
@@ -46,10 +44,11 @@ describe('what a building takes and costs', () => {
     expect(templateFor(of('urban'), 'home')).toBe('tenement');
   });
 
-  it('a builder charges a load its bricks and a builder-day, with its margin', () => {
-    const f = firm('f');
-    expect(pricePerLoad(f)).toBe(Math.ceil(((wholesalePrice(f) + wageToOffer(f)) * (100 + BUILD_RULES.marginPercent)) / 100));
-    expect(f.material).toBe('stone');
+  it('a builder firm works stone, and takes on enough builders to lay its booked work in about 5 days', () => {
+    expect(firm('f').material).toBe('stone');
+    expect(buildersWanted('f', {})).toBe(0);
+    expect(buildersWanted('f', { a: site('f', 12) })).toBe(Math.ceil(12 / BUILD_RULES.daysOfWorkToStaff));
+    expect(buildersWanted('f', { a: site('f', 1000) })).toBe(BUILD_RULES.maxBuilders);
   });
 
   it('a street takes a load of paving for every few tiles of road; its owner asks its cost shared over its plots, with a margin', () => {
@@ -122,13 +121,14 @@ describe('construction in a running world', () => {
       expect(after.sites?.[done.buildingId]).toBeUndefined();
       // The developer owns it, unless they sold it on later that same day.
       const soldOn = events.some((e) => (e.type === 'property-bought' || e.type === 'home-bought') && e.day === done.day && e.buildingId === done.buildingId);
-      if (!soldOn) expect(after.property[done.buildingId]?.ownerId).toBe(done.ownerId);
+      // (A developer who died that same day left it with their estate.)
+      if (!soldOn && after.people[done.ownerId]) expect(after.property[done.buildingId]?.ownerId).toBe(done.ownerId);
       expect(plotsIn(done.townId)[readPlotBuildingId(done.buildingId)!.plotIndex]).toBeDefined();
     }
     expect(checkWorld(world)).toEqual([]);
   });
 
-  it('a site gets a load or more a day only as far as there are bricks and hands, and its developer pays for each', () => {
+  it('a site gets a load or more a day only as far as there are hands, and its developer pays for each', () => {
     for (let day = 1; day < states.length; day++) {
       for (const [id, before] of Object.entries(states[day - 1].sites ?? {})) {
         const after = states[day].sites?.[id];
@@ -164,12 +164,11 @@ describe('construction in a running world', () => {
     expect(of('building-started').some((e) => e.landSellerId)).toBe(true);
   });
 
-    it('builder firms open, take on builders, and buy bricks from the brickworks', () => {
+    it('builder firms open, take on builders, and lay loads', () => {
     expect(of('shop-opened').some((e) => e.marketId.includes('-builder-'))).toBe(true);
     expect(of('job').some((e) => e.change === 'hired' && e.marketId.includes('-builder-'))).toBe(true);
     // (A brickworks may close later in the year, so look at every day, not only the last.)
     expect(states.some((st) => Object.values(st.markets).some((m) => m.kind === 'factory' && m.material === 'stone'))).toBe(true);
-    // Bricks went from the brickworks to the builders' yards.
     const laidAll = states.some((s) => Object.values(s.markets).some((m) => m.kind === 'builder' && m.regulars > 0));
     expect(laidAll).toBe(true);
   });

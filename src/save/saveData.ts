@@ -5,6 +5,7 @@ import { blackMarketItem } from '../simulation/blackMarket';
 import { isItemId, type Inventory } from '../creatures/items';
 import { MATERIALS, type Material } from '../world/industry';
 import { withLines } from '../simulation/industrySimulation';
+import { withCrops } from '../simulation/farmSimulation';
 import { getSpecies } from '../creatures/creatures';
 import type { NpcState } from '../npc/npc';
 import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
@@ -77,7 +78,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 28;
+export const SAVE_VERSION = 29;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -469,6 +470,12 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     const world = asObject(old.world, 'world') as unknown as WorldState;
     return { ...old, version: 28, world: withEveryTown(withoutTowns(world, townsWithMovedBuildings(world))) };
   },
+  // v29 (2026-12-10) brought clothing and taverns: some of each county's farms grow cotton or grain.
+  28: (old) => {
+    const world = asObject(old.world, 'world');
+    const markets = withCrops(asObject(world.markets, 'world.markets') as unknown as Record<string, FoodMarketState>);
+    return { ...old, version: 29, world: { ...world, markets } };
+  },
 };
 
 /**
@@ -493,7 +500,7 @@ function townsWithMovedBuildings(world: WorldState): string[] {
   const livable = (id: string | null) => id === null || businesses.has(id) || ['home', 'storefront', 'farm'].includes(kindOf(id) ?? 'gone');
   for (const p of Object.values(world.people)) check(p.homeId, () => livable(p.homeId));
   for (const g of Object.values(world.gangs)) check(g.homeId, () => livable(g.homeId));
-  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront', pit: 'storefront' } as const;
+  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront', pit: 'storefront', mill: 'storefront', workshop: 'storefront', clothing: 'storefront', brewery: 'storefront', tavern: 'storefront', barber: 'storefront' } as const;
   for (const m of Object.values(world.markets)) check(m.buildingId, (kind) => kind === buildingFor[m.kind ?? 'shop'] || (m.kind === 'pit' && kind === 'arena'));
   return [...towns].sort();
 }
@@ -628,12 +635,12 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
     const market = asObject(raw, `world.markets.${id}`);
     const what = `world.markets.${id}`;
-    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'pit'], `${what}.kind`) as BusinessKind;
+    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'pit', 'mill', 'workshop', 'clothing', 'brewery', 'tavern', 'barber'], `${what}.kind`) as BusinessKind;
     markets[id] = {
       id,
       kind,
       ownerId: asString(market.ownerId, `${what}.ownerId`),
-      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront', pit: ['storefront', 'arena'] } as const)[kind]),
+      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront', pit: ['storefront', 'arena'], mill: 'storefront', workshop: 'storefront', clothing: 'storefront', brewery: 'storefront', tavern: 'storefront', barber: 'storefront' } as const)[kind]),
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
@@ -647,7 +654,7 @@ function asWorldState(value: unknown): WorldState {
       ),
       regulars: asWholeNumber(market.regulars, `${what}.regulars`, 0),
       ...(market.material === undefined ? {} : { material: asOneOf(market.material, MATERIALS, `${what}.material`) as Material }),
-      ...(market.materials === undefined ? {} : { materials: asWholeNumber(market.materials, `${what}.materials`, 0) }),
+      ...(market.crop === undefined ? {} : { crop: asOneOf(market.crop, ['cotton', 'grain'], `${what}.crop`) as 'cotton' | 'grain' }),
       ...(market.wageOffer === undefined ? {} : { wageOffer: asWholeNumber(market.wageOffer, `${what}.wageOffer`, 0) }),
       // The chain engine's smoothed items a day and drifting wage (2026-12-10, see chainEngine.ts).
       ...(market.handled === undefined ? {} : { handled: asNonNegative(market.handled, `${what}.handled`) }),
@@ -712,6 +719,7 @@ function asWorldState(value: unknown): WorldState {
       ),
       rackets,
       ...(gang.recentShare === undefined ? {} : { recentShare: asFiniteNumber(gang.recentShare, `world.gangs.${id}.recentShare`) }),
+      ...(gang.cutPercent === undefined ? {} : { cutPercent: asFiniteNumber(gang.cutPercent, `world.gangs.${id}.cutPercent`) }),
       // Missing in older saves: no leader yet, and a neutral mood.
       ...(gang.leaderId === undefined ? {} : { leaderId: gang.leaderId === null ? null : asString(gang.leaderId, `world.gangs.${id}.leaderId`) }),
       ...(gang.leaderMood === undefined ? {} : { leaderMood: asWholeNumber(gang.leaderMood, `world.gangs.${id}.leaderMood`, -1000) }),

@@ -12,14 +12,15 @@
  *   investmentSimulation.ts): rent ÷ (the banks' rate a day + the market's
  *   risk premium, weighed by their nerve).
  * - **Cost:** a building takes a load of bricks for every `tilesPerLoad`
- *   tiles of it. The builder charges, for each load it lays, what the
- *   bricks cost it plus a builder's day's wage, with its margin on top,
- *   fixed when the work is agreed. The developer pays as each load goes in.
- * - **The work:** the owner and each builder lay a load a day, the firm's
- *   oldest jobs first, as far as it has bricks. It buys tomorrow's bricks
- *   from the brickworks (stone line) each evening. A small building takes
- *   a few days, a big one longer. It takes on a builder while it has more
- *   work waiting than hands, and lets one go when hands stand idle.
+ *   tiles of it. The builder charges the building price for each load
+ *   (BUILDING_INDUSTRY, fixed when the work is agreed). The developer pays
+ *   as each load goes in.
+ * - **The work** (on the chain engine since 2026-12-10, see chainEngine.ts):
+ *   the owner and each builder lay a load a day, the firm's oldest jobs
+ *   first. Each load's coins are shared with the county's stone quarries
+ *   and brickworks, which dug and fired its bricks, so a firm never runs
+ *   out of bricks. It takes on enough builders to lay its booked work in
+ *   about `daysOfWorkToStaff` days.
  * - **Builder firms** are businesses (kind 'builder') in storefronts. An
  *   empty storefront in a suburb or city opens as one when its county has
  *   none, or every one it has is booked up.
@@ -46,23 +47,17 @@ import { BUILDING_TEMPLATES, type BuildingTemplateName } from '../world/template
 import { TOWN_PLANS } from '../world/townBuilder';
 import { TOWNS, type PlotBuildingUse } from '../world/worldMap';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
-import { wholesalePrice } from './industrySimulation';
 import { peoplePerHome, roofRent } from './propertySimulation';
-import { wageToOffer, type MovingStaff } from './workSimulation';
 
 export const BUILD_RULES = {
   /** A building takes a load of bricks for every this many tiles of it (walls and door). */
   tilesPerLoad: 5,
   /** Loads the owner and each builder lay in a day. */
   loadsPerBuilderPerDay: 1,
-  /** What a builder charges on top of its costs. */
-  marginPercent: 25,
   /** The most builders a firm takes on. */
   maxBuilders: 10,
-  /** Days to wait after taking someone on before taking on or letting go another. */
-  daysBetweenChanges: 3,
-  /** A firm lets a builder go when this many builders' days of work went unused. */
-  idleToLetGo: 2,
+  /** A firm takes on enough builders to lay the work it has booked in about this many days (2026-12-10). */
+  daysOfWorkToStaff: 5,
   /** A county wants another builder firm when every one it has has this many days of work booked or more. */
   bookedUpDays: 10,
   /** A developer keeps at least this much after paying for the whole building. */
@@ -89,13 +84,6 @@ export function streetLoads(roadTiles: number): number {
 export function landPrice(roadCost: number, plots: number): number {
   return Math.ceil((roadCost * (100 + BUILD_RULES.landMarginPercent)) / 100 / Math.max(1, plots));
 }
-
-/** How a builder firm takes on and lets go its builders (see workSimulation.ts). */
-export const BUILDER_STAFF: MovingStaff = {
-  maxStaff: BUILD_RULES.maxBuilders,
-  daysBetweenChanges: BUILD_RULES.daysBetweenChanges,
-  idleToLetGo: BUILD_RULES.idleToLetGo,
-};
 
 /** A building going up on a plot, by the id it will have (see plotBuildingId in worldMap.ts). */
 export interface BuildingSite {
@@ -151,12 +139,6 @@ export function createBuilder(id: string, ownerId: string, basePrice: number, bu
   return { ...createFoodMarket(id, ownerId, basePrice, buildingId, 'builder'), stock: 0, material: 'stone' };
 }
 
-/** What a builder firm charges a load: the bricks and a builder's day, with its margin. */
-export function pricePerLoad(firm: FoodMarketState): number {
-  const cost = wholesalePrice(firm) + wageToOffer(firm) / BUILD_RULES.loadsPerBuilderPerDay;
-  return Math.ceil((cost * (100 + BUILD_RULES.marginPercent)) / 100);
-}
-
 /** Loads a firm's people can lay in a day: the owner and each builder (none while wrecked). */
 export function crewPace(firm: FoodMarketState): number {
   return firm.wrecked ? 0 : (firm.workers.length + 1) * BUILD_RULES.loadsPerBuilderPerDay;
@@ -166,6 +148,11 @@ export function crewPace(firm: FoodMarketState): number {
 export function workWaiting(firmId: string, sites: Readonly<Record<string, BuildingSite>>, repairs: Readonly<Record<string, RepairJob>> = {}): number {
   const building = Object.values(sites).reduce((sum, s) => sum + (s.builderId === firmId ? s.loads - s.laid : 0), 0);
   return building + Object.values(repairs).reduce((sum, r) => sum + (r.builderId === firmId ? r.loads - r.laid : 0), 0);
+}
+
+/** Builders a firm takes on (the owner lays too): enough to lay its booked work in about `daysOfWorkToStaff` days. */
+export function buildersWanted(firmId: string, sites: Readonly<Record<string, BuildingSite>>, repairs: Readonly<Record<string, RepairJob>> = {}): number {
+  return Math.min(BUILD_RULES.maxBuilders, Math.ceil(workWaiting(firmId, sites, repairs) / BUILD_RULES.daysOfWorkToStaff));
 }
 
 /** The firm with least work waiting for each load it can lay (then by id), or null if there are none. */

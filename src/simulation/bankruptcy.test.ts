@@ -114,7 +114,15 @@ describe('declaring bankruptcy', () => {
     const id = Object.keys(world.markets).sort().find((m) => world.markets[m].kind === 'shop' && world.markets[m].ownerId !== PLAYER_ID && ownsOne(world.markets[m].ownerId))!;
     const owner = world.markets[id].ownerId;
     // Deep enough in debt to fail on its own (see hasFailed), with the owner's savings at nothing.
-    const failing = inDebt(emptyAccounts(withBank(world, owner, 0), owner), id, -dailyRent(world.markets[id]) * 100);
+    const sinking = inDebt(emptyAccounts(withBank(world, owner, 0), owner), id, -dailyRent(world.markets[id]) * 100);
+    // The councillor made an offer for it yesterday, so he isn't offering again today: this is about the shop failing, not a
+    // buyout (which a dice roll might otherwise accept).
+    const failing = {
+      ...sinking,
+      politicians: Object.fromEntries(
+        Object.entries(sinking.politicians).map(([pid, p]) => [pid, { ...p, offers: { ...p.offers, [id]: { lastOfferDay: sinking.day - 1, refusals: 0 } } }]),
+      ),
+    };
     const { world: next, money } = endDay(failing);
 
     expect(next.markets[id]).toBeUndefined();

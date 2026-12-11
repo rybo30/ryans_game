@@ -1,6 +1,6 @@
 import { spendToday } from './spending';
 import { tillPrice } from './chainEngine';
-import { FOOD_INDUSTRY } from '../config/economy';
+import { BUILDING_INDUSTRY, FOOD_INDUSTRY, INDUSTRIES, LUXURY_INDUSTRY } from '../config/economy';
 import { JUSTICE_RULES } from './justiceSimulation';
 /**
  * The world runner: runs a world by itself, with no game attached, for as
@@ -12,7 +12,7 @@ import { JUSTICE_RULES } from './justiceSimulation';
 import { checkMoney, checkWorld, totalMoney } from './healthChecks';
 import { allowanceLine, getsAllowance } from './councilSimulation';
 import { endDay, type WorldState } from './world';
-import { emptyFoodFlows, foodSnapshot, mergeFoodFlows, type FoodFlows, type FoodSnapshot } from './foodStats';
+import { emptyFoodFlows, foodSnapshot, industrySnapshot, mergeFoodFlows, type FoodFlows, type FoodSnapshot, type LinkSnapshot } from './foodStats';
 import { isPlayer, townOfBuilding } from './people';
 import { rentLevels } from './propertySimulation';
 import { buildingById } from '../world/worldMap';
@@ -104,8 +104,9 @@ export interface WorldSnapshot {
   foodMoneyPerShop: number;
   /** People with less cash in hand than a day's food costs them (they can't afford to eat), not in the cells. */
   cantAffordFood: number;
-  /** Bricks waiting in the builders' yards. */
-  bricksInYards: number;
+  /** A luxury piece's price, and a builder's price for a load laid, today (see chainEngine.ts). */
+  luxuryPrice: number;
+  loadPrice: number;
   /** All the money in councils' treasuries. */
   treasuries: number;
   /** Banks, their tellers, what's deposited in them, what's in their vaults, and what borrowers still owe them (with interest). */
@@ -134,7 +135,6 @@ export interface WorldSnapshot {
   factories: number;
   miners: number;
   makers: number;
-  industryDrivers: number;
   /** Builder firms and their builders; buildings put up on plots so far, and going up. */
   builderFirms: number;
   builders: number;
@@ -206,6 +206,10 @@ export interface WorldReport {
   /** Food supply chain: the flows over each period between snapshots, and where each link stood at each snapshot (see foodStats.ts). */
   foodYears: FoodFlows[];
   foodSnapshots: FoodSnapshot[];
+  /** The luxury and building chains at each snapshot, by link (see foodStats.ts). */
+  chainSnapshots: Record<string, Record<string, LinkSnapshot>>[];
+  /** Each industry's till price at each snapshot. */
+  chainPrices: Record<string, number>[];
   /** Everything the health checks found, by day (empty for a healthy world). */
   problems: { day: number; problem: string }[];
   /** How long a day took to simulate, on average, in milliseconds (not counting the checks). */
@@ -357,7 +361,8 @@ export function snapshot(world: WorldState): WorldSnapshot {
       const wages = Object.values(world.markets).flatMap((m) => m.workers.map((w) => w.wage));
       return wages.length === 0 ? 0 : wages.reduce((a, b) => a + b, 0) / wages.length;
     })(),
-    bricksInYards: Object.values(world.markets).filter((m) => m.kind === 'builder').reduce((sum, m) => sum + m.stock, 0),
+    luxuryPrice: tillPrice(LUXURY_INDUSTRY, world.prices?.luxury),
+    loadPrice: tillPrice(BUILDING_INDUSTRY, world.prices?.building),
     treasuries: Object.values(world.councils).reduce((sum, c) => sum + c.treasury, 0),
     banks: bankMarkets.length,
     tellers: bankMarkets.reduce((n, m) => n + m.workers.length, 0),
@@ -377,11 +382,8 @@ export function snapshot(world: WorldState): WorldSnapshot {
     portFees: 0,
     mines: Object.values(world.markets).filter((m) => m.kind === 'mine').length,
     factories: Object.values(world.markets).filter((m) => m.kind === 'factory').length,
-    miners: Object.values(world.markets).filter((m) => m.kind === 'mine').reduce((sum, m) => sum + m.workers.filter((w) => w.duty !== 'driver').length, 0),
-    makers: Object.values(world.markets).filter((m) => m.kind === 'factory').reduce((sum, m) => sum + m.workers.filter((w) => w.duty !== 'driver').length, 0),
-    industryDrivers: Object.values(world.markets)
-      .filter((m) => m.kind === 'mine' || m.kind === 'factory')
-      .reduce((sum, m) => sum + m.workers.filter((w) => w.duty === 'driver').length, 0),
+    miners: Object.values(world.markets).filter((m) => m.kind === 'mine').reduce((sum, m) => sum + m.workers.length, 0),
+    makers: Object.values(world.markets).filter((m) => m.kind === 'factory').reduce((sum, m) => sum + m.workers.length, 0),
     builderFirms: Object.values(world.markets).filter((m) => m.kind === 'builder').length,
     builders: Object.values(world.markets).filter((m) => m.kind === 'builder').reduce((sum, m) => sum + m.workers.length, 0),
     built: Object.keys(world.built ?? {}).length,
@@ -441,6 +443,11 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
   });
   const snapshots = [withLedgers(snapshot(world))];
   const foodSnapshots: FoodSnapshot[] = [foodSnapshot(world)];
+  const others = INDUSTRIES.filter((i) => i.id !== 'food');
+  const chainsAt = (w: WorldState) => Object.fromEntries(others.map((i) => [i.id, industrySnapshot(w, i)]));
+  const pricesAt = (w: WorldState) => Object.fromEntries(INDUSTRIES.map((i) => [i.id, tillPrice(i, w.prices?.[i.id])]));
+  const chainSnapshots = [chainsAt(world)];
+  const chainPrices = [pricesAt(world)];
   const foodYears: FoodFlows[] = [];
   let foodPeriod = emptyFoodFlows();
   const problems: { day: number; problem: string }[] = [];
@@ -540,6 +547,8 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
       foodYears.push(foodPeriod);
       foodPeriod = emptyFoodFlows();
       foodSnapshots.push(foodSnapshot(world));
+      chainSnapshots.push(chainsAt(world));
+      chainPrices.push(pricesAt(world));
       snapshots.push(withLedgers({ ...snapshot(world), opened, closed, campaignsRunning: Object.keys(runningCampaigns(world.campaigns ?? {}, world.day)).length, resales, luxurySold, namesCleaned, blackDeals, blackUnits, blackCoins, portFees, vetsClosed, storesClosed, guardWins: guardFights.guard, guardLosses: guardFights.gang, noBeast: guardFights['no-beast'],
         bets: pitStats.bets, biggestBet: pitStats.biggestBet, bettorsSoFar: everBet.size, neverBet: Object.keys(world.people).filter((id) => !everBet.has(id)).length, fightNights: pitStats.nights, avgCrowd: pitStats.nights === 0 ? 0 : pitStats.crowd / pitStats.nights, coinsBet: pitStats.bet, pitTakings: pitStats.takings, pitsClosed: pitStats.closed }));
       pitStats.nights = pitStats.crowd = pitStats.bet = pitStats.takings = pitStats.closed = pitStats.bets = pitStats.biggestBet = 0;
@@ -554,5 +563,5 @@ export function runWorld(start: WorldState, days: number, options: { snapshotEve
       blackDeals = blackUnits = blackCoins = portFees = 0;
     }
   }
-  return { snapshots, foodYears, foodSnapshots, problems, msPerDay: days > 0 ? simulating / days : 0, world };
+  return { snapshots, foodYears, foodSnapshots, chainSnapshots, chainPrices, problems, msPerDay: days > 0 ? simulating / days : 0, world };
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createPerson } from './people';
-import { routeToShops, spendToday, SPENDING_RULES, wantsToday } from './spending';
+import { routeToShops, spendToday, SPENDING_RULES, wantsAt, wantsShare, wantsToday } from './spending';
 import { createFoodMarket } from './foodMarketSimulation';
 import { buildingsIn } from '../world/worldMap';
 import { WORK_RULES } from './workSimulation';
@@ -32,5 +32,16 @@ describe('spending in the new economy', () => {
     expect(routed).toEqual({ 'tin-street': 0, crestview: 70 });
     const wrecked = { s: { ...markets.s, wrecked: true } };
     expect(routeToShops({ 'tin-street': 50 }, wrecked, ['tin-street', 'crestview'])).toEqual({ 'tin-street': 50 });
+  });
+});
+
+describe('sharing wants between industries (the user, 2026-12-10)', () => {
+  it('food takes 40%, jewellery and clothing 20% each, taverns and barbers 10%', () => {
+    expect(wantsShare('luxury')).toBe(20);
+    expect(wantsShare('clothing')).toBe(20);
+    expect(wantsShare('tavern')).toBe(10);
+    expect(wantsShare('barber')).toBe(10);
+    expect(wantsShare('food')).toBe(40);
+    expect(wantsAt('luxury', 1100)).toBe((wantsToday(1100) * 20) / 100);
   });
 });

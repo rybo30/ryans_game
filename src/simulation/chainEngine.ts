@@ -17,16 +17,36 @@
  * Pure functions only: world.ts moves the money and the people. No Phaser code.
  */
 
-import { CHAIN_RULES, WORK_RULES, type ChainLinkRule, type IndustryRule } from '../config/economy';
+import { CHAIN_RULES, HOME_RULES, INDUSTRIES, WORK_RULES, type ChainLinkRule, type IndustryRule } from '../config/economy';
 import { countyOf } from '../world/worldMap';
 import { townOfBuilding } from './people';
 import type { FoodMarketState } from './foodMarketSimulation';
 
-export { CHAIN_RULES };
+export { CHAIN_RULES, INDUSTRIES };
 
 /** The link a business is in, in this industry, or undefined if it isn't in the industry. */
 export function linkOf(industry: IndustryRule, kind: FoodMarketState['kind']): ChainLinkRule | undefined {
   return industry.links.find((l) => l.kind === kind);
+}
+
+/**
+ * The link a business is in, in this industry, or undefined: its kind must be one of the industry's links, and its
+ * material one of the industry's materials (a stone quarry is in building, a gold mine in luxury).
+ */
+export function linkFor(industry: IndustryRule, business: Pick<FoodMarketState, 'kind' | 'material' | 'crop'>): ChainLinkRule | undefined {
+  if (industry.materials && !(business.material && industry.materials.includes(business.material))) return undefined;
+  // A farm is in food if it grows food, or in the industry of the crop it grows.
+  if (business.kind === 'farm' && business.crop !== industry.crop) return undefined;
+  return linkOf(industry, business.kind);
+}
+
+/** The industry a business is in, and its link there, or undefined if it's in none. */
+export function chainOf(business: Pick<FoodMarketState, 'kind' | 'material' | 'crop'>): { industry: IndustryRule; link: ChainLinkRule } | undefined {
+  for (const industry of INDUSTRIES) {
+    const link = linkFor(industry, business);
+    if (link) return { industry, link };
+  }
+  return undefined;
 }
 
 /** The till: the last link, where people buy. */
@@ -38,20 +58,31 @@ export function tillLink(industry: IndustryRule): ChainLinkRule {
  * The lowest an industry's price may go: the bottom of its range, but never so low that any of its links' workers
  * would bring in less than the minimum wage.
  */
-export function priceFloor(industry: IndustryRule): number {
+export function priceFloor(industry: IndustryRule, minWage: number = WORK_RULES.minimumWage): number {
   const range = (industry.price * CHAIN_RULES.priceRangePercent.min) / 100;
-  const pays = industry.links.map((l) => WORK_RULES.minimumWage / ((l.sharePercent / 100) * l.itemsPerWorker));
+  const pays = industry.links.map((l) => minWage / ((l.sharePercent / 100) * l.itemsPerWorker));
   return Math.max(range, ...pays);
 }
 
-/** The highest an industry's price may go. */
-export function priceCeiling(industry: IndustryRule): number {
-  return (industry.price * CHAIN_RULES.priceRangePercent.max) / 100;
+/** The highest an industry's price may go: the top of its range (or its `maxPrice`), or what pays its workers `minWage` if that's more. */
+export function priceCeiling(industry: IndustryRule, minWage: number = WORK_RULES.minimumWage): number {
+  const top = Math.min((industry.price * CHAIN_RULES.priceRangePercent.max) / 100, industry.maxPrice ?? Infinity);
+  return Math.max(top, priceFloor(industry, minWage));
+}
+
+/**
+ * The living wage (the user, 2026-12-10): the least a chain business pays, a meal at `mealPrice`, a room's rent at
+ * `rentPercent` of the usual (as `roofRent` works it out), and
+ * `livingWageSpare` coins over; never below the minimum wage.
+ */
+export function livingWage(mealPrice: number, rentPercent = 100): number {
+  const room = Math.max(1, Math.round((HOME_RULES.roofRent * rentPercent) / 100));
+  return Math.max(WORK_RULES.minimumWage, Math.ceil(mealPrice + room + CHAIN_RULES.livingWageSpare));
 }
 
 /** What the till charges, with the price where it has drifted to: a whole coin, never below the floor's whole coin. */
-export function tillPrice(industry: IndustryRule, drifted: number = industry.price): number {
-  return Math.max(1, Math.ceil(priceFloor(industry) - 1e-9), Math.round(drifted));
+export function tillPrice(industry: IndustryRule, drifted: number = industry.price, minWage: number = WORK_RULES.minimumWage): number {
+  return Math.max(1, Math.ceil(priceFloor(industry, minWage) - 1e-9), Math.round(drifted));
 }
 
 /** What a till sold today. */
@@ -85,21 +116,21 @@ export function shareUpChain(
   };
   // The open businesses of each link, by town and by county.
   const open = Object.values(markets)
-    .filter((m) => !m.wrecked && linkOf(industry, m.kind))
+    .filter((m) => !m.wrecked && linkFor(industry, m))
     .sort((a, b) => a.id.localeCompare(b.id));
   const byTown = new Map<string, FoodMarketState[]>();
   const byCounty = new Map<string, FoodMarketState[]>();
   for (const m of open) {
     const town = townOfBuilding(m.buildingId);
-    const tk = `${m.kind}|${town}`;
-    const ck = `${m.kind}|${countyOf(town)}`;
+    const tk = `${m.kind}|${m.material ?? ''}|${town}`;
+    const ck = `${m.kind}|${m.material ?? ''}|${countyOf(town)}`;
     byTown.set(tk, [...(byTown.get(tk) ?? []), m]);
     byCounty.set(ck, [...(byCounty.get(ck) ?? []), m]);
   }
-  const serving = (link: ChainLinkRule, town: string): FoodMarketState[] => {
-    const county = byCounty.get(`${link.kind}|${countyOf(town)}`) ?? [];
+  const serving = (link: ChainLinkRule, town: string, material: string): FoodMarketState[] => {
+    const county = byCounty.get(`${link.kind}|${material}|${countyOf(town)}`) ?? [];
     if (link.area === 'county') return county;
-    return byTown.get(`${link.kind}|${town}`) ?? county;
+    return byTown.get(`${link.kind}|${material}|${town}`) ?? county;
   };
   const till = tillLink(industry);
   for (const tillId of Object.keys(sales).sort()) {
@@ -113,7 +144,7 @@ export function shareUpChain(
     let kept = sale.coins;
     for (const link of industry.links) {
       if (link === till) continue;
-      const businesses = serving(link, town);
+      const businesses = serving(link, town, shop.material ?? '');
       if (businesses.length === 0) continue;
       const coins = Math.floor((sale.coins * link.sharePercent) / 100);
       const each = Math.floor(coins / businesses.length);
@@ -133,9 +164,13 @@ export function smoothedHandled(before: number | undefined, today: number): numb
   return (before * (days - 1) + today) / days;
 }
 
-/** The workers a business needs for the items it handles (the owner works too, but isn't counted). */
+/**
+ * The workers a business needs for the items it handles. The owner serves the first worker's worth themselves
+ * (2026-12-10), so a small business hires nobody, and one worker is hired only for a full worker's work beyond that: a
+ * business never pays a wage its work can't cover.
+ */
 export function workersNeeded(link: ChainLinkRule, handled: number): number {
-  return Math.max(0, Math.ceil(handled / link.itemsPerWorker - 1e-9));
+  return Math.max(0, Math.ceil(handled / link.itemsPerWorker - 1e-9) - 1);
 }
 
 /** A business's wage before it has one of its own: the minimum wage. */
@@ -144,8 +179,8 @@ export function startingWage(): number {
 }
 
 /** What a worker is paid for a drifting wage: whole coins, never below the minimum wage. */
-export function wagePaid(level: number): number {
-  return Math.max(WORK_RULES.minimumWage, Math.round(level));
+export function wagePaid(level: number, minWage: number = WORK_RULES.minimumWage): number {
+  return Math.max(minWage, Math.round(level));
 }
 
 /**
@@ -153,21 +188,25 @@ export function wagePaid(level: number): number {
  * pay the higher wage to everyone it needs; down a step if it's losing money, or fully staffed while too many people
  * in its county are out of work.
  */
-export function nextWage(wage: number, day: { short: boolean; coins: number; needed: number; profit: number; joblessPercent: number }): number {
+export function nextWage(wage: number, day: { short: boolean; coins: number; needed: number; profit: number; joblessPercent: number; minWage?: number }): number {
   const step = 1 + CHAIN_RULES.wageStepPercent / 100;
   const canAfford = day.needed > 0 && day.coins / day.needed >= wage * step;
   let next = wage;
   if (day.short && canAfford) next = wage * step;
   else if (day.profit < 0 || (!day.short && day.joblessPercent > CHAIN_RULES.joblessToLowerPercent)) next = wage / step;
-  return Math.min(CHAIN_RULES.wageMax, Math.max(WORK_RULES.minimumWage, next));
+  return Math.max(day.minWage ?? WORK_RULES.minimumWage, next);
 }
 
 /**
- * An industry's price for tomorrow, moved within its range: up a step if any link was short of workers, down a step if
- * too many people are out of work.
+ * An industry's price for tomorrow, moved within its range (2026-12-10): up a step if, across the world, it was short of
+ * more than `shortToRaisePercent` of the workers it needs (and people aren't out of work), down a step otherwise. So it
+ * settles where the work it brings just matches the people to do it. (A band where it stayed put kept food at its top
+ * for years: an industry is almost always a little short somewhere.) `shortPercent` is the share of its needed workers
+ * it lacked.
  */
-export function nextPrice(industry: IndustryRule, price: number, linkShort: boolean, joblessPercent: number): number {
+export function nextPrice(industry: IndustryRule, price: number, shortPercent: number, joblessPercent: number, minWage: number = WORK_RULES.minimumWage): number {
   const step = 1 + CHAIN_RULES.priceStepPercent / 100;
-  const next = linkShort ? price * step : joblessPercent > CHAIN_RULES.joblessToLowerPercent ? price / step : price;
-  return Math.min(priceCeiling(industry), Math.max(priceFloor(industry), next));
+  const tooFew = shortPercent > CHAIN_RULES.shortToRaisePercent && joblessPercent <= CHAIN_RULES.joblessToLowerPercent;
+  const next = tooFew ? price * step : price / step;
+  return Math.min(priceCeiling(industry, minWage), Math.max(priceFloor(industry, minWage), next));
 }

@@ -1,19 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildingsIn, farmlandIn } from '../world/worldMap';
-import { createFarm, FARM_RULES, farmHandRoom, fieldHands, fieldsOf, isFarmId } from './farmSimulation';
-import { WORK_RULES } from './workSimulation';
+import { isFarmId } from './farmSimulation';
 import { describeWorldEvent } from './world';
 
-const TIN_FARM = buildingsIn('tin-street').find((b) => b.kind === 'farm')!.id;
-
-describe('farms', () => {
-  it("each of a town's farms works an equal share of its fields, one hand per so many tiles", () => {
-    expect(fieldsOf(TIN_FARM)).toBe(farmlandIn('tin-street'));
-    const tin = createFarm('tin', 'owner', WORK_RULES.minimumWage, TIN_FARM);
-    expect(fieldHands(tin)).toBe(Math.floor(farmlandIn('tin-street') / FARM_RULES.tilesPerHand));
-    expect(farmHandRoom(tin)).toBe(fieldHands(tin) - 1); // The owner works the fields too.
-  });
-});
 
 describe('news about farms', () => {
   it('talks about farms and farm hands, not shops', () => {

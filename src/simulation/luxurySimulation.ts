@@ -7,17 +7,12 @@
  *   'luxury', in a storefront): one in every suburb and two in every city.
  *   Farm folk shop at the nearest.
  * - **It sells one line** (gold, silver or gems: a jeweller, silversmith or
- *   gem dealer), filling its shelves, up to `maxStock`, from its line's
- *   factories (see industrySimulation.ts). Until 2026-12-02 stores made
- *   their own goods in the back.
- * - **Prices** start at `priceMultiple` times the town's usual food price
- *   (the list price), and then compete (the user's design, 2026-12-02):
- *   buyers lean towards the cheaper stores in reach (`luxuryAppeal`), and
- *   each day an owner who sold out raises the price, one who sold nothing
- *   cuts it, and one outsold by a cheaper luxury store in town (of any
- *   line: buyers take any) comes down to its price (`nextLuxuryPrice`), never below what a piece
- *   costs from the factory plus `minMarginPercent`, nor above
- *   `maxPricePercent` of the list price.
+ *   gem dealer). Since 2026-12-10 it runs on the chain engine (see
+ *   chainEngine.ts, LUXURY_INDUSTRY): nothing is stocked, and each piece's
+ *   coins are shared with its line's mines and factories in its county.
+ * - **Prices**: every store charges the luxury price, which moves for the
+ *   whole world like the food price; an owner can set their own, and
+ *   buyers lean towards the cheaper stores in reach (`luxuryAppeal`).
  * - **Who buys:** anyone with savings (cash and bank) above
  *   `comfortableSavings` spends some of what's above it each day: each day
  *   they buy an item with the chance that spends that share. How big a
@@ -44,34 +39,6 @@ export function luxuryPrice(foodPrice: number): number {
 /** How much a store's price draws buyers, against the other stores in reach: the cheaper, the more (as one over the price squared). */
 export function luxuryAppeal(price: number): number {
   return price <= 0 ? 0 : 1 / (price * price);
-}
-
-/** How a luxury store's day went, as its owner sees it when setting tomorrow's price. */
-export interface LuxuryDay {
-  /** Pieces sold today. */
-  sold: number;
-  /** Pieces left on the shelves at the end of the day. */
-  unsold: number;
-  /** The cheapest other luxury store in town, if there is one: its price and what it sold today. */
-  rival: { price: number; sold: number } | null;
-}
-
-/**
- * Tomorrow's price for a luxury store at `price`, whose list price is
- * `list` and whose pieces cost `cost` each from the factory. Sold out: up
- * a step. Outsold by a cheaper rival in town: down to the rival's price. Sold nothing with goods on the shelves: down a step (empty
- * shelves are the factory's doing, not the price's). Otherwise as it is. Always between
- * cost plus the minimum margin and the most over list.
- */
-export function nextLuxuryPrice(price: number, list: number, cost: number, day: LuxuryDay): number {
-  const step = LUXURY_RULES.priceStepPercent / 100;
-  let next = price;
-  if (day.sold > 0 && day.unsold === 0) next = price * (1 + step);
-  else if (day.rival && day.rival.price < price && day.rival.sold > day.sold) next = day.rival.price;
-  else if (day.sold === 0 && day.unsold > 0) next = price * (1 - step);
-  const floor = Math.ceil((cost * (100 + LUXURY_RULES.minMarginPercent)) / 100);
-  const ceiling = Math.floor((list * LUXURY_RULES.maxPricePercent) / 100);
-  return Math.max(floor, Math.min(ceiling, Math.round(next)));
 }
 
 /** The share of their spare savings someone spends on luxuries a day, in percent: the more ambitious and bold, the more. */

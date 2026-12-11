@@ -26,11 +26,13 @@ describe('prices', () => {
 
   it('rise when a link is short of workers, fall when people are out of work, within the range', () => {
     const p = FOOD_INDUSTRY.price;
-    expect(nextPrice(FOOD_INDUSTRY, p, true, 0)).toBeGreaterThan(p);
-    expect(nextPrice(FOOD_INDUSTRY, p, false, 50)).toBeLessThan(p);
-    expect(nextPrice(FOOD_INDUSTRY, p, false, 0)).toBe(p);
-    expect(nextPrice(FOOD_INDUSTRY, priceCeiling(FOOD_INDUSTRY), true, 0)).toBe(priceCeiling(FOOD_INDUSTRY));
-    expect(nextPrice(FOOD_INDUSTRY, priceFloor(FOOD_INDUSTRY), false, 50)).toBe(priceFloor(FOOD_INDUSTRY));
+    // Up when more than 3% short overall (and people aren't out of work); down otherwise.
+    expect(nextPrice(FOOD_INDUSTRY, p, 10, 0)).toBeGreaterThan(p);
+    expect(nextPrice(FOOD_INDUSTRY, p, 10, 50)).toBeLessThan(p);
+    expect(nextPrice(FOOD_INDUSTRY, p, 0, 0)).toBeLessThan(p);
+    expect(nextPrice(FOOD_INDUSTRY, p, 2, 0)).toBeLessThan(p);
+    expect(nextPrice(FOOD_INDUSTRY, priceCeiling(FOOD_INDUSTRY), 10, 0)).toBe(priceCeiling(FOOD_INDUSTRY));
+    expect(nextPrice(FOOD_INDUSTRY, priceFloor(FOOD_INDUSTRY), 0, 50)).toBe(priceFloor(FOOD_INDUSTRY));
   });
 });
 
@@ -39,7 +41,6 @@ describe('wages', () => {
   it('rise when short of workers and the takings can pay it, up to the most', () => {
     expect(nextWage(10, { ...day, short: true })).toBeGreaterThan(10);
     expect(nextWage(10, { ...day, short: true, coins: 15 })).toBe(10);
-    expect(nextWage(CHAIN_RULES.wageMax, { ...day, short: true })).toBe(CHAIN_RULES.wageMax);
   });
 
   it('fall when losing money, or fully staffed with people out of work, down to the minimum wage', () => {
@@ -58,9 +59,11 @@ describe('wages', () => {
 describe('staffing', () => {
   it('takes one worker for every so many items handled, smoothed over a few days', () => {
     const shop = FOOD_INDUSTRY.links[FOOD_INDUSTRY.links.length - 1];
+    // The owner serves the first worker's worth themselves.
     expect(workersNeeded(shop, 0)).toBe(0);
-    expect(workersNeeded(shop, shop.itemsPerWorker)).toBe(1);
-    expect(workersNeeded(shop, shop.itemsPerWorker + 1)).toBe(2);
+    expect(workersNeeded(shop, shop.itemsPerWorker)).toBe(0);
+    expect(workersNeeded(shop, shop.itemsPerWorker + 1)).toBe(1);
+    expect(workersNeeded(shop, 2 * shop.itemsPerWorker + 1)).toBe(2);
     expect(smoothedHandled(undefined, 70)).toBe(70);
     expect(smoothedHandled(0, 70)).toBe(70 / CHAIN_RULES.handledDays);
   });
