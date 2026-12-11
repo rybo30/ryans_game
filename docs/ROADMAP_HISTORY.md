@@ -187,6 +187,11 @@ The user's approach (2026-12-03): build the story by playing the simulation. Put
 
 ## History (completed, for reference)
 
+### 2026-12-11: walking up to a high-rise
+
+- The user asked to see the whole building by walking up to it. The sign shows the floors ("Shop · 5F"), and Space lists every storefront and home (`floorsMenu`, `homeMenu` and `highRiseOf` in `npc/storefrontMenu.ts`), 8 to a page. Storefront and business menus inside get "Back to the floors", and buying a floor's unit says "this storefront" or "this home".
+- Checked in the running game with a save made at Marta's shop, which had grown to 3 floors by day 10: the sign, the prompt, the floor list, a floor 3 storefront, going back, a home, and buying it.
+
 ### 2026-12-11: high-rises in the simulation
 
 - The user's design: floors go on top of storefront buildings, never replacing them. Odd floors hold 1 storefront, even floors 2 homes, with no limit. Floors go up in even batches by kind of town (2, 4, 6). The owner builds up for free; anyone else buys air rights. A town builds up only once every plot and street is taken.

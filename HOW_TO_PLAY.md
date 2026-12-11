@@ -160,6 +160,15 @@ Wreck it, then buy it cheap. That's the trick politicians and gangs use too.
 3. **Force a sale** with a threat (half price).
 4. **Take a councillor's bargain** (see Elections).
 
+### High-rises
+When a town runs out of room, developers build **up**, adding floors on top of storefront buildings. A building with floors shows them on its sign (**Shop · 5F**). Odd floors (the ground floor too) each hold one storefront. Even floors each hold two homes.
+
+Walk up to a high-rise's door and press **Space** to see every floor: what business is on each storefront floor and who runs it, and who lives in each home. Pick one:
+- a **storefront** opens the usual menu: buy the business or a share, buy the storefront, or open a business in an empty one;
+- a **home** shows who lives there and who owns it, and lets you buy it.
+
+Every menu inside has **Back to the floors**. A tall building lists its floors a page at a time (**Higher floors** / **Lower floors**).
+
 You can own as many businesses as you like.
 
 ### Paying for it

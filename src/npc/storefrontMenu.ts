@@ -16,12 +16,14 @@ import { loanOffer, noShare, PLAYER_RULES, priceOf, sharePrice, unsellable } fro
 import { payQuestion, termQuestion } from './playerTalk';
 import { isOpenableKind, OPENABLE_NAMES, openingOptions, type OpenableKind, type OpeningOption, type OpenOutcome } from '../simulation/storefrontOpening';
 import type { WorldState } from '../simulation/world';
-import { buildingById, TOWNS } from '../world/worldMap';
+import { buildingById, floorsOf, floorUnits, readFloorUnitId, TOWNS } from '../world/worldMap';
 import { buyChoiceId } from './buildingMenu';
 
 /** What a choice in the storefront menus means. */
 export type StorefrontChoice =
   | { kind: 'menu'; buildingId: string }
+  | { kind: 'floors'; buildingId: string; page: number }
+  | { kind: 'home'; buildingId: string }
   | { kind: 'pay'; buildingId: string }
   | { kind: 'open-menu'; buildingId: string }
   | { kind: 'open'; buildingId: string; businessKind: OpenableKind }
@@ -40,6 +42,10 @@ function choiceId(c: StorefrontChoice): string {
   switch (c.kind) {
     case 'menu':
       return `${PREFIX}|menu|${c.buildingId}`;
+    case 'floors':
+      return `${PREFIX}|floors|${c.buildingId}|${c.page}`;
+    case 'home':
+      return `${PREFIX}|home|${c.buildingId}`;
     case 'pay':
       return `${PREFIX}|pay|${c.buildingId}`;
     case 'open-menu':
@@ -81,6 +87,8 @@ export function readStorefrontChoice(id: string): StorefrontChoice | null {
   if (op === 'knock' && buildingId) return { kind: 'knock', personId: buildingId };
   if (!buildingId) return null;
   if (op === 'menu') return { kind: 'menu', buildingId };
+  if (op === 'floors') return { kind: 'floors', buildingId, page: Math.max(0, Math.floor(Number(kind) || 0)) };
+  if (op === 'home') return { kind: 'home', buildingId };
   if (op === 'pay') return { kind: 'pay', buildingId };
   if (op === 'open-menu') return { kind: 'open-menu', buildingId };
   if (op === 'open' && kind && isOpenableKind(kind)) return { kind: 'open', buildingId, businessKind: kind };
@@ -98,12 +106,12 @@ export function storefrontMenu(world: WorldState, buildingId: string): { line: s
   const rent = openingBasePrice(info.townId);
   const what = emptyBuildingName(buildingId);
   const choices: ChoiceOption[] = [{ id: choiceId({ kind: 'open-menu', buildingId }), label: what === 'storefront' ? 'Open a business here' : `Open a ${what} here` }];
-  if (info.price !== null) choices.push({ id: choiceId({ kind: 'pay', buildingId }), label: `Buy the building (${coins(info.price)})` });
+  if (info.price !== null) choices.push({ id: choiceId({ kind: 'pay', buildingId }), label: `Buy ${whatIsBought(buildingId)} (${coins(info.price)})` });
   choices.push({ id: choiceId({ kind: 'done' }), label: 'Never mind' });
-  return {
+  return withBackToFloors(world, buildingId, {
     line: `An empty ${what} in ${town}, owned by ${owner}. A business here would pay about ${coins(rent)} a day in rent.`,
     choices,
-  };
+  });
 }
 
 /** How to pay for the building: cash, or a bank loan on the standard term. */
@@ -112,16 +120,23 @@ export function storefrontPayMenu(world: WorldState, buildingId: string): { line
   if (info.price === null) return null;
   const price = info.price;
   return {
-    line: `Buying the building costs ${coins(price)}. Its rent comes to you from then on, not to its current owner.`,
+    line: `Buying ${whatIsBought(buildingId)} costs ${coins(price)}. Its rent comes to you from then on, not to its current owner.`,
     choices: [
       { id: buyChoiceId(buildingId, 100, 0), label: `Pay cash (${coins(price)})` },
       ...LOAN_RULES.downPaymentPercents.map((down) => ({
         id: buyChoiceId(buildingId, down, LOAN_RULES.termDays[0]),
         label: `Bank loan, ${down}% down (${coins(Math.ceil((price * down) / 100))})`,
       })),
-      { id: choiceId({ kind: 'menu', buildingId }), label: 'Back' },
+      { id: choiceId(buildingById(buildingId).kind === 'home' ? { kind: 'home', buildingId } : { kind: 'menu', buildingId }), label: 'Back' },
     ],
   };
+}
+
+/** What buying a building gets you, in words: the building, or just this storefront or home on a high-rise's floor. */
+function whatIsBought(buildingId: string): string {
+  const building = buildingById(buildingId);
+  if (building.kind === 'home') return 'this home';
+  return building.floor !== undefined ? 'this storefront' : 'the building';
 }
 
 /** What each kind would cost and make here, the best earners nearby first. */
@@ -190,15 +205,15 @@ export function doorMenu(world: WorldState, buildingId: string, canTalkTo: (pers
   if (!ownerIsPlayer && noShare(world, market.id) === null) {
     choices.push({ id: choiceId({ kind: 'pay-menu', marketId: market.id, share: true }), label: `Buy a ${PLAYER_RULES.partnerSharePercent}% share (${coins(sharePrice(world, market.id))})` });
   }
-  if (info.price !== null) choices.push({ id: choiceId({ kind: 'pay', buildingId }), label: `Buy the building (${coins(info.price)})` });
+  if (info.price !== null) choices.push({ id: choiceId({ kind: 'pay', buildingId }), label: `Buy ${whatIsBought(buildingId)} (${coins(info.price)})` });
   choices.push({ id: choiceId({ kind: 'done' }), label: 'Never mind' });
 
   const owner = ownerIsPlayer ? "It's your business: run it from the B panel (R)." : `Run by ${who(market.ownerId)}.`;
   const building = landlordIsCouncil ? 'The council owns the building' : `The building belongs to ${landlordText}`;
-  return {
+  return withBackToFloors(world, buildingId, {
     line: `${capitalise(name)} in ${town}. ${owner} ${building}, and it pays ${coins(market.rent)} a day in rent.`,
     choices,
-  };
+  });
 }
 
 /** How to pay for a business (or a share of one) from its door: cash, or a bank loan with a down payment. */
@@ -252,3 +267,101 @@ export function openingReply(world: WorldState, buildingId: string, outcome: Ope
     }
   }
 }
+
+// --- high-rises (the user's design, 2026-12-11): walk up to the door and see every storefront and home in it ---
+
+/** Storefronts and homes listed on each page of a high-rise's floors. */
+export const FLOORS_PER_PAGE = 8;
+
+/** The building at the bottom of a high-rise a building belongs to (a floor's, or its own), or null if it has no floors on top. */
+export function highRiseOf(world: WorldState, buildingId: string): string | null {
+  const baseId = readFloorUnitId(buildingId)?.baseId ?? buildingId;
+  return floorsOf(baseId, world.built ?? {}) > 1 ? baseId : null;
+}
+
+/** Every storefront and home in a high-rise, from the ground floor up, each with its floor. */
+export function highRiseUnits(world: WorldState, baseId: string): { buildingId: string; floor: number; home: 'a' | 'b' | null }[] {
+  const units: { buildingId: string; floor: number; home: 'a' | 'b' | null }[] = [{ buildingId: baseId, floor: 1, home: null }];
+  const top = floorsOf(baseId, world.built ?? {});
+  for (let floor = 2; floor <= top; floor++) {
+    for (const id of floorUnits(baseId, floor)) units.push({ buildingId: id, floor, home: readFloorUnitId(id)!.home });
+  }
+  return units;
+}
+
+/** Who lives in a home, in a few words: "Ada Pike", "Ada Pike and 2 others", "you", or "nobody". */
+function residentsText(world: WorldState, buildingId: string): string {
+  const residents = Object.keys(world.people)
+    .filter((id) => world.people[id].homeId === buildingId)
+    .sort((a, b) => Number(b === PLAYER_ID) - Number(a === PLAYER_ID) || a.localeCompare(b));
+  if (residents.length === 0) return 'nobody';
+  const first = residents[0] === PLAYER_ID ? 'you' : knownAs(world.people[residents[0]]);
+  const more = residents.length - 1;
+  return more === 0 ? first : `${first} and ${more} ${more === 1 ? 'other' : 'others'}`;
+}
+
+/** One line in the list of a high-rise's floors: what's there, and who runs it or lives in it. */
+function unitLabel(world: WorldState, unit: { buildingId: string; floor: number; home: 'a' | 'b' | null }): string {
+  const where = unit.home ? `Floor ${unit.floor}, home ${unit.home.toUpperCase()}` : `Floor ${unit.floor}`;
+  if (unit.home) return `${where}: ${residentsText(world, unit.buildingId) === 'nobody' ? 'empty' : `home of ${residentsText(world, unit.buildingId)}`}`;
+  const market = Object.values(world.markets).find((m) => m.buildingId === unit.buildingId);
+  if (!market) return `${where}: empty storefront`;
+  const runner = market.ownerId === PLAYER_ID ? 'yours' : `run by ${knownAs(world.people[market.ownerId])}`;
+  return `${where}: ${BUSINESS_KINDS[market.kind].name}, ${runner}`;
+}
+
+/** The list of a high-rise's floors: pick a storefront to visit it (buy it, open one), or a home to see who lives there. */
+export function floorsMenu(world: WorldState, baseId: string, page = 0): { line: string; choices: ChoiceOption[] } {
+  const units = highRiseUnits(world, baseId);
+  const floors = floorsOf(baseId, world.built ?? {});
+  const pages = Math.max(1, Math.ceil(units.length / FLOORS_PER_PAGE));
+  const at = Math.min(Math.max(0, page), pages - 1);
+  const shown = units.slice(at * FLOORS_PER_PAGE, (at + 1) * FLOORS_PER_PAGE);
+  const stores = units.filter((u) => !u.home).length;
+  const homes = units.length - stores;
+  const town = TOWNS[townOfBuilding(baseId)]?.name ?? townOfBuilding(baseId);
+  const choices: ChoiceOption[] = shown.map((u) => ({
+    id: choiceId(u.home ? { kind: 'home', buildingId: u.buildingId } : { kind: 'menu', buildingId: u.buildingId }),
+    label: unitLabel(world, u),
+  }));
+  if (at + 1 < pages) choices.push({ id: choiceId({ kind: 'floors', buildingId: baseId, page: at + 1 }), label: 'Higher floors' });
+  if (at > 0) choices.push({ id: choiceId({ kind: 'floors', buildingId: baseId, page: at - 1 }), label: 'Lower floors' });
+  choices.push({ id: choiceId({ kind: 'done' }), label: 'Never mind' });
+  const pageNote = pages > 1 ? ` (page ${at + 1} of ${pages})` : '';
+  return {
+    line: `A ${floors}-floor building in ${town}: ${stores} storefront${stores === 1 ? '' : 's'} and ${homes} home${homes === 1 ? '' : 's'}${pageNote}. Which one?`,
+    choices,
+  };
+}
+
+/** A home in a high-rise: who lives there, who owns it, and buying it. */
+export function homeMenu(world: WorldState, buildingId: string): { line: string; choices: ChoiceOption[] } {
+  const unit = readFloorUnitId(buildingId);
+  const info = buildingInfo(world, buildingId);
+  const town = TOWNS[info.townId]?.name ?? info.townId;
+  const owner = info.ownerId === null ? 'the council' : info.ownerId === PLAYER_ID ? 'you' : knownAs(world.people[info.ownerId]);
+  const where = unit ? `Home ${unit.home?.toUpperCase()} on floor ${unit.floor}` : 'A home';
+  const living = residentsText(world, buildingId);
+  const choices: ChoiceOption[] = [];
+  if (info.price !== null) choices.push({ id: choiceId({ kind: 'pay', buildingId }), label: `Buy this home (${coins(info.price)})` });
+  const base = highRiseOf(world, buildingId);
+  if (base) choices.push({ id: choiceId({ kind: 'floors', buildingId: base, page: 0 }), label: 'Back to the floors' });
+  choices.push({ id: choiceId({ kind: 'done' }), label: 'Never mind' });
+  const rent = info.rent > 0 ? ` Its rent comes to ${coins(info.rent)} a day.` : '';
+  return {
+    line: `${where} of a building in ${town}. ${living === 'nobody' ? 'Nobody lives here.' : `${capitalise(living)} ${living.includes(' and ') ? 'live' : living === 'you' ? 'live' : 'lives'} here.`} Owned by ${owner}.${rent}`,
+    choices,
+  };
+}
+
+/** A storefront or business menu inside a high-rise gets a way back to the list of floors, before "Never mind". */
+function withBackToFloors(world: WorldState, buildingId: string, menu: { line: string; choices: ChoiceOption[] }): { line: string; choices: ChoiceOption[] } {
+  const base = highRiseOf(world, buildingId);
+  if (!base) return menu;
+  const unit = readFloorUnitId(buildingId);
+  const back = { id: choiceId({ kind: 'floors', buildingId: base, page: unit ? Math.floor(highRiseUnits(world, base).findIndex((u) => u.buildingId === buildingId) / FLOORS_PER_PAGE) : 0 }), label: 'Back to the floors' };
+  const choices = [...menu.choices];
+  choices.splice(Math.max(0, choices.length - 1), 0, back);
+  return { line: unit ? `Floor ${unit.floor}: ${menu.line}` : menu.line, choices };
+}
+

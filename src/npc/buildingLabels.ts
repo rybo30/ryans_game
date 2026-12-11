@@ -100,6 +100,11 @@ export function buildingSign(building: WorldBuilding, market: FoodMarketState | 
   return null;
 }
 
+/** A sign's words with the building's floors on it when it's a high-rise (the user's choice, 2026-12-11): "Shop · 5F". */
+export function signWithFloors(sign: string, floors: number): string {
+  return floors > 1 ? `${sign} · ${floors}F` : sign;
+}
+
 /** A building's family on the world map, or null for one that isn't shown there (homes). */
 export function buildingFamily(building: WorldBuilding, market: FoodMarketState | undefined): MapFamily | null {
   if (building.kind === 'arena') return 'colosseum';

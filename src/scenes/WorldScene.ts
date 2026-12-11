@@ -103,7 +103,7 @@ import { countOf, FOOD_IDS, type FoodId } from '../creatures/items';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
 import { isOpenableBuilding, openBusiness } from '../simulation/storefrontOpening';
-import { businessPayMenu, businessTermMenu, doorMenu, emptyBuildingName, openingMenu, openingReply, readStorefrontChoice, storefrontMenu, storefrontPayMenu, type StorefrontChoice } from '../npc/storefrontMenu';
+import { businessPayMenu, businessTermMenu, doorMenu, emptyBuildingName, floorsMenu, highRiseOf, homeMenu, openingMenu, openingReply, readStorefrontChoice, storefrontMenu, storefrontPayMenu, type StorefrontChoice } from '../npc/storefrontMenu';
 import type { WorldBuilding } from '../world/worldMap';
 import { bankruptMenu, businessMenu, closeMenu, cutMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
 import { advertise, closeBusiness, declareBankruptcy, hireByHand, letGoByHand, setCut, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
@@ -148,10 +148,10 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readFloorsSiteId, readFloorUnitId, readStreetId, RESERVE_LAYOUT, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_DOCKS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, floorsOf, readFloorsSiteId, readFloorUnitId, readStreetId, RESERVE_LAYOUT, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_DOCKS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { ShipTraffic } from '../entities/ShipTraffic';
 import { RESERVES } from '../world/reserves';
-import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, MAP_FAMILIES, mapLegend, type MapFamily } from '../npc/buildingLabels';
+import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, signWithFloors, MAP_FAMILIES, mapLegend, type MapFamily } from '../npc/buildingLabels';
 import { townPanel } from '../npc/mapTownList';
 import { townStatsPanel } from '../npc/townStatsPanel';
 import { allTownStats } from '../simulation/townStats';
@@ -779,7 +779,7 @@ export class WorldScene extends Phaser.Scene {
         let label = this.buildingLabels.get(building.id);
         if (!label) {
           label = this.add
-            .text(building.door.x * TILE_SIZE + TILE_SIZE / 2, building.door.y * TILE_SIZE - 2, sign.sign, {
+            .text(building.door.x * TILE_SIZE + TILE_SIZE / 2, building.door.y * TILE_SIZE - 2, signWithFloors(sign.sign, floorsOf(building.id, this.world.built ?? {})), {
               fontFamily: GAME_FONT,
               fontSize: '8px',
               fontStyle: 'bold',
@@ -790,7 +790,8 @@ export class WorldScene extends Phaser.Scene {
             .setDepth(900);
           this.buildingLabels.set(building.id, label);
         }
-        if (label.text !== sign.sign) label.setText(sign.sign);
+        const text = signWithFloors(sign.sign, floorsOf(building.id, this.world.built ?? {}));
+        if (label.text !== text) label.setText(text);
         label.setColor(isPlayersBuilding(market) ? '#f2c94c' : '#ffffff');
       }
     }
@@ -1284,7 +1285,10 @@ export class WorldScene extends Phaser.Scene {
     if (!npc) {
       const door = this.buildingAtDoor();
       if (!door) return;
-      if (this.hasBusiness(door.id)) this.openDoorMenu(door.id);
+      // A high-rise: the list of its floors first, every storefront and home in it.
+      const highRise = highRiseOf(this.world, door.id);
+      if (highRise) this.openFloorsMenu(highRise, 0);
+      else if (this.hasBusiness(door.id)) this.openDoorMenu(door.id);
       else this.openStorefrontMenu(door.id);
       return;
     }
@@ -2084,6 +2088,8 @@ export class WorldScene extends Phaser.Scene {
 
   /** The prompt at a building's door. */
   private doorPrompt(building: WorldBuilding): string {
+    const floors = floorsOf(building.id, this.world.built ?? {});
+    if (floors > 1) return `Space  Visit the building (${floors} floors)`;
     const market = Object.values(this.world.markets).find((m) => m.buildingId === building.id);
     return market ? `Space  Visit the ${BUSINESS_KINDS[market.kind].name}` : `Space  Open or buy this empty ${emptyBuildingName(building.id)}`;
   }
@@ -2092,6 +2098,18 @@ export class WorldScene extends Phaser.Scene {
   private openStorefrontMenu(buildingId: string, note?: string): void {
     const menu = storefrontMenu(this.world, buildingId);
     this.openMenu('prop', `Empty ${emptyBuildingName(buildingId)}`, note ? `${note} ${menu.line}` : menu.line, menu.choices);
+  }
+
+  /** A high-rise's floors: every storefront and home in it, a page at a time. */
+  private openFloorsMenu(baseId: string, page: number): void {
+    const menu = floorsMenu(this.world, baseId, page);
+    this.openMenu('prop', 'High-rise', menu.line, menu.choices);
+  }
+
+  /** A home in a high-rise: who lives there, who owns it, and buying it. */
+  private openHomeMenu(buildingId: string): void {
+    const menu = homeMenu(this.world, buildingId);
+    this.openMenu('prop', 'Home', menu.line, menu.choices);
   }
 
   /** The menu at a business's door: talk to its owner or its building's owner, buy the building. */
@@ -2106,8 +2124,15 @@ export class WorldScene extends Phaser.Scene {
       case 'done':
         return;
       case 'menu':
-        if (this.hasBusiness(choice.buildingId)) this.openDoorMenu(choice.buildingId);
+        if (buildingById(choice.buildingId).kind === 'home') this.openHomeMenu(choice.buildingId);
+        else if (this.hasBusiness(choice.buildingId)) this.openDoorMenu(choice.buildingId);
         else this.openStorefrontMenu(choice.buildingId);
+        return;
+      case 'floors':
+        this.openFloorsMenu(choice.buildingId, choice.page);
+        return;
+      case 'home':
+        this.openHomeMenu(choice.buildingId);
         return;
       case 'talk': {
         const npc = this.npcs.find((n) => n.definition.id === choice.personId);
