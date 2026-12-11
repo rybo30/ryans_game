@@ -187,6 +187,20 @@ The user's approach (2026-12-03): build the story by playing the simulation. Put
 
 ## History (completed, for reference)
 
+### 2026-12-10: the economy rebuild, all industries and housing on the chain engine
+
+- Food went onto the engine first (commit 7798b00). Luxury, building, clothing, taverns and barbers followed, with the living wage and gangs bidding for members (commit 3e0fc8a). Housing upkeep came last (commit a571c14).
+- The user's decisions:
+  - wants split food 40 / jewellery 20 / clothing 20 / taverns 10 / barbers 10;
+  - no wage cap;
+  - a living wage above the cost of living;
+  - each farm grows one crop, and the new businesses open in storefronts;
+  - a haircut costs at most 5;
+  - gangs bid like employers and target the living wage;
+  - owners pay only the upkeep share of rent, and rent follows how full homes are;
+  - growth should be endless, with high-rises where there's demand.
+- Results at each step are in `docs/ECONOMY_ENGINE.md`. Next: endless streets, then high-rises, then a player "develop" menu.
+
 Details of each decision are in `docs/TECHNICAL_ARCHITECTURE.md` (the decisions log) and `docs/WORLD_SIMULATION.md`.
 
 - **Phase 0, foundation (2026-11-29).** TypeScript + Vite + Phaser project, build and type-check scripts, setup instructions.

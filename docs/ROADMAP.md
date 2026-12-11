@@ -8,9 +8,30 @@ Work on one small, playable step at a time. Tick it off here when it's done and 
 
 The simulation is the game. A world of towns and people runs by itself and never breaks: everyone follows the same rules, anyone can do anything, money only moves between people, and the rich get richer the way they do in real life. The player is one more person in it. The satire comes from the systems (private banks, landlords, gangs, owners squeezing every coin), and the crime is cartoonish and funny. The story is discovered by playing the simulation and built on top of it afterwards.
 
-## Where we are (2026-12-03)
+## Where we are (2026-12-10)
 
-**Now: gameplay (the player doing what NPCs do).** The world runs; the player can live in it, work, threaten people, run a gang, and own businesses.
+**Now: the economy rebuild.** Every industry is moving onto one data-driven chain engine, modelled on the user's economy calculator (`npm run economy`). The plan, settings and every test run are in **`docs/ECONOMY_ENGINE.md`**. Gameplay (Phase D) and the later phases wait until it's done.
+
+### The economy rebuild: progress
+
+- [x] Spending: needs (a meal) plus wants, 3% of savings above a cushion of 100, split food 40%, jewellery 20%, clothing 20%, taverns 10%, barbers 10%.
+- [x] Food on the chain engine: farm → warehouse → depot → shop. Prices and wages move, with no stock or trucks (commit 7798b00).
+- [x] Luxury (mine → factory → jewellery store) and building (quarry → brickworks → builder) on the engine. Builders are never held up for bricks.
+- [x] New industries from the calculator: clothing (cotton farm → mill → workshop → clothing store), taverns (grain farm → brewery → tavern) and barbers (a haircut costs at most 5).
+- [x] A living wage: no chain business pays less than a meal, a room at the town's rent, and 2 coins. Wages have no cap. Owners do the first worker's share of the work themselves, and a business opens next to others only if each would stay busy.
+- [x] Gangs bid for members like employers: no cap on their cut, which aims just above the living wage, so they prey on the lowest earners (commit 3e0fc8a).
+- [x] Housing on the engine: 30% of rent goes to the county's builders as upkeep. Owners pay only that share. Rent still follows how full homes are (commit a571c14).
+- [ ] **Next: endless streets.** Towns stop at 1–3 new streets (farm town, suburb, city), so developers have run out of room (no new buildings in the last run). Growth should be endless (the user, 2026-12-10).
+- [ ] High-rises for homes and businesses wherever there's demand, most in cities. Cottage towns keep their look and add them only when they need them.
+- [ ] A player "develop" menu: buy a plot, choose a building, hire a builder firm, and collect the rent. It runs on the same code as NPC developers.
+
+**The user's targets** for year 3 of a 2-world, 3-year run: about 100 in gangs, the richest 10% at 50% or less of savings, 700+ workers, and far fewer who can't afford a day's food. They'd rather have too many job openings than hunger. Last run (after housing): 113 in gangs, 51%, 656 workers, 89 can't afford food, about 6.5 builder firms per world.
+
+**Open points:**
+- Creature stores aren't on the engine. Their owners hold a large share of the richest 10%'s savings.
+- Five whole-world tests keep failing, most of them since before the rebuild: an old save upgrade, shipping, a shop's cash, the gang house, and a failing shop closing. The creature-store test fails only in the full run.
+- The upkeep pot grows slowly (about 2,000 coins waiting by year 3).
+- `docs/HOW_TO_PLAY.md` doesn't cover the new chains yet.
 
 ## What's done
 
@@ -20,10 +41,9 @@ The simulation is the game. A world of towns and people runs by itself and never
 - People with fixed personalities who work, get fired, move between towns, turn to crime, join or form gangs, get arrested, save up and buy things.
 - Gangs as packs: they squeeze businesses, kill members who don't bring money in, run businesses as fronts, and lure underpaid workers.
 
-**The economy**
-- Food: farms → farm trucks → warehouses → city-block depots → shops.
-- Luxuries: mines (gold, silver, gems) → factories → luxury stores, with price competition.
-- Building: stone quarries → brickworks → builder firms; developers put up homes and shops on empty plots and lay new streets when a town fills.
+**The economy** (on the chain engine since 2026-12-10, see above)
+- Food: farms → warehouses → depots → shops. Luxuries: mines (gold, silver, gems) → factories → jewellery stores. Building: quarries → brickworks → builder firms. Clothing, taverns and barbers. Housing pays builders for upkeep.
+- Developers put up homes and shops on empty plots, and lay new streets when a town fills.
 - Private banks (15% interest, nothing paid on savings, repossession after 7 missed payments), a property market, mortgages, landlords, and the rich buying going businesses.
 - Councils: sales tax, public jobs, an allowance for the poor.
 - Repairs: a wrecked business's owner pays a private builder firm for the whole job, load by load (2026-12-03); with no firm in the county, someone opens one.
