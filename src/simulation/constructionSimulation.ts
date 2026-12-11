@@ -39,8 +39,8 @@
  *   then theirs: anyone else who builds on one pays them its land price
  *   (the road's cost spread over its plots, with `landMarginPercent` on
  *   top). They lay it when the building they want, plus selling the other
- *   plots, pays for the road. A farm town grows by 1 street at most, a
- *   suburb 2, a city 3.
+ *   plots, pays for the road. A farm town grows by 4 streets at most, a
+ *   suburb 8, a city 12 (2026-12-10; then it grows up, with high-rises).
  */
 
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from '../world/templates/buildingTemplates';

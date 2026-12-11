@@ -187,6 +187,13 @@ The user's approach (2026-12-03): build the story by playing the simulation. Put
 
 ## History (completed, for reference)
 
+### 2026-12-10: room to grow
+
+- The user chose "out, then up" over a map that grows as the game runs. Towns keep meadow for 4, 8 and 12 new streets (farm town, suburb, city), and high-rises take over once it's used up.
+- The board moved into `worldSquares.ts`. Reserves, the coast, the cave, the volcano ledges and the mine levels are now placed from their board square, so the map stays right when towns change size. With the old street numbers, the map comes out tile for tile as before.
+- Save v30 regenerates farm towns whose buildings moved. The world report now counts streets laid.
+- Year 3, 2 worlds: 70 streets laid per world, 425 buildings, 693 workers, 36 in gangs, 73 can't afford food, richest 10% 52%.
+
 ### 2026-12-10: the economy rebuild, all industries and housing on the chain engine
 
 - Food went onto the engine first (commit 7798b00). Luxury, building, clothing, taverns and barbers followed, with the living wage and gangs bidding for members (commit 3e0fc8a). Housing upkeep came last (commit a571c14).

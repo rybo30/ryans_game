@@ -142,6 +142,8 @@ export interface WorldSnapshot {
   builders: number;
   built: number;
   sites: number;
+  /** Streets towns have grown by. */
+  streets: number;
   /** Homes owned by someone who doesn't live there (let out), and the most homes any one person owns. */
   homesLet: number;
   biggestLandlord: number;
@@ -391,6 +393,7 @@ export function snapshot(world: WorldState): WorldSnapshot {
     builders: Object.values(world.markets).filter((m) => m.kind === 'builder').reduce((sum, m) => sum + m.workers.length, 0),
     built: Object.keys(world.built ?? {}).length,
     sites: Object.keys(world.sites ?? {}).length,
+    streets: Object.keys(world.streets ?? {}).length,
     ...(() => {
       const homesOf = new Map<string, number>();
       let homesLet = 0;

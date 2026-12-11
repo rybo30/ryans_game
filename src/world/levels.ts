@@ -6,6 +6,8 @@
  */
 
 import type { CaveLink } from './caves';
+import { RESERVES } from './reserves';
+import { onSquare } from './worldSquares';
 
 interface Cell {
   x: number;
@@ -13,7 +15,7 @@ interface Cell {
 }
 
 /** The volcano reserve's top-left corner (reserves.ts) and its foot stair, in its own tiles. */
-const VOLCANO_AT: Cell = { x: 386, y: 15 };
+const VOLCANO_AT: Cell = RESERVES.find((r) => r.id === 'reserve-volcano')!.at;
 const FOOT_STAIR_LOCAL: Cell = { x: 1, y: 18 };
 /** The foot stair, and the grass just outside it, where the player comes back down. */
 const FOOT_STAIR: Cell = { x: VOLCANO_AT.x + FOOT_STAIR_LOCAL.x, y: VOLCANO_AT.y + FOOT_STAIR_LOCAL.y };
@@ -31,7 +33,7 @@ export interface Ledge {
 
 const LOWER: Ledge = {
   id: 'volcano-ledge-1',
-  at: { x: 364, y: 26 },
+  at: onSquare(3, 0, -22, 26),
   width: 12,
   height: 9,
   stairs: { down: { x: 10, y: 4 }, up: { x: 1, y: 4 } },
@@ -39,7 +41,7 @@ const LOWER: Ledge = {
 
 const UPPER: Ledge = {
   id: 'volcano-ledge-2',
-  at: { x: 364, y: 12 },
+  at: onSquare(3, 0, -22, 12),
   width: 12,
   height: 9,
   stairs: { down: { x: 1, y: 4 } },

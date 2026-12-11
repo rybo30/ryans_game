@@ -21,11 +21,12 @@ The simulation is the game. A world of towns and people runs by itself and never
 - [x] A living wage: no chain business pays less than a meal, a room at the town's rent, and 2 coins. Wages have no cap. Owners do the first worker's share of the work themselves, and a business opens next to others only if each would stay busy.
 - [x] Gangs bid for members like employers: no cap on their cut, which aims just above the living wage, so they prey on the lowest earners (commit 3e0fc8a).
 - [x] Housing on the engine: 30% of rent goes to the county's builders as upkeep. Owners pay only that share. Rent still follows how full homes are (commit a571c14).
-- [ ] **Next: endless streets.** Towns stop at 1–3 new streets (farm town, suburb, city), so developers have run out of room (no new buildings in the last run). Growth should be endless (the user, 2026-12-10).
-- [ ] High-rises for homes and businesses wherever there's demand, most in cities. Cottage towns keep their look and add them only when they need them.
+- [x] Room to grow (2026-12-10, the user chose "out, then up"): towns keep meadow for 4 new streets (farm town), 8 (suburb) or 12 (city), up from 1–3. The map is about twice as tall (568 × 978). Year 3, 2 worlds: 70 streets laid per world, 425 buildings put up, 11 builder firms, 693 workers, 36 in gangs, 73 can't afford a day's food, richest 10% 52%.
+- [ ] **Next: high-rises**, for growth once the meadow is used up. The user's idea (2026-12-10): odd floors (the ground floor too) are storefronts, even floors are homes (2 a floor), with no limit on floors.
+- High-rises go where there's demand, most of them in cities. Cottage towns keep their look and add them only when they need them.
 - [ ] A player "develop" menu: buy a plot, choose a building, hire a builder firm, and collect the rent. It runs on the same code as NPC developers.
 
-**The user's targets** for year 3 of a 2-world, 3-year run: about 100 in gangs, the richest 10% at 50% or less of savings, 700+ workers, and far fewer who can't afford a day's food. They'd rather have too many job openings than hunger. Last run (after housing): 113 in gangs, 51%, 656 workers, 89 can't afford food, about 6.5 builder firms per world.
+**The user's targets** for year 3 of a 2-world, 3-year run: about 100 in gangs, the richest 10% at 50% or less of savings, 700+ workers, and far fewer who can't afford a day's food. They'd rather have too many job openings than hunger. Last run (room to grow): 36 in gangs, 52%, 693 workers, 73 can't afford food, 11 builder firms per world.
 
 **Open points:**
 - Creature stores aren't on the engine. Their owners hold a large share of the richest 10%'s savings.

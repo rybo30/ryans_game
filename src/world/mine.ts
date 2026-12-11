@@ -7,6 +7,8 @@
  */
 
 import type { CaveLink } from './caves';
+import { RESERVES } from './reserves';
+import { onSquare } from './worldSquares';
 
 interface Cell {
   x: number;
@@ -14,7 +16,7 @@ interface Cell {
 }
 
 /** The mine reserve's top-left corner (reserves.ts) and its mouth stair, in its own tiles. */
-const MINE_AT: Cell = { x: 330, y: 462 };
+const MINE_AT: Cell = RESERVES.find((r) => r.id === 'reserve-abandoned-mine')!.at;
 const MOUTH_LOCAL: Cell = { x: 18, y: 1 };
 const MOUTH: Cell = { x: MINE_AT.x + MOUTH_LOCAL.x, y: MINE_AT.y + MOUTH_LOCAL.y };
 /** The grass just outside the mouth, where the player comes up. */
@@ -37,9 +39,9 @@ export interface MineLevel {
 }
 
 export const MINE_LEVELS: readonly MineLevel[] = [
-  { id: 'mine-level-1', at: { x: 290, y: 448 }, deepest: false },
-  { id: 'mine-level-2', at: { x: 306, y: 448 }, deepest: false },
-  { id: 'mine-level-3', at: { x: 322, y: 448 }, deepest: true },
+  { id: 'mine-level-1', at: onSquare(2, 4, 162, -2), deepest: false },
+  { id: 'mine-level-2', at: onSquare(2, 4, 178, -2), deepest: false },
+  { id: 'mine-level-3', at: onSquare(2, 4, 194, -2), deepest: true },
 ];
 
 const inLevel = (level: MineLevel, c: Cell): Cell => ({ x: level.at.x + c.x, y: level.at.y + c.y });

@@ -53,9 +53,11 @@ export interface TownPlan {
   /** Whether fields surround the whole town (farm towns). */
   fieldRing: boolean;
   /**
-   * Streets it may grow by (the user's call, 2026-12-02: a farm town 1, a
-   * suburb 2, a city 3). Their land is left as meadow below its last
-   * street, until a developer lays one (see constructionSimulation.ts).
+   * Streets it may grow by (the user's call, 2026-12-10: a farm town 4, a
+   * suburb 8, a city 12; it was 1, 2 and 3). Their land is left as meadow
+   * below its last street, until a developer lays one (see
+   * constructionSimulation.ts). Once they're all laid, a town grows up
+   * instead, with high-rises (next on the roadmap).
    */
   growthStreets: number;
 }
@@ -74,7 +76,7 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
     depots: [],
     shopPercent: 25,
     fieldPlotPercent: 20,
-    growthStreets: 1,
+    growthStreets: 4,
     gardenPercent: 10,
     fieldRing: true,
   },
@@ -93,7 +95,7 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
     fieldPlotPercent: 8,
     gardenPercent: 12,
     fieldRing: false,
-    growthStreets: 2,
+    growthStreets: 8,
   },
   // A city: street after street of tenements and houses, shops and market halls, hardly a garden.
   urban: {
@@ -110,7 +112,7 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
     fieldPlotPercent: 0,
     gardenPercent: 4,
     fieldRing: false,
-    growthStreets: 3,
+    growthStreets: 12,
   },
 };
 

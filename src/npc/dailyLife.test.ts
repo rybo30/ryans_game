@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseAsciiMap } from '../world/tiles';
-import { buildingById, inTown, WORLD_MAP } from '../world/worldMap';
+import { buildingById, inTown, WORLD_BOARD, WORLD_MAP } from '../world/worldMap';
 import { dayPartAt, findPath, nextStop, townAt, walkableTilesIn } from './dailyLife';
 import { tutorialWorld } from '../simulation/tutorialWorld';
 
@@ -95,6 +95,7 @@ describe('finding the way', () => {
   it('knows which town a tile is in, and that the road is in neither', () => {
     expect(townAt(inTown('tin-street', 5, 5))).toBe('tin-street');
     expect(townAt(inTown('crestview', 5, 5))).toBe('crestview');
-    expect(townAt({ x: 28, y: 40 })).toBeNull();
+    // In the gap between the first two rows of towns, where the roads run.
+    expect(townAt({ x: 28, y: WORLD_BOARD.rowStart[1] - 5 })).toBeNull();
   });
 });

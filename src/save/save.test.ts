@@ -708,6 +708,24 @@ describe('parseSave', () => {
     expect(Object.values(after.people).some((p) => p.townId === mine.id)).toBe(true);
   });
 
+  it('upgrades a v29 save: a farm town whose buildings moved (its ring of fields came out wider) is generated afresh; other towns stay as they were', () => {
+    const save = validSave();
+    const farmTown = Object.values(TOWNS).find((t) => t.type === 'rural' && !t.industry && t.id !== 'tin-street')!;
+    // A v29 home in that town, at a spot the town no longer has a building on.
+    const gone = `${farmTown.id}/building-0-0`;
+    expect(() => buildingById(gone)).toThrow();
+    const settler = { ...save.world.people.marta, name: 'Old Settler', homeId: gone, townId: farmTown.id, role: 'worker' as const };
+    const world = { ...save.world, towns: [...save.world.towns, farmTown.id], people: { ...save.world.people, 'old-settler': settler } };
+    const result = parseSave({ ...save, version: 29, world });
+    if (!result.ok) throw new Error(result.error);
+    const after = result.save.world;
+    expect(result.save.version).toBe(SAVE_VERSION);
+    expect(after.people['old-settler']).toBeUndefined();
+    expect(after.people.marta).toEqual(save.world.people.marta);
+    expect(after.towns).toContain(farmTown.id);
+    expect(Object.values(after.people).some((p) => p.townId === farmTown.id)).toBe(true);
+  });
+
   it('upgrades a v16 save from the earlier board: towns no longer on the map go, with everyone in them, and the new towns are filled', () => {
     const save = validSave();
     const stranger = { ...save.world.people.marta, name: 'Old Board Person', homeId: null, homeless: true, townId: 'old-board-town', role: 'unemployed' as const };

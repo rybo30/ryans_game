@@ -11,6 +11,7 @@
 
 import type { ElementType } from '../creatures/elements';
 import type { MapPiece } from './worldMap';
+import { onSquare, pastSquare } from './worldSquares';
 
 export interface ReserveDef {
   /** Stable unique id, e.g. "reserve-volcano"; also the map piece's id. */
@@ -52,7 +53,7 @@ export const RESERVES: readonly ReserveDef[] = [
     id: 'reserve-volcano',
     name: 'The Volcano',
     element: 'fire',
-    at: { x: 386, y: 15 },
+    at: onSquare(3, 0, 0, 15),
     width: 40,
     height: 36,
     links: ['harwick', 'willowford'],
@@ -70,7 +71,8 @@ export const RESERVES: readonly ReserveDef[] = [
     id: 'reserve-skyreach-cliffs',
     name: 'The Skyreach Cliffs',
     element: 'air',
-    at: { x: 505, y: 150 },
+    // Against the coast, at the top of the city's row.
+    at: { x: pastSquare(4, 2).x - 13 - 44, y: onSquare(4, 2).y + 1 },
     width: 44,
     height: 66,
     links: ['blackley', 'colddale'],
@@ -84,7 +86,8 @@ export const RESERVES: readonly ReserveDef[] = [
     id: 'reserve-blue-lagoon',
     name: 'The Blue Lagoon',
     element: 'water',
-    at: { x: 36, y: 418 },
+    // Just above the south row of farm towns.
+    at: { x: onSquare(0, 4).x + 36, y: onSquare(0, 4).y - 32 },
     width: 36,
     height: 30,
     links: ['stonegate', 'tin-street'],
@@ -113,7 +116,7 @@ export const RESERVES: readonly ReserveDef[] = [
     id: 'reserve-abandoned-mine',
     name: 'The Abandoned Mine',
     element: 'earth',
-    at: { x: 330, y: 462 },
+    at: onSquare(2, 4, 202, 12),
     width: 36,
     height: 26,
     links: ['copperton', 'westbury'],
@@ -131,7 +134,7 @@ export const RESERVES: readonly ReserveDef[] = [
     id: 'reserve-big',
     name: 'The Great Forest Reserve',
     element: 'all',
-    at: { x: 287, y: 83 },
+    at: onSquare(2, 1, 159, 32),
     width: 90,
     height: 60,
     links: ['stonefield', 'larkford'],
@@ -152,7 +155,7 @@ export const RESERVES: readonly ReserveDef[] = [
 ];
 
 /** The coast east of the Skyreach Cliffs: sea from the cliffs to the county's east edge. */
-export const COAST_EAST = { id: 'coast-east', at: { x: 549, y: 150 }, width: 13, height: 66 };
+export const COAST_EAST = { id: 'coast-east', at: { x: pastSquare(4, 2).x - 13, y: onSquare(4, 2).y + 1 }, width: 13, height: 66 };
 
 const CARVE_DEPTH = (def: ReserveDef) => Math.round(Math.min(def.width, def.height) / 3);
 

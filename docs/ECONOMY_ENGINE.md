@@ -165,3 +165,21 @@ Two members per racket instead of three changed nothing (151).
   | Richest 10% | 46% | 51% |
 
 Next (the user, 2026-12-10): endless streets, then high-rises, then a player "develop" menu. No new sites went up in this run (sites 0), so developers have nothing more to build until towns can grow.
+
+**Room to grow (done, 2026-12-10, the user chose "out, then up"):** towns keep meadow for 4, 8 and 12 new streets (farm town, suburb, city), up from 1, 2 and 3. High-rises come next.
+
+Year 3, 2 worlds, housing → room to grow:
+
+| | Housing | Room to grow |
+|---|---|---|
+| Streets laid (per world) | at most 23 | 70 |
+| Buildings put up | — | 425 |
+| Builder firms (per world) | 6.5 | 11 |
+| Workers | 656 | 693 |
+| Can't afford a day's food | 89 | 73 |
+| In gangs | 113 | 36 |
+| Richest 10% | 51% | 52% |
+| People | — | 1,120 |
+
+Building jobs pull people out of gangs, so now there are fewer gang members than the user's target of about 100. Most of the building happens in year 1 (330 buildings), and it slows after that (+61, then +34).
+

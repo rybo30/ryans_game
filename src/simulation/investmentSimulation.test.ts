@@ -98,7 +98,8 @@ describe('investors in a running world', () => {
   let world: WorldState = createWorldState(1);
   const states = [world];
   const events: WorldEvent[] = [];
-  for (let day = 0; day < 200; day++) {
+  // A year (2026-12-10: towns have far more room to grow, so the rich spend the first months laying streets, and buy businesses later).
+  for (let day = 0; day < 365; day++) {
     const ended = endDay(world);
     world = ended.world;
     states.push(world);

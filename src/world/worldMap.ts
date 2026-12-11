@@ -14,11 +14,10 @@ import { findBuildings, type Building } from './buildings';
 import type { Gate, Side } from './gates';
 import type { TownProfile, TownType } from './townTypes';
 import type { Material } from './industry';
-import { CRESTVIEW } from './towns/crestview';
-import { buildBoard, COUNTY, type Board } from './worldBoard';
+import { COUNTY } from './worldBoard';
+import { WORLD_BOARD } from './worldSquares';
 import { plotWithBuilding, type BuildPlot, type PlotUse } from './townBuilder';
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from './templates/buildingTemplates';
-import { TIN_STREET } from './towns/tinStreet';
 import { placeReserves } from './reserves';
 import { CAVE_PIECE } from './caves';
 import { LEVEL_PIECES } from './levels';
@@ -71,21 +70,7 @@ export interface MapPiece {
 /** Fills every tile that no piece covers. */
 const FOREST = 'T';
 
-/** The seed the world board is built from. The world is generated once, the same every time. */
-export const WORLD_SEED = 1;
-
-/** How many counties the world has, across and down (see worldBoard.ts). */
-export const WORLD_COUNTIES = { across: 1, down: 1 } as const;
-
-/**
- * The world board: the hand-drawn towns on their squares (Crestview at the
- * south-west corner of the first county's ring of suburbs, Tin Street the
- * farm town just south of it), and generated towns everywhere else.
- */
-export const WORLD_BOARD: Board = buildBoard(WORLD_SEED, {
-  counties: WORLD_COUNTIES,
-  fixed: { '1,3': CRESTVIEW, '1,4': TIN_STREET },
-});
+export { WORLD_SEED, WORLD_COUNTIES, WORLD_BOARD } from './worldSquares';
 
 /** Every town in the world, by id. */
 export const TOWNS: Readonly<Record<string, Town>> = Object.fromEntries(Object.values(WORLD_BOARD.towns).map((t) => [t.id, t]));

@@ -86,6 +86,11 @@ export interface Board {
   pieces: readonly MapPiece[];
   /** Every road tile, in world tiles. */
   roadTiles: readonly { x: number; y: number }[];
+  /** Where each column and row of squares starts, and how wide or tall it is, in world tiles. */
+  colStart: readonly number[];
+  colWidth: readonly number[];
+  rowStart: readonly number[];
+  rowHeight: readonly number[];
 }
 
 export interface BoardOptions {
@@ -374,7 +379,7 @@ export function buildBoard(seed: number, options: BoardOptions): Board {
       for (let y = middle; y < to.y; y++) for (const dx of [0, 1]) lay(to.x + dx, y);
     }
   }
-  return { plan, towns, pieces, roadTiles: [...tiles.values()] };
+  return { plan, towns, pieces, roadTiles: [...tiles.values()], colStart, colWidth, rowStart, rowHeight };
 }
 
 /**

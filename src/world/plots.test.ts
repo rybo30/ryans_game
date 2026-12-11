@@ -91,8 +91,8 @@ describe('empty plots', () => {
     empty.rows.forEach((row, y) => expect(row).toBe(WORLD_MAP[empty.y + y].slice(empty.x, empty.x + row.length)));
   });
 
-  it('every generated town keeps meadow for the streets it may grow by: a farm town 1, a suburb 2, a city 3', () => {
-    const most = { rural: 1, suburban: 2, urban: 3 } as const;
+  it('every generated town keeps meadow for the streets it may grow by: a farm town 4, a suburb 8, a city 12', () => {
+    const most = { rural: 4, suburban: 8, urban: 12 } as const;
     for (const town of townsWithPlots) {
       expect(growthStreetsOf(town.id)).toBe(most[town.type]);
       for (let n = 1; n <= growthStreetsOf(town.id); n++) {

@@ -78,7 +78,7 @@ import { parseAsciiMap, type TileId } from '../world/tiles';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 29;
+export const SAVE_VERSION = 30;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -475,6 +475,14 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     const world = asObject(old.world, 'world');
     const markets = withCrops(asObject(world.markets, 'world.markets') as unknown as Record<string, FoodMarketState>);
     return { ...old, version: 29, world: { ...world, markets } };
+  },
+  // v30 (2026-12-10) kept far more meadow round each generated town (a farm
+  // town 4 streets, a suburb 8, a city 12), which again made farm towns'
+  // rings of fields come out differently. As for v28, a town where someone
+  // lived in, or ran a business from, a building that changed is generated afresh.
+  29: (old) => {
+    const world = asObject(old.world, 'world') as unknown as WorldState;
+    return { ...old, version: 30, world: withEveryTown(withoutTowns(world, townsWithMovedBuildings(world))) };
   },
 };
 
