@@ -91,8 +91,8 @@ export const RESERVES: readonly ReserveDef[] = [
     width: 36,
     height: 30,
     links: ['stonegate', 'tin-street'],
-    // The user's 2026-12-09 choice: a crowded, quick lagoon to train in.
-    spawnPoints: 40,
+    // The user's 2026-12-09 choice: a quick lagoon to train in (40 creatures, halved to 20 on 2026-12-11).
+    spawnPoints: 20,
     respawnSeconds: 3,
     tile: (x, y, w, h) => {
       const d = ovalDistance(x, y, w, h);
@@ -138,7 +138,8 @@ export const RESERVES: readonly ReserveDef[] = [
     width: 90,
     height: 60,
     links: ['stonefield', 'larkford'],
-    spawnPoints: 10,
+    // Raised from 10 to 30 (the user, 2026-12-11).
+    spawnPoints: 30,
     tile: (x, y, w, h) => {
       if (ovalDistance(x, y, w, h) > 1) return 'T';
       // Tree clumps: 2x2 trees on a grid of 5 tiles, some of them left out. The rows and columns between

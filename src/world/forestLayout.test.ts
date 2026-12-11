@@ -41,11 +41,11 @@ describe('the Great Forest Reserve', () => {
 });
 
 describe('the Blue Lagoon reserve', () => {
-  it('holds 40 wild creatures and brings a beaten one back after 3 seconds', () => {
+  it('holds 20 wild creatures and brings a beaten one back after 3 seconds', () => {
     const lagoon = RESERVES.find((r) => r.id === 'reserve-blue-lagoon')!;
     const spawn = WILD_SPAWNS.find((s) => s.id === lagoon.id)!;
-    expect(lagoon.spawnPoints).toBe(40);
-    expect(spawn.tiles).toHaveLength(40);
+    expect(lagoon.spawnPoints).toBe(20);
+    expect(spawn.tiles).toHaveLength(20);
     expect(spawn.respawnSeconds).toBe(3);
   });
 
