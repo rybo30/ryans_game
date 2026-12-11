@@ -103,6 +103,8 @@ import { countOf, FOOD_IDS, type FoodId } from '../creatures/items';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
 import { isOpenableBuilding, openBusiness } from '../simulation/storefrontOpening';
+import { firmsMenu, developReply, plotMenu, readDevelopChoice, type DevelopChoice } from '../npc/developMenu';
+import { plotAt, startDevelopment } from '../simulation/playerDevelop';
 import { businessPayMenu, businessTermMenu, doorMenu, emptyBuildingName, floorsMenu, highRiseOf, homeMenu, openingMenu, openingReply, readStorefrontChoice, storefrontMenu, storefrontPayMenu, type StorefrontChoice } from '../npc/storefrontMenu';
 import type { WorldBuilding } from '../world/worldMap';
 import { bankruptMenu, businessMenu, closeMenu, cutMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
@@ -579,7 +581,8 @@ export class WorldScene extends Phaser.Scene {
 
     const target = this.findInteractionTarget();
     const door = target ? null : this.buildingAtDoor();
-    this.ui.setPrompt(target ? `Space  Talk to ${target.definition.name}` : door ? this.doorPrompt(door) : null);
+    const plot = target || door ? null : this.plotHere();
+    this.ui.setPrompt(target ? `Space  Talk to ${target.definition.name}` : door ? this.doorPrompt(door) : plot ? 'Space  Build on this empty plot' : null);
 
     if (this.time.now >= this.nextNearbyCheck) {
       this.nextNearbyCheck = this.time.now + NEARBY_CHECK_MS;
@@ -1284,7 +1287,11 @@ export class WorldScene extends Phaser.Scene {
     const npc = this.findInteractionTarget();
     if (!npc) {
       const door = this.buildingAtDoor();
-      if (!door) return;
+      if (!door) {
+        const plot = this.plotHere();
+        if (plot) this.openPlotMenu(plot.townId, plot.plotIndex);
+        return;
+      }
       // A high-rise: the list of its floors first, every storefront and home in it.
       const highRise = highRiseOf(this.world, door.id);
       if (highRise) this.openFloorsMenu(highRise, 0);
@@ -1406,10 +1413,12 @@ export class WorldScene extends Phaser.Scene {
     }
     if (kind === 'prop') {
       const store = readStorefrontChoice(choice.id);
-      const prop = store ? null : readBuildingChoice(choice.id);
+      const develop = store ? null : readDevelopChoice(choice.id);
+      const prop = store || develop ? null : readBuildingChoice(choice.id);
       this.conversation = null;
       this.ui.hideDialogue();
       if (store) this.onStorefrontChoice(store);
+      else if (develop) this.onDevelopChoice(develop);
       else if (prop) this.onBuildingChoice(prop);
       return;
     }
@@ -2074,6 +2083,54 @@ export class WorldScene extends Phaser.Scene {
         (b) => b.kind !== 'home' && Math.abs(b.door.x - here.x) <= 1 && Math.abs(b.door.y - here.y) <= 1 && (isOpenableBuilding(b.kind) || this.hasBusiness(b.id)),
       ) ?? null
     );
+  }
+
+  /** The empty plot the player stands on in the town they're in, if any (see simulation/playerDevelop.ts). */
+  private plotHere(): { townId: string; plotIndex: number } | null {
+    const townId = this.townHere();
+    if (!townId) return null;
+    const plotIndex = plotAt(this.world, townId, this.playerTile());
+    return plotIndex === null ? null : { townId, plotIndex };
+  }
+
+  /** The develop menu on an empty plot: a home or a storefront. */
+  private openPlotMenu(townId: string, plotIndex: number): void {
+    const menu = plotMenu(this.world, townId, plotIndex);
+    this.openMenu('prop', 'Empty plot', menu.line, menu.choices);
+  }
+
+  /** The player picked something in the develop menus. */
+  private onDevelopChoice(choice: DevelopChoice): void {
+    switch (choice.kind) {
+      case 'done':
+        return;
+      case 'plot':
+        this.openPlotMenu(choice.townId, choice.plotIndex);
+        return;
+      case 'door': {
+        const highRise = highRiseOf(this.world, choice.buildingId);
+        if (highRise) this.openFloorsMenu(highRise, 0);
+        else if (this.hasBusiness(choice.buildingId)) this.openDoorMenu(choice.buildingId);
+        else this.openStorefrontMenu(choice.buildingId);
+        return;
+      }
+      case 'firms': {
+        const menu = firmsMenu(this.world, choice.target);
+        this.openMenu('prop', 'Hire a builder', menu.line, menu.choices);
+        return;
+      }
+      case 'start': {
+        const result = startDevelopment(this.world, choice.target, choice.firmId);
+        if (result.outcome.done) {
+          const before = this.world;
+          this.world = result.world;
+          this.showConstruction(before, this.world);
+          this.afterPlayerAction();
+        }
+        this.ui.showNotice(developReply(this.world, result.outcome), 7000);
+        return;
+      }
+    }
   }
 
   private hasBusiness(buildingId: string): boolean {

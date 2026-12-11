@@ -18,6 +18,7 @@ import { isOpenableKind, OPENABLE_NAMES, openingOptions, type OpenableKind, type
 import type { WorldState } from '../simulation/world';
 import { buildingById, floorsOf, floorUnits, readFloorUnitId, TOWNS } from '../world/worldMap';
 import { buyChoiceId } from './buildingMenu';
+import { floorsChoice } from './developMenu';
 
 /** What a choice in the storefront menus means. */
 export type StorefrontChoice =
@@ -107,6 +108,7 @@ export function storefrontMenu(world: WorldState, buildingId: string): { line: s
   const what = emptyBuildingName(buildingId);
   const choices: ChoiceOption[] = [{ id: choiceId({ kind: 'open-menu', buildingId }), label: what === 'storefront' ? 'Open a business here' : `Open a ${what} here` }];
   if (info.price !== null) choices.push({ id: choiceId({ kind: 'pay', buildingId }), label: `Buy ${whatIsBought(buildingId)} (${coins(info.price)})` });
+  choices.push(...buildUp(world, buildingId));
   choices.push({ id: choiceId({ kind: 'done' }), label: 'Never mind' });
   return withBackToFloors(world, buildingId, {
     line: `An empty ${what} in ${town}, owned by ${owner}. A business here would pay about ${coins(rent)} a day in rent.`,
@@ -130,6 +132,16 @@ export function storefrontPayMenu(world: WorldState, buildingId: string): { line
       { id: choiceId(buildingById(buildingId).kind === 'home' ? { kind: 'home', buildingId } : { kind: 'menu', buildingId }), label: 'Back' },
     ],
   };
+}
+
+/**
+ * "Build floors on top" at a storefront building with no floors yet, once its town can only grow up (see
+ * developMenu.ts). A high-rise offers it in its list of floors instead.
+ */
+function buildUp(world: WorldState, buildingId: string): ChoiceOption[] {
+  if (buildingById(buildingId).floor !== undefined || highRiseOf(world, buildingId)) return [];
+  const up = floorsChoice(world, buildingId);
+  return up ? [up] : [];
 }
 
 /** What buying a building gets you, in words: the building, or just this storefront or home on a high-rise's floor. */
@@ -206,6 +218,7 @@ export function doorMenu(world: WorldState, buildingId: string, canTalkTo: (pers
     choices.push({ id: choiceId({ kind: 'pay-menu', marketId: market.id, share: true }), label: `Buy a ${PLAYER_RULES.partnerSharePercent}% share (${coins(sharePrice(world, market.id))})` });
   }
   if (info.price !== null) choices.push({ id: choiceId({ kind: 'pay', buildingId }), label: `Buy ${whatIsBought(buildingId)} (${coins(info.price)})` });
+  choices.push(...buildUp(world, buildingId));
   choices.push({ id: choiceId({ kind: 'done' }), label: 'Never mind' });
 
   const owner = ownerIsPlayer ? "It's your business: run it from the B panel (R)." : `Run by ${who(market.ownerId)}.`;
@@ -326,6 +339,8 @@ export function floorsMenu(world: WorldState, baseId: string, page = 0): { line:
   }));
   if (at + 1 < pages) choices.push({ id: choiceId({ kind: 'floors', buildingId: baseId, page: at + 1 }), label: 'Higher floors' });
   if (at > 0) choices.push({ id: choiceId({ kind: 'floors', buildingId: baseId, page: at - 1 }), label: 'Lower floors' });
+  const up = floorsChoice(world, baseId);
+  if (up) choices.push(up);
   choices.push({ id: choiceId({ kind: 'done' }), label: 'Never mind' });
   const pageNote = pages > 1 ? ` (page ${at + 1} of ${pages})` : '';
   return {

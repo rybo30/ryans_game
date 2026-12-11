@@ -16,10 +16,8 @@ import {
   buildingWorth,
   createBuilder,
   crewPace,
-  homeRent,
   leastBusy,
   loadsFor,
-  storefrontRent,
   templateFor,
   wantsAnotherBuilder,
   landPrice,
@@ -30,6 +28,8 @@ import {
   repairLoads,
   type LaidStreet,
   airRightsPrice,
+  buildingDemand,
+  loadPriceOn,
   floorLoads,
   HIGH_RISE_RULES,
 } from './constructionSimulation';
@@ -1421,7 +1421,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const livingWageIn = (townId: string) => livingWage(mealToday, rents.get(townId) ?? 100);
   const averageRent = rents.size === 0 ? 100 : [...rents.values()].reduce((a, b) => a + b, 0) / rents.size;
   const minWageToday = livingWage(mealToday, averageRent);
-  const loadPrice = tillPrice(BUILDING_INDUSTRY, loadPriceToday, minWageToday);
+  const loadPrice = loadPriceOn(world.prices, rents);
   /** Coins from a building's council sale: into the treasury, but not counted as income (so the council doesn't hire on a one-off). */
   const councilSale = (townId: string, coins: number) => {
     councils[townId] = { ...council(townId), treasury: council(townId).treasury + coins };
@@ -2947,7 +2947,6 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     return where ? `${where.townId}/${where.plotIndex}` : id;
   };
   const plotTaken = new Set([...Object.keys(built), ...Object.keys(sites)].map(plotKey));
-  const fronted = new Set(Object.values(markets).map((m) => m.buildingId));
   /** What's going up already, by town and use ("street" for a road). */
   const upKey = (id: string) => `${townOfBuilding(id)}:${readPlotBuildingId(id)?.use ?? (readFloorsSiteId(id) ? 'floors' : 'street')}`;
   const goingUp = new Set(Object.keys(sites).map(upKey));
@@ -2967,11 +2966,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     return wantedRent.get(key)!;
   };
   const rentWanted = (townId: string, use: PlotBuildingUse): number => {
-    if (use === 'home') return homeWithRoom(townId, people, built) === null ? homeRent(townId, rents.get(townId) ?? 100) : 0;
-    const shops = Object.values(markets).filter((m) => m.kind === 'shop' && townOfBuilding(m.buildingId) === townId);
-    if (shops.length === 0 || buildingsInWorld(townId, built).some((b) => b.kind === 'storefront' && !fronted.has(b.id))) return 0;
-    if (shops.reduce((sum, m) => sum + averageProfit(m), 0) / shops.length < hiringLine()) return 0;
-    return storefrontRent(Math.round(shops.reduce((sum, m) => sum + m.basePrice, 0) / shops.length));
+    const demand = buildingDemand(townId, use, people, markets, built, rents.get(townId) ?? 100);
+    return demand.wanted ? demand.rent : 0;
   };
   /** A town's storefront buildings that can rise, the lowest first (none wrecked). Worked out once a day. */
   const wreckedAt = new Set(Object.values(markets).filter((m) => m.wrecked).map((m) => m.buildingId));

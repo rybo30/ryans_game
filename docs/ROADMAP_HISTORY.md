@@ -187,6 +187,14 @@ The user's approach (2026-12-03): build the story by playing the simulation. Put
 
 ## History (completed, for reference)
 
+### 2026-12-11: the player's develop menu
+
+- The user's choices: walk up to the plot (not a list panel); pick the builder firm from a list (not automatic); build even when the town doesn't want it, with a warning. Laying new streets isn't offered to the player. A firm owner choosing its job order comes next.
+- The rules are in `simulation/playerDevelop.ts`, the menus in `npc/developMenu.ts`. To keep the player on NPC developers' code, the town's demand for a building (`buildingDemand`) and a load's price (`loadPriceOn`) moved from the day in `world.ts` into `constructionSimulation.ts`; NPCs behave as before. The player's site is an ordinary `BuildingSite`, so the day's building work lays it, charges them, and hands it over.
+- The player must have the whole cost saved before work starts, so a site isn't left half built. Floors follow "out, then up": only in a town with no plot or street left.
+- Checked in the running game: the prompt on a plot, the plot menu, the firm list (with the player's own firms), the fenced site, and "Build 2 floors on top" at Marta's shop.
+- Four tests already failed before this change (save upgrade, gang-house money, shipping hub wages, market cash after a day); they still fail and need looking at.
+
 ### 2026-12-11: walking up to a high-rise
 
 - The user asked to see the whole building by walking up to it. The sign shows the floors ("Shop · 5F"), and Space lists every storefront and home (`floorsMenu`, `homeMenu` and `highRiseOf` in `npc/storefrontMenu.ts`), 8 to a page. Storefront and business menus inside get "Back to the floors", and buying a floor's unit says "this storefront" or "this home".

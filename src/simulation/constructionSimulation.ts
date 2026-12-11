@@ -57,8 +57,15 @@
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from '../world/templates/buildingTemplates';
 import { TOWN_PLANS } from '../world/townBuilder';
 import { TOWNS, type PlotBuildingUse } from '../world/worldMap';
+import { BUILDING_INDUSTRY, FOOD_INDUSTRY } from '../config/economy';
+import { buildingsInWorld } from '../world/worldMap';
+import { openingBasePrice } from './businessSimulation';
+import { livingWage, tillPrice } from './chainEngine';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
+import { homeWithRoom } from './migrationSimulation';
+import { townOfBuilding, type PersonState } from './people';
 import { peoplePerHome, roofRent } from './propertySimulation';
+import { averageProfit, hiringLine } from './workSimulation';
 
 export const BUILD_RULES = {
   /** A building takes a load of bricks for every this many tiles of it (walls and door). */
@@ -207,4 +214,38 @@ export function storefrontRent(basePrice: number): number {
 /** What a building bringing this rent a day is worth to someone requiring this return a day (percent): nothing if it brings nothing. */
 export function buildingWorth(dailyRent: number, returnPercent: number): number {
   return dailyRent <= 0 ? 0 : Math.round((dailyRent * 100) / returnPercent);
+}
+
+/**
+ * What a new building of this use would bring a town in rent each day, and
+ * whether the town wants one: a home where every home is full; a storefront
+ * where every storefront is taken and the town's shops make enough to hire.
+ * NPC developers build only what's wanted; the player may build anyway.
+ */
+export function buildingDemand(
+  townId: string,
+  use: PlotBuildingUse,
+  people: Readonly<Record<string, PersonState>>,
+  markets: Readonly<Record<string, FoodMarketState>>,
+  built: Readonly<Record<string, unknown>>,
+  rentPercent: number,
+): { rent: number; wanted: boolean } {
+  if (use === 'home') return { rent: homeRent(townId, rentPercent), wanted: homeWithRoom(townId, people, built) === null };
+  const shops = Object.values(markets).filter((m) => m.kind === 'shop' && townOfBuilding(m.buildingId) === townId);
+  if (shops.length === 0) return { rent: storefrontRent(openingBasePrice(townId)), wanted: false };
+  const rent = storefrontRent(Math.round(shops.reduce((sum, m) => sum + m.basePrice, 0) / shops.length));
+  const fronted = new Set(Object.values(markets).map((m) => m.buildingId));
+  if (buildingsInWorld(townId, built).some((b) => b.kind === 'storefront' && !fronted.has(b.id))) return { rent, wanted: false };
+  return { rent, wanted: shops.reduce((sum, m) => sum + averageProfit(m), 0) / shops.length >= hiringLine() };
+}
+
+/**
+ * What a builder firm charges for each load today: the building price where
+ * it stands (`prices.building`), never under what pays its crew the living
+ * wage at the towns' average rent (`rents`, percent by town).
+ */
+export function loadPriceOn(prices: Readonly<Record<string, number>> | undefined, rents: ReadonlyMap<string, number>): number {
+  const meal = tillPrice(FOOD_INDUSTRY, prices?.food ?? FOOD_INDUSTRY.price);
+  const averageRent = rents.size === 0 ? 100 : [...rents.values()].reduce((a, b) => a + b, 0) / rents.size;
+  return tillPrice(BUILDING_INDUSTRY, prices?.building ?? BUILDING_INDUSTRY.price, livingWage(meal, averageRent));
 }

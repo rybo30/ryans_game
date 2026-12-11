@@ -169,6 +169,13 @@ Walk up to a high-rise's door and press **Space** to see every floor: what busin
 
 Every menu inside has **Back to the floors**. A tall building lists its floors a page at a time (**Higher floors** / **Lower floors**).
 
+### Building (developing)
+Stand on an **empty plot** in town (the prompt says **Build on this empty plot**) and press **Space**. Choose a **home** or a **storefront**: each shows what it costs and the rent it should bring, and warns you if the town has no call for one right now (it may stand empty; you can still build it). On a street someone else laid, you also pay them for the land.
+
+Then choose **who builds it**: the county's builder firms, the soonest to finish first (your own firm too). If there's no firm yet, book the job and the first firm to open takes it on. You need the whole cost saved; you pay for each load of bricks as it goes in. When it's finished the building is yours, and its rent comes to you.
+
+In a town with no room left to grow out, a storefront building's door menu offers **Build floors on top**. If it isn't yours, you pay its owner (or the council) for the air rights first. The new floors are yours.
+
 You can own as many businesses as you like.
 
 ### Paying for it
