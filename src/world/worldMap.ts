@@ -208,6 +208,8 @@ export function inTown(townId: string, x: number, y: number): { x: number; y: nu
 export interface WorldBuilding extends Building {
   /** The town it's in. */
   townId: string;
+  /** For a unit on a high-rise's floor (2 or higher): the floor. It shares the building's walls and door. */
+  floor?: number;
 }
 
 /**
@@ -369,19 +371,92 @@ function plotBuilding(id: string): WorldBuilding | undefined {
   return building;
 }
 
-/** Every building in a town, those put up on its plots (`built`, by id) included. */
+// --- high-rises: floors put up on top of storefront buildings (the user's design, 2026-12-11) ---
+//
+// Odd floors hold one storefront each, even floors two homes ("a" and "b").
+// The ground floor is floor 1: the building itself. A floor's id is its
+// building's id plus the floor, e.g. "ashford/building-26-8/floor-3" (a
+// storefront) or "ashford/building-26-8/floor-2-a" (a home), so like a plot
+// building it can be worked out from its id alone. Floors go up in even
+// batches, so storefronts grow with homes; a batch going up is a site whose
+// id says which floors, e.g. "ashford/building-26-8/floors-2-5".
+
+/** The id of a unit on a floor of a high-rise: the storefront on an odd floor, or home "a" or "b" on an even one. */
+export function floorUnitId(baseId: string, floor: number, home?: 'a' | 'b'): string {
+  return floor % 2 === 0 ? `${baseId}/floor-${floor}-${home ?? 'a'}` : `${baseId}/floor-${floor}`;
+}
+
+/** Every unit on a floor: one storefront on an odd floor, two homes on an even one. */
+export function floorUnits(baseId: string, floor: number): string[] {
+  return floor % 2 === 0 ? [floorUnitId(baseId, floor, 'a'), floorUnitId(baseId, floor, 'b')] : [floorUnitId(baseId, floor)];
+}
+
+/** Whether a building can have floors put on top: a storefront on the map or on a plot (not itself a floor). */
+function canRise(baseId: string): boolean {
+  if (baseId.includes('/floor')) return false;
+  const base = BUILDINGS_BY_ID.get(baseId) ?? plotBuilding(baseId);
+  return base?.kind === 'storefront';
+}
+
+/** The building and floor a floor unit's id names, or null if it isn't one (floor 2 or higher, on a building that can rise). */
+export function readFloorUnitId(id: string): { baseId: string; floor: number; home: 'a' | 'b' | null } | null {
+  const match = /^(.+)\/floor-(\d+)(?:-([ab]))?$/.exec(id);
+  if (!match) return null;
+  const floor = Number(match[2]);
+  const home = (match[3] as 'a' | 'b' | undefined) ?? null;
+  if (floor < 2 || (floor % 2 === 0) !== (home !== null) || !canRise(match[1])) return null;
+  return { baseId: match[1], floor, home };
+}
+
+/** The id of a site where floors `from` to `to` are going up on a building. */
+export function floorsSiteId(baseId: string, from: number, to: number): string {
+  return `${baseId}/floors-${from}-${to}`;
+}
+
+/** The building and floors a floors site's id names, or null if it isn't one (an even number of floors, from floor 2 up). */
+export function readFloorsSiteId(id: string): { baseId: string; from: number; to: number } | null {
+  const match = /^(.+)\/floors-(\d+)-(\d+)$/.exec(id);
+  if (!match) return null;
+  const from = Number(match[2]);
+  const to = Number(match[3]);
+  if (from < 2 || from % 2 !== 0 || to < from || (to - from + 1) % 2 !== 0 || !canRise(match[1])) return null;
+  return { baseId: match[1], from, to };
+}
+
+/** How many floors a building has (1 with none put on top), from the floors built (by unit id). */
+export function floorsOf(baseId: string, built: Readonly<Record<string, unknown>>): number {
+  let top = 1;
+  while (floorUnits(baseId, top + 1).every((id) => built[id] !== undefined)) top++;
+  return top;
+}
+
+const FLOOR_BUILDINGS = new Map<string, WorldBuilding>();
+
+/** A unit on a floor of a high-rise, from its id: the building below it, as a storefront or a home, with its floor. */
+function floorBuilding(id: string): WorldBuilding | undefined {
+  if (FLOOR_BUILDINGS.has(id)) return FLOOR_BUILDINGS.get(id);
+  const where = readFloorUnitId(id);
+  if (!where) return undefined;
+  const base = BUILDINGS_BY_ID.get(where.baseId) ?? plotBuilding(where.baseId)!;
+  const unit: WorldBuilding = { ...base, id, kind: where.home ? 'home' : 'storefront', floor: where.floor };
+  FLOOR_BUILDINGS.set(id, unit);
+  return unit;
+}
+
+/** Every building in a town, those put up on its plots and its high-rises' floors (`built`, by id) included. */
 export function buildingsInWorld(townId: string, built: Readonly<Record<string, unknown>>): readonly WorldBuilding[] {
+  const prefix = `${townId}/`;
   const extra = Object.keys(built)
+    .filter((id) => id.startsWith(prefix))
     .sort()
-    .filter((id) => id.startsWith(`${townId}/plot-`))
-    .map((id) => plotBuilding(id))
+    .map((id) => (id.includes('/floor-') ? floorBuilding(id) : plotBuilding(id)))
     .filter((b): b is WorldBuilding => b !== undefined);
   return extra.length === 0 ? buildingsIn(townId) : [...buildingsIn(townId), ...extra];
 }
 
-/** A building by id (one put up on a plot too). Throws on an unknown id. */
+/** A building by id (one put up on a plot, or a unit on a high-rise's floor, too). Throws on an unknown id. */
 export function buildingById(id: string): WorldBuilding {
-  const building = BUILDINGS_BY_ID.get(id) ?? plotBuilding(id);
+  const building = BUILDINGS_BY_ID.get(id) ?? (id.includes('/floor-') ? floorBuilding(id) : plotBuilding(id));
   if (!building) throw new Error(`Unknown building: ${id}`);
   return building;
 }

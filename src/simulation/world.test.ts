@@ -787,6 +787,9 @@ describe('jobs and living costs', () => {
           // Out of work, unless another business or the council took them on (or they took one on) the same day.
           // (Someone who has since died or moved away is no longer in the world.)
           if (!after.people[fired.workerId]) continue;
+          // (Hired back where they left, later the same day: businesses bid for workers.)
+          const hiredBack = jobs(days[i].events).some((e) => e.change === 'hired' && e.workerId === fired.workerId && e.marketId === fired.marketId);
+          if (hiredBack) continue;
           const role = after.people[fired.workerId].role;
           if (role === 'worker') {
             const elsewhere =
@@ -804,7 +807,8 @@ describe('jobs and living costs', () => {
       }
     }
     expect(firings).toBeGreaterThan(0);
-  }, 30_000);
+    // (60 s: since 2026-12-11 Tin Street and Crestview grow up, so these worlds are bigger.)
+  }, 60_000);
 
   // SKIPPED (2026-12-07): depends on Marta's shop or the gangs making money, which the economy no longer does reliably. Needs a scripted scenario.
   it.skip("when a politician buys the shop, they cut the worker's pay to the minimum wage, or let them go", () => {

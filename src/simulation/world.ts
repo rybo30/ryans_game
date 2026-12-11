@@ -29,6 +29,9 @@ import {
   repairDone,
   repairLoads,
   type LaidStreet,
+  airRightsPrice,
+  floorLoads,
+  HIGH_RISE_RULES,
 } from './constructionSimulation';
 import { isLuxuryLine } from '../world/industry';
 import {
@@ -75,7 +78,7 @@ import {
   type BadNews,
   type PoliticianState,
 } from './politicsSimulation';
-import { buildingById, buildingsIn, buildingsInWorld, TOWNS, plotBuildingId, plotsIn, readPlotBuildingId, type PlotBuildingUse, growthStreetsOf, plotIsOpen, plotsOnStreet, readStreetId, streetId, streetsLaidIn, streetTiles } from '../world/worldMap';
+import { buildingById, buildingsIn, buildingsInWorld, TOWNS, plotBuildingId, plotsIn, readPlotBuildingId, type PlotBuildingUse, growthStreetsOf, plotIsOpen, plotsOnStreet, readStreetId, streetId, streetsLaidIn, streetTiles, floorsOf, floorsSiteId, floorUnits, readFloorsSiteId, type WorldBuilding } from '../world/worldMap';
 import {
   CAREER_RULES,
   claimShop,
@@ -499,7 +502,7 @@ export interface BuildingAbandonedEvent {
 
 /** What a building on a plot is, for news: "cottage", "shop", "tenement"; or "street". */
 function plotBuildingWord(buildingId: string): string {
-  return readPlotBuildingId(buildingId)?.template ?? (readStreetId(buildingId) ? 'street' : 'building');
+  return readPlotBuildingId(buildingId)?.template ?? (readStreetId(buildingId) ? 'street' : readFloorsSiteId(buildingId) ? 'floors' : 'building');
 }
 
 /** A politician offered to buy a market from its owner after some bad news. */
@@ -1934,6 +1937,15 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       if (street) {
         // A new street: the town has grown, and its plots are the developer's.
         streets[siteId] = { ownerId: developerId, day: world.day, landPrice: landPrice(site.loads * site.pricePerLoad, plotsOnStreet(street.townId, street.n).length) };
+      } else if (readFloorsSiteId(siteId)) {
+        // New floors on a high-rise: each storefront and home on them is the developer's.
+        const floors = readFloorsSiteId(siteId)!;
+        for (let floor = floors.from; floor <= floors.to; floor++) {
+          for (const unit of floorUnits(floors.baseId, floor)) {
+            built[unit] = { day: world.day };
+            property[unit] = { ownerId: developerId, owed: 0, payment: 0, missed: 0 };
+          }
+        }
       } else {
         built[siteId] = { day: world.day };
         property[siteId] = { ownerId: developerId, owed: 0, payment: 0, missed: 0 };
@@ -2937,7 +2949,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const plotTaken = new Set([...Object.keys(built), ...Object.keys(sites)].map(plotKey));
   const fronted = new Set(Object.values(markets).map((m) => m.buildingId));
   /** What's going up already, by town and use ("street" for a road). */
-  const goingUp = new Set(Object.keys(sites).map((id) => `${townOfBuilding(id)}:${readPlotBuildingId(id)?.use ?? 'street'}`));
+  const upKey = (id: string) => `${townOfBuilding(id)}:${readPlotBuildingId(id)?.use ?? (readFloorsSiteId(id) ? 'floors' : 'street')}`;
+  const goingUp = new Set(Object.keys(sites).map(upKey));
   /** What a plot costs someone in land: nothing, unless it's on a street someone else owns (and is still here to sell it). */
   const landCost = (townId: string, plotIndex: number, developerId: string): { price: number; sellerId: string | null } => {
     const growth = plotsIn(townId)[plotIndex].growth;
@@ -2960,6 +2973,18 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     if (shops.reduce((sum, m) => sum + averageProfit(m), 0) / shops.length < hiringLine()) return 0;
     return storefrontRent(Math.round(shops.reduce((sum, m) => sum + m.basePrice, 0) / shops.length));
   };
+  /** A town's storefront buildings that can rise, the lowest first (none wrecked). Worked out once a day. */
+  const wreckedAt = new Set(Object.values(markets).filter((m) => m.wrecked).map((m) => m.buildingId));
+  const risersIn = new Map<string, WorldBuilding[]>();
+  const risers = (townId: string): WorldBuilding[] => {
+    if (!risersIn.has(townId)) {
+      const floors = new Map<string, number>();
+      const list = buildingsInWorld(townId, built).filter((b) => b.kind === 'storefront' && b.floor === undefined && !wreckedAt.has(b.id));
+      for (const b of list) floors.set(b.id, floorsOf(b.id, built));
+      risersIn.set(townId, list.sort((a, b) => floors.get(a.id)! - floors.get(b.id)! || a.id.localeCompare(b.id)));
+    }
+    return risersIn.get(townId)!;
+  };
   for (const developerId of Object.keys(people).sort()) {
     if (isPlayer(developerId)) continue;
     const savings = people[developerId].bank + inTheBank(developerId);
@@ -2970,15 +2995,33 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     const required = requiredReturnPercent(people[developerId].traits, risk);
     let best: { siteId: string; townId: string; loads: number; perLoad: number; gain: number; land: { price: number; sellerId: string | null } } | null = null;
     const noLand = { price: 0, sellerId: null };
+    // (The air above a building the council owns is paid for to the council: a land price with no seller.)
     for (const townId of world.towns) {
       if (countyOf(townId) !== county) continue;
       const free = plotsIn(townId).findIndex((_, i) => plotIsOpen(townId, i, streets) && !plotTaken.has(`${townId}/${i}`));
       // A town with no plot left grows by a street, if it can and none is being laid.
       const next = streetsLaidIn(townId, streets) + 1;
       const canGrow = free < 0 && next <= growthStreetsOf(townId) && !goingUp.has(`${townId}:street`);
-      if (free < 0 && !canGrow) continue;
       // (With no builder in the county yet, what one would charge there.)
       const perLoad = loadPrice;
+      if (free < 0 && !canGrow) {
+        // No room left to grow out (every street laid, every plot taken): the town grows up, on its lowest storefront building.
+        if (next <= growthStreetsOf(townId) || goingUp.has(`${townId}:floors`)) continue;
+        const perPair = rentIfWanted(townId, 'shop') + 2 * rentIfWanted(townId, 'home');
+        if (perPair <= 0) continue;
+        const base = risers(townId)[0];
+        if (!base) continue;
+        const floors = HIGH_RISE_RULES.floorsAtOnce[TOWNS[townId].type];
+        const loads = floors * floorLoads(base);
+        const ownerId = property[base.id]?.ownerId;
+        const air = ownerId === developerId ? 0 : airRightsPrice(loads * perLoad);
+        const price = loads * perLoad + air;
+        const gain = buildingWorth((perPair * floors) / 2, required) - price;
+        if (gain <= 0 || savings < price + BUILD_RULES.keepAfterBuilding || (best && gain <= best.gain)) continue;
+        const top = floorsOf(base.id, built);
+        best = { siteId: floorsSiteId(base.id, top + 1, top + floors), townId, loads, perLoad, gain, land: { price: air, sellerId: ownerId && ownerId !== developerId && people[ownerId] ? ownerId : null } };
+        continue;
+      }
       for (const use of ['home', 'shop'] as const) {
         const rent = rentIfWanted(townId, use);
         if (rent <= 0) continue;
@@ -3003,7 +3046,14 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       }
     }
     if (!best) continue;
-    // Land on someone else's street is paid for now.
+    // Air rights above a building the council owns are paid to the council now.
+    if (!best.land.sellerId && best.land.price > 0) {
+      if (people[developerId].bank < best.land.price) withdrawFor(developerId, best.land.price - Math.max(0, people[developerId].bank));
+      if (people[developerId].bank < best.land.price) continue;
+      people[developerId] = { ...people[developerId], bank: people[developerId].bank - best.land.price };
+      payCouncil(best.townId, best.land.price);
+    }
+    // Land on someone else's street (or the air above their building) is paid for now.
     if (best.land.sellerId) {
       if (people[developerId].bank < best.land.price) withdrawFor(developerId, best.land.price - Math.max(0, people[developerId].bank));
       if (people[developerId].bank < best.land.price) continue;
@@ -3012,7 +3062,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
     sites[best.siteId] = { developerId, builderId: firm?.id ?? null, loads: best.loads, laid: 0, pricePerLoad: best.perLoad, startedDay: world.day };
     plotTaken.add(plotKey(best.siteId));
-    goingUp.add(`${best.townId}:${readPlotBuildingId(best.siteId)?.use ?? 'street'}`);
+    goingUp.add(upKey(best.siteId));
     events.push({
       type: 'building-started',
       day: world.day,
@@ -5132,17 +5182,26 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     case 'bargain-offered':
       return `${businessWord(event.marketId)} owned by ${nameOf(event.ownerId)} was ${event.reason} by a gang. As councillor you may buy it for ${coins(event.price)} until day ${event.until}.`;
     case 'building-started': {
-      const what = `a new ${plotBuildingWord(event.buildingId)} in ${TOWNS[event.townId]?.name ?? event.townId}`;
+      const floors = readFloorsSiteId(event.buildingId);
+      const what = floors
+        ? `${floors.to - floors.from + 1} more floors on a building in ${TOWNS[event.townId]?.name ?? event.townId} (floors ${floors.from} to ${floors.to})`
+        : `a new ${plotBuildingWord(event.buildingId)} in ${TOWNS[event.townId]?.name ?? event.townId}`;
       const verb = readStreetId(event.buildingId) ? 'lay' : 'put up';
-      const land = event.landSellerId ? ` (${coins(event.landPrice ?? 0)} of it to ${nameOf(event.landSellerId)} for the land)` : '';
+      const land = event.landSellerId ? ` (${coins(event.landPrice ?? 0)} of it to ${nameOf(event.landSellerId)} for the ${floors ? 'air rights' : 'land'})` : '';
       return event.marketId
         ? `${nameOf(event.ownerId)} hired ${nameOf(event.builderOwnerId ?? '')}'s builders to ${verb} ${what}, for ${coins(event.price)}${land}.`
         : `${nameOf(event.ownerId)} wants to ${verb} ${what}, for ${coins(event.price)}${land}, once there's a builder in the county to do it.`;
     }
-    case 'building-finished':
+    case 'building-finished': {
+      const floors = readFloorsSiteId(event.buildingId);
+      if (floors) {
+        const pairs = (floors.to - floors.from + 1) / 2;
+        return `Floors ${floors.from} to ${floors.to} on a building in ${TOWNS[event.townId]?.name ?? event.townId} are finished: ${pairs} storefront${pairs === 1 ? '' : 's'} and ${pairs * 2} homes. ${nameOf(event.ownerId)} owns them.`;
+      }
       return readStreetId(event.buildingId)
         ? `${TOWNS[event.townId]?.name ?? event.townId} has grown: its new street is laid, and ${nameOf(event.ownerId)} owns every plot along it.`
         : `The new ${plotBuildingWord(event.buildingId)} in ${TOWNS[event.townId]?.name ?? event.townId} is finished. ${nameOf(event.ownerId)} owns it.`;
+    }
     case 'building-abandoned':
       return `Work on the new ${plotBuildingWord(event.buildingId)} in ${TOWNS[event.townId]?.name ?? event.townId} stopped for good: ${nameOf(event.ownerId)}, who was paying for it, is gone.`;
     case 'business-bought': {

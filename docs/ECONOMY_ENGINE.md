@@ -183,3 +183,14 @@ Year 3, 2 worlds, housing → room to grow:
 
 Building jobs pull people out of gangs, so now there are fewer gang members than the user's target of about 100. Most of the building happens in year 1 (330 buildings), and it slows after that (+61, then +34).
 
+**High-rises (done in the simulation, 2026-12-11, the user's design):** see WORLD_SIMULATION.md. Year 3, 2 worlds, room to grow → high-rises:
+
+| | Room to grow | High-rises |
+|---|---|---|
+| Streets laid (per world) | 70 | 66 |
+| High-rise units (per world) | 0 | 39 (tallest 5 floors) |
+| Workers | 693 | 659 |
+| Can't afford a day's food | 73 | 55 |
+| In gangs | 36 | 66 |
+| Richest 10% | 52% | 49% |
+

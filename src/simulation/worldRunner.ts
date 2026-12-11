@@ -15,7 +15,7 @@ import { endDay, type WorldState } from './world';
 import { emptyFoodFlows, foodSnapshot, industrySnapshot, mergeFoodFlows, type FoodFlows, type FoodSnapshot, type LinkSnapshot } from './foodStats';
 import { isPlayer, townOfBuilding } from './people';
 import { rentLevels } from './propertySimulation';
-import { buildingById } from '../world/worldMap';
+import { buildingById, readFloorUnitId } from '../world/worldMap';
 import { runningCampaigns } from './advertisingSimulation';
 
 /** What a world looks like on one day. */
@@ -144,6 +144,9 @@ export interface WorldSnapshot {
   sites: number;
   /** Streets towns have grown by. */
   streets: number;
+  /** Storefronts and homes on high-rises' floors, and the most floors any building has. */
+  floorUnits: number;
+  tallest: number;
   /** Homes owned by someone who doesn't live there (let out), and the most homes any one person owns. */
   homesLet: number;
   biggestLandlord: number;
@@ -394,6 +397,8 @@ export function snapshot(world: WorldState): WorldSnapshot {
     built: Object.keys(world.built ?? {}).length,
     sites: Object.keys(world.sites ?? {}).length,
     streets: Object.keys(world.streets ?? {}).length,
+    floorUnits: Object.keys(world.built ?? {}).filter((id) => readFloorUnitId(id)).length,
+    tallest: Math.max(1, ...Object.keys(world.built ?? {}).map((id) => readFloorUnitId(id)?.floor ?? 1)),
     ...(() => {
       const homesOf = new Map<string, number>();
       let homesLet = 0;

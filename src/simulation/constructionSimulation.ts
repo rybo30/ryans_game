@@ -41,6 +41,17 @@
  *   top). They lay it when the building they want, plus selling the other
  *   plots, pays for the road. A farm town grows by 4 streets at most, a
  *   suburb 8, a city 12 (2026-12-10; then it grows up, with high-rises).
+ * - **Towns grow up** (the user's design, 2026-12-11): a town with no plot
+ *   and no street left puts floors on top of its storefront buildings, the
+ *   lowest first. Odd floors hold a storefront, even floors two homes, with
+ *   no limit. Floors go up in even batches so storefronts grow with homes
+ *   (`HIGH_RISE_RULES.floorsAtOnce`: a farm town 2, a suburb 4, a city 6).
+ *   A floor takes the loads of the building's own footprint. The building's
+ *   owner builds up for nothing; anyone else first buys the air rights from
+ *   them (or from the council, for a building it owns), at
+ *   `airRightsPercent` of the floors' cost. The new floors belong to
+ *   whoever paid for them. Worth to a developer: the rent of what the town
+ *   wants (a storefront, two homes) on each pair of floors.
  */
 
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from '../world/templates/buildingTemplates';
@@ -67,6 +78,23 @@ export const BUILD_RULES = {
   /** What a street's owner asks for a plot on it: its share of the road's cost, plus this much. */
   landMarginPercent: 50,
 } as const;
+
+export const HIGH_RISE_RULES = {
+  /** Floors put up at once (always even, so storefronts grow with homes), by the kind of town. */
+  floorsAtOnce: { rural: 2, suburban: 4, urban: 6 } as Readonly<Record<'rural' | 'suburban' | 'urban', number>>,
+  /** What someone who doesn't own a building pays its owner to build on top of it: this share of the floors' cost. */
+  airRightsPercent: 20,
+} as const;
+
+/** Loads of bricks one floor takes: the building's footprint, a load for every `tilesPerLoad` tiles. */
+export function floorLoads(base: { width: number; height: number }): number {
+  return Math.ceil((base.width * base.height) / BUILD_RULES.tilesPerLoad);
+}
+
+/** What the air rights above a building cost someone else: a share of the floors' cost, at least a coin. */
+export function airRightsPrice(floorsCost: number): number {
+  return Math.max(1, Math.ceil((floorsCost * HIGH_RISE_RULES.airRightsPercent) / 100));
+}
 
 /** A street a town has grown by: who laid it (and owns its plots), when, and what they ask for a plot. */
 export interface LaidStreet {

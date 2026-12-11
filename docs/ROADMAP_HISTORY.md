@@ -187,6 +187,14 @@ The user's approach (2026-12-03): build the story by playing the simulation. Put
 
 ## History (completed, for reference)
 
+### 2026-12-11: high-rises in the simulation
+
+- The user's design: floors go on top of storefront buildings, never replacing them. Odd floors hold 1 storefront, even floors 2 homes, with no limit. Floors go up in even batches by kind of town (2, 4, 6). The owner builds up for free; anyone else buys air rights. A town builds up only once every plot and street is taken.
+- Floors are buildings worked out from their id (`…/floor-3`, `…/floor-2-a`), like plot buildings, so homes, rent, shops and sales work on them unchanged. A batch going up is a site `…/floors-2-5`.
+- Bug found by the world report and fixed: towns built up while a street was still being laid.
+- Two tests made the wrong assumptions and were corrected: someone who cleans their name at a media company can be hired the same day, and a worker can be hired back the same day by the business they left. The tutorial world now grows up, so it's bigger, and one test got a 60-second time limit.
+- Year 3, 2 worlds: 66 streets and 39 high-rise units per world, 659 workers, 66 in gangs, 55 can't afford food, richest 10% 49%.
+
 ### 2026-12-10: room to grow
 
 - The user chose "out, then up" over a map that grows as the game runs. Towns keep meadow for 4, 8 and 12 new streets (farm town, suburb, city), and high-rises take over once it's used up.

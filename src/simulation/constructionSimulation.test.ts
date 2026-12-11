@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDING_TEMPLATES } from '../world/templates/buildingTemplates';
-import { buildingById, buildingsInWorld, plotsIn, readPlotBuildingId, readStreetId, streetId, TOWNS } from '../world/worldMap';
+import { buildingById, buildingsInWorld, floorUnits, plotsIn, readFloorsSiteId, readPlotBuildingId, readStreetId, streetId, TOWNS } from '../world/worldMap';
 import {
   BUILD_RULES,
   buildingWorth,
@@ -115,6 +115,19 @@ describe('construction in a running world', () => {
       if (readStreetId(done.buildingId)) {
         // A street: the town has grown, and the developer owns its plots.
         expect(after.streets?.[done.buildingId]).toMatchObject({ ownerId: done.ownerId, day: done.day });
+        continue;
+      }
+      const floors = readFloorsSiteId(done.buildingId);
+      if (floors) {
+        // Floors on a high-rise: every storefront and home on them is built, and the developer's (unless sold on that day).
+        expect(after.sites?.[done.buildingId]).toBeUndefined();
+        for (let floor = floors.from; floor <= floors.to; floor++) {
+          for (const unit of floorUnits(floors.baseId, floor)) {
+            expect(after.built?.[unit]).toEqual({ day: done.day });
+            const soldOn = events.some((e) => (e.type === 'property-bought' || e.type === 'home-bought') && e.day === done.day && e.buildingId === unit);
+            if (!soldOn && after.people[done.ownerId]) expect(after.property[unit]?.ownerId).toBe(done.ownerId);
+          }
+        }
         continue;
       }
       expect(after.built?.[done.buildingId]).toEqual({ day: done.day });

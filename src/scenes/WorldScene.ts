@@ -148,7 +148,7 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readStreetId, RESERVE_LAYOUT, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_DOCKS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, readFloorsSiteId, readFloorUnitId, readStreetId, RESERVE_LAYOUT, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_DOCKS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { ShipTraffic } from '../entities/ShipTraffic';
 import { RESERVES } from '../world/reserves';
 import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, MAP_FAMILIES, mapLegend, type MapFamily } from '../npc/buildingLabels';
@@ -741,7 +741,7 @@ export class WorldScene extends Phaser.Scene {
     const seen = new Set<string>();
     for (const townId of Object.keys(TOWNS)) {
       for (const building of buildingsInWorld(townId, this.world.built ?? {})) {
-        if (building.kind === 'home' || building.kind === 'council') continue;
+        if (building.kind === 'home' || building.kind === 'council' || building.floor !== undefined) continue;
         const market = marketAt.get(building.id);
         const roof: RoofKind | null = market ? market.kind : building.kind === 'storefront' ? 'empty' : building.kind === 'arena' ? 'arena' : building.kind === 'municipal' ? 'municipal' : null;
         if (!roof) continue;
@@ -770,6 +770,8 @@ export class WorldScene extends Phaser.Scene {
     const seen = new Set<string>();
     for (const townId of Object.keys(TOWNS)) {
       for (const building of buildingsInWorld(townId, this.world.built ?? {})) {
+        // (Only the ground floor of a high-rise has a sign for now.)
+        if (building.floor !== undefined) continue;
         const market = marketAt.get(building.id);
         const sign = buildingSign(building, market);
         if (!sign) continue;
@@ -1832,6 +1834,8 @@ export class WorldScene extends Phaser.Scene {
    * line dug out), or not there (as the map first had it).
    */
   private constructionTiles(id: string, state: 'done' | 'site' | 'empty'): { x: number; y: number; ch: string }[] {
+    // Floors on a high-rise don't change the ground (how they look comes later).
+    if (readFloorsSiteId(id) || readFloorUnitId(id)) return [];
     if (readStreetId(id)) {
       return streetTiles(id).map(({ x, y }) => ({ x, y, ch: state === 'done' ? '=' : state === 'site' ? 'q' : WORLD_MAP[y][x] }));
     }

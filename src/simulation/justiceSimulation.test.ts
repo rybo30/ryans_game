@@ -143,7 +143,9 @@ describe('justice across whole worlds', () => {
     for (const { states, events } of worlds) {
       for (const hired of events.filter((e) => e.type === 'job' && e.change === 'hired')) {
         if (hired.type !== 'job') continue;
-        expect(isHireable(states[hired.day - 1].people[hired.workerId])).toBe(true);
+        // (Someone who paid a media company to clean up their name that day can be hired the same day.)
+        const cleaned = events.some((e) => e.type === 'media-sales' && e.day === hired.day && e.buyerIds.includes(hired.workerId));
+        if (!cleaned) expect(isHireable(states[hired.day - 1].people[hired.workerId])).toBe(true);
       }
     }
   });

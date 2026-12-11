@@ -22,7 +22,7 @@ import { populateTowns } from '../simulation/population';
 import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
 import type { BuildingSite, LaidStreet } from '../simulation/constructionSimulation';
 import type { ShippingHub } from '../simulation/shippingSimulation';
-import { buildingById, readPlotBuildingId, readStreetId, TOWNS } from '../world/worldMap';
+import { buildingById, floorsOf, readFloorsSiteId, readFloorUnitId, readPlotBuildingId, readStreetId, TOWNS } from '../world/worldMap';
 import {
   createTinStreetCrew,
   GANG_RULES,
@@ -975,13 +975,25 @@ function asWorldState(value: unknown): WorldState {
   const built: Record<string, BuiltBuilding> = {};
   for (const [id, raw] of Object.entries(world.built === undefined ? {} : asObject(world.built, 'world.built'))) {
     const what = `world.built.${id}`;
+    // A floor of a high-rise (checked once every building is read, below).
+    if (readFloorUnitId(id)) {
+      if (!towns.includes(id.split('/')[0])) throw new Error(`${what} is in ${id.split('/')[0]}, which isn't one of world.towns`);
+      built[id] = { day: asWholeNumber(asObject(raw, what).day, `${what}.day`, 0) };
+      continue;
+    }
     const where = readPlotBuildingId(id);
-    if (!where) throw new Error(`${what} is not a building on one of a town's plots`);
+    if (!where) throw new Error(`${what} is not a building on one of a town's plots, or a floor of a high-rise`);
     if (!towns.includes(where.townId)) throw new Error(`${what} is in ${where.townId}, which isn't one of world.towns`);
-    if (Object.keys(built).some((other) => readPlotBuildingId(other)!.townId === where.townId && readPlotBuildingId(other)!.plotIndex === where.plotIndex)) {
+    if (Object.keys(built).some((other) => readPlotBuildingId(other)?.townId === where.townId && readPlotBuildingId(other)?.plotIndex === where.plotIndex)) {
       throw new Error(`${what} is on a plot that already has a building`);
     }
     built[id] = { day: asWholeNumber(asObject(raw, what).day, `${what}.day`, 0) };
+  }
+  for (const id of Object.keys(built)) {
+    const floor = readFloorUnitId(id);
+    if (!floor) continue;
+    if (readPlotBuildingId(floor.baseId) && !built[floor.baseId]) throw new Error(`world.built.${id} is a floor on ${floor.baseId}, which hasn't been built`);
+    if (floorsOf(floor.baseId, built) < floor.floor) throw new Error(`world.built.${id} is a floor with a floor below it, or the rest of its own, not built`);
   }
   // Buildings going up (none in worlds from before construction).
   // Ports and railroads (2026-12-08): missing in older saves, so none yet.
@@ -1004,8 +1016,10 @@ function asWorldState(value: unknown): WorldState {
     const what = `world.sites.${id}`;
     const where = readPlotBuildingId(id);
     const street = readStreetId(id);
-    if (!where && !street) throw new Error(`${what} is not on one of a town's plots, or a street it can grow by`);
-    const townId = where?.townId ?? street!.townId;
+    const floors = readFloorsSiteId(id);
+    if (!where && !street && !floors) throw new Error(`${what} is not on one of a town's plots, a street it can grow by, or floors on a high-rise`);
+    const townId = where?.townId ?? street?.townId ?? id.split('/')[0];
+    if (floors && floors.from !== floorsOf(floors.baseId, built) + 1) throw new Error(`${what} is not the building's next floors`);
     if (!towns.includes(townId)) throw new Error(`${what} is in ${townId}, which isn't one of world.towns`);
     const taken =
       where !== null &&
@@ -1476,7 +1490,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
   }
   if (e.type === 'building-started' || e.type === 'building-finished' || e.type === 'building-abandoned') {
     const buildingId = asString(e.buildingId, `${what}.buildingId`);
-    if (!readPlotBuildingId(buildingId) && !readStreetId(buildingId)) throw new Error(`${what}.buildingId is not a building on one of a town's plots, or a street`);
+    if (!readPlotBuildingId(buildingId) && !readStreetId(buildingId) && !readFloorsSiteId(buildingId)) throw new Error(`${what}.buildingId is not a building on one of a town's plots, a street, or floors on a high-rise`);
     const common = {
       day: asWholeNumber(e.day, `${what}.day`, 1),
       ownerId: asString(e.ownerId, `${what}.ownerId`),
