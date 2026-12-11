@@ -251,6 +251,11 @@ export interface WorldState {
    */
   spending: Record<string, number>;
   /**
+   * Each county's upkeep pot, by county id (2026-12-10): the upkeep share of the rents paid in it, which its builder firms
+   * lay as upkeep work the next day (see HOME_RULES.upkeepSharePercent). Missing means empty.
+   */
+  upkeep?: Record<string, number>;
+  /**
    * Debts worked off or written off as bankruptcy so far (2026-12-08): owners in debt work it off unpaid at the minimum
    * wage a day, and a debt that dies with its owner is written off. Coins don't move for these, so the money total
    * subtracts this (see totalMoney). Missing in older saves: nothing forgiven yet.
@@ -1384,6 +1389,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const property: Record<string, PropertyState> = { ...world.property };
   /** Buildings put up on plots, and those going up (construction). */
   const built: Record<string, BuiltBuilding> = { ...(world.built ?? {}) };
+  /** Each county's upkeep pot (see HOME_RULES.upkeepSharePercent): laid by its builders today, topped up by today's rents. */
+  const upkeep: Record<string, number> = { ...(world.upkeep ?? {}) };
   const sites: Record<string, BuildingSite> = { ...(world.sites ?? {}) };
   const streets: Record<string, LaidStreet> = { ...(world.streets ?? {}) };
   /** Repairs builder firms are doing, by the wrecked business's id (see constructionSimulation.ts). */
@@ -1860,6 +1867,22 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   // owns it. Each load's coins are shared with the county's stone quarries (30%) and brickworks (25%), so a builder never
   // runs out of bricks: a load laid was dug and fired behind it. A firm staffs for the work booked, not the work done.
   const builderSales: Record<string, TillSale> = {};
+  // Upkeep (housing on the engine, the user, 2026-12-10): each county's pot, from yesterday's rents, buys loads of upkeep
+  // work at today's price, shared evenly between the county's firms. A firm lays its share with the hands it has left
+  // after repairs and sites; what isn't laid stays in the pot.
+  const upkeepLoadsFor: Record<string, number> = {};
+  {
+    const firmsIn = new Map<string, string[]>();
+    for (const id of Object.keys(chainNow).sort()) {
+      if (chainNow[id].kind !== 'builder' || chainNow[id].wrecked) continue;
+      const county = countyOf(townOfBuilding(chainNow[id].buildingId));
+      firmsIn.set(county, [...(firmsIn.get(county) ?? []), id]);
+    }
+    for (const [county, ids] of firmsIn) {
+      const loads = Math.floor((upkeep[county] ?? 0) / loadPrice);
+      ids.forEach((id, i) => (upkeepLoadsFor[id] = Math.floor(loads / ids.length) + (i < loads % ids.length ? 1 : 0)));
+    }
+  }
   for (const id of Object.keys(chainNow).sort()) {
     if (chainNow[id].kind !== 'builder') continue;
     const firm = chainNow[id];
@@ -1917,10 +1940,19 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       }
       events.push({ type: 'building-finished', day: world.day, marketId: id, ownerId: developerId, townId: townOfBuilding(siteId), buildingId: siteId });
     }
+    const upkeepLoads = Math.min(hands, upkeepLoadsFor[id] ?? 0);
+    if (upkeepLoads > 0) {
+      const county = countyOf(townOfBuilding(firm.buildingId));
+      upkeep[county] -= upkeepLoads * loadPrice;
+      takings += upkeepLoads * loadPrice;
+      hands -= upkeepLoads;
+      laid += upkeepLoads;
+    }
     builderSales[id] = { coins: takings, items: laid };
   }
   const buildingShortPercent = settleChain(BUILDING_INDUSTRY, loadPrice, builderSales, {
-    neededAt: (b) => (b.kind === 'builder' ? buildersWanted(b.id, sites, repairs) : undefined),
+    // A firm staffs for its booked work and its share of the county's upkeep, a load a day for each hand.
+    neededAt: (b) => (b.kind === 'builder' ? Math.min(BUILD_RULES.maxBuilders, buildersWanted(b.id, sites, repairs) + (upkeepLoadsFor[b.id] ?? 0)) : undefined),
   });
   const loadPriceTomorrow = nextPrice(BUILDING_INDUSTRY, loadPriceToday, buildingShortPercent, worldJoblessPercent, minWageToday);
 
@@ -2994,7 +3026,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     });
   }
 
-  const business = runBusinesses({ people, markets, gangs, officers, councils }, world.day, roll, world.towns, { inTheBank, takeOut }, built, sites, repairs, world.failedLately ?? {});
+  const business = runBusinesses({ people, markets, gangs, officers, councils }, world.day, roll, world.towns, { inTheBank, takeOut }, built, sites, repairs, world.failedLately ?? {}, upkeep, loadPrice);
   ({ people, gangs, officers } = business);
   for (const id of Object.keys(markets)) delete markets[id];
   Object.assign(markets, business.markets);
@@ -3249,7 +3281,17 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       if (housing.kind === 'rent') {
         const paid = Math.min(housing.amount, Math.max(0, bank));
         bank -= paid;
-        payLandlord(housing.landlordId, housing.townId, paid);
+        // Housing on the engine (the user, 2026-12-10): the upkeep share goes into the county's pot for its builders.
+        const toUpkeep = Math.round((paid * HOME_RULES.upkeepSharePercent) / 100);
+        upkeep[countyOf(housing.townId)] = (upkeep[countyOf(housing.townId)] ?? 0) + toUpkeep;
+        payLandlord(housing.landlordId, housing.townId, paid - toUpkeep);
+      } else if (person.homeId && property[person.homeId]?.ownerId === id && !freeBeds.has(id)) {
+        // Someone in a home of their own pays its upkeep, and nothing more.
+        const town = townOfBuilding(person.homeId);
+        const due = Math.round((roofRent(rents.get(town) ?? 100) * HOME_RULES.upkeepSharePercent) / 100);
+        const paid = Math.min(due, Math.max(0, bank));
+        bank -= paid;
+        upkeep[countyOf(town)] = (upkeep[countyOf(town)] ?? 0) + paid;
       }
       people[id] = { ...people[id], bank };
     }
@@ -3682,6 +3724,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       property,
       banks,
       spending,
+      upkeep,
       departed,
       debtsForgiven: (world.debtsForgiven ?? 0) + debtsForgivenToday + business.forgiven,
       moneyPrinted: (world.moneyPrinted ?? 0) + moneyPrintedToday,
@@ -3738,6 +3781,9 @@ function runBusinesses(
   repairs: Readonly<Record<string, RepairJob>> = {},
   /** When each kind of business last failed in each town (see WorldState.failedLately). */
   failedBefore: Readonly<Record<string, number>> = {},
+  /** Each county's upkeep pot, and today's price of a load: more upkeep than a county's firms can lay wants another firm. */
+  upkeepPot: Readonly<Record<string, number>> = {},
+  buildingPrice: number = BUILDING_INDUSTRY.price,
 ): {
   people: Record<string, PersonState>;
   markets: Record<string, FoodMarketState>;
@@ -3938,6 +3984,16 @@ function runBusinesses(
     const picked = pickWeighted(options, roll);
     return picked === 'shop' || !picked ? undefined : picked;
   };
+  /**
+   * Whether a county's upkeep pot holds more work than its firms can lay in the days that count as booked up (2026-12-10):
+   * room for another firm.
+   */
+  const upkeepOutgrows = (county: string): boolean => {
+    const firms = Object.values(markets).filter((m) => m.kind === 'builder' && !m.wrecked && countyOf(townOfBuilding(m.buildingId)) === county);
+    const pace = firms.reduce((sum, f) => sum + crewPace(f), 0);
+    const loads = (upkeepPot[county] ?? 0) / Math.max(1, buildingPrice);
+    return loads > BUILD_RULES.bookedUpDays * Math.max(1, pace);
+  };
   for (const storefront of emptyStorefronts) {
     if (roll() * 100 >= BUSINESS_RULES.openChancePercent) continue;
     // A farm, warehouse, depot, mine or factory opens only with a working link below it and room beside it (see openingRules.ts, 2026-12-10).
@@ -3958,7 +4014,8 @@ function runBusinesses(
       fresh('builder') &&
       TOWNS[storefront.townId].type !== 'rural' &&
       // (It needs no brickworks: builders are never held up for bricks, the user, 2026-12-10. See BUILDING_INDUSTRY.)
-      wantsAnotherBuilder(Object.values(markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county), sites, repairs);
+      (wantsAnotherBuilder(Object.values(markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county), sites, repairs) ||
+        upkeepOutgrows(county));
     // A vet, in a town with none (the user: one in every town).
     const vetClinic = !builderFirm && storefront.kind === 'storefront' && fresh('vet') && !Object.values(markets).some((m) => m.kind === 'vet' && townOfBuilding(m.buildingId) === storefront.townId);
     // Then a breeder and a kennel, in a town with none (the user: a vet, a breeder and a kennel in every town if possible).

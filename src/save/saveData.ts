@@ -1032,6 +1032,10 @@ function asWorldState(value: unknown): WorldState {
     people,
     spending,
     departed,
+    // Each county's upkeep pot (2026-12-10, housing on the engine).
+    ...(world.upkeep === undefined
+      ? {}
+      : { upkeep: Object.fromEntries(Object.entries(asObject(world.upkeep, 'world.upkeep')).map(([c, n]) => [c, asWholeNumber(n, `world.upkeep.${c}`, 0)])) }),
     ...(world.debtsForgiven === undefined ? {} : { debtsForgiven: asWholeNumber(world.debtsForgiven, 'world.debtsForgiven', 0) }),
     ...(world.moneyPrinted === undefined ? {} : { moneyPrinted: asWholeNumber(world.moneyPrinted, 'world.moneyPrinted', 0) }),
     // Each industry's drifting price (2026-12-10, see chainEngine.ts).

@@ -26,6 +26,7 @@ export function totalMoney(world: WorldState): number {
     sum(Object.values(world.markets).map((m) => m.cash)) +
     sum(Object.values(world.gangs).map((g) => g.bank)) +
     sum(Object.values(world.spending)) +
+    sum(Object.values(world.upkeep ?? {})) +
     sum(Object.values(world.councils).map((c) => c.treasury)) +
     sum(Object.values(world.banks).map((b) => b.vault + b.income)) -
     // Debts worked off or written off as bankruptcy: their coins were never there to count (2026-12-08).
@@ -305,6 +306,10 @@ export function checkWorld(world: WorldState): string[] {
   for (const [town, amount] of Object.entries(world.spending)) {
     if (!inWorld.has(town)) problem(`there's food money for ${town}, which isn't one of the world's towns`);
     if (amount < 0) problem(`${town}'s food money is ${amount}`);
+  }
+  // Counties' upkeep pots (2026-12-10).
+  for (const [county, amount] of Object.entries(world.upkeep ?? {})) {
+    if (!Number.isFinite(amount) || amount < 0) problem(`${county}'s upkeep pot is ${amount}`);
   }
   return problems;
 }

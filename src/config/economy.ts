@@ -503,6 +503,12 @@ export const HOME_RULES = {
   minRentPercent: 50,
   /** Rents never rise above this percentage of the usual rent. */
   maxRentPercent: 200,
+  /**
+   * Housing on the chain engine (the user, 2026-12-10, from the calculator): this share of every night's rent is upkeep, paid
+   * into the county's upkeep pot for its builder firms; the rest goes to the landlord (a person or the council). Someone who
+   * owns their home pays the upkeep share and nothing else. Builders lay the pot as loads of upkeep work the next day.
+   */
+  upkeepSharePercent: 30,
 } as const;
 
 export const MARKET_RULES = {

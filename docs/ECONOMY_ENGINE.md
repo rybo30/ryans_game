@@ -150,4 +150,18 @@ Two members per racket instead of three changed nothing (151).
 
 **Gangs prey on the lowest earners (the user, 2026-12-10):** a gang bids to beat the living wage where it's based, not the average wage, and lowers its cut once its members get more than 25% over it (`overWageToBeatPercent`): it pays no more than it must. Year 3, 2 worlds: 123 in gangs, 665 workers, 89 can't afford a day's food, richest 10% 46%, average wage about 20.
 
-Next (the user, 2026-12-10): housing on the engine, then endless streets, then high-rises, then a player "develop" menu.
+- **Housing on the engine (done, 2026-12-10, the user's choices):** 30% of every rent (`HOME_RULES.upkeepSharePercent`) goes into the county's upkeep pot (`world.upkeep`), and the rest to the landlord or council. Someone who owns their home pays only the upkeep share. The rent price still moves with how full a town's homes are. The next day, each builder firm uses the hands it has left after repairs and sites to lay its share of the pot as loads, at the load price, so the quarries and brickworks get their share too. A firm staffs for its upkeep share as well as its booked work, and a county wants another firm when its pot holds more than its firms can lay.
+
+  Year 3, 2 worlds, before → after:
+
+  | | Before | After |
+  |---|---|---|
+  | Builder firms (per world) | 1 | 6.5 |
+  | Builders | 0–1 | 12–25 |
+  | Upkeep waiting | — | about 2,000 coins |
+  | Workers | 665 | 656 |
+  | Can't afford a day's food | 89 | 89 |
+  | In gangs | 123 | 113 |
+  | Richest 10% | 46% | 51% |
+
+Next (the user, 2026-12-10): endless streets, then high-rises, then a player "develop" menu. No new sites went up in this run (sites 0), so developers have nothing more to build until towns can grow.

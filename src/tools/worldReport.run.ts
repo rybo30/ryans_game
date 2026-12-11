@@ -41,6 +41,7 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['average wage', (s) => s.averageWage, 1],
     ['food money a day', (s) => s.foodMoney, 0],
     ['food money waiting', (s) => s.foodMoneyWaiting, 0],
+    ['upkeep waiting', (s) => s.upkeepWaiting, 0],
     ['gang banks', (s) => s.gangBanks, 0],
     ['business tills', (s) => s.businessTills, 0],
     ['food money per shop', (s) => s.foodMoneyPerShop, 1],

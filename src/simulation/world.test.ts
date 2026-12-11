@@ -1,6 +1,7 @@
 import { savingsOf } from './bankSimulation';
-import { spendToday } from './spending';
-import { FOOD_INDUSTRY } from '../config/economy';
+import { wantsToday } from './spending';
+import { FOOD_INDUSTRY, INDUSTRIES } from '../config/economy';
+import { WEALTH_RULES, wealthTaxDue } from './councilSimulation';
 import { tillPrice } from './chainEngine';
 import { describe, expect, it } from 'vitest';
 import { allowanceIn, luxurySpentIn, hasProperty, housingToday } from './housingForTests';
@@ -661,11 +662,18 @@ describe('the politician', () => {
         if (hasProperty(days[i].before, buyer)) continue;
         const before = savingsOf(days[i].before, buyer);
         const after = savingsOf(days[i + 1].before, buyer);
-        // Just his day's spending (a meal and a share of his savings, see spending.ts) and his roof, as far as his money went.
+        // Just his day's spending (a meal and his wants, see spending.ts, which since 2026-12-10 include clothing, taverns and
+        // barbers, bought without news) and his roof, as far as his money went. (Each wants purchase is rounded up to whole
+        // items at a till, so allow an item's price over.)
         const meal = tillPrice(FOOD_INDUSTRY, days[i].before.prices?.food);
         const roof = days[i].before.people[buyer].homeless ? WORK_RULES.homelessLivingCost : 3 * WORK_RULES.livingCost;
-        const cost = spendToday(days[i].before.people[buyer], before, false, meal) + roof;
+        const dearest = Math.max(...INDUSTRIES.map((industry) => tillPrice(industry, days[i].before.prices?.[industry.id])));
+        const cost = meal + wantsToday(before) + INDUSTRIES.length * dearest + roof;
         if (before - after > 0 && before - after <= Math.min(before, cost)) continue;
+        // The wealth tax, every 30 days, takes its share of savings above the threshold without news (2026-12-10: with wages
+        // up, a politician can now pass it).
+        const taxDay = days[i].before.day % WEALTH_RULES.everyDays === 0;
+        if (taxDay && before - after > 0 && before - after <= wealthTaxDue(before) + cost) continue;
         // A share of the council's surplus, paid to every resident without news of it (the basic income, 2026-12-07): since
         // 2026-12-10 the wealth tax fills the treasury, so this is often paid. Never more than the treasury held.
         const town = days[i].before.people[buyer].townId;

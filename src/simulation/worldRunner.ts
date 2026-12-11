@@ -93,6 +93,8 @@ export interface WorldSnapshot {
   foodPrice: number;
   /** Food money waiting in the towns' pools, not yet spent at a shop. */
   foodMoneyWaiting: number;
+  /** Coins waiting in the counties' upkeep pots for their builders (2026-12-10). */
+  upkeepWaiting: number;
   /** Money the gangs hold. */
   gangBanks: number;
   /** Money in the businesses' tills. */
@@ -355,6 +357,7 @@ export function snapshot(world: WorldState): WorldSnapshot {
     cantAffordFood: Object.entries(world.people).filter(([id, p]) => p.jailedUntil === null && savingsOf(id) < meal).length,
     foodPrice: meal,
     foodMoneyWaiting: Object.values(world.spending).reduce((a, b) => a + b, 0),
+    upkeepWaiting: Object.values(world.upkeep ?? {}).reduce((a, b) => a + b, 0),
     gangBanks: Object.values(world.gangs).reduce((sum, g) => sum + g.bank, 0),
     businessTills: Object.values(world.markets).reduce((sum, m) => sum + m.cash, 0),
     averageWage: (() => {
