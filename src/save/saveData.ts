@@ -73,6 +73,7 @@ import {
   type WorldState,
 } from '../simulation/world';
 import { parseAsciiMap, type TileId } from '../world/tiles';
+import { parseStory, type StoryState } from '../story/storyState';
 
 /**
  * The current save format version. Bump it whenever the shape of
@@ -105,6 +106,13 @@ export interface SaveData {
   npcs: Record<string, NpcState>;
   /** The world simulation: day, people, food markets, gangs, police, politicians, event history. Added in v2; reshaped in v3 to v14. */
   world: WorldState;
+  /**
+   * The main storyline's record (src/story/storyState.ts), kept beside the
+   * world and never inside it. Optional, with no version bump, so saves from
+   * before the story load (the game starts them a new story) and a game
+   * without the story simply drops it.
+   */
+  story?: StoryState;
 }
 
 export type ParseResult = { ok: true; save: SaveData } | { ok: false; error: string };
@@ -585,6 +593,7 @@ function validate(data: Record<string, unknown>): SaveData {
     ...(party ? { playerState: { party } } : {}),
     npcs,
     world: asWorldState(data.world),
+    ...(data.story !== undefined ? { story: parseStory(data.story) } : {}),
   };
 }
 

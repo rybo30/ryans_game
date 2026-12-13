@@ -287,6 +287,20 @@ describe('parseSave', () => {
     if (read.ok) expect(read.save.world.councils['tin-street'].policies!.salesTaxPercent).toBe(5);
   });
 
+  it('keeps the story beside the world, and loads saves from before the story without one', () => {
+    const story = { chapter: 3, done: ['shop-wrecked', 'cheap-offer'], choices: { 'town-hall': 'side-with-gang' } };
+    const withStory = parseSave(JSON.parse(JSON.stringify({ ...validSave(), story })));
+    expect(withStory.ok).toBe(true);
+    if (withStory.ok) {
+      expect(withStory.save.story).toEqual(story);
+      expect(withStory.save.world).not.toHaveProperty('story');
+    }
+    const before = parseSave(JSON.parse(JSON.stringify(validSave())));
+    expect(before.ok).toBe(true);
+    if (before.ok) expect(before.save.story).toBeUndefined();
+    expect(parseSave({ ...validSave(), story: { chapter: 11, done: [], choices: {} } })).toEqual({ ok: false, error: expect.stringMatching(/story.chapter/) });
+  });
+
   it('rejects things that are not saves', () => {
     for (const junk of [null, 42, 'hello', [], {}]) expect(parseSave(junk).ok).toBe(false);
   });
