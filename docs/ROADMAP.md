@@ -120,6 +120,7 @@ The order is now graphics, then hierarchies and relationships, then the story (t
     - [x] The player's downfall: they start with 150 coins of life savings and open a business in one of Tin Street's two new empty shops. Two days later the Crew empties their pockets and wrecks it anyway (another gang steps in if the Crew has broken up). Voss offers pennies, and the player sells or keeps the wreck. Either way Chapter 1 ends there and Chapter 2 begins.
 - [x] **The Blue Lagoon as a training ground** (the user, 2026-12-13): a hot spring above the waterfall with 3 fire creatures, boulders on the south beach with 3 earth creatures, 3 air creatures on the grass round the edge, and water creatures everywhere else (20 in all, as before). Each spot's creatures stay on their spot.
 - [x] **Scorched ground grows back** (the user, 2026-12-13): grass, trees, fields, fences and paths burnt by a power heal a few tiles each day and are all back within 7 days. Building rubble stays until repaired.
+- [x] **Repaired buildings show their walls again** (2026-12-13): a business blasted to rubble stands whole once its owner has had it repaired. Homes and empty buildings have no repairs in the simulation yet.
 - [x] **Wild creatures are seen only up close** (the user, 2026-12-13): within 6 tiles of the player they fade in; farther off they keep roaming, unseen.
 - **Let it run (Phase H).** Generate the full-size world, run it, watch it, tune it.
 - **Multiplayer and hosting (Phase I).** A server, shared worlds, backups, permissions.

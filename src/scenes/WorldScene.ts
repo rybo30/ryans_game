@@ -12,6 +12,7 @@ import { NpcSprite } from '../entities/NpcSprite';
 import { Player } from '../entities/Player';
 import { WildCreatureSprite } from '../entities/WildCreatureSprite';
 import { healGround, scarsFrom, unrememberedScars, type Scar } from '../world/groundHealing';
+import { rebuildWalls, wallsBroken } from '../world/wallRepair';
 import { DirectionInput, KEY_DIRECTIONS } from '../input/DirectionInput';
 import { NEARBY_RULES, peopleToShow, tooFarToDraw } from '../npc/nearby';
 import { conversationFor, mostNotableNews, recordConversation, starterChosenLines, type NpcState } from '../npc/npc';
@@ -538,6 +539,8 @@ export class WorldScene extends Phaser.Scene {
       },
     });
     this.planTodaysVisits();
+    // Businesses repaired since this game was saved (or before walls followed repairs) stand whole again.
+    this.rebuildRepairedWalls();
     this.placeTrainers();
     this.storyStaging = new StoryStaging(this, {
       sprites: () => this.npcs,
@@ -901,8 +904,34 @@ export class WorldScene extends Phaser.Scene {
     for (const { x, y } of done.healed) this.ground.putTileAt(this.grid[y][x], x, y);
   }
 
+  /**
+   * Repaired buildings stand whole on the map again: the rubble of a
+   * building whose every business is open (none wrecked) turns back to wall.
+   */
+  private rebuildRepairedWalls(): void {
+    const wrecked = new Set<string>();
+    const rects = new Map<string, WorldBuilding>();
+    for (const market of Object.values(this.world.markets)) {
+      let building: WorldBuilding;
+      try {
+        building = buildingById(market.buildingId);
+      } catch {
+        continue;
+      }
+      const key = `${building.x},${building.y}`;
+      rects.set(key, building);
+      if (market.wrecked) wrecked.add(key);
+    }
+    const whole = [...rects].filter(([key]) => !wrecked.has(key)).map(([, rect]) => rect);
+    const done = rebuildWalls(this.grid, whole);
+    if (done.rebuilt.length === 0) return;
+    this.grid = done.grid;
+    for (const { x, y } of done.rebuilt) this.ground.putTileAt(this.grid[y][x], x, y);
+  }
+
   private onDaysEnded(events: readonly WorldEvent[], savingsBefore: number): void {
     this.healTheGround();
+    this.rebuildRepairedWalls();
     // The day's wreckings are in the simulation now: the businesses themselves say whether they're wrecked.
     this.wreckedToday.clear();
     this.refreshStatus();
@@ -2147,10 +2176,12 @@ export class WorldScene extends Phaser.Scene {
     if (count > 0) {
       // Businesses caught in the blast are wrecked: shut until repaired.
       const reach = blastRadius(creature) + 1;
+      // (And any business whose walls it broke, however far its door: rubble walls mean a wrecked building, 2026-12-13.)
       const hit = Object.values(this.world.markets)
         .filter((m) => {
-          const door = buildingById(m.buildingId).door;
-          return Math.max(Math.abs(door.x - center.x), Math.abs(door.y - center.y)) <= reach;
+          const building = buildingById(m.buildingId);
+          const door = building.door;
+          return Math.max(Math.abs(door.x - center.x), Math.abs(door.y - center.y)) <= reach || wallsBroken(building, result.changes);
         })
         .map((m) => m.id)
         .sort();
