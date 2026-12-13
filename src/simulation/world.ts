@@ -4218,6 +4218,13 @@ export function withoutTowns(world: WorldState, gone: readonly string[]): WorldS
       .filter(([, m]) => !goneTowns.has(townOfId(m.buildingId)) && people[m.ownerId])
       .map(([id, m]) => [id, { ...m, workers: m.workers.filter((w) => people[w.personId]) }]),
   );
+  // Creatures boarding at a kennel that went with its town: as when a kennel closes, an NPC lets them go and the player's
+  // are held for them (at no kennel) until one opens; the day's own rules find them a new kennel tomorrow.
+  for (const [id, p] of Object.entries(people)) {
+    if (!p.kennel || p.kennel.at === null || markets[p.kennel.at]?.kind === 'kennel') continue;
+    const { kennel, ...without } = p;
+    people[id] = isPlayer(id) ? { ...p, kennel: { ...kennel, at: null } } : without;
+  }
   // An owner whose only business was in a town that's gone is no longer a business owner (2026-12-08).
   for (const m of Object.values(world.markets)) {
     if (!goneTowns.has(townOfId(m.buildingId)) || !people[m.ownerId]) continue;

@@ -118,6 +118,20 @@ function buildArea(id: string, at: Cell, width: number, height: number, grid: re
   return { id, at, width, height, land, deep, water, food };
 }
 
+/**
+ * A smaller roaming area inside `base`: only the land tiles `keep` accepts
+ * (the largest connected group of them), with no swimming. Creatures that
+ * belong to one spot of a reserve, like the Blue Lagoon's hot spring, stay
+ * in it.
+ */
+export function zoneArea(base: RoamingArea, id: string, keep: (cell: Cell) => boolean): RoamingArea {
+  const land = largestRegion(base.land.filter(keep));
+  if (land.length === 0) throw new Error(`The zone ${id} has no land in ${base.id}`);
+  const random = seededRandom(id);
+  const pick = () => land[Math.floor(random() * land.length)];
+  return { ...base, id, land, deep: [], water: pick(), food: pick() };
+}
+
 const GRID = parseAsciiMap(WORLD_MAP);
 
 /** The roaming area of every natural reserve, by reserve id. */

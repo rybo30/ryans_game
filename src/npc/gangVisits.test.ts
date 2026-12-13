@@ -17,7 +17,9 @@ function days(seeds: number[], length: number): { world: WorldState; visits: Vis
   return out;
 }
 
-const all = days([1, 2, 3, 4, 5, 6, 7, 8], 300);
+// Seeds 10 and 11 have arrests: since Tin Street's two empty shops (2026-12-13), a creature store there often arms the
+// owners, and the Crew rarely gets as far as being investigated.
+const all = days([1, 2, 3, 4, 5, 6, 10, 11], 300);
 const visits = all.flatMap((d) => d.visits);
 
 describe('planning the day ahead', () => {

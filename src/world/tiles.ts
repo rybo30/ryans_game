@@ -31,6 +31,10 @@ export const TILE = {
   SAND: 14,
   /** Shallow water at a lagoon's edge: walkable, though it is water. */
   SHALLOW: 15,
+  /** A steaming hot spring's pool, where fire creatures gather (solid, like water). */
+  HOT_SPRING: 16,
+  /** A big rock on open ground, where earth creatures gather (solid). */
+  BOULDER: 17,
 } as const;
 
 export type TileId = (typeof TILE)[keyof typeof TILE];
@@ -42,7 +46,7 @@ export const TILE_COUNT = Object.keys(TILE).length;
 export const TILE_SIZE = 16;
 
 /** Tiles the player cannot walk through. */
-export const SOLID_TILES: readonly TileId[] = [TILE.TREE, TILE.WATER, TILE.WALL, TILE.FENCE, TILE.LAVA, TILE.CLIFF, TILE.WATERFALL];
+export const SOLID_TILES: readonly TileId[] = [TILE.TREE, TILE.WATER, TILE.WALL, TILE.FENCE, TILE.LAVA, TILE.CLIFF, TILE.WATERFALL, TILE.HOT_SPRING, TILE.BOULDER];
 
 const CHAR_TO_TILE: Record<string, TileId> = {
   '.': TILE.GRASS,
@@ -61,6 +65,8 @@ const CHAR_TO_TILE: Record<string, TileId> = {
   W: TILE.WATERFALL,
   N: TILE.SAND,
   U: TILE.SHALLOW,
+  H: TILE.HOT_SPRING,
+  O: TILE.BOULDER,
 };
 
 /**

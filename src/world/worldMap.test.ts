@@ -49,15 +49,15 @@ describe('every town', () => {
     });
   }
 
-  it('Tin Street has two homes, one storefront, a farm and its municipal building', () => {
+  it("Tin Street has two homes, Marta's storefront and two empty ones (2026-12-13), a farm and its municipal building", () => {
     const kinds = findBuildings(TOWNS['tin-street'].rows).map((b) => b.kind);
-    expect(kinds.sort()).toEqual(['farm', 'home', 'home', 'municipal', 'storefront']);
+    expect(kinds.sort()).toEqual(['farm', 'home', 'home', 'municipal', 'storefront', 'storefront', 'storefront']);
   });
 
   it("Tin Street's storefront is Marta's shop: she stands just outside its door", () => {
-    const shop = findBuildings(TOWNS['tin-street'].rows).find((b) => b.kind === 'storefront')!;
-    const door = inTown('tin-street', shop.door.x, shop.door.y);
     const marta = NPCS.find((npc) => npc.id === 'marta')!;
+    const shop = findBuildings(TOWNS['tin-street'].rows).find((b) => b.kind === 'storefront' && b.door.x === 26 && b.door.y === 8)!;
+    const door = inTown('tin-street', shop.door.x, shop.door.y);
     expect(Math.abs(marta.home.x - door.x)).toBeLessThanOrEqual(2);
     expect(marta.home.y - door.y).toBeGreaterThan(0);
     expect(marta.home.y - door.y).toBeLessThanOrEqual(2);

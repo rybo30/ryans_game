@@ -121,6 +121,17 @@ export class BootScene extends Phaser.Scene {
     g.fillStyle(0x7cc4ea).fillRect(at(TILE.SHALLOW), 0, S, S);
     g.fillStyle(0xbfe6f7).fillRect(at(TILE.SHALLOW) + 3, 5, 5, 1).fillRect(at(TILE.SHALLOW) + 8, 11, 5, 1);
 
+    // Hot spring: warm turquoise water with pale steam curling off it.
+    g.fillStyle(0x5fd0c4).fillRect(at(TILE.HOT_SPRING), 0, S, S);
+    g.fillStyle(0x9fe8de).fillRect(at(TILE.HOT_SPRING) + 2, 12, 5, 1).fillRect(at(TILE.HOT_SPRING) + 9, 8, 5, 1);
+    g.fillStyle(0xf2fbfa);
+    for (const [px, py] of [[3, 2], [4, 3], [3, 4], [4, 5], [11, 1], [12, 2], [11, 3]]) g.fillRect(at(TILE.HOT_SPRING) + px, py, 1, 1);
+    // Boulder: a round grey rock sitting on sand, lit from the top left.
+    g.fillStyle(0xe8d49a).fillRect(at(TILE.BOULDER), 0, S, S);
+    g.fillStyle(0x5e5850).fillRect(at(TILE.BOULDER) + 2, 4, 12, 11).fillRect(at(TILE.BOULDER) + 4, 2, 8, 13).fillRect(at(TILE.BOULDER) + 1, 7, 14, 6);
+    g.fillStyle(0x8a8278).fillRect(at(TILE.BOULDER) + 3, 4, 9, 8).fillRect(at(TILE.BOULDER) + 5, 3, 6, 2).fillRect(at(TILE.BOULDER) + 2, 7, 11, 4);
+    g.fillStyle(0xb0a99f).fillRect(at(TILE.BOULDER) + 5, 4, 3, 2).fillRect(at(TILE.BOULDER) + 4, 6, 2, 2);
+
     g.generateTexture(TILESET_KEY, S * TILE_COUNT, S);
     g.destroy();
   }

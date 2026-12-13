@@ -2,7 +2,7 @@ import { CREATURES } from '../creatures/creatures';
 import { RESERVES } from './reserves';
 import { CHAMBERS } from './chambers';
 import { inTown } from './worldMap';
-import { ROAMING_AREAS, spreadPoints, seededRandom, wildLevel, type Cell, type RoamingArea } from './wildRoaming';
+import { ROAMING_AREAS, spreadPoints, seededRandom, wildLevel, zoneArea, type Cell, type RoamingArea } from './wildRoaming';
 
 /**
  * A group of wild creatures: one creature at each of its tiles at a time.
@@ -39,18 +39,45 @@ function speciesFor(element: 'fire' | 'water' | 'earth' | 'air' | 'all'): string
   return CREATURES.filter((c) => element === 'all' || c.type === element).map((c) => c.id);
 }
 
-const reserveSpawns: WildSpawn[] = RESERVES.map((reserve) => {
+/**
+ * Each reserve's creatures: its own element across the whole reserve, and
+ * any zones' creatures (another element each), kept to their spot. A zone's
+ * creatures come out of the reserve's count; the reserve's own have the rest.
+ */
+const reserveSpawns: WildSpawn[] = RESERVES.flatMap((reserve) => {
   const area = ROAMING_AREAS[reserve.id];
-  return {
-    id: reserve.id,
-    tiles: spreadPoints(area.land, reserve.spawnPoints, seededRandom(`${reserve.id}-spawns`)),
-    area,
-    swimShare: area.deep.length > 0 ? 0.5 : 0,
-    speciesIds: speciesFor(reserve.element),
-    level: WILD_LEVELS,
-    attack: 'level',
-    respawnSeconds: reserve.respawnSeconds ?? RESERVE_RESPAWN_SECONDS,
-  };
+  const zones = reserve.zones ?? [];
+  const respawnSeconds = reserve.respawnSeconds ?? RESERVE_RESPAWN_SECONDS;
+  const own = reserve.spawnPoints - zones.reduce((sum, z) => sum + z.spawnPoints, 0);
+  const zoneSpawns = zones.map((zone): WildSpawn => {
+    const zoned = zoneArea(area, zone.id, (c) => zone.contains(c.x - reserve.at.x, c.y - reserve.at.y));
+    return {
+      id: zone.id,
+      tiles: spreadPoints(zoned.land, zone.spawnPoints, seededRandom(`${zone.id}-spawns`)),
+      area: zoned,
+      swimShare: 0,
+      speciesIds: speciesFor(zone.element),
+      level: WILD_LEVELS,
+      attack: 'level',
+      respawnSeconds,
+    };
+  });
+  // The reserve's own creatures start away from the zones' spots, so each spot shows its own kind.
+  const taken = new Set(zoneSpawns.flatMap((z) => z.area!.land.map((c) => `${c.x},${c.y}`)));
+  const open = area.land.filter((c) => !taken.has(`${c.x},${c.y}`));
+  return [
+    {
+      id: reserve.id,
+      tiles: spreadPoints(open.length > 0 ? open : area.land, own, seededRandom(`${reserve.id}-spawns`)),
+      area,
+      swimShare: area.deep.length > 0 ? 0.5 : 0,
+      speciesIds: speciesFor(reserve.element),
+      level: WILD_LEVELS,
+      attack: 'level',
+      respawnSeconds,
+    },
+    ...zoneSpawns,
+  ];
 });
 
 /** The caves, ledges and mine levels: their own creatures, kept to their chamber (chambers.ts). */
@@ -83,6 +110,17 @@ export const WILD_SPAWNS: readonly WildSpawn[] = [
   ...reserveSpawns,
   ...chamberSpawns,
 ];
+
+/**
+ * How near, in tiles, a wild creature must be for the player to see it
+ * (the user's choice, 2026-12-13). Farther off it still roams, unseen.
+ */
+export const WILD_SIGHT_TILES = 6;
+
+/** Whether the player can see a wild creature: within WILD_SIGHT_TILES of it, as the crow flies, in tiles. */
+export function canSeeWild(creature: Cell, player: Cell): boolean {
+  return Math.hypot(creature.x - player.x, creature.y - player.y) <= WILD_SIGHT_TILES;
+}
 
 /** Picks which kind of creature appears at a spawn. */
 export function pickWildSpecies(spawn: Pick<WildSpawn, 'speciesIds'>, random: () => number = Math.random): string {

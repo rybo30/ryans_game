@@ -25,12 +25,33 @@ export interface ReserveDef {
   height: number;
   /** The two towns it is joined to by road (each by its own road). */
   links: readonly [string, string];
-  /** How many wild creatures are out at once: one at each spawn point. */
+  /** How many wild creatures are out at once: one at each spawn point (its zones' included). */
   spawnPoints: number;
+  /**
+   * Spots inside the reserve with creatures of another element, each kept
+   * to its spot: the Blue Lagoon's hot spring, boulders and meadow. Their
+   * creatures come out of `spawnPoints`; the reserve's own element has the rest.
+   */
+  zones?: readonly ReserveZone[];
   /** Seconds after one is beaten before a new one appears. Left out: the usual reserve time (wildCreatures.ts). */
   respawnSeconds?: number;
   /** The tile character at (x, y) inside the reserve, counted from its top-left corner. */
   tile: (x: number, y: number, width: number, height: number) => string;
+}
+
+/** A spot inside a reserve with its own creatures (see ReserveDef.zones). */
+export interface ReserveZone {
+  /** Stable unique id, also the wild spawn's id. */
+  id: string;
+  element: ElementType;
+  spawnPoints: number;
+  /** Whether a tile inside the reserve (counted from its top-left corner) is part of the spot. */
+  contains: (x: number, y: number) => boolean;
+}
+
+/** How far, in tiles, a point is from the nearest of some tiles (counting diagonal steps as one). */
+function nearestOf(tiles: readonly (readonly [number, number])[], x: number, y: number): number {
+  return Math.min(...tiles.map(([tx, ty]) => Math.max(Math.abs(tx - x), Math.abs(ty - y))));
 }
 
 /** Where a point sits in an oval filling the reserve: 0 at the middle, 1 at the edge, 2 at the corners. */
@@ -47,6 +68,50 @@ function clumpHash(cx: number, cy: number): number {
 
 /** Characters that a road cannot be cut through (lava, lakes and the waterfall's fall). */
 const IMPASSABLE_INSIDE = new Set(['L', '~', 'W']);
+
+/** The Blue Lagoon's hot spring, above the waterfall: its pool's tiles, counted from the reserve's top-left corner. */
+export const LAGOON_SPRING: readonly (readonly [number, number])[] = [
+  [16, 1], [17, 1], [18, 1], [19, 1],
+  [15, 2], [16, 2], [17, 2], [18, 2], [19, 2], [20, 2],
+];
+
+/** The boulders on the Blue Lagoon's south beach, counted from the reserve's top-left corner. */
+export const LAGOON_BOULDERS: readonly (readonly [number, number])[] = [
+  [11, 26], [12, 26], [12, 27],
+  [16, 27], [17, 27], [17, 28], [20, 26],
+  [25, 25], [26, 25], [26, 26],
+];
+
+/** The Blue Lagoon's size, in tiles. */
+const LAGOON_SIZE = { width: 36, height: 30 } as const;
+
+/** The Blue Lagoon's tiles: deep water, shallows, a beach, the waterfall's rim, the hot spring and boulders. */
+function lagoonTile(x: number, y: number, w: number, h: number): string {
+  const d = ovalDistance(x, y, w, h);
+  const nx = ((x + 0.5) / w) * 2 - 1;
+  const ny = ((y + 0.5) / h) * 2 - 1;
+  // The mouth of the cave below the south shore (caves.ts).
+  if (x === 10 && y === 24) return '=';
+  // A hot spring above the waterfall, feeding it (2026-12-13): fire creatures gather round it.
+  if (LAGOON_SPRING.some(([sx, sy]) => sx === x && sy === y)) return 'H';
+  // Boulders on the south beach: earth creatures gather round them.
+  if (LAGOON_BOULDERS.some(([bx, by]) => bx === x && by === y)) return 'O';
+  // Deep water in the middle (the player can't wade in), shallows round it, a beach on the south side,
+  // and a rock rim on the north side where the waterfall falls in.
+  if (d < 0.25) return '~';
+  if (d < 0.45) return 'U';
+  if (d < 0.6) {
+    if (ny < -0.2 && Math.abs(nx) < 0.3) return 'W';
+    return ny > 0 ? 'N' : 'C';
+  }
+  if (d <= 1) return ny > 0 && d < 0.85 ? 'N' : '.';
+  return 'T';
+}
+
+/** Whether a tile of the Blue Lagoon (counted from its top-left corner) is open grass. */
+function isLagoonGrass(x: number, y: number): boolean {
+  return lagoonTile(x, y, LAGOON_SIZE.width, LAGOON_SIZE.height) === '.';
+}
 
 export const RESERVES: readonly ReserveDef[] = [
   {
@@ -88,29 +153,24 @@ export const RESERVES: readonly ReserveDef[] = [
     element: 'water',
     // Just above the south row of farm towns.
     at: { x: onSquare(0, 4).x + 36, y: onSquare(0, 4).y - 32 },
-    width: 36,
-    height: 30,
+    ...LAGOON_SIZE,
     links: ['stonegate', 'tin-street'],
     // The user's 2026-12-09 choice: a quick lagoon to train in (40 creatures, halved to 20 on 2026-12-11).
     spawnPoints: 20,
     respawnSeconds: 3,
-    tile: (x, y, w, h) => {
-      const d = ovalDistance(x, y, w, h);
-      const nx = ((x + 0.5) / w) * 2 - 1;
-      const ny = ((y + 0.5) / h) * 2 - 1;
-      // The mouth of the cave below the south shore (caves.ts).
-      if (x === 10 && y === 24) return '=';
-      // Deep water in the middle (the player can't wade in), shallows round it, a beach on the south side,
-      // and a rock rim on the north side where the waterfall falls in.
-      if (d < 0.25) return '~';
-      if (d < 0.45) return 'U';
-      if (d < 0.6) {
-        if (ny < -0.2 && Math.abs(nx) < 0.3) return 'W';
-        return ny > 0 ? 'N' : 'C';
-      }
-      if (d <= 1) return ny > 0 && d < 0.85 ? 'N' : '.';
-      return 'T';
-    },
+    // The training ground nearest Tin Street, so every element lives here (2026-12-13): fire round the hot
+    // spring, earth round the beach's boulders, air on the grass round the edge, and water everywhere else.
+    zones: [
+      { id: 'lagoon-hot-spring', element: 'fire', spawnPoints: 3, contains: (x, y) => nearestOf(LAGOON_SPRING, x, y) <= 3 && y <= 4 },
+      { id: 'lagoon-boulders', element: 'earth', spawnPoints: 3, contains: (x, y) => nearestOf(LAGOON_BOULDERS, x, y) <= 2 },
+      {
+        id: 'lagoon-meadow',
+        element: 'air',
+        spawnPoints: 3,
+        contains: (x, y) => isLagoonGrass(x, y) && !(nearestOf(LAGOON_SPRING, x, y) <= 3 && y <= 4) && nearestOf(LAGOON_BOULDERS, x, y) > 2,
+      },
+    ],
+    tile: lagoonTile,
   },
   {
     id: 'reserve-abandoned-mine',

@@ -40,9 +40,24 @@ export class WildCreatureSprite extends Phaser.Physics.Arcade.Sprite {
     body.setSize(12, 8).setOffset(2, 8).setImmovable(true);
     body.pushable = false;
     this.setDepth(this.y);
+    // Unseen until the player comes near (see fadeToward).
+    this.setAlpha(0).setVisible(false);
 
     // A creature that stays put hops so it reads as alive; a roaming one walks instead.
     if (!spawn.area) scene.tweens.add({ targets: this, y: this.y - 2, duration: 450, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+  }
+
+  /** Milliseconds to fade fully in or out as the player comes within sight or leaves it. */
+  static readonly FADE_MS = 300;
+
+  /**
+   * Fades the creature in when the player can see it, out when they can't
+   * (see canSeeWild). It roams the same either way.
+   */
+  fadeToward(seen: boolean, deltaMs: number): void {
+    const step = deltaMs / WildCreatureSprite.FADE_MS;
+    this.setAlpha(seen ? Math.min(1, this.alpha + step) : Math.max(0, this.alpha - step));
+    this.setVisible(this.alpha > 0);
   }
 
   get speciesName(): string {

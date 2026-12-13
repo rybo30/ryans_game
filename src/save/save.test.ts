@@ -440,6 +440,9 @@ describe('parseSave', () => {
       'luxury-sales',
       'business-bought',
       'kicked-out',
+      // Since Tin Street's two empty shops (2026-12-13), the test save's world gets new buildings put up too.
+      'building-started',
+      'building-finished',
     ].sort());
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildingById, WORLD_BUILDINGS } from '../world/worldMap';
+import { buildingById, TOWNS, WORLD_BUILDINGS } from '../world/worldMap';
 import { createStartingPeople, HOMES } from './people';
 import { populateTowns, TOWN_PROFILES, VOSS_SHOPS } from './population';
 import { tutorialWorld } from './tutorialWorld';
@@ -14,7 +14,10 @@ describe('populating the towns', () => {
     expect(new Set(used).size).toBe(used.length);
     const empty = crestview.filter((b) => b.kind === 'storefront' && !used.includes(b.id));
     expect(empty).toHaveLength(profile.emptyStorefronts);
-    for (const b of WORLD_BUILDINGS.filter((b) => b.kind === 'storefront' && b.townId === 'tin-street')) expect(used).toContain(b.id);
+    // Tin Street: Marta's shop is open, and the two shops by the main road start empty for the player (2026-12-13).
+    const tinStreet = WORLD_BUILDINGS.filter((b) => b.kind === 'storefront' && b.townId === 'tin-street');
+    expect(tinStreet.filter((b) => !used.includes(b.id))).toHaveLength(TOWNS['tin-street'].profile.emptyStorefronts);
+    expect(used).toContain(world.markets['marta-shop'].buildingId);
   });
 
   it('Councillor Voss owns the two High Street shops by the avenue, and lives in Crestview', () => {

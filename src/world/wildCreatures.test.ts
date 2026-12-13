@@ -3,7 +3,7 @@ import { getSpecies } from '../creatures/creatures';
 import { NPCS } from '../npc/npcs';
 import { PLAYER_SPAWN, WORLD_MAP } from './worldMap';
 import { parseAsciiMap, SOLID_TILES } from './tiles';
-import { pickWildSpecies, WILD_LEVELS, WILD_SPAWNS, wildStats } from './wildCreatures';
+import { canSeeWild, pickWildSpecies, WILD_LEVELS, WILD_SIGHT_TILES, WILD_SPAWNS, wildStats } from './wildCreatures';
 import { RESERVES } from './reserves';
 import { ROAMING_AREAS, seededRandom, wildLevel } from './wildRoaming';
 
@@ -43,7 +43,7 @@ describe('wild spawns', () => {
         expect(Number.isInteger(spawn.level.min) && Number.isInteger(spawn.level.max)).toBe(true);
         expect(spawn.level.min).toBeGreaterThan(0);
         expect(spawn.level.max).toBeGreaterThanOrEqual(spawn.level.min);
-        expect(spawn.respawnSeconds).toBeGreaterThanOrEqual(spawn.id === 'reserve-blue-lagoon' ? 3 : 10);
+        expect(spawn.respawnSeconds).toBeGreaterThanOrEqual(spawn.id.includes('lagoon') ? 3 : 10);
       });
     });
   }
@@ -65,10 +65,12 @@ describe('wild spawns', () => {
 describe('reserve spawns', () => {
   for (const reserve of RESERVES) {
     it(`${reserve.name} puts out ${reserve.spawnPoints} creatures, each on its own tile inside the reserve`, () => {
-      const spawn = WILD_SPAWNS.find((s) => s.id === reserve.id)!;
-      expect(spawn.tiles).toHaveLength(reserve.spawnPoints);
-      expect(new Set(spawn.tiles.map((t) => `${t.x},${t.y}`)).size).toBe(reserve.spawnPoints);
-      for (const t of spawn.tiles) {
+      // The reserve's own creatures and its zones' together.
+      const ids = new Set([reserve.id, ...(reserve.zones ?? []).map((z) => z.id)]);
+      const tiles = WILD_SPAWNS.filter((s) => ids.has(s.id)).flatMap((s) => s.tiles);
+      expect(tiles).toHaveLength(reserve.spawnPoints);
+      expect(new Set(tiles.map((t) => `${t.x},${t.y}`)).size).toBe(reserve.spawnPoints);
+      for (const t of tiles) {
         expect(t.x).toBeGreaterThanOrEqual(reserve.at.x);
         expect(t.x).toBeLessThan(reserve.at.x + reserve.width);
         expect(t.y).toBeGreaterThanOrEqual(reserve.at.y);
@@ -105,5 +107,15 @@ describe('reserve spawns', () => {
     const levels = Array.from({ length: 4000 }, () => wildLevel(WILD_LEVELS, random));
     const lowHalf = levels.filter((l) => l <= 12).length;
     expect(lowHalf / levels.length).toBeGreaterThan(0.6);
+  });
+});
+
+describe('seeing wild creatures', () => {
+  it('only within 6 tiles of the player, as the crow flies', () => {
+    expect(WILD_SIGHT_TILES).toBe(6);
+    expect(canSeeWild({ x: 6, y: 0 }, { x: 0, y: 0 })).toBe(true);
+    expect(canSeeWild({ x: 6.5, y: 0 }, { x: 0, y: 0 })).toBe(false);
+    expect(canSeeWild({ x: 4, y: 4 }, { x: 0, y: 0 })).toBe(true);
+    expect(canSeeWild({ x: 5, y: 5 }, { x: 0, y: 0 })).toBe(false);
   });
 });

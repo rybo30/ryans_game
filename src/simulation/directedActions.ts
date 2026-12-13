@@ -132,3 +132,51 @@ export function politicianOffers(
   };
   return { world: record(next, events), event: result.event };
 }
+
+/**
+ * A gang collects from a business's owner, now, and takes every coin in
+ * their pocket (money in the bank is safe), as a paid collection: the
+ * coins go into the gang's funds and the news says the owner paid. Returns
+ * null if the gang or business is gone.
+ */
+export function gangEmptiesPockets(
+  world: WorldState,
+  gangId: string,
+  marketId: string,
+  collectorIds: readonly string[],
+): { world: WorldState; event: ProtectionEvent } | null {
+  const gang = world.gangs[gangId];
+  const market = world.markets[marketId];
+  const owner = market ? world.people[market.ownerId] : undefined;
+  if (!gang || !market || !owner) return null;
+  const taken = Math.max(0, owner.bank);
+  const racket = gang.rackets[marketId] ?? newRacket(world.day);
+  const collectors = collectorIds.filter((id) => gang.memberIds.includes(id));
+  const event: ProtectionEvent = {
+    type: 'protection',
+    day: world.day,
+    gangId,
+    gangName: gang.name,
+    marketId,
+    ownerId: market.ownerId,
+    demand: taken,
+    recentIncome: racket.incomeSeen,
+    paid: true,
+    response: 'keep',
+    punishment: null,
+    stolen: 0,
+    nextDemand: demandFor(racket.incomeSeen, cutOf(gang)),
+    collectorIds: collectors,
+  };
+  const nextGang = creditCollectors(
+    { ...gang, bank: gang.bank + taken, rackets: { ...gang.rackets, [marketId]: { ...racket, strikes: 0, incomeSeen: 0, nextCollectionDay: world.day + GANG_RULES.collectEveryDays } } },
+    collectors,
+    world.day,
+  );
+  const next: WorldState = {
+    ...world,
+    gangs: { ...world.gangs, [gangId]: nextGang },
+    people: { ...world.people, [market.ownerId]: { ...owner, bank: owner.bank - taken } },
+  };
+  return { world: record(next, [event]), event };
+}

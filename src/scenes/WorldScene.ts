@@ -163,7 +163,7 @@ import { buildingArt, ROOF_COLOURS, roofLook, wreckedBuildingArt, type RoofKind 
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { emptyLabelOf, portfolioLines, portfolioOf } from '../simulation/portfolio';
-import { pickWildSpecies, WILD_SPAWNS, wildStats, type WildSpawn } from '../world/wildCreatures';
+import { canSeeWild, pickWildSpecies, WILD_SPAWNS, wildStats, type WildSpawn } from '../world/wildCreatures';
 import { CAVE_LINKS } from '../world/caves';
 import { LEVEL_LINKS } from '../world/levels';
 import { MINE_LINKS } from '../world/mine';
@@ -173,7 +173,8 @@ import { planVisits } from '../npc/gangVisits';
 import { DailyLife } from './DailyLife';
 import { GangVisits, isNear } from './GangVisits';
 import { StoryStaging } from './StoryStaging';
-import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening } from '../story/martaOpening';
+import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
+import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
 import { beatTrainer, ROAD_TRAINERS, spotsBeside, teamOf, trainersOnRoad, type RoadTrainer } from '../story/roadTrainers';
 import { findPath } from '../npc/dailyLife';
 import type { UIScene } from './UIScene';
@@ -269,6 +270,8 @@ const MAP_COLORS: Record<TileId, number> = {
   [TILE.WATERFALL]: 0x6fb8e0,
   [TILE.SAND]: 0xe8d49a,
   [TILE.SHALLOW]: 0x7cc4ea,
+  [TILE.HOT_SPRING]: 0x5fd0c4,
+  [TILE.BOULDER]: 0x8a8278,
 };
 
 /** Keys that open and close the town news panel. */
@@ -313,7 +316,7 @@ const NEARBY_MOVE_TILES = 6;
  * "start a new game?" confirmation.
  */
 interface ConversationState {
-  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop' | 'media' | 'council' | 'items' | 'teach';
+  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop' | 'media' | 'council' | 'items' | 'teach' | 'story-choice';
   /** The NPC being talked to; null for menus. */
   npc: NpcSprite | null;
   speaker: string;
@@ -338,6 +341,11 @@ const PANIC_REACH = 6;
 /** Letters the player may type into a gang's name. */
 const NAME_KEY = /^[A-Za-z0-9' -]$/;
 
+/** Whether a staged scene is one of the player's downfall (playerDownfall.ts) rather than the opening at Marta's. */
+function isDownfall(scene: StagedScene): scene is DownfallScene {
+  return 'marketId' in scene;
+}
+
 /** The explorable world: tile map, player, NPCs, collision, and camera. */
 export class WorldScene extends Phaser.Scene {
   private player!: Player;
@@ -352,6 +360,8 @@ export class WorldScene extends Phaser.Scene {
   private storyCheckedAt = 0;
   /** The road trainers still waiting by the road (story/roadTrainers.ts). Story characters: not people in the world. */
   private trainers: { trainer: RoadTrainer; sprite: NpcSprite }[] = [];
+  /** The business Voss is offering for while the player decides (Chapter 1's end). */
+  private storyChoiceMarket: string | null = null;
   /** The trainer who last challenged the player as they walked past: they don't ask again until the player has walked off. */
   private trainerJustMet: string | null = null;
   /** How each townsperson is currently dressed, to notice when it should change. */
@@ -446,6 +456,8 @@ export class WorldScene extends Phaser.Scene {
     // The player lives in the world as one more person (added to saves from before they did).
     this.world = withPlayer(save?.world ?? createWorldState(newSeed()));
     this.story = save?.story ?? newStory();
+    // The player's life savings, once: a new game, or an older one from before Chapter 1 gave them.
+    ({ world: this.world, story: this.story } = giveLifeSavings(this.world, this.story));
     // A new game brings the character just made; a saved one has its own (none for games from before the character screen).
     this.character = save?.character ?? data?.character ?? DEFAULT_PLAYER;
     redrawCharacterTextures(this, PLAYER_ID, this.character.look);
@@ -526,15 +538,25 @@ export class WorldScene extends Phaser.Scene {
       isBlocked: (tile) => tile.x === Math.floor(this.player.x / TILE_SIZE) && tile.y === Math.floor(this.player.y / TILE_SIZE),
       bring: (ids, door) => this.bringForStory(ids, door),
       onEffect: (scene, effect) => {
-        ({ world: this.world, story: this.story } = applyEffect(this.world, this.story, scene, effect));
+        ({ world: this.world, story: this.story } = isDownfall(scene)
+          ? applyDownfallEffect(this.world, this.story, scene, effect)
+          : applyEffect(this.world, this.story, scene, effect));
         if (effect === 'wreck') this.cameras.main.shake(500, 0.008);
+        // Marta has lost everything: the player's turn to try Tin Street.
+        if (effect === 'sell' && !isDownfall(scene)) {
+          this.ui.showNotice(`You have ${LIFE_SAVINGS} coins of life savings. Open a business in one of Tin Street's empty shops, and show them how it's done.`, 9000);
+        }
+        if (effect === 'rob') this.ui.showNotice('The Crew emptied your pockets.', 5000);
         this.refreshStatus();
         this.refreshBuildingLabels();
         // The world changed mid-day: what the gangs will do for the rest of today is worked out again.
         this.planTodaysVisits();
         this.saveNow();
       },
-      onDone: () => this.saveNow(),
+      onDone: (scene) => {
+        this.saveNow();
+        if (isDownfall(scene) && scene.choice) this.askStoryChoice(scene);
+      },
     });
     for (const npc of this.npcs) {
       const remembered = save?.npcs[npc.definition.id];
@@ -625,8 +647,13 @@ export class WorldScene extends Phaser.Scene {
     // The world clock runs whenever this scene does: not during battles, and
     // not while the browser tab is hidden (Phaser stops the loop then).
     this.passTime(Math.min(delta, MAX_FRAME_MS));
-    for (const wild of this.wildRoamers) wild.roam(Math.min(delta, MAX_FRAME_MS));
     const playerTile = { x: Math.floor(this.player.x / TILE_SIZE), y: Math.floor(this.player.y / TILE_SIZE) };
+    // Wild creatures roam whether seen or not; the player only sees those within a few tiles.
+    const here = { x: this.player.x / TILE_SIZE, y: this.player.y / TILE_SIZE };
+    for (const wild of this.wildRoamers) {
+      wild.roam(Math.min(delta, MAX_FRAME_MS));
+      wild.fadeToward(canSeeWild({ x: wild.x / TILE_SIZE, y: wild.y / TILE_SIZE }, here), Math.min(delta, MAX_FRAME_MS));
+    }
     this.gangVisits.update(this.time.now, Math.min(delta, MAX_FRAME_MS), this.world.msIntoDay / DAY_LENGTH_MS);
     this.storyStaging.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
     this.playStory();
@@ -781,7 +808,60 @@ export class WorldScene extends Phaser.Scene {
       nearShop: !!shop && isNear(this.player, buildingById(shop.buildingId).door),
     });
     if (next === 'skip') this.story = skipOpening(this.story);
-    else if (next) this.storyStaging.play(next, this.time.now);
+    else if (next) {
+      this.storyStaging.play(next, this.time.now);
+      return;
+    }
+    // After the opening: the player's own business in Tin Street, and what the Crew and Voss do to it.
+    this.story = noteBusiness(this.world, this.story);
+    const downfall = nextDownfallScene(this.world, this.story, {
+      name: this.character.name,
+      isNear: (buildingId) => isNear(this.player, buildingById(buildingId).door),
+    });
+    if (downfall) this.storyStaging.play(downfall, this.time.now);
+  }
+
+  /** Voss's offer, after his lines: sell him the wreck, or keep it. */
+  private askStoryChoice(scene: DownfallScene): void {
+    const { choice } = scene;
+    const voss = this.npcs.find((npc) => npc.definition.id === choice?.speakerId) ?? null;
+    if (!choice) return;
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.storyChoiceMarket = scene.marketId;
+    this.conversation = {
+      kind: 'story-choice',
+      npc: voss,
+      speaker: voss?.definition.name ?? 'Councillor Voss',
+      subtitle: voss ? this.subtitleFor(voss) : '',
+      dialogue: new Conversation([choice.prompt], choice.options),
+      heals: false,
+    };
+    this.showCurrentLine();
+  }
+
+  /** The player answered Voss: Chapter 1 ends, and the road north leads on to Chapter 2. */
+  private onStoryChoice(answer: OfferAnswer): void {
+    const marketId = this.storyChoiceMarket;
+    if (!marketId) return;
+    this.storyChoiceMarket = null;
+    const voss = this.npcs.find((npc) => npc.definition.id === OPENING_CAST.politicianId) ?? null;
+    const done = answerOffer(this.world, this.story, marketId, answer);
+    this.world = done.world;
+    this.story = done.story;
+    this.refreshStatus();
+    this.refreshBuildingLabels();
+    this.planTodaysVisits();
+    this.saveNow();
+    this.conversation = {
+      kind: 'talk',
+      npc: voss,
+      speaker: voss?.definition.name ?? 'Councillor Voss',
+      subtitle: voss ? this.subtitleFor(voss) : '',
+      dialogue: new Conversation([done.reply, 'Chapter 1 is over: you have lost everything. Chapter 2, Rock Bottom, waits up the road in Crestview.']),
+      heals: false,
+    };
+    this.showCurrentLine();
   }
 
   /** Stops drawing a townsperson (they carry on in the simulation), keeping what they remember. */
@@ -1514,6 +1594,12 @@ export class WorldScene extends Phaser.Scene {
       this.conversation = null;
       this.ui.hideDialogue();
       if (choice.id !== CANCEL) this.usePower(Number(choice.id));
+      return;
+    }
+    if (kind === 'story-choice') {
+      this.conversation = null;
+      this.ui.hideDialogue();
+      if (choice.id === 'sell' || choice.id === 'keep') this.onStoryChoice(choice.id);
       return;
     }
     if (kind === 'teach') {
