@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { SOLID_TILES, TILE } from './tiles';
 import { findBuildings } from './buildings';
 import {
   buildingById,
@@ -83,10 +84,16 @@ describe('empty plots', () => {
     site.rows.forEach((row, y) =>
       [...row].forEach((ch, x) => {
         const will = building.rows[y][x];
-        if (/[#s]/.test(will)) expect(['F', 'q']).toContain(ch);
+        if (will === '#') expect(['F', 'q']).toContain(ch);
+        else if (will === 's') expect(ch).toBe('q');
         else expect(ch).toBe(will);
       }),
     );
+    // The fence has a gate where the door will be: walkable dug ground, joined to the path, so nobody is shut in.
+    const door = site.rows.flatMap((row, y) => [...row].map((_, x) => ({ x, y }))).find(({ x, y }) => building.rows[y][x] === 's');
+    expect(door).toBeDefined();
+    expect(site.rows[door!.y][door!.x]).toBe('q');
+    expect(SOLID_TILES).not.toContain(TILE.QUARRY);
     const empty = emptyPlotTiles(id);
     empty.rows.forEach((row, y) => expect(row).toBe(WORLD_MAP[empty.y + y].slice(empty.x, empty.x + row.length)));
   });

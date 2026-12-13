@@ -289,6 +289,9 @@ export function plotSiteTiles(id: string): { x: number; y: number; rows: string[
     [...row]
       .map((ch, x) => {
         if (!isPart(x, y)) return ch;
+        // Where the door will be, the fence is left open as a gate, so anyone inside (the player who just ordered it,
+        // standing on the plot) can walk out, and in again.
+        if (ch !== '#') return 'q';
         const edge = !isPart(x - 1, y) || !isPart(x + 1, y) || !isPart(x, y - 1) || !isPart(x, y + 1);
         return edge ? 'F' : 'q';
       })
