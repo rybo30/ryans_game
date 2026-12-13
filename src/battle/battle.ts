@@ -28,7 +28,8 @@ export interface BattleBoost {
 export const NO_BOOST: BattleBoost = { doubleTurn: false, cannotMiss: false, superEffective: false, opponentCannotMiss: false };
 
 /**
- * A one-on-one battle between the player's creature and a wild creature.
+ * A battle between the player's creatures and a wild creature, or a team of
+ * up to 6 of someone's creatures (a trainer's), fought one at a time.
  * Contains no Phaser code so it can be unit tested and, later, run by the
  * world simulation or a server.
  */
@@ -40,6 +41,14 @@ export interface BattleState {
   /** All the player's creatures in party order (the fight can switch between them). */
   party: readonly Creature[];
   active: number;
+  /**
+   * The opponent's creatures in the order they come out: just the wild one,
+   * or a trainer's team. `wild` is always `foes[foeActive]`, kept in step.
+   * When one is knocked out the next standing one comes out; the battle is
+   * won when none are left.
+   */
+  foes: readonly Creature[];
+  foeActive: number;
   /** Boosts for the player's creature in this battle. */
   boost: BattleBoost;
 }
@@ -57,6 +66,8 @@ export type BattleEvent =
     }
   | { kind: 'knockout'; side: Side }
   | { kind: 'switch'; from: string; to: string }
+  /** The opponent sent out their next creature after one was knocked out. */
+  | { kind: 'send-out'; speciesId: string }
   | { kind: 'food'; food: Food; ate: boolean }
   | { kind: 'medicine'; healed: number }
   | { kind: 'fled' };
@@ -66,15 +77,45 @@ export interface TurnResult {
   events: BattleEvent[];
 }
 
-/** `party` is the player's whole party, with `player` one of its creatures (by default, the only one). */
+/** The most creatures a side can bring to a battle. */
+export const MAX_TEAM = 6;
+
+/**
+ * `party` is the player's whole party, with `player` one of its creatures (by default, the only one). `foes` is the
+ * opponent's team, with `wild` the one that comes out first (by default, the only one).
+ */
 export function startBattle(
   player: Creature,
   wild: Creature,
   party: readonly Creature[] = [player],
   boost: BattleBoost = NO_BOOST,
+  foes: readonly Creature[] = [wild],
 ): BattleState {
   if (isKnockedOut(player)) throw new Error("The player's creature is knocked out");
-  return { player, wild, outcome: 'ongoing', party, active: Math.max(0, party.indexOf(player)), boost };
+  if (isKnockedOut(wild)) throw new Error("The opponent's creature is knocked out");
+  if (foes.length > MAX_TEAM) throw new Error(`A team has at most ${MAX_TEAM} creatures`);
+  const foeActive = Math.max(0, foes.indexOf(wild));
+  return { player, wild, outcome: 'ongoing', party, active: Math.max(0, party.indexOf(player)), boost, foes: foes.length > 0 ? foes : [wild], foeActive };
+}
+
+/** How many of the opponent's creatures are still standing, the one fighting included. */
+export function foesStanding(state: BattleState): number {
+  return state.foes.filter((c, i) => !isKnockedOut(i === state.foeActive ? state.wild : c)).length;
+}
+
+/**
+ * The opponent's creature fighting is knocked out: the next standing one in
+ * their team comes out (it doesn't attack as it comes in), or, if none is
+ * left, the player has won.
+ */
+function foeDown(state: BattleState, events: BattleEvent[]): TurnResult {
+  const foes = state.foes.map((c, i) => (i === state.foeActive ? state.wild : c));
+  const next = foes.findIndex((c, i) => i !== state.foeActive && !isKnockedOut(c));
+  if (next < 0) return { state: { ...state, foes, outcome: 'won' }, events };
+  return {
+    state: { ...state, foes, wild: foes[next], foeActive: next },
+    events: [...events, { kind: 'send-out', speciesId: foes[next].speciesId }],
+  };
 }
 
 /** Whether the player's creature is down and another must be sent out before the fight goes on. */
@@ -113,10 +154,11 @@ export function takeTurn(state: BattleState, moveId: string, random: () => numbe
     });
     wild = playerAttack.defender;
     events.push(...playerAttack.events);
-    if (isKnockedOut(wild)) return { state: { ...state, wild, outcome: 'won' }, events };
+    if (isKnockedOut(wild)) return foeDown({ ...state, wild }, events);
   }
 
-  return wildResponds({ ...state, wild }, events, random);
+  const foes = state.foes.map((c, i) => (i === state.foeActive ? wild : c));
+  return wildResponds({ ...state, wild, foes }, events, random);
 }
 
 /**
@@ -227,6 +269,8 @@ export function describeEvent(event: BattleEvent, state: BattleState, owned = fa
       return [`${nameOf(event.side)} was knocked out!`];
     case 'switch':
       return [`Come back, ${event.from}!`, `Go, ${event.to}!`];
+    case 'send-out':
+      return [owned ? `They send out ${getSpecies(event.speciesId).name}!` : `Out comes ${getSpecies(event.speciesId).name}!`];
     case 'medicine':
       return [`You gave your ${playerName} some medicine, and it is back to full health.`];
     case 'food': {

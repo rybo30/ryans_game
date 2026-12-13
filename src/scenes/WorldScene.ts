@@ -4,7 +4,7 @@ import { Conversation, type ChoiceOption } from '../dialogue/Conversation';
 import type { BattleState } from '../battle/battle';
 import { afterDefence, defenderAgainst, seenOff, threatStake, type ThreatAct } from '../simulation/playerFights';
 import { boardCreature, boardedCreatures, fetchCreature, playerKennel, sendToKennel } from '../simulation/playerKennel';
-import { outsideBattleMove } from '../creatures/creature';
+import { isKnockedOut, outsideBattleMove } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { playPowerEffect } from '../entities/powerEffects';
 import { ensureCharacterTextures, redrawCharacterTextures } from '../entities/character';
@@ -174,6 +174,8 @@ import { DailyLife } from './DailyLife';
 import { GangVisits, isNear } from './GangVisits';
 import { StoryStaging } from './StoryStaging';
 import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening } from '../story/martaOpening';
+import { beatTrainer, ROAD_TRAINERS, spotsBeside, teamOf, trainersOnRoad, type RoadTrainer } from '../story/roadTrainers';
+import { findPath } from '../npc/dailyLife';
 import type { UIScene } from './UIScene';
 import { GAME_FONT } from '../config/font';
 
@@ -290,6 +292,10 @@ const MAX_FRAME_MS = 1000;
 const STORY_APPROACH_TILES = 8;
 /** How often the story looks for a scene to play, in ms. */
 const STORY_CHECK_MS = 500;
+/** How close, in tiles, the player must come for a road trainer to challenge them. */
+const TRAINER_SIGHT_TILES = 2;
+/** How far, in tiles, the player must walk off before a trainer they turned down challenges them again. */
+const TRAINER_FORGET_TILES = 5;
 
 const CANCEL = 'cancel';
 
@@ -317,8 +323,13 @@ interface ConversationState {
   heals: boolean;
   /** Whether ending it counts as having talked to the NPC (it doesn't for menus, threats and the like). */
   talked?: boolean;
-  /** Something to do once the last line has been read: ask the player to name a new gang. */
-  then?: 'name-gang';
+  /**
+   * Something to do once the last line has been read: ask the player to name a new gang, start a road trainer's
+   * battle, or see a beaten trainer off.
+   */
+  then?: 'name-gang' | 'trainer-battle' | 'trainer-leaves';
+  /** The road trainer the conversation is with. */
+  trainerId?: string;
 }
 
 /** How far beyond a power's blast, in tiles, a business owner sees it and comes running to pay. */
@@ -339,6 +350,10 @@ export class WorldScene extends Phaser.Scene {
   private storyStaging!: StoryStaging;
   /** When the story last looked for a scene to play (scene time), so it looks a couple of times a second, not every frame. */
   private storyCheckedAt = 0;
+  /** The road trainers still waiting by the road (story/roadTrainers.ts). Story characters: not people in the world. */
+  private trainers: { trainer: RoadTrainer; sprite: NpcSprite }[] = [];
+  /** The trainer who last challenged the player as they walked past: they don't ask again until the player has walked off. */
+  private trainerJustMet: string | null = null;
   /** How each townsperson is currently dressed, to notice when it should change. */
   private readonly looks = new Map<string, string>();
   /**
@@ -503,6 +518,7 @@ export class WorldScene extends Phaser.Scene {
       },
     });
     this.planTodaysVisits();
+    this.placeTrainers();
     this.storyStaging = new StoryStaging(this, {
       sprites: () => this.npcs,
       grid: () => this.grid,
@@ -632,6 +648,8 @@ export class WorldScene extends Phaser.Scene {
     // Draw characters lower on screen in front of those above them.
     this.player.setDepth(this.player.y);
     this.enterOrLeaveCave();
+    this.watchForTrainers();
+    if (this.conversation) return;
 
     const target = this.findInteractionTarget();
     const door = target ? null : this.buildingAtDoor();
@@ -1379,7 +1397,8 @@ export class WorldScene extends Phaser.Scene {
   /** The NPC the player is facing and close enough to talk to, if any. */
   private findInteractionTarget(): NpcSprite | null {
     const point = interactionPoint(this.player.feetCenter, this.player.facing, INTERACT_REACH);
-    return this.npcs.find((npc) => !npc.isIndoors && rectContains(inflateRect(npc.feetRect, INTERACT_MARGIN), point)) ?? null;
+    const near = (npc: NpcSprite) => !npc.isIndoors && rectContains(inflateRect(npc.feetRect, INTERACT_MARGIN), point);
+    return this.npcs.find(near) ?? this.trainers.find(({ sprite }) => near(sprite))?.sprite ?? null;
   }
 
   private onInteract(): void {
@@ -1404,6 +1423,11 @@ export class WorldScene extends Phaser.Scene {
       if (highRise) this.openFloorsMenu(highRise, 0);
       else if (this.hasBusiness(door.id)) this.openDoorMenu(door.id);
       else this.openStorefrontMenu(door.id);
+      return;
+    }
+    const trainer = this.trainers.find((t) => t.sprite === npc);
+    if (trainer) {
+      this.challenge(trainer.trainer, npc);
       return;
     }
     // Anyone the world knows can be talked to, threatened or mobbed up with; anyone else just talks.
@@ -1463,7 +1487,7 @@ export class WorldScene extends Phaser.Scene {
       this.showCurrentLine();
       return;
     }
-    const { npc, heals, talked, then } = this.conversation;
+    const { npc, heals, talked, then, trainerId } = this.conversation;
     if (npc) {
       if (talked) npc.npcState = recordConversation(npc.npcState);
       npc.faceIdle();
@@ -1475,6 +1499,8 @@ export class WorldScene extends Phaser.Scene {
     this.ui.hideDialogue();
     this.saveNow();
     if (then === 'name-gang' && npc) this.openNaming(npc);
+    if (then === 'trainer-battle' && trainerId) this.startTrainerBattle(trainerId);
+    if (then === 'trainer-leaves' && trainerId) this.seeTrainerOff(trainerId);
   }
 
   /** The player picked the highlighted option: a creature to use its power, or a starter. */
@@ -1744,7 +1770,7 @@ export class WorldScene extends Phaser.Scene {
       ownerName: owner,
       stake,
       onEnd: (state) => {
-        this.learnFromBattle(index, state, defender.creature.health);
+        this.learnFromBattle(index, state, defender.creature.health - state.wild.health);
         this.world = afterDefence(this.world, defender, state.wild, state.outcome === 'lost', fighter.health - state.player.health);
         let said: string[];
         if (state.outcome === 'won') {
@@ -2784,7 +2810,7 @@ export class WorldScene extends Phaser.Scene {
     for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
     // Every creature comes back as it ended the fight (any that were sent out took their knocks).
     this.playerState = { ...this.playerState, party: [...state.party] };
-    this.learnFromBattle(state.active, state, wildHealthAtStart);
+    this.learnFromBattle(state.active, state, wildHealthAtStart - state.wild.health);
     if (state.outcome === 'recruited') {
       // It joins as it is, hurt and all.
       if (!isPartyFull(this.playerState)) this.playerState = addToParty(this.playerState, state.wild);
@@ -2810,12 +2836,12 @@ export class WorldScene extends Phaser.Scene {
 
   /**
    * The party creature at `index` comes back from a battle as it ended; if it
-   * won, it learns from the fight: 30% of the health it took (see experience.ts).
+   * won, it learns from the fight: 30% of the health it took from the opponent's creatures (see experience.ts).
    */
-  private learnFromBattle(index: number, state: BattleState, opponentHealthAtStart: number): void {
+  private learnFromBattle(index: number, state: BattleState, damageDealt: number): void {
     let fighter = state.player;
     if (state.outcome === 'won') {
-      const grown = gainExperience(fighter, experienceFor(opponentHealthAtStart - state.wild.health));
+      const grown = gainExperience(fighter, experienceFor(damageDealt));
       fighter = grown.creature;
       const name = getSpecies(fighter.speciesId).name;
       if (grown.gained > 0) {
@@ -2828,6 +2854,140 @@ export class WorldScene extends Phaser.Scene {
       }
     }
     this.playerState = updatePartyCreature(this.playerState, index, fighter);
+  }
+
+  // --- the road trainers (story/roadTrainers.ts) ---
+
+  /** Puts the trainers the player hasn't beaten beside the road from Tin Street to Crestview. */
+  private placeTrainers(): void {
+    const waiting = new Set(trainersOnRoad(this.story).map((t) => t.id));
+    if (waiting.size === 0) return;
+    const path = findPath(this.grid, gateOf('tin-street', 'north'), gateOf('crestview', 'south'));
+    if (!path) return;
+    const canStand = (t: { x: number; y: number }) => {
+      const id = this.grid[t.y]?.[t.x];
+      return id !== undefined && !SOLID_TILES.includes(id);
+    };
+    const spots = spotsBeside(path, ROAD_TRAINERS.length, canStand);
+    ROAD_TRAINERS.forEach((trainer, i) => {
+      if (!waiting.has(trainer.id) || !spots[i]) return;
+      // Facing the road, so they see who's coming.
+      const road = path.reduce((best, t) => (Math.hypot(t.x - spots[i].x, t.y - spots[i].y) < Math.hypot(best.x - spots[i].x, best.y - spots[i].y) ? t : best), path[0]);
+      const facing = directionToward({ x: spots[i].x, y: spots[i].y }, { x: road.x, y: road.y });
+      ensureCharacterTextures(this, trainer.id, trainer.appearance);
+      const sprite = new NpcSprite(this, {
+        id: trainer.id,
+        name: trainer.name,
+        occupation: trainer.occupation,
+        home: spots[i],
+        facing: road.x === spots[i].x && road.y === spots[i].y ? 'down' : facing,
+        appearance: trainer.appearance,
+        dialogue: { firstMeeting: trainer.challenge, returning: [] },
+      });
+      this.trainers.push({ trainer, sprite });
+    });
+  }
+
+  /** A trainer the player walks right up to challenges them, once, until the player has walked off again. */
+  private watchForTrainers(): void {
+    const here = this.playerTile();
+    if (this.trainerJustMet) {
+      const met = this.trainers.find((t) => t.trainer.id === this.trainerJustMet);
+      if (!met || Math.max(Math.abs(met.sprite.tile.x - here.x), Math.abs(met.sprite.tile.y - here.y)) > TRAINER_FORGET_TILES) this.trainerJustMet = null;
+    }
+    if (this.conversation || this.inBattle || this.trainerJustMet) return;
+    const near = this.trainers.find(({ sprite }) => Math.max(Math.abs(sprite.tile.x - here.x), Math.abs(sprite.tile.y - here.y)) <= TRAINER_SIGHT_TILES);
+    if (near) this.challenge(near.trainer, near.sprite);
+  }
+
+  /** The trainer challenges the player: a battle once their lines are read, or, if no creature of the player's can fight, a word to come back. */
+  private challenge(trainer: RoadTrainer, sprite: NpcSprite): void {
+    this.trainerJustMet = trainer.id;
+    sprite.face(directionToward(sprite.feetCenter, this.player.feetCenter));
+    const ready = this.playerState.party.some((c) => !isKnockedOut(c));
+    this.conversation = {
+      kind: 'talk',
+      npc: sprite,
+      speaker: trainer.name,
+      subtitle: trainer.occupation,
+      dialogue: new Conversation(ready ? trainer.challenge : [trainer.notReady]),
+      heals: false,
+      ...(ready ? { then: 'trainer-battle' as const, trainerId: trainer.id } : {}),
+    };
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.showCurrentLine();
+  }
+
+  /** A battle with a road trainer's whole team, sent out one at a time. */
+  private startTrainerBattle(trainerId: string): void {
+    const met = this.trainers.find((t) => t.trainer.id === trainerId);
+    const lead = this.playerState.party.findIndex((c) => !isKnockedOut(c));
+    if (!met || lead < 0) return;
+    const team = teamOf(met.trainer);
+    const teamHealth = team.reduce((sum, c) => sum + c.health, 0);
+    this.inBattle = true;
+    this.directionInput.clear();
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    const data: BattleSceneData = {
+      player: this.playerState.party[lead],
+      party: this.playerState.party,
+      wild: team[0],
+      foes: team,
+      trainer: true,
+      ownerName: met.trainer.name,
+      canRecruit: false,
+      foods: {},
+      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      onEnd: (state, _foods, medicineUsed) => this.endTrainerBattle(met.trainer, state, teamHealth, medicineUsed),
+    };
+    this.scene.pause();
+    this.scene.launch('BattleScene', data);
+  }
+
+  /**
+   * After a trainer's battle: the player's creatures come back as they ended
+   * it, and the one fighting at the end learns from all the damage done. If
+   * the player won, the trainer heals their creatures, pays up, and says a
+   * last few lines before leaving the road for good.
+   */
+  private endTrainerBattle(trainer: RoadTrainer, state: BattleState, teamHealthAtStart: number, medicineUsed: number): void {
+    for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+    this.playerState = { ...this.playerState, party: [...state.party] };
+    this.learnFromBattle(state.active, state, teamHealthAtStart - state.foes.reduce((sum, c) => sum + Math.max(0, c.health), 0));
+    this.directionInput.clear();
+    this.inBattle = false;
+    this.scene.resume();
+    const met = this.trainers.find((t) => t.trainer.id === trainer.id);
+    if (state.outcome === 'won' && met) {
+      this.story = beatTrainer(this.story, trainer.id);
+      this.playerState = healParty(this.playerState);
+      // The prize comes from outside the world (see roadTrainers.ts): a few coins, once.
+      const player = this.world.people[PLAYER_ID];
+      this.world = { ...this.world, people: { ...this.world.people, [PLAYER_ID]: { ...player, bank: player.bank + trainer.prize } } };
+      this.refreshStatus();
+      this.conversation = {
+        kind: 'talk',
+        npc: met.sprite,
+        speaker: trainer.name,
+        subtitle: trainer.occupation,
+        dialogue: new Conversation([...trainer.beaten, `(${trainer.name} paid you ${trainer.prize} coins and healed your creatures.)`]),
+        heals: false,
+        then: 'trainer-leaves',
+        trainerId: trainer.id,
+      };
+      this.showCurrentLine();
+    }
+    this.saveNow();
+  }
+
+  /** A beaten trainer walks off the road for good: they fade away. */
+  private seeTrainerOff(trainerId: string): void {
+    const met = this.trainers.find((t) => t.trainer.id === trainerId);
+    if (!met) return;
+    this.trainers = this.trainers.filter((t) => t !== met);
+    this.tweens.add({ targets: met.sprite, alpha: 0, duration: 600, onComplete: () => met.sprite.destroy() });
   }
 
   private setUpInput(): void {

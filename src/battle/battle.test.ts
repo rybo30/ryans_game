@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Creature } from '../creatures/creature';
-import { chooseWildMove, describeEvent, flee, mustSwitch, offerFood, startBattle, switchCreature, takeTurn, type BattleState } from './battle';
+import { chooseWildMove, describeEvent, flee, foesStanding, MAX_TEAM, mustSwitch, offerFood, startBattle, switchCreature, takeTurn, type BattleState } from './battle';
 import { isKnockedOut } from '../creatures/creature';
 
 function creature(speciesId: string, level: number, attack: number, health = level): Creature {
@@ -225,5 +225,60 @@ describe('switching creatures', () => {
     const { state: hit } = takeTurn(state, 'fire-slice', rolls(HIT, 0, MISS));
     expect(hit.party[0].health).toBe(hit.player.health);
     expect(hit.party[1].health).toBe(second.health);
+  });
+});
+
+describe("a trainer's team", () => {
+  // A strong dragon against weak foes: every hit knocks one out.
+  const strong = () => creature('dragon', 20, 30);
+  const weak = (species = 'rhino') => creature(species, 2, 1);
+
+  it('sends out the next creature when one is knocked out, and the newcomer does not attack as it comes in', () => {
+    const team = [weak('rhino'), weak('dragon')];
+    const state = startBattle(strong(), team[0], undefined, undefined, team);
+    expect(foesStanding(state)).toBe(2);
+    const { state: after, events } = takeTurn(state, 'fire-slice', rolls(HIT));
+    expect(after.outcome).toBe('ongoing');
+    expect(events.map((e) => e.kind)).toEqual(['attack', 'knockout', 'send-out']);
+    expect(events.at(-1)).toEqual({ kind: 'send-out', speciesId: 'dragon' });
+    expect(after.wild).toEqual(team[1]);
+    expect(after.foeActive).toBe(1);
+    expect(isKnockedOut(after.foes[0])).toBe(true);
+    expect(after.player.health).toBe(20);
+    expect(foesStanding(after)).toBe(1);
+  });
+
+  it('is won only when every creature in the team is down', () => {
+    const team = [weak(), weak(), weak()];
+    let state = startBattle(strong(), team[0], undefined, undefined, team);
+    for (let i = 0; i < 2; i++) state = takeTurn(state, 'fire-slice', rolls(HIT, 0, MISS)).state;
+    expect(state.outcome).toBe('ongoing');
+    state = takeTurn(state, 'fire-slice', rolls(HIT)).state;
+    expect(state.outcome).toBe('won');
+    expect(state.foes.every(isKnockedOut)).toBe(true);
+  });
+
+  it('keeps the team in step with the creature fighting as it takes damage', () => {
+    const team = [creature('rhino', 30, 1), weak()];
+    const state = startBattle(creature('dragon', 10, 10), team[0], undefined, undefined, team);
+    const after = takeTurn(state, 'fire-slice', rolls(HIT, 0, MISS)).state;
+    expect(after.foes[0]).toEqual(after.wild);
+    expect(after.wild.health).toBeLessThan(30);
+  });
+
+  it('a wild creature is a team of one', () => {
+    const state = startBattle(strong(), weak());
+    expect(state.foes).toEqual([state.wild]);
+    expect(takeTurn(state, 'fire-slice', rolls(HIT)).state.outcome).toBe('won');
+  });
+
+  it('allows at most six', () => {
+    const team = Array.from({ length: MAX_TEAM + 1 }, () => weak());
+    expect(() => startBattle(strong(), team[0], undefined, undefined, team)).toThrow();
+  });
+
+  it("names the creature sent out, as the trainer's", () => {
+    const state = startBattle(strong(), weak());
+    expect(describeEvent({ kind: 'send-out', speciesId: 'rhino' }, state, true)[0]).toMatch(/^They send out /);
   });
 });

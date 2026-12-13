@@ -43,6 +43,13 @@ export interface BattleSceneData {
   ownerName?: string;
   /** What's riding on a battle with someone's creature: the loser pays it. */
   stake?: number;
+  /**
+   * A trainer's battle (with `ownerName`): their whole team, `wild` first, up
+   * to 6, sent out one at a time. The player can switch creatures and use
+   * medicine, but there's no food: a trainer's creatures can't be won over.
+   */
+  foes?: readonly Creature[];
+  trainer?: boolean;
 }
 
 /** A line of battle text, and how full each health bar should look while it shows. */
@@ -53,6 +60,10 @@ interface Message {
   knockout?: Side;
   /** The new creature comes onto the field with this message ("Go, ...!"). */
   swap?: boolean;
+  /** The opponent's next creature comes onto the field with this message. */
+  foeSwap?: boolean;
+  /** The opponent's creature's full health while this message shows (it changes when they send out another). */
+  wildMax: number;
 }
 
 const CONFIRM_KEYS = new Set(['Space', 'KeyE', 'Enter']);
@@ -87,6 +98,8 @@ export class BattleScene extends Phaser.Scene {
   /** The opponent's owner, when it isn't wild. */
   private ownerName: string | undefined;
   private stake = 0;
+  /** A trainer's battle: switching and medicine, no food (see BattleSceneData.trainer). */
+  private trainer = false;
   private foods: Partial<Record<FoodId, number>> = {};
   private foodsUsed: FoodId[] = [];
   /** Whether the menu shows the foods (scraps and what the player carries) instead of the moves. */
@@ -113,7 +126,8 @@ export class BattleScene extends Phaser.Scene {
   }
 
   init(data: BattleSceneData): void {
-    this.battle = startBattle(data.player, data.wild, data.party);
+    this.battle = startBattle(data.player, data.wild, data.party, undefined, data.foes);
+    this.trainer = !!data.trainer && data.ownerName !== undefined;
     this.onEnd = data.onEnd;
     this.canRecruit = data.canRecruit;
     this.ownerName = data.ownerName;
@@ -139,6 +153,9 @@ export class BattleScene extends Phaser.Scene {
       this.options = [...others.map((i) => `${SEND}${i}`), ...(mustSwitch(this.battle) ? [] : [BACK])];
     } else if (this.foodMenu) {
       this.options = [FOOD, ...foods, BACK];
+    } else if (this.trainer) {
+      const medicine = this.medicine > 0 && this.battle.player.health < this.battle.player.level ? [MEDICINE] : [];
+      this.options = [...moves, ...(others.length > 0 ? [SWITCH] : []), ...medicine, RUN];
     } else if (this.ownerName !== undefined) {
       this.options = [...moves, RUN];
     } else {
@@ -180,16 +197,26 @@ export class BattleScene extends Phaser.Scene {
       .setOrigin(1, 1);
 
     const start = this.snapshot();
+    const wildMax = this.battle.wild.level;
+    const first = getSpecies(this.battle.wild.speciesId).name;
+    const team = this.battle.foes.length;
+    const opening: Message[] = this.trainer
+      ? [
+          { text: `${this.ownerName} wants to battle!`, health: start, wildMax },
+          ...(team > 1 ? [{ text: `${this.ownerName} has ${team} creatures.`, health: start, wildMax }] : []),
+          { text: `${this.ownerName} sends out ${first}!`, health: start, wildMax },
+        ]
+      : [
+          {
+            text: this.ownerName !== undefined ? `${this.ownerName} set their ${first} on you!` : `A wild ${first} appeared!`,
+            health: start,
+            wildMax,
+          },
+        ];
     this.queue([
-      {
-        text:
-          this.ownerName !== undefined
-            ? `${this.ownerName} set their ${getSpecies(this.battle.wild.speciesId).name} on you!`
-            : `A wild ${getSpecies(this.battle.wild.speciesId).name} appeared!`,
-        health: start,
-      },
-      ...(this.ownerName !== undefined && this.stake > 0 ? [{ text: `${this.stake} coins on it. The loser pays.`, health: start }] : []),
-      { text: `Go, ${getSpecies(this.battle.player.speciesId).name}!`, health: start },
+      ...opening,
+      ...(this.ownerName !== undefined && this.stake > 0 ? [{ text: `${this.stake} coins on it. The loser pays.`, health: start, wildMax }] : []),
+      { text: `Go, ${getSpecies(this.battle.player.speciesId).name}!`, health: start, wildMax },
     ]);
 
     this.input.keyboard?.on('keydown', (event: KeyboardEvent) => this.onKey(event));
@@ -214,6 +241,7 @@ export class BattleScene extends Phaser.Scene {
 
   private choose(option: string): void {
     const before = this.snapshot();
+    const wildBefore = this.battle.wild;
     if (option === SWITCH || (option === BACK && this.switchMenu)) {
       // Opening or closing the list of creatures doesn't use up the turn.
       this.switchMenu = option === SWITCH;
@@ -231,7 +259,7 @@ export class BattleScene extends Phaser.Scene {
       this.switchMenu = false;
       this.setOptions();
       this.hideMenu();
-      this.queue(this.toMessages(result.events, incoming));
+      this.queue(this.toMessages(result.events, incoming, wildBefore));
       return;
     }
     if (option === FOOD_MENU || option === BACK) {
@@ -250,7 +278,7 @@ export class BattleScene extends Phaser.Scene {
       this.battle = result.state;
       this.setOptions();
       this.hideMenu();
-      this.queue(this.toMessages(result.events, before));
+      this.queue(this.toMessages(result.events, before, wildBefore));
       return;
     }
     const food = foodOf(option);
@@ -262,7 +290,7 @@ export class BattleScene extends Phaser.Scene {
     if (food && !this.canRecruit) {
       // Doesn't use up the turn.
       this.hideMenu();
-      this.queue([{ text: 'Your party is full. There is no room for another creature.', health: before }]);
+      this.queue([{ text: 'Your party is full. There is no room for another creature.', health: before, wildMax: wildBefore.level }]);
       return;
     }
     if (food && food !== 'scraps') {
@@ -273,36 +301,49 @@ export class BattleScene extends Phaser.Scene {
     const result = option === RUN ? flee(this.battle) : food ? offerFood(this.battle, food) : takeTurn(this.battle, option);
     this.battle = result.state;
     this.hideMenu();
-    this.queue(this.toMessages(result.events, before));
+    this.queue(this.toMessages(result.events, before, wildBefore));
   }
 
-  /** Turns battle events into lines of text, tracking health as damage lands. */
-  private toMessages(events: BattleEvent[], before: Record<Side, number>): Message[] {
+  /**
+   * Turns battle events into lines of text, tracking health as damage lands.
+   * `wildBefore` is the opponent's creature as the turn began: events are
+   * described with it until they send out another.
+   */
+  private toMessages(events: BattleEvent[], before: Record<Side, number>, wildBefore: Creature): Message[] {
     const health = { ...before };
     const messages: Message[] = [];
+    let view: BattleState = { ...this.battle, wild: wildBefore };
+    let wildMax = wildBefore.level;
     for (const event of events) {
-      const lines = describeEvent(event, this.battle, this.ownerName !== undefined);
+      if (event.kind === 'send-out') {
+        view = { ...view, wild: this.battle.wild };
+        health.wild = this.battle.wild.health;
+        wildMax = this.battle.wild.level;
+        describeEvent(event, view, this.ownerName !== undefined).forEach((text) => messages.push({ text, health: { ...health }, foeSwap: true, wildMax }));
+        continue;
+      }
+      const lines = describeEvent(event, view, this.ownerName !== undefined);
       if (event.kind === 'attack' && event.hit) {
         // Show the damage on the bar at the same time as the "took N damage" line.
-        lines.slice(0, -1).forEach((text) => messages.push({ text, health: { ...health } }));
+        lines.slice(0, -1).forEach((text) => messages.push({ text, health: { ...health }, wildMax }));
         const target: Side = event.side === 'player' ? 'wild' : 'player';
         health[target] = Math.max(0, health[target] - event.damage);
-        messages.push({ text: lines[lines.length - 1], health: { ...health } });
+        messages.push({ text: lines[lines.length - 1], health: { ...health }, wildMax });
       } else if (event.kind === 'medicine') {
         // The bar fills on the medicine's line.
         health.player = Math.min(this.battle.player.level, health.player + event.healed);
-        lines.forEach((text) => messages.push({ text, health: { ...health } }));
+        lines.forEach((text) => messages.push({ text, health: { ...health }, wildMax }));
       } else if (event.kind === 'switch') {
         // The new creature takes the field on its "Go, ...!" line.
-        lines.forEach((text, i) => messages.push({ text, health: { ...health }, swap: i === lines.length - 1 }));
+        lines.forEach((text, i) => messages.push({ text, health: { ...health }, swap: i === lines.length - 1, wildMax }));
       } else {
         const knockout = event.kind === 'knockout' ? event.side : undefined;
-        lines.forEach((text) => messages.push({ text, health: { ...health }, knockout }));
+        lines.forEach((text) => messages.push({ text, health: { ...health }, knockout, wildMax }));
       }
     }
-    if (this.battle.outcome === 'won') messages.push({ text: 'You won the battle!', health: { ...health } });
+    if (this.battle.outcome === 'won') messages.push({ text: this.trainer ? `You beat ${this.ownerName}!` : 'You won the battle!', health: { ...health }, wildMax });
     if (this.battle.outcome === 'lost') {
-      messages.push({ text: 'You scooped up your creature and hurried away.', health: { ...health } });
+      messages.push({ text: 'You scooped up your creature and hurried away.', health: { ...health }, wildMax });
     }
     return messages;
   }
@@ -326,8 +367,9 @@ export class BattleScene extends Phaser.Scene {
     }
     this.messageText.setText(message.text);
     this.hintText.setText('Space ▼');
-    this.drawHealth(message.health);
+    this.drawHealth(message.health, message.wildMax);
     if (message.swap) this.showActive();
+    if (message.foeSwap) this.showFoe();
     if (message.knockout) {
       this.tweens.add({ targets: this.sprites[message.knockout], alpha: 0, y: '+=12', duration: 400 });
     }
@@ -347,6 +389,16 @@ export class BattleScene extends Phaser.Scene {
     this.levelTexts.player.setText(`Lv ${player.level}`);
   }
 
+  /** Puts the opponent's creature now fighting on the field: its picture, name and level. */
+  private showFoe(): void {
+    const { wild } = this.battle;
+    // The last one's knockout fade may still be playing: stop it, or it would fade the newcomer too.
+    this.tweens.killTweensOf(this.sprites.wild);
+    this.sprites.wild.setTexture(creatureTextureKey(wild.speciesId)).setAlpha(1).setY(130);
+    this.nameTexts.wild.setText(getSpecies(wild.speciesId).name);
+    this.levelTexts.wild.setText(`Lv ${wild.level}`);
+  }
+
   private showMenu(): void {
     this.mode = 'menu';
     this.hideMenu();
@@ -361,7 +413,7 @@ export class BattleScene extends Phaser.Scene {
       const row = onLeft ? leftRows++ : rightRows++;
       const food = foodOf(option);
       const label =
-        option === RUN ? (this.ownerName !== undefined ? 'Back down' : 'Run')
+        option === RUN ? (this.trainer ? 'Give up' : this.ownerName !== undefined ? 'Back down' : 'Run')
         : option === FOOD_MENU ? 'Offer food'
         : option === MEDICINE ? `Medicine x${this.medicine}`
         : option === SWITCH ? 'Switch creature'
@@ -400,14 +452,17 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private describeOption(option: string): string {
-    if (option === SWITCH) return 'Send out another of your creatures. It costs your turn: the wild creature attacks the one that comes in.';
+    if (option === SWITCH) return `Send out another of your creatures. It costs your turn: ${this.ownerName !== undefined ? 'their' : 'the wild'} creature attacks the one that comes in.`;
     if (option.startsWith(SEND)) {
       const index = Number(option.slice(SEND.length));
       const c = this.battle.party[index];
-      const cost = mustSwitch(this.battle) ? 'Free: your creature is down, so this one comes in without a turn lost.' : 'Costs your turn: the wild creature attacks.';
+      const cost = mustSwitch(this.battle) ? 'Free: your creature is down, so this one comes in without a turn lost.' : `Costs your turn: ${this.ownerName !== undefined ? 'their' : 'the wild'} creature attacks.`;
       return [`${getSpecies(c.speciesId).name}, level ${c.level}, ${c.health}/${c.level} health.`, cost].join('\n');
     }
-    if (option === RUN) return this.ownerName !== undefined ? `Back down, and pay up${this.stake > 0 ? ` (${this.stake} coins)` : ''}.` : 'Get away from the battle.';
+    if (option === RUN) {
+      if (this.trainer) return 'Give up the fight. You can challenge them again later.';
+      return this.ownerName !== undefined ? `Back down, and pay up${this.stake > 0 ? ` (${this.stake} coins)` : ''}.` : 'Get away from the battle.';
+    }
     if (option === BACK) return 'Back to your moves.';
     if (option === FOOD_MENU) {
       if (!this.canRecruit) return 'Your party is full.';
@@ -459,10 +514,10 @@ export class BattleScene extends Phaser.Scene {
       .setOrigin(1, 0);
   }
 
-  private drawHealth(health: Record<Side, number>): void {
+  private drawHealth(health: Record<Side, number>, wildMax: number): void {
     const boxes: Record<Side, { x: number; y: number }> = { wild: { x: 24, y: 24 }, player: { x: 376, y: 160 } };
     for (const side of ['wild', 'player'] as const) {
-      const max = this.battle[side].level;
+      const max = side === 'wild' ? wildMax : this.battle.player.level;
       const fraction = max > 0 ? Math.max(0, Math.min(1, health[side] / max)) : 0;
       const color = fraction > 0.5 ? 0x5cd65c : fraction > 0.2 ? 0xf2c45c : 0xe0533d;
       const { x, y } = boxes[side];
