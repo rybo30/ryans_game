@@ -72,7 +72,7 @@ import {
   type WorldEvent,
   type WorldState,
 } from '../simulation/world';
-import { parseAsciiMap, type TileId } from '../world/tiles';
+import { parseAsciiMap, TILE_COUNT, type TileId } from '../world/tiles';
 import { parseStory, type StoryState } from '../story/storyState';
 import { parseCharacter, type MadeCharacter } from '../player/character';
 
@@ -120,6 +120,12 @@ export interface SaveData {
    * and play on with the old look.
    */
   character?: MadeCharacter;
+  /**
+   * Scorched ground still growing back (src/world/groundHealing.ts), each
+   * as [x, y, the tile it was, the day it burnt]. Optional, with no version
+   * bump: an older game's scorched ground is picked up when it loads.
+   */
+  ground?: [number, number, number, number][];
 }
 
 export type ParseResult = { ok: true; save: SaveData } | { ok: false; error: string };
@@ -602,7 +608,20 @@ function validate(data: Record<string, unknown>): SaveData {
     world: asWorldState(data.world),
     ...(data.story !== undefined ? { story: parseStory(data.story) } : {}),
     ...(data.character !== undefined ? { character: parseCharacter(data.character, 'character') } : {}),
+    ...(data.ground !== undefined ? { ground: asGround(data.ground) } : {}),
   };
+}
+
+/** Scorched ground growing back: a list of [x, y, tile, day], all whole numbers, the tile a real one. */
+function asGround(value: unknown): [number, number, number, number][] {
+  if (!Array.isArray(value)) throw new Error('ground should be a list');
+  return value.map((entry, i) => {
+    if (!Array.isArray(entry) || entry.length !== 4 || !entry.every((n) => Number.isInteger(n) && n >= 0)) {
+      throw new Error(`ground[${i}] should be four whole numbers: x, y, tile and day`);
+    }
+    if (entry[2] >= TILE_COUNT) throw new Error(`ground[${i}] names a tile that doesn't exist`);
+    return [entry[0], entry[1], entry[2], entry[3]] as [number, number, number, number];
+  });
 }
 
 function asWorldState(value: unknown): WorldState {

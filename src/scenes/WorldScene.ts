@@ -11,6 +11,7 @@ import { ensureCharacterTextures, redrawCharacterTextures } from '../entities/ch
 import { NpcSprite } from '../entities/NpcSprite';
 import { Player } from '../entities/Player';
 import { WildCreatureSprite } from '../entities/WildCreatureSprite';
+import { healGround, scarsFrom, unrememberedScars, type Scar } from '../world/groundHealing';
 import { DirectionInput, KEY_DIRECTIONS } from '../input/DirectionInput';
 import { NEARBY_RULES, peopleToShow, tooFarToDraw } from '../npc/nearby';
 import { conversationFor, mostNotableNews, recordConversation, starterChosenLines, type NpcState } from '../npc/npc';
@@ -386,6 +387,8 @@ export class WorldScene extends Phaser.Scene {
   private naming: { npc: NpcSprite; text: string; suggestion: string } | null = null;
   /** The map's tiles; the source of truth for what has been destroyed. */
   private grid: TileId[][] = [];
+  /** Scorched ground still growing back (world/groundHealing.ts). */
+  private scars: Scar[] = [];
   private ground!: Phaser.Tilemaps.TilemapLayer | Phaser.Tilemaps.TilemapGPULayer;
   /**
    * The player's party, as the party helpers in playerState.ts see it. Since
@@ -453,6 +456,11 @@ export class WorldScene extends Phaser.Scene {
     const freshGrid = parseAsciiMap(WORLD_MAP);
     const savedTiles = save && savedGrid(save, WORLD_MAP_ID, freshGrid);
     this.grid = savedTiles ?? freshGrid;
+    // Scorched ground grows back: the scars saved with the game, and any scorched ground an older game never remembered.
+    if (savedTiles) {
+      const kept: Scar[] = (save?.ground ?? []).map(([x, y, from, day]) => ({ x, y, from: from as TileId, day }));
+      this.scars = [...kept, ...unrememberedScars(savedTiles, freshGrid, kept, save?.world.day ?? 1)];
+    }
     // The player lives in the world as one more person (added to saves from before they did).
     this.world = withPlayer(save?.world ?? createWorldState(newSeed()));
     this.story = save?.story ?? newStory();
@@ -608,6 +616,7 @@ export class WorldScene extends Phaser.Scene {
       savedAt: new Date().toISOString(),
       mapId: WORLD_MAP_ID,
       map: toAsciiMap(this.grid),
+      ground: this.scars.map((s) => [s.x, s.y, s.from, s.day]),
       player: { x: this.player.x, y: this.player.y, facing: this.player.facing },
       npcs: {
         ...Object.fromEntries([...this.npcStates].filter(([id]) => this.world.people[id] || NPCS.some((def) => def.id === id))),
@@ -881,7 +890,19 @@ export class WorldScene extends Phaser.Scene {
     if (events.length > 0) this.onDaysEnded(events, savingsOf(before, PLAYER_ID));
   }
 
+  /** A new day: scorched ground due to grow back does (world/groundHealing.ts), never shutting anyone in. */
+  private healTheGround(): void {
+    if (this.scars.length === 0) return;
+    const standing = new Set([this.player, ...this.npcs, ...this.trainers.map((t) => t.sprite)].map((s) => `${Math.floor(s.x / TILE_SIZE)},${Math.floor(s.y / TILE_SIZE)}`));
+    for (const wild of this.wildRoamers) standing.add(`${wild.tile.x},${wild.tile.y}`);
+    const done = healGround(this.grid, this.scars, this.world.day, (x, y) => standing.has(`${x},${y}`), (tile) => SOLID_TILES.includes(tile));
+    this.grid = done.grid;
+    this.scars = done.scars;
+    for (const { x, y } of done.healed) this.ground.putTileAt(this.grid[y][x], x, y);
+  }
+
   private onDaysEnded(events: readonly WorldEvent[], savingsBefore: number): void {
+    this.healTheGround();
     // The day's wreckings are in the simulation now: the businesses themselves say whether they're wrecked.
     this.wreckedToday.clear();
     this.refreshStatus();
@@ -2108,6 +2129,7 @@ export class WorldScene extends Phaser.Scene {
     const center = { x: Math.floor(feet.x / TILE_SIZE), y: Math.floor(feet.y / TILE_SIZE) };
     const result = blast(this.grid, center, creature);
     this.grid = result.grid;
+    this.scars = [...this.scars, ...scarsFrom(result.changes, this.world.day)];
     // Each element has its own look (fire, flood, quake, tornado); the destroyed tiles show as the animation reaches them.
     playPowerEffect(this, move.type, {
       center: this.player.feetCenter,

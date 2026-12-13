@@ -301,6 +301,17 @@ describe('parseSave', () => {
     expect(parseSave({ ...validSave(), story: { chapter: 11, done: [], choices: {} } })).toEqual({ ok: false, error: expect.stringMatching(/story.chapter/) });
   });
 
+  it('keeps scorched ground still growing back, and loads games from before it without any', () => {
+    const ground: [number, number, number, number][] = [[12, 40, 0, 5], [13, 40, 3, 5]];
+    const read = parseSave(JSON.parse(JSON.stringify({ ...validSave(), ground })));
+    expect(read.ok).toBe(true);
+    if (read.ok) expect(read.save.ground).toEqual(ground);
+    const before = parseSave(JSON.parse(JSON.stringify(validSave())));
+    if (before.ok) expect(before.save.ground).toBeUndefined();
+    expect(parseSave({ ...validSave(), ground: [[1, 2, 3]] })).toEqual({ ok: false, error: expect.stringMatching(/ground\[0\]/) });
+    expect(parseSave({ ...validSave(), ground: [[1, 2, 99, 4]] })).toEqual({ ok: false, error: expect.stringMatching(/ground\[0\]/) });
+  });
+
   it('keeps the player\'s character, and loads games from before the character screen without one', () => {
     const character = { name: 'Ryan', gender: 'man', look: { skin: 0xf1c27d, hair: 0x1c1a19, shirt: 0x3d6fd9, legs: 0x3e5c8a, hat: 'cap' } };
     const read = parseSave(JSON.parse(JSON.stringify({ ...validSave(), character })));
