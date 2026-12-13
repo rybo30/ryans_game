@@ -77,6 +77,7 @@ import {
   scoreSellOffer,
   type BadNews,
   type PoliticianState,
+  type SellResponse,
 } from './politicsSimulation';
 import { buildingById, buildingsIn, buildingsInWorld, TOWNS, plotBuildingId, plotsIn, readPlotBuildingId, type PlotBuildingUse, growthStreetsOf, plotIsOpen, plotsOnStreet, readStreetId, streetId, streetsLaidIn, streetTiles, floorsOf, floorsSiteId, floorUnits, readFloorsSiteId, type WorldBuilding } from '../world/worldMap';
 import {
@@ -2850,26 +2851,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       ({ people, gangs, officers } = result);
       events.push(result.event);
       if (result.event.accepted) {
-        // The seller is out of work, unless they own another business, or had another living (a job, a gang, catching).
-        const seller = result.event.ownerId;
-        if (!Object.values(markets).some((m) => m.ownerId === seller) && personOf(people, seller).role === 'shop-owner') {
-          people[seller] = { ...personOf(people, seller), role: 'unemployed' };
-        }
-        // The new owner reviews the staff.
-        const reviewed = reviewStaffForNewOwner(markets[marketId], NECESSITY_JOBS[markets[marketId].kind] !== undefined);
-        markets[marketId] = reviewed.market;
-        for (const change of reviewed.changes) {
-          if (change.change === 'fired') people[change.personId] = { ...personOf(people, change.personId), role: 'unemployed' };
-          events.push({
-            type: 'job',
-            day: world.day,
-            marketId,
-            ownerId: politicianId,
-            workerId: change.personId,
-            change: change.change === 'fired' ? 'fired-by-new-owner' : 'pay-cut',
-            wage: change.wage,
-          });
-        }
+        events.push(...afterPoliticianBuys(markets, people, marketId, result.event.ownerId, politicianId, world.day));
         break; // Sold: nobody else can buy it today.
       }
     }
@@ -4904,7 +4886,7 @@ function worstNewsToday(todaysEvents: readonly WorldEvent[], market: FoodMarketS
 }
 
 /** Everyone a sale could affect. */
-interface BuyoutParties {
+export interface BuyoutParties {
   politician: PoliticianState;
   market: FoodMarketState;
   people: Record<string, PersonState>;
@@ -4913,19 +4895,55 @@ interface BuyoutParties {
 }
 
 /**
+ * After a politician has bought a business: the seller is out of work,
+ * unless they own another business or had another living (a job, a gang,
+ * catching), and the new owner reviews the staff. Changes `markets` and
+ * `people` in place; returns the job news.
+ */
+export function afterPoliticianBuys(
+  markets: Record<string, FoodMarketState>,
+  people: Record<string, PersonState>,
+  marketId: string,
+  sellerId: string,
+  politicianId: string,
+  day: number,
+): JobEvent[] {
+  const events: JobEvent[] = [];
+  if (!Object.values(markets).some((m) => m.ownerId === sellerId) && personOf(people, sellerId).role === 'shop-owner') {
+    people[sellerId] = { ...personOf(people, sellerId), role: 'unemployed' };
+  }
+  const reviewed = reviewStaffForNewOwner(markets[marketId], NECESSITY_JOBS[markets[marketId].kind] !== undefined);
+  markets[marketId] = reviewed.market;
+  for (const change of reviewed.changes) {
+    if (change.change === 'fired') people[change.personId] = { ...personOf(people, change.personId), role: 'unemployed' };
+    events.push({
+      type: 'job',
+      day,
+      marketId,
+      ownerId: politicianId,
+      workerId: change.personId,
+      change: change.change === 'fired' ? 'fired-by-new-owner' : 'pay-cut',
+      wage: change.wage,
+    });
+  }
+  return events;
+}
+
+/**
  * A politician offers to buy a market whose owner has just had bad news,
- * and the owner decides. Returns null if he isn't ready to make another
+ * and the owner decides (or `answer` decides for them: a fixed story moment, see directedActions.ts). Returns null if he isn't ready to make another
  * offer yet, or can't afford one. If the owner sells, the politician pays
  * them and takes over the business as it stands (stock, till and any
  * debt), and an owner who lived above the shop loses their home. The gang and police
  * deal with him from now on, starting afresh.
  */
-function runBuyoutOffer(
+export function runBuyoutOffer(
   parties: BuyoutParties,
   reason: BadNews,
   day: number,
   roll: () => number,
   relationships: Relationships,
+  answer?: SellResponse,
 ): (BuyoutParties & { event: BuyoutOfferEvent }) | null {
   const { politician, market } = parties;
   const history = politician.offers[market.id];
@@ -4948,7 +4966,7 @@ function runBuyoutOffer(
     timesPunished: racket?.timesPunished ?? 0,
     trustInPolice: beat?.trust ?? 1,
   });
-  const accepted = pickByScore(scores, roll) === 'sell';
+  const accepted = (answer ?? pickByScore(scores, roll)) === 'sell';
   const event: BuyoutOfferEvent = {
     type: 'buyout-offer',
     day,

@@ -172,6 +172,8 @@ import { TILESET_KEY } from './BootScene';
 import { planVisits } from '../npc/gangVisits';
 import { DailyLife } from './DailyLife';
 import { GangVisits, isNear } from './GangVisits';
+import { StoryStaging } from './StoryStaging';
+import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening } from '../story/martaOpening';
 import type { UIScene } from './UIScene';
 import { GAME_FONT } from '../config/font';
 
@@ -284,6 +286,10 @@ const SKIP_DAY_KEYS = new Set(['BracketRight']);
  * stall (e.g. the browser freezing) doesn't fast-forward several days.
  */
 const MAX_FRAME_MS = 1000;
+/** How far off someone a story scene needs appears, in tiles, when they're further away than that. */
+const STORY_APPROACH_TILES = 8;
+/** How often the story looks for a scene to play, in ms. */
+const STORY_CHECK_MS = 500;
 
 const CANCEL = 'cancel';
 
@@ -329,6 +335,10 @@ export class WorldScene extends Phaser.Scene {
   private dailyLife!: DailyLife;
   /** Stages the gangs' visits to shops on the street. */
   private gangVisits!: GangVisits;
+  /** The story's scenes on the street (story/martaOpening.ts). */
+  private storyStaging!: StoryStaging;
+  /** When the story last looked for a scene to play (scene time), so it looks a couple of times a second, not every frame. */
+  private storyCheckedAt = 0;
   /** How each townsperson is currently dressed, to notice when it should change. */
   private readonly looks = new Map<string, string>();
   /**
@@ -467,7 +477,7 @@ export class WorldScene extends Phaser.Scene {
       sprites: () => this.npcs,
       grid: () => this.grid,
       staysPut: (npc) => authored.has(npc.definition.id),
-      isTalking: (npc) => this.conversation?.npc === npc,
+      isTalking: (npc) => this.conversation?.npc === npc || this.storyStaging?.isBusy(npc),
       isBlocked: (tile) => tile.x === Math.floor(this.player.x / TILE_SIZE) && tile.y === Math.floor(this.player.y / TILE_SIZE),
       bring: (ids, door) => this.bringToVisit(ids, door),
       onStart: (script) => {
@@ -482,6 +492,23 @@ export class WorldScene extends Phaser.Scene {
       },
     });
     this.planTodaysVisits();
+    this.storyStaging = new StoryStaging(this, {
+      sprites: () => this.npcs,
+      grid: () => this.grid,
+      staysPut: (npc) => authored.has(npc.definition.id),
+      isBlocked: (tile) => tile.x === Math.floor(this.player.x / TILE_SIZE) && tile.y === Math.floor(this.player.y / TILE_SIZE),
+      bring: (ids, door) => this.bringForStory(ids, door),
+      onEffect: (scene, effect) => {
+        ({ world: this.world, story: this.story } = applyEffect(this.world, this.story, scene, effect));
+        if (effect === 'wreck') this.cameras.main.shake(500, 0.008);
+        this.refreshStatus();
+        this.refreshBuildingLabels();
+        // The world changed mid-day: what the gangs will do for the rest of today is worked out again.
+        this.planTodaysVisits();
+        this.saveNow();
+      },
+      onDone: () => this.saveNow(),
+    });
     for (const npc of this.npcs) {
       const remembered = save?.npcs[npc.definition.id];
       if (remembered) npc.npcState = remembered;
@@ -574,10 +601,12 @@ export class WorldScene extends Phaser.Scene {
     for (const wild of this.wildRoamers) wild.roam(Math.min(delta, MAX_FRAME_MS));
     const playerTile = { x: Math.floor(this.player.x / TILE_SIZE), y: Math.floor(this.player.y / TILE_SIZE) };
     this.gangVisits.update(this.time.now, Math.min(delta, MAX_FRAME_MS), this.world.msIntoDay / DAY_LENGTH_MS);
+    this.storyStaging.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
+    this.playStory();
     this.dailyLife.update(
       this.time.now,
       Math.min(delta, MAX_FRAME_MS),
-      (npc) => this.conversation?.npc === npc || this.gangVisits.isBusy(npc) || this.panicking === npc,
+      (npc) => this.conversation?.npc === npc || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.panicking === npc,
       (tile) => tile.x === playerTile.x && tile.y === playerTile.y,
     );
 
@@ -630,7 +659,7 @@ export class WorldScene extends Phaser.Scene {
     const here = this.playerTile();
     const authored = new Set(NPCS.map((def) => def.id));
     for (const npc of [...this.npcs]) {
-      if (authored.has(npc.definition.id) || this.conversation?.npc === npc || this.gangVisits?.isBusy(npc)) continue;
+      if (authored.has(npc.definition.id) || this.conversation?.npc === npc || this.gangVisits?.isBusy(npc) || this.storyStaging?.isBusy(npc)) continue;
       if (tooFarToDraw(here, npc.tile)) this.stopDrawing(npc);
     }
     const last = this.lastShownFrom;
@@ -675,6 +704,55 @@ export class WorldScene extends Phaser.Scene {
     const missing = ids.filter((id) => this.world.people[id] && !shown.has(id) && !NPCS.some((def) => def.id === id));
     const town = WORLD_BUILDINGS.find((b) => b.door.x === door.x && b.door.y === door.y)?.townId;
     this.draw(missing, (_id, usual) => (tooFarToDraw(here, usual) && town ? gateOf(town) : usual));
+  }
+
+  /**
+   * Draws the people a story scene needs, if they aren't drawn: someone far
+   * off appears a short walk from the door (not at the town gate, so the
+   * player isn't kept waiting while they cross town).
+   */
+  private bringForStory(ids: readonly string[], door: { x: number; y: number }): void {
+    const shown = new Set(this.npcs.map((npc) => npc.definition.id));
+    const missing = ids.filter((id) => this.world.people[id] && !shown.has(id) && !NPCS.some((def) => def.id === id));
+    const near = this.walkFrom(door, STORY_APPROACH_TILES);
+    this.draw(missing, (_id, usual) => (Math.hypot(usual.x - door.x, usual.y - door.y) > STORY_APPROACH_TILES ? near : usual));
+  }
+
+  /** A walkable tile about `steps` steps from a tile (fewer if the way is shut in). */
+  private walkFrom(from: { x: number; y: number }, steps: number): { x: number; y: number } {
+    let ring = [from];
+    const seen = new Set([`${from.x},${from.y}`]);
+    for (let step = 0; step < steps; step++) {
+      const next: { x: number; y: number }[] = [];
+      for (const cell of ring) {
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const tile = { x: cell.x + dx, y: cell.y + dy };
+          const id = this.grid[tile.y]?.[tile.x];
+          if (id === undefined || SOLID_TILES.includes(id) || seen.has(`${tile.x},${tile.y}`)) continue;
+          seen.add(`${tile.x},${tile.y}`);
+          next.push(tile);
+        }
+      }
+      if (next.length === 0) break;
+      ring = next;
+    }
+    return ring[0];
+  }
+
+  /**
+   * Starts the story's next scene when it's ready (see story/martaOpening.ts):
+   * not during a conversation, a battle or another scene.
+   */
+  private playStory(): void {
+    if (this.storyStaging.isPlaying || this.conversation || this.inBattle || this.time.now - this.storyCheckedAt < STORY_CHECK_MS) return;
+    this.storyCheckedAt = this.time.now;
+    const shop = this.world.markets[OPENING_CAST.shopId];
+    const next = nextOpeningScene(this.world, this.story, {
+      hasCreature: (this.world.people[PLAYER_ID].creatures?.length ?? 0) > 0,
+      nearShop: !!shop && isNear(this.player, buildingById(shop.buildingId).door),
+    });
+    if (next === 'skip') this.story = skipOpening(this.story);
+    else if (next) this.storyStaging.play(next, this.time.now);
   }
 
   /** Stops drawing a townsperson (they carry on in the simulation), keeping what they remember. */
@@ -1953,7 +2031,7 @@ export class WorldScene extends Phaser.Scene {
     for (const market of Object.values(this.world.markets)) {
       if (market.ownerId === PLAYER_ID) continue;
       const npc = this.npcs.find((n) => n.definition.id === market.ownerId);
-      if (!npc || this.gangVisits.isBusy(npc)) continue;
+      if (!npc || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc)) continue;
       const door = buildingById(market.buildingId).door;
       const distance = Math.max(Math.abs(door.x - here.x), Math.abs(door.y - here.y));
       if (distance > reach || (best && distance >= best.distance)) continue;

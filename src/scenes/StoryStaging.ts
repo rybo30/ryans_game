@@ -1,0 +1,138 @@
+import * as Phaser from 'phaser';
+import type { NpcSprite } from '../entities/NpcSprite';
+import { SpeechBubble } from '../entities/SpeechBubble';
+import { findPath } from '../npc/dailyLife';
+import { spotsNear } from '../npc/townsfolk';
+import type { StagedEffect, StagedScene } from '../story/martaOpening';
+import { directionToward } from '../world/direction';
+import type { TileId } from '../world/tiles';
+import { buildingById } from '../world/worldMap';
+
+/** How long each line stays up. A little longer than the gang visits': these are the story's lines, worth reading. */
+const LINE_MS = 3200;
+/** Give up waiting for stragglers after this long, and start without them. */
+const GATHER_TIMEOUT_MS = 15_000;
+
+/** What the staging needs from the world scene. */
+export interface StoryStagingHooks {
+  sprites: () => readonly NpcSprite[];
+  grid: () => readonly (readonly TileId[])[];
+  /** Whether this NPC is fixed where the story puts them (they speak, but don't walk over). */
+  staysPut: (npc: NpcSprite) => boolean;
+  /** Tiles the player stands on, which walkers wait for. */
+  isBlocked: (tile: { x: number; y: number }) => boolean;
+  /** Asks for these people to be drawn, if they aren't, near this door. */
+  bring: (ids: readonly string[], door: { x: number; y: number }) => void;
+  /** A line with an effect has been said: the world changes now. */
+  onEffect: (scene: StagedScene, effect: StagedEffect, door: { x: number; y: number }) => void;
+  /** The scene is over (everyone has gone back to their day). */
+  onDone: (scene: StagedScene) => void;
+}
+
+/**
+ * Plays one of the story's scenes on the street (story/martaOpening.ts):
+ * calls everyone to the building's door, plays their lines in speech
+ * bubbles, and makes the world change at the lines that say so. One scene
+ * at a time. Taking part makes an NPC busy, so daily life leaves them alone.
+ */
+export class StoryStaging {
+  private scene: StagedScene | null = null;
+  private stage: 'gathering' | 'talking' = 'gathering';
+  private since = 0;
+  private line = 0;
+  private actors: NpcSprite[] = [];
+  private readonly busy = new Set<NpcSprite>();
+
+  constructor(
+    private readonly phaser: Phaser.Scene,
+    private readonly hooks: StoryStagingHooks,
+  ) {}
+
+  get isPlaying(): boolean {
+    return this.scene !== null;
+  }
+
+  isBusy(npc: NpcSprite): boolean {
+    return this.busy.has(npc);
+  }
+
+  /** Starts a scene now: everyone walks over to the door. */
+  play(scene: StagedScene, now: number): void {
+    this.scene = scene;
+    const door = buildingById(scene.buildingId).door;
+    const grid = this.hooks.grid();
+    this.hooks.bring(scene.actorIds, door);
+    this.actors = scene.actorIds
+      .map((id) => this.hooks.sprites().find((npc) => npc.definition.id === id))
+      .filter((npc): npc is NpcSprite => !!npc);
+    const taken = new Set(this.actors.filter((npc) => this.hooks.staysPut(npc)).map((npc) => `${npc.tile.x},${npc.tile.y}`));
+    const spots = spotsNear(door, grid).filter((s) => !taken.has(`${s.x},${s.y}`));
+    for (const npc of this.actors) {
+      this.busy.add(npc);
+      if (this.hooks.staysPut(npc)) continue;
+      if (npc.isIndoors) npc.comeOutdoors();
+      const spot = spots.shift();
+      const route = spot && findPath(grid, npc.tile, spot);
+      if (route) npc.walk(route);
+      else npc.halt();
+    }
+    this.stage = 'gathering';
+    this.since = now;
+  }
+
+  update(now: number, deltaMs: number): void {
+    if (!this.scene) return;
+    if (this.stage === 'gathering') {
+      let walking = false;
+      for (const npc of this.actors) {
+        if (npc.isWalking) {
+          npc.stepAlong(deltaMs, this.hooks.isBlocked);
+          walking ||= npc.isWalking;
+        }
+      }
+      if (!walking || now - this.since > GATHER_TIMEOUT_MS) {
+        for (const npc of this.actors) npc.halt();
+        this.stage = 'talking';
+        this.since = now;
+        this.line = 0;
+      }
+      return;
+    }
+    if (now - this.since >= this.line * LINE_MS) this.nextLine();
+  }
+
+  private nextLine(): void {
+    const scene = this.scene!;
+    const line = scene.lines[this.line];
+    this.line++;
+    if (!line) {
+      this.finish();
+      return;
+    }
+    const speaker = this.actors.find((npc) => npc.definition.id === line.speakerId);
+    if (speaker) {
+      new SpeechBubble(this.phaser, speaker, line.text, LINE_MS - 200);
+      const others = this.actors.filter((npc) => npc !== speaker);
+      for (const npc of others) npc.face(directionToward(npc.feetCenter, speaker.feetCenter));
+      if (others.length > 0) {
+        const middle = new Phaser.Math.Vector2(
+          others.reduce((sum, npc) => sum + npc.feetCenter.x, 0) / others.length,
+          others.reduce((sum, npc) => sum + npc.feetCenter.y, 0) / others.length,
+        );
+        speaker.face(directionToward(speaker.feetCenter, middle));
+      }
+    }
+    if (line.effect) this.hooks.onEffect(scene, line.effect, buildingById(scene.buildingId).door);
+  }
+
+  private finish(): void {
+    const scene = this.scene!;
+    this.scene = null;
+    for (const npc of this.actors) {
+      npc.faceIdle();
+      this.busy.delete(npc);
+    }
+    this.actors = [];
+    this.hooks.onDone(scene);
+  }
+}

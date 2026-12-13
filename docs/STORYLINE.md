@@ -66,6 +66,10 @@ The final battle is a five-on-one confrontation between the player and the five 
 ### Chapter 1: Welcome to Civilization
 Chapter 1 replaces the current Marta / Tin Street tutorial. The game opens with character creation: the player chooses their name, gender and clothing.
 
+**Opening (decided 2026-12-13):** the player meets Marta Quill in Tin Street and takes one of her hatched eggs (their first creature). Right after, they watch the Tin Street Crew extort Marta; she refuses, and they wreck her shop. Councillor Voss strolls over and, on screen, offers pennies on the dollar for the wrecked shop. Marta takes it and ends up sleeping in her old shop's doorway. Then the player can buy a building or business of their own in Tin Street, which the gangs later destroy.
+
+**Road trainers (decided 2026-12-13):** 5 trainers stand on the road between Tin Street and Crestview, getting tougher along it. They are fixed story characters, not people in the simulation. Each challenges the player once; if the player wins, the trainer heals the player's creatures, pays a few coins, and is gone for good. Early trainers carry 1–2 creatures (battles support teams of up to 6). Their prize money is the one known exception to "money is moved, not made": a small, fixed amount, once.
+
 - Player starts in a small town with enough money to purchase a building or business.
 - Collects their first creatures and battles local trainers.
 - Encounters local gang members.
