@@ -1,0 +1,188 @@
+# Main Storyline — The Living World
+
+## 1. Core Premise
+
+The player enters a living, economically simulated world where citizens, businesses, gangs, politicians, and institutions operate independently.
+
+The story is a satirical examination of wealth, corruption, political power, and morality. The player begins as an ordinary citizen trying to make a living, gradually becomes wealthy and influential, uncovers a massive conspiracy, and ultimately discovers that defeating the corrupt system may require becoming part of it.
+
+**Central theme:** The people who claim to protect civilization often have more in common with the criminals they condemn.
+
+The story follows a W-shaped narrative structure, with two major rises and falls before the finale.
+
+---
+
+## 2. The Rival NPC
+
+The rival is a persistent, independently simulated character who develops alongside the player throughout the campaign.
+
+The rival is a new, written character, not a generic generated NPC. The player customises them on first meeting (Chapter 2): the rival asks "Do you remember me?", and a small menu lets the player give them a name, choose their gender and choose their clothing, the same three choices the player makes for their own character at the start of the game.
+
+They must have their own:
+- Businesses, investments, properties, and accumulated wealth.
+- Creature collection, including powerful creatures developed through fighting in the underground pits.
+- Friendships, romantic relationships, political allies, and criminal connections.
+- Personal ambitions, rivalries, and evolving relationships.
+- Political beliefs and willingness to compromise those beliefs for money and power.
+
+The rival is intelligent, ambitious, opportunistic, and corruptible. They want wealth and influence more than they care about ideology.
+
+They maintain their own economic interests throughout the game, expanding businesses, acquiring properties, hiring employees, and building alliances. Their wealth and influence should persist independently of the player's actions.
+
+The rival should occasionally help the player, undermine them, compete with them, or pursue entirely separate objectives.
+
+Ultimately, the rival becomes the player's opponent in the presidential election.
+
+---
+
+## 3. Legendary Creatures
+
+There are five original Legendary creatures, each with unique abilities that influence the physical world and the economy.
+
+They are not simply powerful battle companions. Their abilities have significant consequences for civilization, infrastructure, natural resources, industry, and the environment.
+
+Their existence creates political and economic incentives for governments, corporations, gangs, and researchers to control them.
+
+The gangs have been protecting certain Legendary creatures from exploitation, creating a moral conflict in which criminals sometimes have more ethical motivations than legitimate authorities.
+
+### Legendary Hybrids
+
+The Presidential Council secretly possesses genetically engineered Legendary hybrids.
+
+These are artificially modified creatures created by combining Legendary genetics with conventional creatures and experimental biological technology.
+
+They are more powerful than the original Legendary creatures, but their artificial enhancements come with instability and consequences.
+
+The Council uses these creatures as instruments of political and economic control.
+
+The final battle is a five-on-one confrontation between the player and the five Council members, each possessing a Legendary hybrid.
+
+**Important distinction:** Original Legendary creatures represent extraordinary natural power. Legendary hybrids represent humanity attempting to manufacture, commercialize, and monopolize that power.
+
+---
+
+## 4. Main Storyline — 10 Chapters
+
+### Chapter 1: Welcome to Civilization
+Chapter 1 replaces the current Marta / Tin Street tutorial. The game opens with character creation: the player chooses their name, gender and clothing.
+
+- Player starts in a small town with enough money to purchase a building or business.
+- Collects their first creatures and battles local trainers.
+- Encounters local gang members.
+- Gangs destroy the player's investment.
+- A politician offers to purchase the damaged property for pennies on the dollar.
+
+**Inciting incident:** The player loses everything.
+
+### Chapter 2: Rock Bottom
+- Player arrives in the next town broke.
+- Threatens local business owners and fights their guard creatures.
+- Participates in underground fighting pits.
+- Meets their recurring rival.
+- Rival collaborates with the previously threatened business owners and takes half the player's winnings and business interests. The player loses businesses and money but always keeps every creature.
+
+### Chapter 3: Making Connections
+- Player battles increasingly powerful trainers.
+- Teams up with a local politician to investigate a gang and uncover black-market smuggling.
+- Discovers the politician secretly collaborates with the rival's criminal organization.
+- The gang attempts to rob the player, but the player fights them off.
+
+### Chapter 4: Power and Prosperity
+- Player runs for local office and can enlist gangs to supervise the election.
+- Begins acquiring businesses and properties, potentially profiting from gang-related destruction.
+- Accumulates significant wealth and political influence.
+- Learns rumors of a Legendary creature living in the reserves.
+- Gangs increasingly target the player's businesses and properties.
+
+### Chapter 5: The Town Hall Incident
+A gang takes Town Hall hostage.
+
+The player can:
+1. Defeat the gang and save the politicians.
+2. Destroy the building and everyone inside.
+3. Side with the gang and expose the politicians.
+
+Each decision reveals different aspects of the conspiracy.
+
+The player discovers political trafficking, black-market operations, and the exploitation of Legendary creatures.
+
+Some gangs are protecting Legendary creatures from political exploitation. Politicians are manipulating property destruction and economic instability to acquire wealth and influence.
+
+The rival's connections to the conspiracy become increasingly apparent.
+
+**Major revelation:** The legitimate political system is deeply intertwined with organized crime.
+
+### Chapter 6: Thornberry
+- Player enters Thornberry, the capital city.
+- Two major gangs fight for control of the black market.
+- Player can join either gang or remain independent.
+- Politicians exploit widespread destruction to acquire properties cheaply.
+- Player makes major investments but struggles to protect their assets.
+- Player loses their first major Colosseum battle to an opponent using illegal black-market equipment.
+- Meets their romantic interest and saves them from a gang attack.
+
+### Chapter 7: The Partnership
+- Romantic interest becomes the player's companion and fights alongside them.
+- Together they pursue the remaining Legendary creatures.
+- Player enters another major Colosseum tournament and wins.
+- Rival attacks immediately afterward.
+- Depending on the outcome, the romantic interest either remains with the player or leaves with the rival.
+
+### Chapter 8: The Island
+- During the victory celebration, the player discovers a secret trafficking operation.
+- Homeless citizens are transported by submarine to an uncharted offshore island.
+- Player infiltrates the submarine and defeats its guards.
+- Discovers an island populated by the world's most powerful politicians, bankers, celebrities, business owners, and influential figures.
+- **Clandestine rescue mission:** the player frees the trafficked homeless citizens from the traffickers and gets them onto the submarine. They always escape before the island is destroyed.
+- The player chooses what happens to the island:
+  1. **Unleash Baby Nuke**, destroying the island and the elite on it.
+  2. **Take the submarine back to the capital and report the trafficking network to the Presidential Council.** The Council answers, "We can't have our secrets getting out," and launches the nuke on the island themselves. This is a cutscene, not a player choice (the player could watch the launch on a screen in the Council chamber, powerless to stop it).
+- Either way the island is destroyed and the toxic cloud forms.
+
+### Chapter 9: The Toxic Aftermath
+- The explosion creates a toxic cloud threatening entire towns on the mainland.
+- Player returns to the capital while being hunted by the police: for the nuke they set off, or (if they reported it) because the Council has blamed them for its own.
+- Fights through the Presidential building to warn the Council.
+- Discovers the Council already knew about the toxic cloud and intends to let the population die so they can acquire land and businesses cheaply.
+- The Council unleashes five genetically engineered Legendary hybrids.
+- Player faces the ultimate five-on-one battle.
+
+**Second major downfall:** The player realizes that the entire political system is compromised, and their own actions have created an existential threat to civilization: either they pressed the button, or they trusted the authorities with the truth and that is what pressed it.
+
+### Chapter 10: The Election
+- Player defeats the Presidential Council.
+- The Police Chief announces an emergency presidential election.
+- The player and rival become opposing candidates.
+- Rival is backed by the same corrupt political network responsible for the trafficking operation.
+- Both candidates must secure gang support across the towns to supervise the election.
+- A bidding war develops as both candidates spend enormous amounts to secure political support.
+
+The player must win the presidency to protect the population, reserves, Legendary creatures, businesses, and institutions.
+
+**Final irony:** The player must become a corruptible, transactional politician to defeat the corrupt political system.
+
+The ending depends on the player's decisions, alliances, relationships, and election outcome.
+
+---
+
+## 5. Narrative Design Principles
+
+The storyline must coexist with the independently functioning world simulation.
+
+- **The world does not revolve around the player.** NPCs pursue their own lives and ambitions.
+- **The rival progresses independently.** Their wealth, relationships, businesses, and political influence evolve even without player interaction.
+- **Encounters create stories.** Ordinary interactions can develop into multi-stage narratives.
+- **Choices have consequences.** NPCs remember interactions, relationships change, and organizations respond.
+- **Creatures matter outside combat.** Their abilities influence the environment, infrastructure, businesses, and economy.
+- **The economy remains independent.** Story events should interact with the simulation rather than artificially replace or bypass it.
+- **The main campaign is optional to the broader sandbox.** Players can pursue their own ambitions without following the central storyline.
+
+## 6. Multiplayer Compatibility
+
+The multiplayer game should not require every player to participate in the same campaign.
+
+The underlying world simulation, NPC relationships, economic systems, creature mechanics, and dynamic narrative engine should operate independently of the single-player campaign.
+
+Multiplayer worlds can generate their own political conflicts, rivalries, criminal organizations, businesses, and world events.
+
+The single-player campaign is an authored story built on top of the same underlying systems, not a prerequisite for experiencing the game.
