@@ -6,7 +6,7 @@ import { afterDefence, defenderAgainst, seenOff, threatStake, type ThreatAct } f
 import { boardCreature, boardedCreatures, fetchCreature, playerKennel, sendToKennel } from '../simulation/playerKennel';
 import { outsideBattleMove } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
-import { TYPE_COLORS } from '../entities/creatureArt';
+import { playPowerEffect } from '../entities/powerEffects';
 import { ensureCharacterTextures, redrawCharacterTextures } from '../entities/character';
 import { NpcSprite } from '../entities/NpcSprite';
 import { Player } from '../entities/Player';
@@ -414,8 +414,10 @@ export class WorldScene extends Phaser.Scene {
     if (!savedTiles) {
       for (const id of Object.keys(this.world.streets ?? {})) this.drawOnGrid(this.constructionTiles(id, 'done'));
       for (const id of Object.keys(this.world.built ?? {})) this.drawOnGrid(this.constructionTiles(id, 'done'));
-      for (const id of Object.keys(this.world.sites ?? {})) this.drawOnGrid(this.constructionTiles(id, 'site'));
     }
+    // Sites are always drawn afresh, so ones in older saves get the gate in their fence (2026-12-12: the player who
+    // ordered a build was shut inside it).
+    for (const id of Object.keys(this.world.sites ?? {})) this.drawOnGrid(this.constructionTiles(id, 'site'));
     this.previousPeople = this.world.people;
 
     const map = this.make.tilemap({
@@ -1889,9 +1891,13 @@ export class WorldScene extends Phaser.Scene {
     const center = { x: Math.floor(feet.x / TILE_SIZE), y: Math.floor(feet.y / TILE_SIZE) };
     const result = blast(this.grid, center, creature);
     this.grid = result.grid;
-    for (const { x, y, to } of result.changes) this.ground.putTileAt(to, x, y);
-
-    this.playBlastEffect(blastRadius(creature), TYPE_COLORS[move.type]);
+    // Each element has its own look (fire, flood, quake, tornado); the destroyed tiles show as the animation reaches them.
+    playPowerEffect(this, move.type, {
+      center: this.player.feetCenter,
+      radiusTiles: blastRadius(creature),
+      destroyed: result.changes,
+      showDestroyed: ({ x, y }) => this.ground.putTileAt(this.grid[y][x], x, y),
+    });
     const name = getSpecies(creature.speciesId).name;
     const count = result.changes.length;
     this.ui.showNotice(
@@ -1989,25 +1995,6 @@ export class WorldScene extends Phaser.Scene {
     this.ui.setPrompt(null);
     this.showCurrentLine();
     if (result.outcome.done) this.afterPlayerAction();
-  }
-
-  /** A shockwave ring in the move's colour, plus a flash and a shake. */
-  private playBlastEffect(radiusTiles: number, color: number): void {
-    const { x, y } = this.player.feetCenter;
-    const ring = this.add.circle(x, y, Math.max(1, radiusTiles) * TILE_SIZE, color, 0.45).setDepth(10_000);
-    ring.setScale(0.05);
-    this.tweens.add({
-      targets: ring,
-      scale: 1,
-      alpha: 0,
-      duration: 450,
-      ease: 'Cubic.out',
-      onComplete: () => ring.destroy(),
-    });
-    const r = (color >> 16) & 0xff;
-    const g = (color >> 8) & 0xff;
-    const b = color & 0xff;
-    this.cameras.main.flash(200, r, g, b).shake(300, 0.01);
   }
 
   /** The town the player is standing in, or null on the road between towns. */
