@@ -30,6 +30,8 @@ describe('saved games', () => {
 
   it('labels a copy by its day and when it was kept', () => {
     expect(savedGameLabel(save(12, '2026-12-05T14:03:00.000Z'))).toMatch(/^Day 12, /);
+    const named = { ...save(12, '2026-12-05T14:03:00.000Z'), character: { name: 'Ryan' } } as unknown as SaveData;
+    expect(savedGameLabel(named)).toMatch(/^Ryan · Day 12, /);
   });
 
   it('removes a deleted copy from the list and from storage', () => {

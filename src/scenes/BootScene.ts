@@ -3,6 +3,7 @@ import { createCreatureTextures } from '../entities/creatureArt';
 import { ensureCharacterTextures } from '../entities/character';
 import { PLAYER_APPEARANCE, PLAYER_ID } from '../entities/Player';
 import { NPCS } from '../npc/npcs';
+import { browserStore, SAVE_KEY } from '../save/storage';
 import { TILE, TILE_COUNT, TILE_SIZE } from '../world/tiles';
 
 export const TILESET_KEY = 'tiles';
@@ -22,7 +23,9 @@ export class BootScene extends Phaser.Scene {
     ensureCharacterTextures(this, PLAYER_ID, PLAYER_APPEARANCE);
     for (const npc of NPCS) ensureCharacterTextures(this, npc.id, npc.appearance);
     createCreatureTextures(this);
-    this.scene.start('WorldScene');
+    // A new game (nothing saved) starts on the character screen; a saved one goes straight back to the world.
+    const store = browserStore();
+    this.scene.start(!store || store.getItem(SAVE_KEY) === null ? 'CharacterScene' : 'WorldScene');
   }
 
   /** One row of 16x16 tiles, in TILE id order. */

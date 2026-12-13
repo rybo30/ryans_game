@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { BattleScene } from './scenes/BattleScene';
 import { BootScene } from './scenes/BootScene';
+import { CharacterScene } from './scenes/CharacterScene';
 import { UIScene } from './scenes/UIScene';
 import { WorldScene } from './scenes/WorldScene';
 import { loadGameFont } from './config/font';
@@ -23,7 +24,7 @@ const config: Phaser.Types.Core.GameConfig = {
     arcade: { debug: false },
   },
   // Later scenes draw on top: the battle covers the world and its UI.
-  scene: [BootScene, WorldScene, UIScene, BattleScene],
+  scene: [BootScene, CharacterScene, WorldScene, UIScene, BattleScene],
 };
 
 // The game starts once its font is ready, so text never flashes in a fallback font.

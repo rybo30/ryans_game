@@ -30,6 +30,7 @@ import {
 import { downloadSave, pickSaveFile } from '../save/backup';
 import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveData';
 import { newStory, type StoryState } from '../story/storyState';
+import { DEFAULT_PLAYER, type MadeCharacter } from '../player/character';
 import {
   archiveGame,
   browserStore,
@@ -367,6 +368,8 @@ export class WorldScene extends Phaser.Scene {
   private world!: WorldState;
   /** The main storyline's record, kept beside the world, never in it (src/story/). */
   private story: StoryState = newStory();
+  /** The player's character: name, gender and look (from the character screen, or the old look for older games). */
+  private character: MadeCharacter = DEFAULT_PLAYER;
   private inBattle = false;
   /** Waiting for a number after L in the creatures panel: which creature leads. */
   private leadPick = false;
@@ -399,7 +402,7 @@ export class WorldScene extends Phaser.Scene {
     super('WorldScene');
   }
 
-  create(): void {
+  create(data?: { character?: MadeCharacter }): void {
     this.store = browserStore();
     const loaded = this.store ? loadGame(this.store) : null;
     const save = loaded?.status === 'loaded' ? loaded.save : null;
@@ -412,6 +415,9 @@ export class WorldScene extends Phaser.Scene {
     // The player lives in the world as one more person (added to saves from before they did).
     this.world = withPlayer(save?.world ?? createWorldState(newSeed()));
     this.story = save?.story ?? newStory();
+    // A new game brings the character just made; a saved one has its own (none for games from before the character screen).
+    this.character = save?.character ?? data?.character ?? DEFAULT_PLAYER;
+    redrawCharacterTextures(this, PLAYER_ID, this.character.look);
     // A save from before creatures lived in the world kept the party apart: it moves onto the player.
     if (save?.playerState && !this.world.people[PLAYER_ID].creatures) this.playerState = save.playerState;
     // A fresh copy of the map doesn't have the buildings put up since, or the sites; the saved one already does.
@@ -533,6 +539,7 @@ export class WorldScene extends Phaser.Scene {
       },
       world: this.world,
       story: this.story,
+      character: this.character,
     };
   }
 

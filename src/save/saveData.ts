@@ -74,6 +74,7 @@ import {
 } from '../simulation/world';
 import { parseAsciiMap, type TileId } from '../world/tiles';
 import { parseStory, type StoryState } from '../story/storyState';
+import { parseCharacter, type MadeCharacter } from '../player/character';
 
 /**
  * The current save format version. Bump it whenever the shape of
@@ -113,6 +114,12 @@ export interface SaveData {
    * without the story simply drops it.
    */
   story?: StoryState;
+  /**
+   * The player's character from the character screen: name, gender and
+   * look. Optional, with no version bump: games from before it have none,
+   * and play on with the old look.
+   */
+  character?: MadeCharacter;
 }
 
 export type ParseResult = { ok: true; save: SaveData } | { ok: false; error: string };
@@ -594,6 +601,7 @@ function validate(data: Record<string, unknown>): SaveData {
     npcs,
     world: asWorldState(data.world),
     ...(data.story !== undefined ? { story: parseStory(data.story) } : {}),
+    ...(data.character !== undefined ? { character: parseCharacter(data.character, 'character') } : {}),
   };
 }
 

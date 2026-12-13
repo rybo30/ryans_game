@@ -156,9 +156,10 @@ export interface SavedGameInfo {
   savedAt: string;
 }
 
-/** A short name for a snapshot, e.g. "Day 12, 5/12/2026, 14:03". */
+/** A short name for a snapshot, e.g. "Ryan · Day 12, 5/12/2026, 14:03" (no name for games from before the character screen). */
 export function savedGameLabel(save: SaveData): string {
-  return `Day ${save.world.day}, ${new Date(save.savedAt).toLocaleString()}`;
+  const when = `Day ${save.world.day}, ${new Date(save.savedAt).toLocaleString()}`;
+  return save.character ? `${save.character.name} · ${when}` : when;
 }
 
 function readIndex(store: KeyValueStore): SavedGameInfo[] {

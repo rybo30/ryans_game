@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import type { CharacterAppearance } from '../world/appearance';
+import type { CharacterAppearance, HatStyle } from '../world/appearance';
 import type { Direction } from '../world/direction';
 
 /** Size of a character sprite in pixels. */
@@ -31,8 +31,39 @@ export function ensureCharacterTextures(scene: Phaser.Scene, characterId: string
     if (dir === 'up') g.fillRect(3, 3, 6, 4); // back of head
     g.fillStyle(0x1a1a1a);
     for (const [x, y] of eyes[dir]) g.fillRect(x, y, 1, 1);
+    if (look.hat) drawHat(g, look.hat, dir);
     g.generateTexture(key, CHARACTER_WIDTH, CHARACTER_HEIGHT);
     g.destroy();
+  }
+}
+
+/**
+ * A hat over the top of the head (the head is x 3 to 8, y 2 to 7; the hair
+ * y 1 to 2). Each style has its own colours. A cap's peak points the way
+ * the character faces.
+ */
+function drawHat(g: Phaser.GameObjects.Graphics, hat: HatStyle, dir: Direction): void {
+  switch (hat) {
+    case 'cap':
+      g.fillStyle(0x2f5fa8).fillRect(3, 0, 6, 2);
+      g.fillStyle(0x24497f);
+      if (dir === 'down') g.fillRect(3, 2, 6, 1);
+      else if (dir === 'left') g.fillRect(1, 1, 3, 1);
+      else if (dir === 'right') g.fillRect(8, 1, 3, 1);
+      return;
+    case 'beanie':
+      g.fillStyle(0x3a7d44).fillRect(3, 0, 6, 2);
+      g.fillStyle(0x2c6034).fillRect(3, 2, 6, 1);
+      g.fillStyle(0xf2f2f2).fillRect(5, 0, 2, 1);
+      return;
+    case 'top-hat':
+      g.fillStyle(0x1e1e1e).fillRect(4, 0, 4, 2).fillRect(2, 2, 8, 1);
+      g.fillStyle(0x9e2a2a).fillRect(4, 1, 4, 1);
+      return;
+    case 'straw-hat':
+      g.fillStyle(0xe3c878).fillRect(4, 0, 4, 2).fillRect(1, 2, 10, 1);
+      g.fillStyle(0x8a5a2b).fillRect(4, 1, 4, 1);
+      return;
   }
 }
 

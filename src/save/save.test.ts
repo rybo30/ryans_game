@@ -301,6 +301,16 @@ describe('parseSave', () => {
     expect(parseSave({ ...validSave(), story: { chapter: 11, done: [], choices: {} } })).toEqual({ ok: false, error: expect.stringMatching(/story.chapter/) });
   });
 
+  it('keeps the player\'s character, and loads games from before the character screen without one', () => {
+    const character = { name: 'Ryan', gender: 'man', look: { skin: 0xf1c27d, hair: 0x1c1a19, shirt: 0x3d6fd9, legs: 0x3e5c8a, hat: 'cap' } };
+    const read = parseSave(JSON.parse(JSON.stringify({ ...validSave(), character })));
+    expect(read.ok).toBe(true);
+    if (read.ok) expect(read.save.character).toEqual(character);
+    const before = parseSave(JSON.parse(JSON.stringify(validSave())));
+    if (before.ok) expect(before.save.character).toBeUndefined();
+    expect(parseSave({ ...validSave(), character: { ...character, gender: 'wizard' } })).toEqual({ ok: false, error: expect.stringMatching(/character.gender/) });
+  });
+
   it('rejects things that are not saves', () => {
     for (const junk of [null, 42, 'hello', [], {}]) expect(parseSave(junk).ok).toBe(false);
   });
