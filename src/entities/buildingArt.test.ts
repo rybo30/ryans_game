@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildingArt, darken, FACADE_COLOUR, ROOF_COLOURS, WINDOW_COLOUR } from './buildingArt';
+import { buildingArt, darken, FACADE_COLOUR, ROOF_COLOURS, WINDOW_COLOUR, WRECK_COLOURS, wreckedBuildingArt } from './buildingArt';
 import { TILE_SIZE } from '../world/tiles';
 
 const S = TILE_SIZE;
@@ -45,5 +45,37 @@ describe('how a business building looks', () => {
 
   it('draws nothing once the building is wrecked into rubble', () => {
     expect(buildingArt({ x: 0, y: 0, width: 3, height: 2 }, () => false, ROOF_COLOURS.shop)).toEqual([]);
+  });
+});
+
+describe('how a wrecked building looks', () => {
+  const box = { x: 0, y: 0, width: 9, height: 5 };
+  const solid = () => true;
+  const S = TILE_SIZE;
+
+  it('keeps to the building: every piece is on one of its wall tiles', () => {
+    for (const r of wreckedBuildingArt(box, solid, ROOF_COLOURS.shop)) {
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.y).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.width).toBeLessThanOrEqual(box.width * S);
+      expect(r.y + r.height).toBeLessThanOrEqual(box.height * S);
+    }
+  });
+
+  it('has a sooty roof with holes, and no whole windows: they are broken and boarded', () => {
+    const rects = wreckedBuildingArt(box, solid, ROOF_COLOURS.shop);
+    const colours = new Set(rects.map((r) => r.colour));
+    expect(colours.has(WINDOW_COLOUR)).toBe(false);
+    expect(colours.has(ROOF_COLOURS.shop)).toBe(false);
+    expect(colours.has(WRECK_COLOURS.board)).toBe(true);
+    expect(colours.has(WRECK_COLOURS.hole)).toBe(true);
+  });
+
+  it('looks the same every time it is drawn', () => {
+    expect(wreckedBuildingArt(box, solid, ROOF_COLOURS.shop)).toEqual(wreckedBuildingArt(box, solid, ROOF_COLOURS.shop));
+  });
+
+  it('draws nothing for a building that has been destroyed', () => {
+    expect(wreckedBuildingArt(box, () => false, ROOF_COLOURS.shop)).toEqual([]);
   });
 });

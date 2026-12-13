@@ -134,3 +134,66 @@ export function darken(colour: number, fraction: number): number {
   const channel = (shift: number) => Math.round(((colour >> shift) & 0xff) * (1 - fraction));
   return (channel(16) << 16) | (channel(8) << 8) | channel(0);
 }
+
+/** A wrecked building's colours (2026-12-13): a scorched roof with holes punched through, rubble, and boarded-up windows. */
+export const WRECK_COLOURS = {
+  /** Through a hole in the roof: the dark inside. */
+  hole: 0x1c1714,
+  rubble: 0x8d8d8d,
+  rubbleDark: 0x5e5e5e,
+  /** Planks nailed over the broken windows. */
+  board: 0x8a6a42,
+  /** A broken window behind the boards. */
+  brokenWindow: 0x2b3640,
+} as const;
+/** How much of the roof's colour is lost to soot and dust. */
+const WRECK_DARKEN = 0.45;
+
+/** A steady pseudo-random number from 0 to 1 for a tile, so a wreck looks the same every time it's drawn. */
+function tileNoise(x: number, y: number, salt: number): number {
+  let h = Math.imul(x + 1, 374761393) ^ Math.imul(y + 1, 668265263) ^ Math.imul(salt + 1, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 0x100000000;
+}
+
+/**
+ * A wrecked business building: the roof as usual but darkened by soot, with
+ * holes punched through and rubble lying on it, and the front's windows
+ * broken and boarded over. Drawn over the same wall tiles as
+ * `buildingArt`, so a destroyed building (no wall) still draws nothing.
+ */
+export function wreckedBuildingArt(box: TileBox, isWall: (x: number, y: number) => boolean, roof: number, look: RoofLook = {}): ArtRect[] {
+  const S = TILE_SIZE;
+  const front = box.y + box.height - 1;
+  const rects = buildingArt(box, isWall, darken(roof, WRECK_DARKEN), { ...look, facade: darken(look.facade ?? FACADE_COLOUR, 0.25) }).filter(
+    (r) => r.colour !== WINDOW_COLOUR,
+  );
+  for (let cy = box.y; cy < box.y + box.height; cy++) {
+    for (let cx = box.x; cx < box.x + box.width; cx++) {
+      if (!isWall(cx, cy)) continue;
+      const px = cx * S;
+      const py = cy * S;
+      if (cy === front) {
+        // Each window broken, and two planks nailed across it.
+        if ((cx - box.x) % WINDOW_EVERY !== 1) continue;
+        rects.push({ x: px + 5, y: py + 4, width: 6, height: 7, colour: WRECK_COLOURS.brokenWindow });
+        rects.push({ x: px + 3, y: py + 5, width: 10, height: 2, colour: WRECK_COLOURS.board });
+        rects.push({ x: px + 3, y: py + 9, width: 10, height: 2, colour: WRECK_COLOURS.board });
+        continue;
+      }
+      // About one roof tile in four has a hole through it; others have a little rubble on them.
+      const noise = tileNoise(cx, cy, 1);
+      if (noise < 0.25) {
+        const w = 6 + Math.floor(tileNoise(cx, cy, 2) * 6);
+        const h = 5 + Math.floor(tileNoise(cx, cy, 3) * 6);
+        rects.push({ x: px + Math.floor((S - w) / 2), y: py + Math.floor((S - h) / 2), width: w, height: h, colour: WRECK_COLOURS.hole });
+      } else if (noise < 0.6) {
+        const rx = px + 2 + Math.floor(tileNoise(cx, cy, 4) * 9);
+        const ry = py + 2 + Math.floor(tileNoise(cx, cy, 5) * 9);
+        rects.push({ x: rx, y: ry, width: 4, height: 3, colour: WRECK_COLOURS.rubble });
+        rects.push({ x: rx + 1, y: ry + 3, width: 3, height: 2, colour: WRECK_COLOURS.rubbleDark });
+      }
+    }
+  }
+  return rects;
+}

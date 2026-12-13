@@ -159,7 +159,7 @@ import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, signWi
 import { townPanel } from '../npc/mapTownList';
 import { townStatsPanel } from '../npc/townStatsPanel';
 import { allTownStats } from '../simulation/townStats';
-import { buildingArt, ROOF_COLOURS, roofLook, type RoofKind } from '../entities/buildingArt';
+import { buildingArt, ROOF_COLOURS, roofLook, wreckedBuildingArt, type RoofKind } from '../entities/buildingArt';
 import { blast, blastRadius } from '../world/destruction';
 import { parseAsciiMap, SOLID_TILES, TILE, TILE_SIZE, toAsciiMap, type TileId } from '../world/tiles';
 import { emptyLabelOf, portfolioLines, portfolioOf } from '../simulation/portfolio';
@@ -389,6 +389,12 @@ export class WorldScene extends Phaser.Scene {
   private buildingLabels = new Map<string, Phaser.GameObjects.Text>();
   /** The roofs and fronts drawn on business buildings, by building id, with what they show (see refreshBuildingArt). */
   private buildingArt = new Map<string, { key: string; graphics: Phaser.GameObjects.Graphics }>();
+  /**
+   * Buildings the player has just watched a gang wreck on the street. The
+   * visit is a preview of the day (the simulation wrecks the business when
+   * the day ends), so these look wrecked from the moment it happens until then.
+   */
+  private wreckedToday = new Set<string>();
   /** The player's stake on a pit bout, changed with + and - on the fights page. */
   private pitStake: number = BET_RULES.minStake;
   /** Which page of boarded creatures the kennel's fetch view shows. */
@@ -486,6 +492,11 @@ export class WorldScene extends Phaser.Scene {
         this.ui.showNotice(`${gang} have turned up at ${this.shortNameOf(script.ownerId)}'s shop.`);
       },
       onEffect: (effect, door) => {
+        if (effect === 'wrecked') {
+          const building = WORLD_BUILDINGS.find((b) => b.door.x === door.x && b.door.y === door.y);
+          if (building) this.wreckedToday.add(building.id);
+          this.refreshBuildingLabels();
+        }
         if (!isNear(this.player, door)) return;
         if (effect === 'wrecked') this.cameras.main.shake(500, 0.008);
         else this.cameras.main.flash(150, 120, 30, 30);
@@ -773,6 +784,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private onDaysEnded(events: readonly WorldEvent[], savingsBefore: number): void {
+    // The day's wreckings are in the simulation now: the businesses themselves say whether they're wrecked.
+    this.wreckedToday.clear();
     this.refreshStatus();
     // Creatures heal a little overnight.
     this.comeAndGo();
@@ -841,8 +854,9 @@ export class WorldScene extends Phaser.Scene {
         const roof: RoofKind | null = market ? market.kind : building.kind === 'storefront' ? 'empty' : building.kind === 'arena' ? 'arena' : building.kind === 'municipal' ? 'municipal' : null;
         if (!roof) continue;
         seen.add(building.id);
-        const rects = buildingArt(building, isWall, ROOF_COLOURS[roof], roofLook(roof));
-        const key = rects.length === 0 ? 'gone' : roof;
+        const wrecked = !!market?.wrecked || this.wreckedToday.has(building.id);
+        const rects = (wrecked ? wreckedBuildingArt : buildingArt)(building, isWall, ROOF_COLOURS[roof], roofLook(roof));
+        const key = rects.length === 0 ? 'gone' : `${roof}${wrecked ? ':wrecked' : ''}`;
         const previous = this.buildingArt.get(building.id);
         if (previous?.key === key) continue;
         previous?.graphics.destroy();
@@ -885,9 +899,10 @@ export class WorldScene extends Phaser.Scene {
             .setDepth(900);
           this.buildingLabels.set(building.id, label);
         }
-        const text = signWithFloors(sign.sign, floorsOf(building.id, this.world.built ?? {}));
+        const wrecked = !!market?.wrecked || this.wreckedToday.has(building.id);
+        const text = `${signWithFloors(sign.sign, floorsOf(building.id, this.world.built ?? {}))}${wrecked ? ' · WRECKED' : ''}`;
         if (label.text !== text) label.setText(text);
-        label.setColor(isPlayersBuilding(market) ? '#f2c94c' : '#ffffff');
+        label.setColor(wrecked ? '#ff6b5e' : isPlayersBuilding(market) ? '#f2c94c' : '#ffffff');
       }
     }
     for (const [id, label] of this.buildingLabels) {
