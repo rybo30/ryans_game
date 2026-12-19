@@ -2,7 +2,8 @@
  * Story seeds: hand-written people laid over the generated world. The
  * Tin Street seed is the tutorial: Marta and her corner shop, the Tin
  * Street Crew, Officer Pike and the job-seekers on Tin Street, plus
- * Councillor Voss and Officer Hale up in Crestview. Each one takes the
+ * Councillor Voss, Officer Hale and Knuckles Barr's fighting pit up in
+ * Crestview. Each one takes the
  * place of someone the generator creates anyway (see worldGenerator.ts),
  * so the rules never depend on them, and the world works the same without
  * the seed.
@@ -22,6 +23,16 @@ function written(id: string, homeId?: string): StoryPerson {
 
 const MARTAS_SHOP = 'tin-street/building-26-8';
 
+/** Crestview's empty storefront, which opens as the town's fighting pit (Chapter 2 of the story starts there). */
+export const CRESTVIEW_PIT = 'crestview/building-52-15';
+
+/** The pit's owner, who lives above it: a story identity of their own (not in the old starting cast). */
+const PIT_BOSS: StoryPerson = {
+  id: 'knuckles-barr',
+  name: 'Knuckles Barr',
+  traits: { ambition: 0.7, ruthlessness: 0.6, nerve: 0.8 },
+};
+
 export const TIN_STREET_STORY: StorySeed = {
   people: {
     [`owner:${MARTAS_SHOP}`]: written('marta'),
@@ -34,9 +45,11 @@ export const TIN_STREET_STORY: StorySeed = {
     [`resident:${HOMES.southHouse}:0`]: written('abel-coyle'),
     [`resident:${HOMES.southHouse}:1`]: written('ivy-marsh'),
     [`resident:${HOMES.southHouse}:2`]: written('wren-halloway'),
+    [`owner:${CRESTVIEW_PIT}`]: PIT_BOSS,
   },
   markets: {
     [`market:${MARTAS_SHOP}`]: { id: 'marta-shop', basePrice: FOOD_PRICE.basePrice },
+    [`market:${CRESTVIEW_PIT}`]: { id: 'crestview-pit' },
   },
   gangs: {
     'gang:tin-street:0': { id: 'tin-street-crew', name: 'the Tin Street Crew' },

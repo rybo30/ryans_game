@@ -302,6 +302,17 @@ function generateTown(
       world.markets[colosseum.id] = colosseum;
     });
 
+  // Fighting pits in the first empty storefronts, for a town that starts with some: each run by someone who lives above it.
+  storefronts
+    .slice(storefronts.length - profile.emptyStorefronts)
+    .slice(0, profile.startingPits ?? 0)
+    .forEach((front, i) => {
+      const ownerId = person(`owner:${front.id}`, 'shop-owner', between(profile.ownerSavings), front.id);
+      const written = story?.markets[`market:${front.id}`];
+      const pit = createPit(written?.id ?? `${townId}-pit-${i + 1}`, ownerId, between(profile.basePrice), front.id);
+      world.markets[pit.id] = pit;
+    });
+
   // Farms: each run by someone who lives there.
   buildings
     .filter((b) => b.kind === 'farm')

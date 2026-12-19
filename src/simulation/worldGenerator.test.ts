@@ -3,7 +3,7 @@ import { FOOD_PRICE } from '../config/economy';
 import { describe, expect, it } from 'vitest';
 import { gateOf, TOWNS, WORLD_BUILDINGS } from '../world/worldMap';
 import { createStartingPeople, HOMES } from './people';
-import { TIN_STREET_STORY } from './storySeeds';
+import { CRESTVIEW_PIT, TIN_STREET_STORY } from './storySeeds';
 import { createWorldState, endDay, withEveryTown, withoutTowns, type WorldState } from './world';
 import { checkWorld } from './healthChecks';
 import { generateWorld, GENERATION_RULES } from './worldGenerator';
@@ -106,6 +106,14 @@ describe('the world generator', () => {
     expect(world.gangs['tin-street-crew']).toMatchObject({ name: 'the Tin Street Crew', memberIds: ['dace-mercer', 'lonnie-vick', 'tamsin-rook'] });
     expect(Object.keys(world.gangs['tin-street-crew'].rackets)).toEqual(['marta-shop']);
     for (const id of ['abel-coyle', 'ivy-marsh', 'wren-halloway']) expect(world.people[id]).toMatchObject({ role: 'unemployed', bank: 40, homeId: HOMES.southHouse });
+  });
+
+  it("Crestview's empty storefront opens as a fighting pit; the story names it and its owner, who lives above it", () => {
+    const plain = tutorialWorld(3, { story: null });
+    expect(Object.values(plain.markets).filter((m) => m.kind === 'pit' && m.buildingId === CRESTVIEW_PIT)).toHaveLength(1);
+    const world = tutorialWorld(3);
+    expect(world.markets['crestview-pit']).toMatchObject({ kind: 'pit', ownerId: 'knuckles-barr', buildingId: CRESTVIEW_PIT });
+    expect(world.people['knuckles-barr']).toMatchObject({ name: 'Knuckles Barr', role: 'shop-owner', homeId: CRESTVIEW_PIT, townId: 'crestview' });
   });
 
   it("the story seed only names people the generator makes anyway: the world's shape is the same with or without it", () => {

@@ -32,6 +32,8 @@ export const CRESTVIEW: Town = {
     basePrice: [FOOD_PRICE.basePrice, FOOD_PRICE.basePrice],
     startsWithWorkerPercent: 70,
     emptyStorefronts: 1,
+    // The empty storefront opens as an underground fighting pit (Chapter 2 of the story starts there; docs/STORYLINE.md).
+    startingPits: 1,
   }),
   rows: [
     'TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT',

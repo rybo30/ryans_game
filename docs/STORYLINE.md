@@ -87,6 +87,12 @@ Chapter 1 replaces the current Marta / Tin Street tutorial. The game opens with 
 - Meets their recurring rival.
 - Rival collaborates with the previously threatened business owners and takes half the player's winnings and business interests. The player loses businesses and money but always keeps every creature.
 
+**Decided 2026-12-19:**
+- **The pit:** Crestview's empty storefront is an underground fighting pit from the start, run by Knuckles Barr, who lives above it.
+- **The rival is a story-only character for now**, like the road trainers: drawn in story scenes, not a person in the simulation. (This differs from section 2, which has the rival living in the world with their own businesses up to the Chapter 10 election; that is to be settled before a later chapter needs it.)
+- **The meeting:** after the player's first pit win in Crestview, the rival walks up and asks "Do you remember me?"; the player names them and picks their gender and clothes.
+- **The betrayal:** the rival is the hired muscle of the Crestview owners the player threatened. They take half the coins in the player's pocket (the bank stays safe, as in Chapter 1) and a half-share of every business the player owns. Because the rival is not in the world, the coins and shares go to those owners, split between them, so money is still only moved, never made or lost.
+
 ### Chapter 3: Making Connections
 - Player battles increasingly powerful trainers.
 - Teams up with a local politician to investigate a gang and uncover black-market smuggling.

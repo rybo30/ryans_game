@@ -453,7 +453,9 @@ describe('parseSave', () => {
       'kicked-out',
       // Since Tin Street's two empty shops (2026-12-13), the test save's world gets new buildings put up too.
       'building-started',
-      'building-finished',
+      // (Since Crestview starts with a fighting pit, 2026-12-19, the sample world's weeks differ: no building is
+      // finished in them, and a catcher starts work.)
+      'catcher',
     ].sort());
   });
 

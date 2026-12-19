@@ -13,7 +13,8 @@ describe('populating the towns', () => {
     const used = Object.values(world.markets).map((m) => m.buildingId);
     expect(new Set(used).size).toBe(used.length);
     const empty = crestview.filter((b) => b.kind === 'storefront' && !used.includes(b.id));
-    expect(empty).toHaveLength(profile.emptyStorefronts);
+    // (Since 2026-12-19 Crestview's empty storefront opens as its fighting pit, so none is left empty there.)
+    expect(empty).toHaveLength(profile.emptyStorefronts - (TOWNS.crestview.profile.startingPits ?? 0));
     // Tin Street: Marta's shop is open, and the two shops by the main road start empty for the player (2026-12-13).
     const tinStreet = WORLD_BUILDINGS.filter((b) => b.kind === 'storefront' && b.townId === 'tin-street');
     expect(tinStreet.filter((b) => !used.includes(b.id))).toHaveLength(TOWNS['tin-street'].profile.emptyStorefronts);

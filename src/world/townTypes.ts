@@ -51,6 +51,8 @@ export interface TownProfile {
   startsWithWorkerPercent: number;
   /** Storefronts left empty at the start (the last ones along the street), waiting for someone to open a business. */
   emptyStorefronts: number;
+  /** Of those empty storefronts, how many open at the start as fighting pits instead (the first ones along the street). None unless a town says so. */
+  startingPits?: number;
   /** Gangs already working the town at the start. */
   startingGangs: number;
   /** Members in each starting gang. */
