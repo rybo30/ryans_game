@@ -177,6 +177,7 @@ import { GangVisits, isNear } from './GangVisits';
 import { StoryStaging } from './StoryStaging';
 import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
+import { noteThreats } from '../story/rockBottom';
 import { beatTrainer, ROAD_TRAINERS, spotsBeside, teamOf, trainersOnRoad, type RoadTrainer } from '../story/roadTrainers';
 import { findPath } from '../npc/dailyLife';
 import type { UIScene } from './UIScene';
@@ -814,6 +815,8 @@ export class WorldScene extends Phaser.Scene {
   private playStory(): void {
     if (this.storyStaging.isPlaying || this.conversation || this.inBattle || this.time.now - this.storyCheckedAt < STORY_CHECK_MS) return;
     this.storyCheckedAt = this.time.now;
+    // Chapter 2: remember the Crestview owners the player has threatened (they hire the rival later).
+    this.story = noteThreats(this.world, this.story);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
       hasCreature: (this.world.people[PLAYER_ID].creatures?.length ?? 0) > 0,
@@ -1870,11 +1873,16 @@ export class WorldScene extends Phaser.Scene {
     refused: (outcome: O) => boolean,
     reply: (lines: string[]) => void,
   ): void {
+    // The story notes the threat at once, before the day's news can push it out (story/rockBottom.ts).
+    const answer = (said: string[]) => {
+      this.story = noteThreats(this.world, this.story);
+      reply(said);
+    };
     const trial = attempt(this.world, false);
     const defender = refused(trial.outcome) ? null : defenderAgainst(this.world, ownerId, marketId);
     if (!defender) {
       this.world = trial.world;
-      reply(lines(trial.outcome));
+      answer(lines(trial.outcome));
       return;
     }
     const owner = this.shortNameOf(ownerId);
@@ -1885,7 +1893,7 @@ export class WorldScene extends Phaser.Scene {
     if (index < 0) {
       const lost = seenOff(this.world, act, ownerId, marketId, defender.creature, stake);
       this.world = lost.world;
-      reply([
+      answer([
         `${owner} whistles, and ${whose} ${defender.kind === 'guard' ? `${beast} ` : ''}bares its teeth. You've nothing on its feet to answer it with.`,
         lost.paid > 0 ? `You back off, and pay ${coinsText(lost.paid)} to make it go away.` : 'You back off, with nothing to pay them. Not today.',
       ]);
@@ -1926,7 +1934,7 @@ export class WorldScene extends Phaser.Scene {
         this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
         this.inBattle = false;
         this.scene.resume();
-        reply(said);
+        answer(said);
         this.afterPlayerAction();
       },
     };
