@@ -55,6 +55,8 @@ const TABLE_X = [350, 440, 530, 602];
 
 export class UIScene extends Phaser.Scene {
   private prompt?: Phaser.GameObjects.Text;
+  /** The story's current goal, under the day line (story/rockBottom.ts). */
+  private objective?: Phaser.GameObjects.Text;
   private dialogueBox?: Phaser.GameObjects.Container;
   private speakerText!: Phaser.GameObjects.Text;
   private subtitleText!: Phaser.GameObjects.Text;
@@ -106,6 +108,17 @@ export class UIScene extends Phaser.Scene {
         padding: { x: 4, y: 2 },
       })
       .setAlpha(0.85);
+
+    this.objective = this.add
+      .text(8, this.dayText.y + 24, '', {
+        fontFamily: GAME_FONT,
+        fontSize: '12px',
+        color: '#9ff59a',
+        backgroundColor: '#000000aa',
+        padding: { x: 4, y: 2 },
+        wordWrap: { width: 380 },
+      })
+      .setVisible(false);
 
     this.prompt = this.add
       .text(width / 2, height - 24, '', {
@@ -515,6 +528,17 @@ export class UIScene extends Phaser.Scene {
   hideNews(): void {
     this.newsPanel?.destroy();
     this.newsPanel = undefined;
+  }
+
+  /** Show the story's goal under the day line, or hide it with null. */
+  setObjective(text: string | null): void {
+    if (!this.objective || !this.dayText) return; // Not created yet.
+    if (text === null) {
+      this.objective.setVisible(false);
+      return;
+    }
+    this.objective.setY(this.dayText.y + this.dayText.height + 4);
+    if (!this.objective.visible || this.objective.text !== text) this.objective.setText(text).setVisible(true);
   }
 
   /** Show a short hint like "Space  Talk to Marta", or hide it with null. */

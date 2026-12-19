@@ -1,6 +1,7 @@
 # Chapter 2 dialogue: Rock Bottom
 
 Ryan writes the lines here; Claude wires them into the game scene by scene.
+In the game they live in `src/story/chapter2Lines.ts`: change a line there and it changes in the game.
 The story beats are in `docs/STORYLINE.md` (Chapter 2).
 
 ## How to write a line
@@ -13,6 +14,7 @@ swapped for the real thing in the game:
 - `{rival}`: the name the player gives the rival
 - `{they}` `{them}` `{their}`: the rival's pronouns (the player picks the rival's gender)
 - `{owner}`: the Crestview owner in the scene
+- `{player-they}` `{player-them}` `{player-their}`: the player's own pronouns (players can be a man, a woman or non-binary, so don't write "he" or "guy" for the player)
 
 A line marked **(must happen here)** is where something happens in the world
 (money taken and so on). Keep a line there, but word it however you like.
@@ -27,9 +29,9 @@ and `src/story/playerDownfall.ts` (look for `text:`).
 The player walks up to Crestview's fighting pit for the first time. Knuckles
 runs it and lives upstairs.
 
-- Knuckles: ...
-- Knuckles: ...
-- Knuckles: ...
+- Knuckles: Well... Well... Well...
+- Knuckles: It's been a long time since anyone's seen you around here.
+- Knuckles: You're looking to fight in the Pits?
 
 ## Scene 2: "Do you remember me?" (after the player's first pit win)
 
@@ -41,22 +43,24 @@ Before the menu:
 - Rival: Do you remember me?
 
 After the menu (now `{rival}` works):
-- Rival: ...
-- Player? (the player doesn't speak in Chapter 1; say if you want them to here)
-- Rival: ...
+- Rival: Nice Fight! You might need some more practice before you're ready for the Colosseum. 
+- Player: Thanks! I'm ready for anything and anyone.
+- Rival: Yeah... We'll see...
 
 ## Scene 3: The betrayal
+
+(Claude, 2026-12-19: the player's "he/him/guy" became the player's own pronouns, as agreed.)
 
 The rival turns up with the Crestview owners the player threatened. They take
 half the coins in the player's pocket and a half-share of each business the
 player owns, and hand it all to the owners. The player keeps every creature.
 
-- Rival: ...
-- Owner: ...
-- Rival: ... **(must happen here: half the pocket money taken)**
-- Rival: ... **(must happen here: half-shares of the player's businesses taken; skipped if they own none)**
-- Owner: ...
-- Rival: ... (last word)
+- Rival: Is this the one who threatened you today?
+- Owner: Yep, that's {player-them}!
+- Rival: Hahaha, I thought you were smarter than this! 
+- Rival: Take everything in {player-their} pockets. I'll make sure {player-they} can't go anywhere. **(half the pocket money and half-shares taken here)**
+- Owner: You think you can just steal from us and get away with it?
+- Rival: You're pathetic, not even a challenge. 
 
 ## Optional: owners being threatened in Crestview
 

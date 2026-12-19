@@ -177,7 +177,7 @@ import { GangVisits, isNear } from './GangVisits';
 import { StoryStaging } from './StoryStaging';
 import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
-import { noteThreats } from '../story/rockBottom';
+import { chapter2Objective, isRockBottomScene, nextKnucklesScene, noteThreats, playedBeat, ROCK_BOTTOM_BEATS, CHAPTER_2_TOWN, type Objective } from '../story/rockBottom';
 import { beatTrainer, ROAD_TRAINERS, spotsBeside, teamOf, trainersOnRoad, type RoadTrainer } from '../story/roadTrainers';
 import { findPath } from '../npc/dailyLife';
 import type { UIScene } from './UIScene';
@@ -188,6 +188,10 @@ import { GAME_FONT } from '../config/font';
 const coinsText = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
 
 const ZOOM = 2;
+/** The story's goal arrows draw above everything in the world. */
+const OBJECTIVE_ARROW_DEPTH = 100_000;
+/** How far down the screen (in screen pixels) the UI's top lines reach: goal arrows keep below it. */
+const OBJECTIVE_TOP_CLEAR = 110;
 
 /** Keys that talk to NPCs and advance dialogue. */
 const INTERACT_KEYS = new Set(['Space', 'KeyE', 'Enter']);
@@ -408,6 +412,9 @@ export class WorldScene extends Phaser.Scene {
   private world!: WorldState;
   /** The main storyline's record, kept beside the world, never in it (src/story/). */
   private story: StoryState = newStory();
+  /** The story's current goal on screen, and the arrows pointing to it (story/rockBottom.ts). */
+  private objective: Objective | null = null;
+  private objectiveArrows!: Phaser.GameObjects.Graphics;
   /** The player's character: name, gender and look (from the character screen, or the old look for older games). */
   private character: MadeCharacter = DEFAULT_PLAYER;
   private inBattle = false;
@@ -543,6 +550,7 @@ export class WorldScene extends Phaser.Scene {
     // Businesses repaired since this game was saved (or before walls followed repairs) stand whole again.
     this.rebuildRepairedWalls();
     this.placeTrainers();
+    this.objectiveArrows = this.add.graphics().setDepth(OBJECTIVE_ARROW_DEPTH);
     this.storyStaging = new StoryStaging(this, {
       sprites: () => this.npcs,
       grid: () => this.grid,
@@ -566,6 +574,7 @@ export class WorldScene extends Phaser.Scene {
         this.saveNow();
       },
       onDone: (scene) => {
+        if (isRockBottomScene(scene)) this.story = playedBeat(this.story, scene.beatId);
         this.saveNow();
         if (isDownfall(scene) && scene.choice) this.askStoryChoice(scene);
       },
@@ -669,6 +678,7 @@ export class WorldScene extends Phaser.Scene {
     }
     this.gangVisits.update(this.time.now, Math.min(delta, MAX_FRAME_MS), this.world.msIntoDay / DAY_LENGTH_MS);
     this.storyStaging.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
+    this.drawObjectiveArrows();
     this.playStory();
     this.dailyLife.update(
       this.time.now,
@@ -817,6 +827,8 @@ export class WorldScene extends Phaser.Scene {
     this.storyCheckedAt = this.time.now;
     // Chapter 2: remember the Crestview owners the player has threatened (they hire the rival later).
     this.story = noteThreats(this.world, this.story);
+    this.objective = chapter2Objective(this.world, this.story);
+    this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
       hasCreature: (this.world.people[PLAYER_ID].creatures?.length ?? 0) > 0,
@@ -833,7 +845,72 @@ export class WorldScene extends Phaser.Scene {
       name: this.character.name,
       isNear: (buildingId) => isNear(this.player, buildingById(buildingId).door),
     });
-    if (downfall) this.storyStaging.play(downfall, this.time.now);
+    if (downfall) {
+      this.storyStaging.play(downfall, this.time.now);
+      return;
+    }
+    // Chapter 2: Knuckles Barr greets the player at his pit door.
+    const pitId = pitIn(this.world, CHAPTER_2_TOWN);
+    const pitDoor = pitId ? buildingById(this.world.markets[pitId].buildingId).door : null;
+    const knuckles = nextKnucklesScene(
+      this.world,
+      this.story,
+      { name: this.character.name, playerGender: this.character.gender },
+      !!pitDoor && isNear(this.player, pitDoor),
+    );
+    if (knuckles === 'skip') this.story = playedBeat(this.story, ROCK_BOTTOM_BEATS.knuckles);
+    else if (knuckles) this.storyStaging.play(knuckles, this.time.now);
+  }
+
+  /**
+   * The arrows to the story's goal: a bouncing arrow over each target in
+   * view (the person, if they're drawn, else the door), and one at the
+   * screen's edge pointing the way to each target out of view.
+   */
+  private drawObjectiveArrows(): void {
+    const g = this.objectiveArrows;
+    g.clear();
+    if (!this.objective || this.inBattle) return;
+    const view = this.cameras.main.worldView;
+    const bob = Math.sin(this.time.now / 180) * 2;
+    for (const target of this.objective.targets) {
+      const sprite = target.personId ? this.npcs.find((n) => n.definition.id === target.personId && n.visible) : undefined;
+      const door = buildingById(target.buildingId).door;
+      const at = sprite ? { x: sprite.x, y: sprite.y - 14 } : { x: (door.x + 0.5) * TILE_SIZE, y: door.y * TILE_SIZE - 4 };
+      const inset = 10;
+      // (The controls, day and goal lines cover the top of the screen, so arrows stay below them.)
+      const top = view.top + OBJECTIVE_TOP_CLEAR / this.cameras.main.zoom;
+      if (at.x > view.left + inset && at.x < view.right - inset && at.y > top + inset && at.y < view.bottom - inset) {
+        // Over the target: an arrow pointing down at it.
+        this.drawArrow(g, at.x, at.y - 6 + bob, Math.PI / 2);
+        continue;
+      }
+      // Out of view: at the edge of the screen, pointing toward it from the middle.
+      const cx = view.centerX;
+      const cy = (top + view.bottom) / 2;
+      const angle = Math.atan2(at.y - cy, at.x - cx);
+      const halfW = view.width / 2 - inset;
+      const halfH = (view.bottom - top) / 2 - inset;
+      const scale = Math.min(halfW / Math.abs(Math.cos(angle) || 1e-6), halfH / Math.abs(Math.sin(angle) || 1e-6));
+      this.drawArrow(g, cx + Math.cos(angle) * (scale + bob), cy + Math.sin(angle) * (scale + bob), angle);
+    }
+  }
+
+  /** A yellow arrowhead with a dark edge, its tip at (x, y), pointing along `angle`. */
+  private drawArrow(g: Phaser.GameObjects.Graphics, x: number, y: number, angle: number): void {
+    const len = 11;
+    const half = 4;
+    const back = { x: x - Math.cos(angle) * len, y: y - Math.sin(angle) * len };
+    const side = { x: -Math.sin(angle) * half, y: Math.cos(angle) * half };
+    g.fillStyle(0xf2e35c, 1);
+    g.lineStyle(1.5, 0x10141c, 1);
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(back.x + side.x, back.y + side.y);
+    g.lineTo(back.x - side.x, back.y - side.y);
+    g.closePath();
+    g.fillPath();
+    g.strokePath();
   }
 
   /** Voss's offer, after his lines: sell him the wreck, or keep it. */

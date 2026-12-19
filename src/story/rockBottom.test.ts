@@ -3,8 +3,12 @@ import { extort, record, rob, withPlayer } from '../simulation/playerActions';
 import { PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { tutorialWorld } from '../simulation/tutorialWorld';
 import type { WorldState } from '../simulation/world';
-import { noteThreats, threatenedOwners } from './rockBottom';
-import { newStory, nextChapter, type StoryState } from './storyState';
+import { CRESTVIEW_PIT } from '../simulation/storySeeds';
+import { buildingById } from '../world/worldMap';
+import { fillLine, KNUCKLES_GREETING } from './chapter2Lines';
+import type { StagedScene } from './martaOpening';
+import { chapter2Objective, isRockBottomScene, nextKnucklesScene, noteThreats, ROCK_BOTTOM_BEATS, THREATS_NEEDED, threatenedOwners } from './rockBottom';
+import { markDone, newStory, nextChapter, type StoryState } from './storyState';
 
 /** A game in Chapter 2, the player in Crestview. */
 function inChapter2(): { world: WorldState; story: StoryState } {
@@ -59,5 +63,80 @@ describe('Chapter 2: the owners the player threatens in Crestview', () => {
     const threat = (ownerId: string, day: number) => ({ type: 'threat', day, marketId: null, ownerId, byId: PLAYER_ID, act: 'robbed', amount: 0 }) as const;
     world = record(world, [threat(b, world.day), threat(a, world.day + 1)]);
     expect(threatenedOwners(noteThreats(world, story))).toEqual([b, a]);
+  });
+});
+
+describe('Chapter 2: the goal on screen and its arrows', () => {
+  it('points at two real Crestview owners who can be leaned on, then at the pit once both are threatened', () => {
+    let { world, story } = inChapter2();
+    story = noteThreats(world, story);
+    const first = chapter2Objective(world, story)!;
+    expect(first.text).toContain('(0/2)');
+    expect(first.targets).toHaveLength(THREATS_NEEDED);
+    for (const target of first.targets) {
+      const market = Object.values(world.markets).find((m) => m.buildingId === target.buildingId)!;
+      expect(townOfBuilding(market.buildingId)).toBe('crestview');
+      expect(market.ownerId).toBe(target.personId);
+      expect(world.people[market.ownerId].role).not.toBe('politician');
+      expect(market.kind).not.toBe('pit');
+      expect(buildingById(market.buildingId).kind).toBe('storefront');
+    }
+    // The player threatens both: the goal moves on to Knuckles Barr's pit.
+    for (const target of first.targets) {
+      const marketId = Object.keys(world.markets).find((id) => world.markets[id].buildingId === target.buildingId)!;
+      world = extort(world, marketId).world;
+      story = noteThreats(world, story);
+    }
+    expect(threatenedOwners(story)).toHaveLength(2);
+    expect(chapter2Objective(world, story)).toEqual({ text: expect.stringContaining('pit'), targets: [{ buildingId: CRESTVIEW_PIT }] });
+  });
+
+  it('after one threat, points only at someone not yet threatened', () => {
+    let { world, story } = inChapter2();
+    story = noteThreats(world, story);
+    const [target] = chapter2Objective(world, story)!.targets;
+    const marketId = Object.keys(world.markets).find((id) => world.markets[id].buildingId === target.buildingId)!;
+    world = extort(world, marketId).world;
+    story = noteThreats(world, story);
+    const next = chapter2Objective(world, story)!;
+    expect(next.text).toContain('(1/2)');
+    expect(next.targets).toHaveLength(1);
+    expect(next.targets[0].personId).not.toBe(target.personId);
+  });
+
+  it('shows nothing outside Chapter 2, or once the first pit win is in', () => {
+    const { world, story } = inChapter2();
+    expect(chapter2Objective(world, newStory())).toBeNull();
+    expect(chapter2Objective(world, markDone(story, ROCK_BOTTOM_BEATS.firstWin))).toBeNull();
+  });
+});
+
+describe("Chapter 2: Knuckles Barr's greeting", () => {
+  const words = { name: 'Ryan', playerGender: 'man' as const };
+
+  it('plays at the pit door once, in Chapter 2, in his words', () => {
+    const { world, story } = inChapter2();
+    expect(nextKnucklesScene(world, story, words, false)).toBeNull();
+    expect(nextKnucklesScene(world, newStory(), words, true)).toBeNull();
+    const scene = nextKnucklesScene(world, story, words, true) as StagedScene;
+    expect(scene).toMatchObject({ beatId: ROCK_BOTTOM_BEATS.knuckles, buildingId: CRESTVIEW_PIT, actorIds: ['knuckles-barr'] });
+    expect(scene.lines.map((l) => l.text)).toEqual(KNUCKLES_GREETING.map((l) => l.text));
+    expect(isRockBottomScene(scene)).toBe(true);
+    expect(nextKnucklesScene(world, markDone(story, scene.beatId), words, true)).toBeNull();
+  });
+
+  it("is skipped if Knuckles no longer runs the pit", () => {
+    const { world, story } = inChapter2();
+    const sold = { ...world, markets: { ...world.markets, 'crestview-pit': { ...world.markets['crestview-pit'], ownerId: 'marta' } } };
+    expect(nextKnucklesScene(sold, story, words, true)).toBe('skip');
+  });
+});
+
+describe("Chapter 2's lines", () => {
+  it("fill in the player's and the rival's names and pronouns, and leave anything unknown as written", () => {
+    expect(fillLine("Yep, that's {player-them}!", { name: 'Ryan', playerGender: 'woman' })).toBe("Yep, that's her!");
+    expect(fillLine("I'll make sure {player-they} can't go anywhere.", { name: 'Ryan', playerGender: 'non-binary' })).toBe("I'll make sure they can't go anywhere.");
+    expect(fillLine('{rival} brought {their} crew for {name}.', { name: 'Ryan', playerGender: 'man', rival: 'Jo', rivalGender: 'man' })).toBe('Jo brought his crew for Ryan.');
+    expect(fillLine('{rival}?', { name: 'Ryan', playerGender: 'man' })).toBe('{rival}?');
   });
 });
