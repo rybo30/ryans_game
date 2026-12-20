@@ -183,6 +183,7 @@ import {
   metRival,
   nextKnucklesScene,
   nextRivalScene,
+  noteArrival,
   notePitWin,
   noteThreats,
   playedBeat,
@@ -195,6 +196,7 @@ import {
   type Objective,
 } from '../story/rockBottom';
 import type { RivalMenuData } from './CharacterScene';
+import { chapter1Objective } from '../story/chapter1Goals';
 import { beatTrainer, ROAD_TRAINERS, spotsBeside, teamOf, trainersOnRoad, type RoadTrainer } from '../story/roadTrainers';
 import { findPath } from '../npc/dailyLife';
 import type { UIScene } from './UIScene';
@@ -864,7 +866,9 @@ export class WorldScene extends Phaser.Scene {
     this.storyCheckedAt = this.time.now;
     // Chapter 2: remember the Crestview owners the player has threatened (they hire the rival later).
     this.story = noteThreats(this.world, this.story);
-    this.objective = chapter2Objective(this.world, this.story);
+    this.story = noteArrival(this.world, this.story, this.townHere());
+    this.objective =
+      chapter1Objective(this.world, this.story, (this.world.people[PLAYER_ID].creatures?.length ?? 0) > 0) ?? chapter2Objective(this.world, this.story);
     this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
@@ -984,9 +988,13 @@ export class WorldScene extends Phaser.Scene {
     const view = this.cameras.main.worldView;
     const bob = Math.sin(this.time.now / 180) * 2;
     for (const target of this.objective.targets) {
-      const sprite = target.personId ? this.npcs.find((n) => n.definition.id === target.personId && n.visible) : undefined;
-      const door = buildingById(target.buildingId).door;
-      const at = sprite ? { x: sprite.x, y: sprite.y - 14 } : { x: (door.x + 0.5) * TILE_SIZE, y: door.y * TILE_SIZE - 4 };
+      let at: { x: number; y: number };
+      if ('tile' in target) at = { x: (target.tile.x + 0.5) * TILE_SIZE, y: target.tile.y * TILE_SIZE };
+      else {
+        const sprite = target.personId ? this.npcs.find((n) => n.definition.id === target.personId && n.visible) : undefined;
+        const door = buildingById(target.buildingId).door;
+        at = sprite ? { x: sprite.x, y: sprite.y - 14 } : { x: (door.x + 0.5) * TILE_SIZE, y: door.y * TILE_SIZE - 4 };
+      }
       const inset = 10;
       // (The controls, day and goal lines cover the top of the screen, so arrows stay below them.)
       const top = view.top + OBJECTIVE_TOP_CLEAR / this.cameras.main.zoom;

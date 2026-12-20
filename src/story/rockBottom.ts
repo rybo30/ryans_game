@@ -14,7 +14,7 @@ import { knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { extort } from '../simulation/playerActions';
 import { pitIn } from '../simulation/playerPit';
 import type { WorldState } from '../simulation/world';
-import { buildingById } from '../world/worldMap';
+import { buildingById, gateOf } from '../world/worldMap';
 import { parseCharacter, type MadeCharacter } from '../player/character';
 import { fillLine, KNUCKLES_GREETING, RIVAL_ASKS, RIVAL_MEETS, type Ch2Line, type LineWords } from './chapter2Lines';
 import type { StagedScene } from './martaOpening';
@@ -25,6 +25,15 @@ export const CHAPTER_2_TOWN = 'crestview';
 
 /** The story's record of the day Chapter 2 began (threats before it don't count). */
 const CHAPTER_2_DAY = 'chapter-2-day';
+
+/** The story's record of the day the player first reached Crestview in Chapter 2. */
+const REACHED_CRESTVIEW = 'reached-crestview';
+
+/** The story, noting the first time the player is in Crestview in Chapter 2 (the goal moves on from the road). */
+export function noteArrival(world: WorldState, story: StoryState, townHere: string | null): StoryState {
+  if (story.chapter !== 2 || townHere !== CHAPTER_2_TOWN) return story;
+  return choose(story, REACHED_CRESTVIEW, String(world.day));
+}
 
 /** The prefix of the story's record of each owner threatened: `crestview-threat:<owner id>` is the day it first happened. */
 const THREAT_PREFIX = 'crestview-threat:';
@@ -80,11 +89,8 @@ export const THREATS_NEEDED = 2;
 /** The pit's owner, as the story seed names him (simulation/storySeeds.ts). */
 export const PIT_BOSS_ID = 'knuckles-barr';
 
-/** Something an arrow points to: a person if they're about, else the building's door. */
-export interface ObjectiveTarget {
-  buildingId: string;
-  personId?: string;
-}
+/** Something an arrow points to: a person if they're about, else the building's door; or a tile on the map (a road out of town). */
+export type ObjectiveTarget = { buildingId: string; personId?: string } | { tile: { x: number; y: number } };
 
 /** What the player is asked to do next, and what the arrows point to. */
 export interface Objective {
@@ -128,6 +134,13 @@ export function crestviewTargets(world: WorldState, story: StoryState): string[]
  */
 export function chapter2Objective(world: WorldState, story: StoryState): Objective | null {
   if (story.chapter !== 2) return null;
+  // (Chapter 2 begins in Tin Street, the day it all goes wrong: first, the road north.)
+  if (story.choices[REACHED_CRESTVIEW] === undefined) {
+    return {
+      text: "Goal: you've lost everything. Head north up the road to Crestview. Trainers on the road pay if you beat them.",
+      targets: [{ tile: gateOf(CHAPTER_2_TOWN, 'south') }],
+    };
+  }
   if (isDone(story, ROCK_BOTTOM_BEATS.firstWin)) {
     // (Pit fights can be started from anywhere in town: back to the pit, where the rival walks up.)
     const buildingId = story.choices[FIRST_WIN_BUILDING];

@@ -4,7 +4,7 @@ import { PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { tutorialWorld } from '../simulation/tutorialWorld';
 import type { WorldState } from '../simulation/world';
 import { CRESTVIEW_PIT } from '../simulation/storySeeds';
-import { buildingById } from '../world/worldMap';
+import { buildingById, gateOf } from '../world/worldMap';
 import { fillLine, KNUCKLES_GREETING } from './chapter2Lines';
 import type { StagedScene } from './martaOpening';
 import {
@@ -13,6 +13,7 @@ import {
   metRival,
   nextKnucklesScene,
   nextRivalScene,
+  noteArrival,
   notePitWin,
   noteThreats,
   RIVAL_ASKS_SCENE,
@@ -29,7 +30,8 @@ import { isDone, markDone, newStory, nextChapter, type StoryState } from './stor
 
 /** A game in Chapter 2, the player in Crestview. */
 function inChapter2(): { world: WorldState; story: StoryState } {
-  return { world: withPlayer(tutorialWorld(7), 'crestview'), story: nextChapter(newStory()) };
+  const world = withPlayer(tutorialWorld(7), 'crestview');
+  return { world, story: noteArrival(world, nextChapter(newStory()), 'crestview') };
 }
 
 /** Crestview's food shops, in a fixed order. */
@@ -90,7 +92,7 @@ describe('Chapter 2: the goal on screen and its arrows', () => {
     const first = chapter2Objective(world, story)!;
     expect(first.text).toContain('(0/2)');
     expect(first.targets).toHaveLength(THREATS_NEEDED);
-    for (const target of first.targets) {
+    for (const target of first.targets as { buildingId: string; personId?: string }[]) {
       const market = Object.values(world.markets).find((m) => m.buildingId === target.buildingId)!;
       expect(townOfBuilding(market.buildingId)).toBe('crestview');
       expect(market.ownerId).toBe(target.personId);
@@ -99,7 +101,7 @@ describe('Chapter 2: the goal on screen and its arrows', () => {
       expect(buildingById(market.buildingId).kind).toBe('storefront');
     }
     // The player threatens both: the goal moves on to Knuckles Barr's pit.
-    for (const target of first.targets) {
+    for (const target of first.targets as { buildingId: string; personId?: string }[]) {
       const marketId = Object.keys(world.markets).find((id) => world.markets[id].buildingId === target.buildingId)!;
       world = extort(world, marketId).world;
       story = noteThreats(world, story);
@@ -111,14 +113,15 @@ describe('Chapter 2: the goal on screen and its arrows', () => {
   it('after one threat, points only at someone not yet threatened', () => {
     let { world, story } = inChapter2();
     story = noteThreats(world, story);
-    const [target] = chapter2Objective(world, story)!.targets;
+    type AtBuilding = { buildingId: string; personId?: string };
+    const [target] = chapter2Objective(world, story)!.targets as AtBuilding[];
     const marketId = Object.keys(world.markets).find((id) => world.markets[id].buildingId === target.buildingId)!;
     world = extort(world, marketId).world;
     story = noteThreats(world, story);
     const next = chapter2Objective(world, story)!;
     expect(next.text).toContain('(1/2)');
     expect(next.targets).toHaveLength(1);
-    expect(next.targets[0].personId).not.toBe(target.personId);
+    expect((next.targets[0] as AtBuilding).personId).not.toBe(target.personId);
   });
 
   it('shows nothing outside Chapter 2, or once the rival is met', () => {
@@ -161,6 +164,22 @@ describe("Chapter 2's lines", () => {
     expect(fillLine("I'll make sure {player-they} can't go anywhere.", { name: 'Ryan', playerGender: 'non-binary' })).toBe("I'll make sure they can't go anywhere.");
     expect(fillLine('{rival} brought {their} crew for {name}.', { name: 'Ryan', playerGender: 'man', rival: 'Jo', rivalGender: 'man' })).toBe('Jo brought his crew for Ryan.');
     expect(fillLine('{rival}?', { name: 'Ryan', playerGender: 'man' })).toBe('{rival}?');
+  });
+});
+
+describe('Chapter 2: the road north', () => {
+  it('begins by pointing up the road to Crestview, until the player is first there', () => {
+    const world = withPlayer(tutorialWorld(7), 'tin-street');
+    let story = nextChapter(newStory());
+    const road = chapter2Objective(world, story)!;
+    expect(road.text).toContain('Crestview');
+    expect(road.targets).toEqual([{ tile: gateOf('crestview', 'south') }]);
+    story = noteArrival(world, story, 'tin-street');
+    expect(chapter2Objective(world, story)?.text).toContain('Head north');
+    story = noteArrival(world, story, 'crestview');
+    expect(chapter2Objective(world, story)?.text).toContain('Threaten');
+    // (Once there, leaving again doesn't send the goal back to the road.)
+    expect(noteArrival(world, story, null)).toBe(story);
   });
 });
 

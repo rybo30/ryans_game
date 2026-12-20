@@ -78,6 +78,12 @@ export function playerBusinessesInTinStreet(world: WorldState): string[] {
     .sort();
 }
 
+/** The first day the player owned a business in Tin Street, or null before then. */
+export function boughtDay(story: StoryState): number | null {
+  const day = story.choices[BOUGHT_DAY];
+  return day === undefined ? null : Number(day);
+}
+
 /** The story, noting the first day the player owns a business in Tin Street (the Crew's clock starts then). */
 export function noteBusiness(world: WorldState, story: StoryState): StoryState {
   if (story.choices[BOUGHT_DAY] !== undefined || !isDone(story, OPENING_BEATS.sold)) return story;
