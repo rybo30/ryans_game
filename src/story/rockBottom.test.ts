@@ -8,6 +8,11 @@ import { buildingById, gateOf } from '../world/worldMap';
 import { fillLine, KNUCKLES_GREETING } from './chapter2Lines';
 import type { StagedScene } from './martaOpening';
 import {
+  applyBetrayal,
+  betrayers,
+  chapter3Objective,
+  nextBetrayalScene,
+  noteMillwick,
   chapter2Objective,
   isRockBottomScene,
   metRival,
@@ -27,6 +32,8 @@ import {
 } from './rockBottom';
 import { DEFAULT_PLAYER, type MadeCharacter } from '../player/character';
 import { isDone, markDone, newStory, nextChapter, type StoryState } from './storyState';
+import { totalMoney } from '../simulation/healthChecks';
+import { savingsOf } from '../simulation/bankSimulation';
 
 /** A game in Chapter 2, the player in Crestview. */
 function inChapter2(): { world: WorldState; story: StoryState } {
@@ -124,10 +131,12 @@ describe('Chapter 2: the goal on screen and its arrows', () => {
     expect((next.targets[0] as AtBuilding).personId).not.toBe(target.personId);
   });
 
-  it('shows nothing outside Chapter 2, or once the rival is met', () => {
+  it('shows nothing outside Chapter 2; once the rival is met, says to stay in town', () => {
     const { world, story } = inChapter2();
     expect(chapter2Objective(world, newStory())).toBeNull();
-    expect(chapter2Objective(world, metRival(notePitWin(story, 'crestview', 'won', 'pit-building'), world.day))).toBeNull();
+    const met = metRival(notePitWin(story, 'crestview', 'won', 'pit-building'), world.day);
+    expect(chapter2Objective(world, met)?.text).toContain('Stay in Crestview');
+    expect(chapter2Objective(world, nextChapter(met))).toBeNull();
   });
 
   it('after the first win, points back to that pit until the rival is met', () => {
@@ -234,5 +243,75 @@ describe('Chapter 2: "Do you remember me?"', () => {
     const story = { ...won(), choices: { ...won().choices, rival: '{broken' } };
     expect(rivalOf(story)).toBeNull();
     expect(nextRivalScene(story, player, near)?.beatId).toBe(RIVAL_ASKS_SCENE);
+  });
+});
+
+describe("Chapter 2's end: the betrayal", () => {
+  const player: MadeCharacter = { ...DEFAULT_PLAYER, name: 'Sam', gender: 'woman' };
+  const rival: MadeCharacter = { name: 'Rex', gender: 'man', look: { skin: 0xf1c27d, hair: 0x111111, shirt: 0x3355aa, legs: 0x222222 } };
+  const nearest = () => 'some-building';
+
+  /** Chapter 2, two owners threatened, the pit won and the rival met on the world's day. */
+  function rivalMet(): { world: WorldState; story: StoryState; owners: string[] } {
+    let { world, story } = inChapter2();
+    story = noteThreats(world, story);
+    for (const shop of crestviewShops(world).slice(0, 4)) {
+      const done = extort(world, shop);
+      if (done.outcome.done) world = done.world;
+      story = noteThreats(world, story);
+      if (threatenedOwners(story).length >= 2) break;
+    }
+    story = metRival(withRival(notePitWin(story, 'crestview', 'won', 'pit-building'), rival), world.day);
+    return { world, story, owners: threatenedOwners(story) };
+  }
+
+  it('waits for the next day, and for the player to be in Crestview', () => {
+    const { world, story } = rivalMet();
+    expect(nextBetrayalScene(world, story, player, 'crestview', nearest)).toBeNull();
+    const tomorrow = { ...world, day: world.day + 1 };
+    expect(nextBetrayalScene(tomorrow, story, player, 'tin-street', nearest)).toBeNull();
+    expect(nextBetrayalScene(tomorrow, story, player, 'crestview', nearest)).not.toBeNull();
+  });
+
+  it('brings the rival and the owners the player threatened, and the owner speaks for them', () => {
+    const { world, story, owners } = rivalMet();
+    expect(owners.length).toBeGreaterThanOrEqual(2);
+    const scene = nextBetrayalScene({ ...world, day: world.day + 1 }, story, player, 'crestview', nearest)!;
+    expect(scene.actorIds).toEqual([RIVAL_ID, ...owners]);
+    expect(scene.buildingId).toBe('some-building');
+    expect(scene.lines.filter((l) => l.effect === 'take-everything').map((l) => l.speakerId)).toEqual([RIVAL_ID]);
+    expect(scene.lines.find((l) => l.text.startsWith('Yep'))).toEqual({ speakerId: owners[0], text: "Yep, that's her!" });
+  });
+
+  it('takes the pocket for the owners, keeps the bank and creatures, moves no money, and ends Chapter 2', () => {
+    const { world: before, story, owners } = rivalMet();
+    const world: WorldState = { ...before, people: { ...before.people, [PLAYER_ID]: { ...before.people[PLAYER_ID], bank: 300 } } };
+    const scene = nextBetrayalScene({ ...world, day: world.day + 1 }, story, player, 'crestview', nearest)!;
+    const done = applyBetrayal(world, story, scene);
+    expect(done.world.people[PLAYER_ID].bank).toBe(0);
+    expect(done.taken?.coins).toBe(300);
+    const ownersBefore = owners.reduce((sum, id) => sum + world.people[id].bank, 0);
+    expect(owners.reduce((sum, id) => sum + done.world.people[id].bank, 0)).toBe(ownersBefore + 300);
+    expect(savingsOf(done.world, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) - 300);
+    expect(done.world.people[PLAYER_ID].creatures).toEqual(world.people[PLAYER_ID].creatures);
+    expect(totalMoney(done.world)).toBe(totalMoney(world));
+    expect(done.story.chapter).toBe(3);
+    expect(isDone(done.story, ROCK_BOTTOM_BEATS.betrayal)).toBe(true);
+    expect(nextBetrayalScene({ ...done.world, day: world.day + 1 }, done.story, player, 'crestview', nearest)).toBeNull();
+  });
+
+  it("with no threatened owner about, Crestview's other shop owners stand in", () => {
+    const { world } = inChapter2();
+    const stand = betrayers(world, nextChapter(newStory()));
+    expect(stand.length).toBeGreaterThan(0);
+    for (const id of stand) expect(Object.values(world.markets).some((m) => m.ownerId === id)).toBe(true);
+  });
+
+  it('then Chapter 3 points east to Millwick, until the player is there', () => {
+    const story = nextChapter(nextChapter(newStory()));
+    const world = withPlayer(tutorialWorld(7), 'crestview');
+    expect(chapter3Objective(story)?.targets).toEqual([{ tile: gateOf('millwick', 'west') }]);
+    expect(chapter3Objective(noteMillwick(world, story, 'crestview'))).not.toBeNull();
+    expect(chapter3Objective(noteMillwick(world, story, 'millwick'))).toBeNull();
   });
 });

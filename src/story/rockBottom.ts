@@ -16,9 +16,10 @@ import { pitIn } from '../simulation/playerPit';
 import type { WorldState } from '../simulation/world';
 import { buildingById, gateOf } from '../world/worldMap';
 import { parseCharacter, type MadeCharacter } from '../player/character';
-import { fillLine, KNUCKLES_GREETING, RIVAL_ASKS, RIVAL_MEETS, type Ch2Line, type LineWords } from './chapter2Lines';
+import { BETRAYAL, fillLine, KNUCKLES_GREETING, RIVAL_ASKS, RIVAL_MEETS, type Ch2Line, type LineWords } from './chapter2Lines';
+import { takeEverything, type TakenEverything } from '../simulation/directedActions';
 import type { StagedScene } from './martaOpening';
-import { choose, isDone, markDone, type StoryState } from './storyState';
+import { choose, isDone, markDone, nextChapter, type StoryState } from './storyState';
 
 /** The town Chapter 2 is set in. */
 export const CHAPTER_2_TOWN = 'crestview';
@@ -129,8 +130,8 @@ export function crestviewTargets(world: WorldState, story: StoryState): string[]
 /**
  * Chapter 2's goal on screen: lean on two Crestview owners, then fight in
  * Knuckles Barr's pit, then (after the first win) back to the pit to meet
- * the rival. Null outside Chapter 2, once the rival is met, or if there's
- * nothing to point to.
+ * the rival, then to stay in town for the next day. Null outside Chapter 2,
+ * or if there's nothing to point to.
  */
 export function chapter2Objective(world: WorldState, story: StoryState): Objective | null {
   if (story.chapter !== 2) return null;
@@ -144,7 +145,10 @@ export function chapter2Objective(world: WorldState, story: StoryState): Objecti
   if (isDone(story, ROCK_BOTTOM_BEATS.firstWin)) {
     // (Pit fights can be started from anywhere in town: back to the pit, where the rival walks up.)
     const buildingId = story.choices[FIRST_WIN_BUILDING];
-    if (isDone(story, ROCK_BOTTOM_BEATS.rival) || !buildingId) return null;
+    if (isDone(story, ROCK_BOTTOM_BEATS.rival)) {
+      return { text: "Goal: you're making a name in Crestview's pits. Stay in Crestview: tomorrow's another day.", targets: [] };
+    }
+    if (!buildingId) return null;
     return { text: 'Goal: you won! Someone is waiting for you outside the pit.', targets: [{ buildingId }] };
   }
   const threatened = threatenedOwners(story).length;
@@ -243,10 +247,11 @@ export function chapter2Words(story: StoryState, player: MadeCharacter): LineWor
 }
 
 /** Who speaks a line, by id. */
-function speakerOf(line: Ch2Line): string {
+function speakerOf(line: Ch2Line, ownerId?: string): string {
   if (line.speaker === 'rival') return RIVAL_ID;
   if (line.speaker === 'player') return PLAYER_ID;
   if (line.speaker === 'knuckles') return PIT_BOSS_ID;
+  if (line.speaker === 'owner' && ownerId) return ownerId;
   throw new Error(`no ${line.speaker} in this scene`);
 }
 
@@ -268,4 +273,93 @@ export function nextRivalScene(story: StoryState, player: MadeCharacter, isNear:
     actorIds: [RIVAL_ID],
     lines: (made ? RIVAL_MEETS : RIVAL_ASKS).map((line) => ({ speakerId: speakerOf(line), text: fillLine(line.text, words) })),
   };
+}
+
+// --- the betrayal: the morning after meeting the rival ---
+
+/** The town Chapter 3 begins in: the next town east, along the road out of Crestview. */
+export const CHAPTER_3_TOWN = 'millwick';
+
+/** How many owners come with the rival, at most. */
+const BETRAYERS_MAX = 3;
+
+/**
+ * Who comes with the rival: the Crestview owners the player threatened who
+ * are still about (not jailed), first threatened first. If none are (the
+ * player never threatened anyone, or they've gone), Crestview's other shop
+ * owners stand in, so someone real takes what's taken.
+ */
+export function betrayers(world: WorldState, story: StoryState): string[] {
+  const about = (id: string) => !!world.people[id] && !isJailed(world.people[id]) && id !== PLAYER_ID;
+  const threatened = threatenedOwners(story).filter(about);
+  if (threatened.length > 0) return threatened.slice(0, BETRAYERS_MAX);
+  const owners = Object.keys(world.markets)
+    .sort()
+    .map((id) => world.markets[id])
+    .filter((m) => townOfBuilding(m.buildingId) === CHAPTER_2_TOWN && buildingById(m.buildingId).kind === 'storefront' && m.kind !== 'pit' && m.kind !== 'bank')
+    .map((m) => m.ownerId)
+    .filter((id, i, all) => all.indexOf(id) === i && about(id) && world.people[id].role !== 'politician');
+  return owners.slice(0, 2);
+}
+
+/**
+ * The betrayal, once a day has passed since the player met the rival, when
+ * the player is in Crestview: the rival turns up with the owners, at the
+ * building nearest the player (`nearestBuilding`). Null while waiting.
+ */
+export function nextBetrayalScene(
+  world: WorldState,
+  story: StoryState,
+  player: MadeCharacter,
+  townHere: string | null,
+  nearestBuilding: () => string | null,
+): StagedScene | null {
+  if (story.chapter !== 2 || isDone(story, ROCK_BOTTOM_BEATS.betrayal)) return null;
+  const met = rivalMetDay(story);
+  if (met === null || world.day <= met || townHere !== CHAPTER_2_TOWN) return null;
+  const owners = betrayers(world, story);
+  const buildingId = nearestBuilding();
+  if (owners.length === 0 || !buildingId) return null;
+  const words = { ...chapter2Words(story, player), owner: knownAs(world.people[owners[0]]) };
+  return {
+    beatId: ROCK_BOTTOM_BEATS.betrayal,
+    buildingId,
+    actorIds: [RIVAL_ID, ...owners],
+    lines: BETRAYAL.map((line) => ({ speakerId: speakerOf(line, owners[0]), text: fillLine(line.text, words), ...(line.effect ? { effect: line.effect } : {}) })),
+  };
+}
+
+/**
+ * The betrayal's line is said: the owners in the scene take everything in
+ * the player's pocket and every business, share and building they own
+ * (the bank and the creatures are safe), and Chapter 2 is over. If nobody
+ * can take it any more, the chapter ends all the same.
+ */
+export function applyBetrayal(world: WorldState, story: StoryState, scene: StagedScene): { world: WorldState; story: StoryState; taken: TakenEverything | null } {
+  const done = takeEverything(world, PLAYER_ID, scene.actorIds.filter((id) => id !== RIVAL_ID));
+  return { world: done?.world ?? world, story: endChapter2(story), taken: done?.taken ?? null };
+}
+
+/** Chapter 2 over: the betrayal is done, and the story moves on to Chapter 3. */
+export function endChapter2(story: StoryState): StoryState {
+  if (story.chapter !== 2) return story;
+  return nextChapter(markDone(story, ROCK_BOTTOM_BEATS.betrayal));
+}
+
+/** Chapter 3's first goal: the road east to Millwick, until the player is first there. */
+export function chapter3Objective(story: StoryState): Objective | null {
+  if (story.chapter !== 3 || story.choices[REACHED_MILLWICK] !== undefined) return null;
+  return {
+    text: 'Goal: Crestview has taken everything. Head east along the road to Millwick and start again.',
+    targets: [{ tile: gateOf(CHAPTER_3_TOWN, 'west') }],
+  };
+}
+
+/** The story's record of the day the player first reached Millwick in Chapter 3. */
+const REACHED_MILLWICK = 'reached-millwick';
+
+/** The story, noting the first time the player is in Millwick in Chapter 3. */
+export function noteMillwick(world: WorldState, story: StoryState, townHere: string | null): StoryState {
+  if (story.chapter !== 3 || townHere !== CHAPTER_3_TOWN) return story;
+  return choose(story, REACHED_MILLWICK, String(world.day));
 }

@@ -13,7 +13,7 @@ import { repairBill, usualRent } from './foodMarketSimulation';
 import { intoPocket, record } from './playerActions';
 import { savingsOf } from './bankSimulation';
 import { salePrice } from './relationships';
-import { afterPoliticianBuys, runBuyoutOffer, type BuyoutOfferEvent, type ProtectionEvent, type WorldEvent, type WorldState } from './world';
+import { afterPoliticianBuys, handOverBusiness, runBuyoutOffer, type BuyoutOfferEvent, type ProtectionEvent, type WorldEvent, type WorldState } from './world';
 
 /**
  * A gang wrecks a business whose owner refuses to pay, now: the shelves are
@@ -179,4 +179,93 @@ export function gangEmptiesPockets(
     people: { ...world.people, [market.ownerId]: { ...owner, bank: owner.bank - taken } },
   };
   return { world: record(next, [event]), event };
+}
+
+/** What `takeEverything` took, and who got what. */
+export interface TakenEverything {
+  coins: number;
+  /** Businesses handed over, by id, to whom. */
+  businesses: Record<string, string>;
+  /** Shares of other people's businesses handed over, by business id, to whom. */
+  shares: Record<string, string>;
+  /** Buildings handed over, by id, to whom. */
+  buildings: Record<string, string>;
+}
+
+/**
+ * A group takes everything a person has on them and owns, now: every coin
+ * in their pocket (money in the bank is safe), shared out between the
+ * takers, and every business, share of a business and building they own,
+ * handed to the takers in turn. Nothing is paid for them, and nothing is
+ * made or lost: a business changes hands as in any sale (at no price), and
+ * any loan on what's taken goes with it, so the new owner pays it off.
+ * Creatures aren't taken. Takers who aren't in the world are left out;
+ * with none left, nothing happens (null).
+ */
+export function takeEverything(world: WorldState, victimId: string, takerIds: readonly string[]): { world: WorldState; taken: TakenEverything } | null {
+  const takers = [...new Set(takerIds)].filter((id) => id !== victimId && world.people[id]);
+  const victim = world.people[victimId];
+  if (!victim || takers.length === 0) return null;
+  const people = { ...world.people };
+  const markets = { ...world.markets };
+  const gangs = { ...world.gangs };
+  const officers = { ...world.officers };
+  const councils = { ...world.councils };
+  const property = { ...world.property };
+  const loans = { ...(world.loans ?? {}) };
+  const taken: TakenEverything = { coins: 0, businesses: {}, shares: {}, buildings: {} };
+  const events: WorldEvent[] = [];
+  let turn = 0;
+  const nextTaker = () => takers[turn++ % takers.length];
+
+  // The pocket, shared out (any odd coins to the first takers).
+  const coins = Math.max(0, victim.bank);
+  people[victimId] = { ...victim, bank: victim.bank - coins };
+  takers.forEach((id, i) => {
+    const share = Math.floor(coins / takers.length) + (i < coins % takers.length ? 1 : 0);
+    people[id] = { ...people[id], bank: people[id].bank + share };
+  });
+  taken.coins = coins;
+
+  // Their loans go to whoever takes what they were borrowed for.
+  const passLoans = (marketId: string, share: boolean, toId: string) => {
+    for (const id of Object.keys(loans)) {
+      const loan = loans[id];
+      if (loan.borrowerId === victimId && loan.marketId === marketId && loan.share === share) loans[id] = { ...loan, borrowerId: toId };
+    }
+  };
+
+  // Their businesses, each to the next taker.
+  for (const marketId of Object.keys(markets).sort()) {
+    if (markets[marketId].ownerId !== victimId) continue;
+    const toId = nextTaker();
+    events.push(...handOverBusiness({ people, markets, gangs, officers, councils }, marketId, toId, 0, world.day));
+    passLoans(marketId, false, toId);
+    taken.businesses[marketId] = toId;
+  }
+
+  // Their shares of other people's businesses (a share in a taker's own business goes back to them).
+  for (const marketId of Object.keys(markets).sort()) {
+    const market = markets[marketId];
+    const share = market.partners?.[victimId];
+    if (share === undefined) continue;
+    const toId = nextTaker();
+    const { [victimId]: _theirs, ...others } = market.partners ?? {};
+    const partners = toId === market.ownerId ? others : { ...others, [toId]: (others[toId] ?? 0) + share };
+    const { partners: _old, ...rest } = market;
+    markets[marketId] = { ...rest, ...(Object.keys(partners).length > 0 ? { partners } : {}) };
+    passLoans(marketId, true, toId);
+    taken.shares[marketId] = toId;
+  }
+
+  // Their buildings, with what's still owed on them.
+  for (const buildingId of Object.keys(property).sort()) {
+    if (property[buildingId].ownerId !== victimId) continue;
+    const toId = nextTaker();
+    property[buildingId] = { ...property[buildingId], ownerId: toId };
+    taken.buildings[buildingId] = toId;
+  }
+
+  const next: WorldState = { ...world, people, markets, gangs, officers, councils, property, ...(world.loans ? { loans } : {}) };
+  return { world: record(next, events), taken };
 }

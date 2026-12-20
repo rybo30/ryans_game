@@ -47,6 +47,9 @@ export const BETRAYAL: readonly Ch2Line[] = [
   { speaker: 'rival', text: "Take everything in {player-their} pockets. I'll make sure {player-they} can't go anywhere.", effect: 'take-everything' },
   { speaker: 'owner', text: 'You think you can just steal from us and get away with it?' },
   { speaker: 'rival', text: "You're pathetic. Not even a challenge." },
+  // (Claude's closing lines, 2026-12-20, with the user's go-ahead: the scene ends Chapter 2.)
+  { speaker: 'owner', text: "And don't come back! We have a residents' association!" },
+  { speaker: 'rival', text: 'The road east is that way, {name}. Millwick takes anybody. Even you.' },
 ];
 
 /** What a line's placeholders are filled with. Anything left out stays as written. */

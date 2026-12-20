@@ -178,6 +178,10 @@ import { StoryStaging } from './StoryStaging';
 import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
 import {
+  applyBetrayal,
+  chapter3Objective,
+  nextBetrayalScene,
+  noteMillwick,
   chapter2Objective,
   isRockBottomScene,
   metRival,
@@ -591,6 +595,22 @@ export class WorldScene extends Phaser.Scene {
       isBlocked: (tile) => tile.x === Math.floor(this.player.x / TILE_SIZE) && tile.y === Math.floor(this.player.y / TILE_SIZE),
       bring: (ids, door) => this.bringForStory(ids, door),
       onEffect: (scene, effect) => {
+        // Chapter 2's end: the owners take everything the player has on them and owns.
+        if (effect === 'take-everything') {
+          const done = applyBetrayal(this.world, this.story, scene);
+          ({ world: this.world, story: this.story } = done);
+          this.cameras.main.flash(200, 120, 30, 30);
+          const lost = done.taken ? Object.keys(done.taken.businesses).length + Object.keys(done.taken.buildings).length + Object.keys(done.taken.shares).length : 0;
+          this.ui.showNotice(
+            `They took ${coinsText(done.taken?.coins ?? 0)} from your pockets${lost > 0 ? ` and everything you owned (${lost} ${lost === 1 ? 'business or building' : 'businesses, shares and buildings'})` : ''}. Your bank account and your creatures are safe.`,
+            9000,
+          );
+          this.refreshStatus();
+          this.refreshBuildingLabels();
+          this.planTodaysVisits();
+          this.saveNow();
+          return;
+        }
         ({ world: this.world, story: this.story } = isDownfall(scene)
           ? applyDownfallEffect(this.world, this.story, scene, effect)
           : applyEffect(this.world, this.story, scene, effect));
@@ -615,6 +635,8 @@ export class WorldScene extends Phaser.Scene {
         }
         if (scene.beatId === ROCK_BOTTOM_BEATS.rival) {
           this.story = metRival(this.story, this.world.day);
+          this.sendRivalOff(buildingById(scene.buildingId).door);
+        } else if (scene.beatId === ROCK_BOTTOM_BEATS.betrayal) {
           this.sendRivalOff(buildingById(scene.buildingId).door);
         } else if (isRockBottomScene(scene)) this.story = playedBeat(this.story, scene.beatId);
         this.saveNow();
@@ -872,8 +894,11 @@ export class WorldScene extends Phaser.Scene {
     // Chapter 2: remember the Crestview owners the player has threatened (they hire the rival later).
     this.story = noteThreats(this.world, this.story);
     this.story = noteArrival(this.world, this.story, this.townHere());
+    this.story = noteMillwick(this.world, this.story, this.townHere());
     this.objective =
-      chapter1Objective(this.world, this.story, (this.world.people[PLAYER_ID].creatures?.length ?? 0) > 0) ?? chapter2Objective(this.world, this.story);
+      chapter1Objective(this.world, this.story, (this.world.people[PLAYER_ID].creatures?.length ?? 0) > 0) ??
+      chapter2Objective(this.world, this.story) ??
+      chapter3Objective(this.story);
     this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
@@ -911,7 +936,25 @@ export class WorldScene extends Phaser.Scene {
     }
     // Chapter 2: after the first pit win, the rival walks up. "Do you remember me?"
     const rival = nextRivalScene(this.story, this.character, (buildingId) => isNear(this.player, buildingById(buildingId).door));
-    if (rival) this.storyStaging.play(rival, this.time.now);
+    if (rival) {
+      this.storyStaging.play(rival, this.time.now);
+      return;
+    }
+    // Chapter 2's end: the next day, the rival comes back with the owners the player threatened.
+    const betrayal = nextBetrayalScene(this.world, this.story, this.character, this.townHere(), () => this.nearestBuildingIn(CHAPTER_2_TOWN));
+    if (betrayal) this.storyStaging.play(betrayal, this.time.now);
+  }
+
+  /** The building in a town whose door is nearest the player (where a story scene gathers round them). */
+  private nearestBuildingIn(townId: string): string | null {
+    const here = this.playerTile();
+    let best: { id: string; distance: number } | null = null;
+    for (const b of WORLD_BUILDINGS) {
+      if (b.townId !== townId) continue;
+      const distance = Math.hypot(b.door.x - here.x, b.door.y - here.y);
+      if (!best || distance < best.distance) best = { id: b.id, distance };
+    }
+    return best?.id ?? null;
   }
 
   // --- the Blue Lagoon's guardian (story/lagoonGuardian.ts) ---

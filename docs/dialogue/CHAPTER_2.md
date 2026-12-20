@@ -62,7 +62,9 @@ line to send the player on their way would fit here.
 - Rival: Hahaha, I thought you were smarter than this! 
 - Rival: Take everything in {player-their} pockets. I'll make sure {player-they} can't go anywhere. **(pocket coins and businesses taken here)**
 - Owner: You think you can just steal from us and get away with it?
-- Rival: You're pathetic, not even a challenge. 
+- Rival: You're pathetic, not even a challenge.
+- Owner: And don't come back! We have a residents' association! *(Claude's closing line, 2026-12-20)*
+- Rival: The road east is that way, {name}. Millwick takes anybody. Even you. *(Claude's closing line)*
 
 ## Optional: owners being threatened in Crestview
 
