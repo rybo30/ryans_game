@@ -19,7 +19,7 @@ export interface Ch2Line {
   speaker: Ch2Speaker;
   text: string;
   /** Where something happens in the world as the line is said. */
-  effect?: 'take-half';
+  effect?: 'take-everything';
 }
 
 /** Scene 1: Knuckles Barr at the pit door, the first time the player walks up. */
@@ -39,12 +39,12 @@ export const RIVAL_MEETS: readonly Ch2Line[] = [
   { speaker: 'rival', text: "Yeah... We'll see..." },
 ];
 
-/** Scene 3: the betrayal. The rival and the owners take half the player's pocket money and half-shares of their businesses. */
+/** Scene 3: the betrayal. The owners, with the rival's help, take the player's pocket money and every business and building they own. */
 export const BETRAYAL: readonly Ch2Line[] = [
   { speaker: 'rival', text: 'Is this the one who threatened you today?' },
   { speaker: 'owner', text: "Yep, that's {player-them}!" },
   { speaker: 'rival', text: 'Hahaha, I thought you were smarter than this!' },
-  { speaker: 'rival', text: "Take everything in {player-their} pockets. I'll make sure {player-they} can't go anywhere.", effect: 'take-half' },
+  { speaker: 'rival', text: "Take everything in {player-their} pockets. I'll make sure {player-they} can't go anywhere.", effect: 'take-everything' },
   { speaker: 'owner', text: 'You think you can just steal from us and get away with it?' },
   { speaker: 'rival', text: "You're pathetic. Not even a challenge." },
 ];

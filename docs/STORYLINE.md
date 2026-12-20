@@ -85,15 +85,21 @@ Chapter 1 replaces the current Marta / Tin Street tutorial. The game opens with 
 - Threatens local business owners and fights their guard creatures.
 - Participates in underground fighting pits.
 - Meets their recurring rival.
-- Rival collaborates with the previously threatened business owners and takes half the player's winnings and business interests. The player loses businesses and money but always keeps every creature.
+- Rival collaborates with the previously threatened business owners, who collectively take everything the player owns. The player is left broke but always keeps every creature. This ends Chapter 2.
 
 **Decided 2026-12-19:**
 - **The pit:** Crestview's empty storefront is an underground fighting pit from the start, run by Knuckles Barr, who lives above it.
 - **The rival is a story-only character for now**, like the road trainers: drawn in story scenes, not a person in the simulation. Decided with the user 2026-12-19: the rival stays story-only for the whole campaign, so the plot never depends on chance. Their businesses and success are shown in scenes and dialogue, not owned on the map (every real building belongs to a real person). When the campaign ends, the rival joins the world as a normal person, arriving the way newcomers do; since money is only moved, never made, they start over with nothing.
 - **The meeting:** after the player's first pit win in Crestview, the rival walks up and asks "Do you remember me?"; the player names them and picks their gender and clothes.
-- **The betrayal:** the rival is the hired muscle of the Crestview owners the player threatened. They take half the coins in the player's pocket (the bank stays safe, as in Chapter 1) and a half-share of every business the player owns. Because the rival is not in the world, the coins and shares go to those owners, split between them, so money is still only moved, never made or lost.
+- ~~The betrayal: half the pocket coins and half-shares~~ (replaced 2026-12-20, below).
+
+**Decided 2026-12-20 (replaces the half-share betrayal):**
+- **The betrayal:** the morning after the rival first meets the player, the rival turns up with the Crestview owners the player threatened, as their hired muscle. The owners take **all the coins in the player's pocket and every business and building the player owns** (money in the bank stays safe, as in Chapter 1). Because the rival is not in the world, it all goes to those owners, split between them, so money is still only moved, never made or lost. The player keeps every creature. **This ends Chapter 2.**
+- **The road to the next town:** the player walks on from Crestview to the next town on the map. Story-only trainers stand on that road, like Chapter 1's road trainers: each challenges the player once; beaten, they fully heal the player's creatures, pay a few coins, and are gone for good. If the player loses, nothing is taken and the trainer stays to try again. Their small, fixed prizes are the same one known exception to "money is moved, not made". The player reaches the next town with a little money, enough to buy a business or building.
 
 ### Chapter 3: Making Connections
+**Outline from the user (2026-12-20), not yet decided in detail:** the player arrives in the next town with a little money and can buy a business or building. Chapter 3 begins when the local politician (a real person in the world) asks for help investigating a local gang (a real gang) and uncovering a black-market creature-smuggling operation. The player beats all the gang members in creature fights. Then they find out that the politician is secretly working with the rival, and the two start their own smuggling ring. The rival's gang tries to rob the player, and the player fights them off. This ends Chapter 3. **The smuggling is story-only for now** (shown in scenes and dialogue, like the rival), because the real black market (`docs/BLACK_MARKET.md`) isn't built yet; it can become real later.
+
 - Player battles increasingly powerful trainers.
 - Teams up with a local politician to investigate a gang and uncover black-market smuggling.
 - Discovers the politician secretly collaborates with the rival's criminal organization.

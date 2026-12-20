@@ -51,14 +51,16 @@ After the menu (now `{rival}` works):
 
 (Claude, 2026-12-19: the player's "he/him/guy" became the player's own pronouns, as agreed.)
 
-The rival turns up with the Crestview owners the player threatened. They take
-half the coins in the player's pocket and a half-share of each business the
-player owns, and hand it all to the owners. The player keeps every creature.
+The morning after the rival first meets the player, the rival turns up with
+the Crestview owners the player threatened. The owners take all the coins in
+the player's pocket and every business and building the player owns (the bank
+stays safe). The player keeps every creature. This ends Chapter 2, so a last
+line to send the player on their way would fit here.
 
 - Rival: Is this the one who threatened you today?
 - Owner: Yep, that's {player-them}!
 - Rival: Hahaha, I thought you were smarter than this! 
-- Rival: Take everything in {player-their} pockets. I'll make sure {player-they} can't go anywhere. **(half the pocket money and half-shares taken here)**
+- Rival: Take everything in {player-their} pockets. I'll make sure {player-they} can't go anywhere. **(pocket coins and businesses taken here)**
 - Owner: You think you can just steal from us and get away with it?
 - Rival: You're pathetic, not even a challenge. 
 
