@@ -32,7 +32,7 @@ import {
 import { downloadSave, pickSaveFile } from '../save/backup';
 import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveData';
 import { newStory, type StoryState } from '../story/storyState';
-import { DEFAULT_PLAYER, type MadeCharacter } from '../player/character';
+import { DEFAULT_PLAYER, lookOf, newForm, type MadeCharacter } from '../player/character';
 import {
   archiveGame,
   browserStore,
@@ -177,7 +177,24 @@ import { GangVisits, isNear } from './GangVisits';
 import { StoryStaging } from './StoryStaging';
 import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
-import { chapter2Objective, isRockBottomScene, nextKnucklesScene, noteThreats, playedBeat, ROCK_BOTTOM_BEATS, CHAPTER_2_TOWN, type Objective } from '../story/rockBottom';
+import {
+  chapter2Objective,
+  isRockBottomScene,
+  metRival,
+  nextKnucklesScene,
+  nextRivalScene,
+  notePitWin,
+  noteThreats,
+  playedBeat,
+  RIVAL_ASKS_SCENE,
+  RIVAL_ID,
+  rivalOf,
+  ROCK_BOTTOM_BEATS,
+  CHAPTER_2_TOWN,
+  withRival,
+  type Objective,
+} from '../story/rockBottom';
+import type { RivalMenuData } from './CharacterScene';
 import { beatTrainer, ROAD_TRAINERS, spotsBeside, teamOf, trainersOnRoad, type RoadTrainer } from '../story/roadTrainers';
 import { findPath } from '../npc/dailyLife';
 import type { UIScene } from './UIScene';
@@ -300,6 +317,8 @@ const SKIP_DAY_KEYS = new Set(['BracketRight']);
 const MAX_FRAME_MS = 1000;
 /** How far off someone a story scene needs appears, in tiles, when they're further away than that. */
 const STORY_APPROACH_TILES = 8;
+/** How far the rival walks off after their scene before vanishing, in steps. */
+const RIVAL_LEAVES_TILES = 14;
 /** How often the story looks for a scene to play, in ms. */
 const STORY_CHECK_MS = 500;
 /** How close, in tiles, the player must come for a road trainer to challenge them. */
@@ -367,6 +386,12 @@ export class WorldScene extends Phaser.Scene {
   private storyCheckedAt = 0;
   /** The road trainers still waiting by the road (story/roadTrainers.ts). Story characters: not people in the world. */
   private trainers: { trainer: RoadTrainer; sprite: NpcSprite }[] = [];
+  /** The rival while on screen in Chapter 2 (story/rockBottom.ts): a story character, never a person in the world. */
+  private rivalSprite: NpcSprite | null = null;
+  /** True while the rival walks off after their scene, to vanish once there. */
+  private rivalLeaving = false;
+  /** True while the rival's naming menu is open (the world pauses only from the next frame, so the story mustn't start the scene again meanwhile). */
+  private rivalMenuOpen = false;
   /** The business Voss is offering for while the player decides (Chapter 1's end). */
   private storyChoiceMarket: string | null = null;
   /** The trainer who last challenged the player as they walked past: they don't ask again until the player has walked off. */
@@ -552,7 +577,8 @@ export class WorldScene extends Phaser.Scene {
     this.placeTrainers();
     this.objectiveArrows = this.add.graphics().setDepth(OBJECTIVE_ARROW_DEPTH);
     this.storyStaging = new StoryStaging(this, {
-      sprites: () => this.npcs,
+      sprites: () => (this.rivalSprite ? [...this.npcs, this.rivalSprite] : this.npcs),
+      player: () => this.player,
       grid: () => this.grid,
       staysPut: (npc) => authored.has(npc.definition.id),
       isBlocked: (tile) => tile.x === Math.floor(this.player.x / TILE_SIZE) && tile.y === Math.floor(this.player.y / TILE_SIZE),
@@ -574,7 +600,16 @@ export class WorldScene extends Phaser.Scene {
         this.saveNow();
       },
       onDone: (scene) => {
-        if (isRockBottomScene(scene)) this.story = playedBeat(this.story, scene.beatId);
+        // Chapter 2: "Do you remember me?" is asked; the player makes the rival before the scene goes on.
+        if (scene.beatId === RIVAL_ASKS_SCENE) {
+          this.saveNow();
+          this.openRivalMenu();
+          return;
+        }
+        if (scene.beatId === ROCK_BOTTOM_BEATS.rival) {
+          this.story = metRival(this.story, this.world.day);
+          this.sendRivalOff(buildingById(scene.buildingId).door);
+        } else if (isRockBottomScene(scene)) this.story = playedBeat(this.story, scene.beatId);
         this.saveNow();
         if (isDownfall(scene) && scene.choice) this.askStoryChoice(scene);
       },
@@ -678,6 +713,7 @@ export class WorldScene extends Phaser.Scene {
     }
     this.gangVisits.update(this.time.now, Math.min(delta, MAX_FRAME_MS), this.world.msIntoDay / DAY_LENGTH_MS);
     this.storyStaging.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
+    this.walkRivalOff(Math.min(delta, MAX_FRAME_MS));
     this.drawObjectiveArrows();
     this.playStory();
     this.dailyLife.update(
@@ -794,6 +830,7 @@ export class WorldScene extends Phaser.Scene {
     const shown = new Set(this.npcs.map((npc) => npc.definition.id));
     const missing = ids.filter((id) => this.world.people[id] && !shown.has(id) && !NPCS.some((def) => def.id === id));
     const near = this.walkFrom(door, STORY_APPROACH_TILES);
+    if (ids.includes(RIVAL_ID)) this.showRival(near);
     this.draw(missing, (_id, usual) => (Math.hypot(usual.x - door.x, usual.y - door.y) > STORY_APPROACH_TILES ? near : usual));
   }
 
@@ -823,7 +860,7 @@ export class WorldScene extends Phaser.Scene {
    * not during a conversation, a battle or another scene.
    */
   private playStory(): void {
-    if (this.storyStaging.isPlaying || this.conversation || this.inBattle || this.time.now - this.storyCheckedAt < STORY_CHECK_MS) return;
+    if (this.storyStaging.isPlaying || this.rivalMenuOpen || this.conversation || this.inBattle || this.time.now - this.storyCheckedAt < STORY_CHECK_MS) return;
     this.storyCheckedAt = this.time.now;
     // Chapter 2: remember the Crestview owners the player has threatened (they hire the rival later).
     this.story = noteThreats(this.world, this.story);
@@ -859,7 +896,80 @@ export class WorldScene extends Phaser.Scene {
       !!pitDoor && isNear(this.player, pitDoor),
     );
     if (knuckles === 'skip') this.story = playedBeat(this.story, ROCK_BOTTOM_BEATS.knuckles);
-    else if (knuckles) this.storyStaging.play(knuckles, this.time.now);
+    else if (knuckles) {
+      this.storyStaging.play(knuckles, this.time.now);
+      return;
+    }
+    // Chapter 2: after the first pit win, the rival walks up. "Do you remember me?"
+    const rival = nextRivalScene(this.story, this.character, (buildingId) => isNear(this.player, buildingById(buildingId).door));
+    if (rival) this.storyStaging.play(rival, this.time.now);
+  }
+
+  // --- the rival (story/rockBottom.ts) ---
+
+  /** Draws the rival here, if they aren't drawn: as the player made them, or a stranger before then. */
+  private showRival(at: { x: number; y: number }): void {
+    if (this.rivalSprite) return;
+    const made = rivalOf(this.story);
+    const look = made?.look ?? lookOf(newForm());
+    redrawCharacterTextures(this, RIVAL_ID, look);
+    this.rivalSprite = new NpcSprite(this, {
+      id: RIVAL_ID,
+      name: made?.name ?? '???',
+      occupation: 'Rival',
+      home: at,
+      facing: 'down',
+      appearance: look,
+      dialogue: { firstMeeting: [], returning: [] },
+    });
+  }
+
+  /**
+   * "Do you remember me?": the world pauses and the character screen opens
+   * over it for the player to name the rival and pick their gender and
+   * clothes. Once made, the rival is saved with the story, takes on their
+   * new look, and the rest of the scene plays.
+   */
+  private openRivalMenu(): void {
+    this.player.move(null);
+    this.directionInput.clear();
+    this.rivalMenuOpen = true;
+    const data: RivalMenuData = {
+      rival: (made) => {
+        this.rivalMenuOpen = false;
+        this.scene.stop('CharacterScene');
+        this.directionInput.clear();
+        this.scene.resume();
+        this.story = withRival(this.story, made);
+        redrawCharacterTextures(this, RIVAL_ID, made.look);
+        this.rivalSprite?.refreshLook();
+        this.saveNow();
+        // The rest of the scene, straight away.
+        this.storyCheckedAt = -Infinity;
+      },
+    };
+    this.scene.pause();
+    this.scene.launch('CharacterScene', data);
+    this.scene.bringToTop('CharacterScene');
+  }
+
+  /** After their scene, the rival walks off up the street and is gone (until the story brings them back). */
+  private sendRivalOff(door: { x: number; y: number }): void {
+    const sprite = this.rivalSprite;
+    if (!sprite) return;
+    const route = findPath(this.grid, sprite.tile, this.walkFrom(door, RIVAL_LEAVES_TILES));
+    if (route && route.length > 0) sprite.walk(route);
+    this.rivalLeaving = true;
+  }
+
+  private walkRivalOff(deltaMs: number): void {
+    const sprite = this.rivalSprite;
+    if (!this.rivalLeaving || !sprite) return;
+    if (sprite.isWalking) sprite.stepAlong(deltaMs, () => false);
+    if (sprite.isWalking) return;
+    sprite.destroy();
+    this.rivalSprite = null;
+    this.rivalLeaving = false;
   }
 
   /**
@@ -1426,6 +1536,7 @@ export class WorldScene extends Phaser.Scene {
     const found = challengeFor(this.world, pitId, mine);
     if (!found.done) return this.showCreatures(pitReply(found.reason));
     const challenge = found.challenge;
+    const pitBuildingId = this.world.markets[pitId].buildingId;
     const challengerName = this.shortNameOf(challenge.challenger.personId);
     this.ui.hidePopup();
     this.inBattle = true;
@@ -1442,6 +1553,8 @@ export class WorldScene extends Phaser.Scene {
       ownerName: challengerName,
       stake: challenge.fee * 2,
       onEnd: (state) => {
+        // Chapter 2: the first win in Crestview's pit brings the rival (story/rockBottom.ts).
+        this.story = notePitWin(this.story, this.townHere(), state.outcome, pitBuildingId);
         const settled = settleChallenge(this.world, challenge, {
           outcome: state.outcome,
           player: state.player,

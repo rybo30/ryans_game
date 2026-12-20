@@ -15,7 +15,8 @@ import { extort } from '../simulation/playerActions';
 import { pitIn } from '../simulation/playerPit';
 import type { WorldState } from '../simulation/world';
 import { buildingById } from '../world/worldMap';
-import { fillLine, KNUCKLES_GREETING, type LineWords } from './chapter2Lines';
+import { parseCharacter, type MadeCharacter } from '../player/character';
+import { fillLine, KNUCKLES_GREETING, RIVAL_ASKS, RIVAL_MEETS, type Ch2Line, type LineWords } from './chapter2Lines';
 import type { StagedScene } from './martaOpening';
 import { choose, isDone, markDone, type StoryState } from './storyState';
 
@@ -121,11 +122,18 @@ export function crestviewTargets(world: WorldState, story: StoryState): string[]
 
 /**
  * Chapter 2's goal on screen: lean on two Crestview owners, then fight in
- * Knuckles Barr's pit. Null outside Chapter 2, once the first pit win is in,
- * or if there's nothing to point to.
+ * Knuckles Barr's pit, then (after the first win) back to the pit to meet
+ * the rival. Null outside Chapter 2, once the rival is met, or if there's
+ * nothing to point to.
  */
 export function chapter2Objective(world: WorldState, story: StoryState): Objective | null {
-  if (story.chapter !== 2 || isDone(story, ROCK_BOTTOM_BEATS.firstWin)) return null;
+  if (story.chapter !== 2) return null;
+  if (isDone(story, ROCK_BOTTOM_BEATS.firstWin)) {
+    // (Pit fights can be started from anywhere in town: back to the pit, where the rival walks up.)
+    const buildingId = story.choices[FIRST_WIN_BUILDING];
+    if (isDone(story, ROCK_BOTTOM_BEATS.rival) || !buildingId) return null;
+    return { text: 'Goal: you won! Someone is waiting for you outside the pit.', targets: [{ buildingId }] };
+  }
   const threatened = threatenedOwners(story).length;
   if (threatened < THREATS_NEEDED) {
     const targets = crestviewTargets(world, story);
@@ -162,4 +170,89 @@ export function nextKnucklesScene(world: WorldState, story: StoryState, words: L
 /** The story with a Chapter 2 beat marked as played (a scene that ended, or one skipped). */
 export function playedBeat(story: StoryState, beatId: string): StoryState {
   return markDone(story, beatId);
+}
+
+// --- "Do you remember me?": the rival, after the first pit win ---
+
+/** The rival's id in story scenes. A story character, like the road trainers: never a person in the world. */
+export const RIVAL_ID = 'rival';
+
+/** The first half of the rival's scene, before the naming menu. Not a beat: it plays again if the game is left before the menu is finished. */
+export const RIVAL_ASKS_SCENE = 'rival-asks';
+
+/** The story's record of the rival the player made: their name, gender and look, as JSON. */
+const RIVAL_KEY = 'rival';
+/** The building of the pit where the player first won in Crestview (where the rival walks up). */
+const FIRST_WIN_BUILDING = 'first-pit-win-building';
+/** The day the player met the rival (the betrayal comes the morning after). */
+const RIVAL_MET_DAY = 'rival-met-day';
+
+/**
+ * The story, after a fight at a pit: a win in Crestview's pit during
+ * Chapter 2 is the player's first pit win (once), and where it was.
+ */
+export function notePitWin(story: StoryState, town: string | null, outcome: string, pitBuildingId: string): StoryState {
+  if (story.chapter !== 2 || town !== CHAPTER_2_TOWN || outcome !== 'won' || isDone(story, ROCK_BOTTOM_BEATS.firstWin)) return story;
+  return choose(markDone(story, ROCK_BOTTOM_BEATS.firstWin), FIRST_WIN_BUILDING, pitBuildingId);
+}
+
+/** The rival the player made, or null if they haven't been made yet (or the record can't be read). */
+export function rivalOf(story: StoryState): MadeCharacter | null {
+  const raw = story.choices[RIVAL_KEY];
+  if (raw === undefined) return null;
+  try {
+    return parseCharacter(JSON.parse(raw), 'rival');
+  } catch {
+    return null;
+  }
+}
+
+/** The story with the rival the player made in the menu (once made, the rival stays as they are). */
+export function withRival(story: StoryState, rival: MadeCharacter): StoryState {
+  return choose(story, RIVAL_KEY, JSON.stringify(rival));
+}
+
+/** The story once the rival's scene has played: the beat is done, and the day remembered. */
+export function metRival(story: StoryState, day: number): StoryState {
+  return choose(markDone(story, ROCK_BOTTOM_BEATS.rival), RIVAL_MET_DAY, String(day));
+}
+
+/** The day the player met the rival, or null before then. */
+export function rivalMetDay(story: StoryState): number | null {
+  const day = story.choices[RIVAL_MET_DAY];
+  return day === undefined ? null : Number(day);
+}
+
+/** The words a Chapter 2 line is filled with: the player's, and the rival's once made. */
+export function chapter2Words(story: StoryState, player: MadeCharacter): LineWords {
+  const rival = rivalOf(story);
+  return { name: player.name, playerGender: player.gender, ...(rival ? { rival: rival.name, rivalGender: rival.gender } : {}) };
+}
+
+/** Who speaks a line, by id. */
+function speakerOf(line: Ch2Line): string {
+  if (line.speaker === 'rival') return RIVAL_ID;
+  if (line.speaker === 'player') return PLAYER_ID;
+  if (line.speaker === 'knuckles') return PIT_BOSS_ID;
+  throw new Error(`no ${line.speaker} in this scene`);
+}
+
+/**
+ * The rival's scene, after the player's first pit win in Crestview, when
+ * the player is near that pit's door. Before the rival is made, the first
+ * half ("Do you remember me?"), after which the naming menu opens; once
+ * made, the rest. Null while waiting.
+ */
+export function nextRivalScene(story: StoryState, player: MadeCharacter, isNear: (buildingId: string) => boolean): StagedScene | null {
+  if (story.chapter !== 2 || !isDone(story, ROCK_BOTTOM_BEATS.firstWin) || isDone(story, ROCK_BOTTOM_BEATS.rival)) return null;
+  const buildingId = story.choices[FIRST_WIN_BUILDING];
+  if (!buildingId || !isNear(buildingId)) return null;
+  const made = rivalOf(story) !== null;
+  const words = chapter2Words(story, player);
+  return {
+    beatId: made ? ROCK_BOTTOM_BEATS.rival : RIVAL_ASKS_SCENE,
+    buildingId,
+    actorIds: [RIVAL_ID],
+    lines: (made ? RIVAL_MEETS : RIVAL_ASKS).map((line) => ({ speakerId: speakerOf(line), text: fillLine(line.text, words) })),
+  };
 }

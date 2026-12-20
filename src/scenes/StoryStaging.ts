@@ -1,8 +1,10 @@
 import * as Phaser from 'phaser';
 import type { NpcSprite } from '../entities/NpcSprite';
+import type { Player } from '../entities/Player';
 import { SpeechBubble } from '../entities/SpeechBubble';
 import { findPath } from '../npc/dailyLife';
 import { spotsNear } from '../npc/townsfolk';
+import { PLAYER_ID } from '../simulation/people';
 import type { StagedEffect, StagedScene } from '../story/martaOpening';
 import { directionToward } from '../world/direction';
 import type { TileId } from '../world/tiles';
@@ -25,6 +27,8 @@ export interface StoryStagingHooks {
   bring: (ids: readonly string[], door: { x: number; y: number }) => void;
   /** A line with an effect has been said: the world changes now. */
   onEffect: (scene: StagedScene, effect: StagedEffect, door: { x: number; y: number }) => void;
+  /** The player's sprite, for the lines the player says. */
+  player: () => Player;
   /** The scene is over (everyone has gone back to their day). */
   onDone: (scene: StagedScene) => void;
 }
@@ -108,6 +112,11 @@ export class StoryStaging {
     if (!line) {
       this.finish();
       return;
+    }
+    if (line.speakerId === PLAYER_ID) {
+      const player = this.hooks.player();
+      new SpeechBubble(this.phaser, player, line.text, LINE_MS - 200);
+      for (const npc of this.actors) npc.face(directionToward(npc.feetCenter, player.feetCenter));
     }
     const speaker = this.actors.find((npc) => npc.definition.id === line.speakerId);
     if (speaker) {

@@ -7,8 +7,25 @@ import { CRESTVIEW_PIT } from '../simulation/storySeeds';
 import { buildingById } from '../world/worldMap';
 import { fillLine, KNUCKLES_GREETING } from './chapter2Lines';
 import type { StagedScene } from './martaOpening';
-import { chapter2Objective, isRockBottomScene, nextKnucklesScene, noteThreats, ROCK_BOTTOM_BEATS, THREATS_NEEDED, threatenedOwners } from './rockBottom';
-import { markDone, newStory, nextChapter, type StoryState } from './storyState';
+import {
+  chapter2Objective,
+  isRockBottomScene,
+  metRival,
+  nextKnucklesScene,
+  nextRivalScene,
+  notePitWin,
+  noteThreats,
+  RIVAL_ASKS_SCENE,
+  RIVAL_ID,
+  rivalMetDay,
+  rivalOf,
+  ROCK_BOTTOM_BEATS,
+  THREATS_NEEDED,
+  threatenedOwners,
+  withRival,
+} from './rockBottom';
+import { DEFAULT_PLAYER, type MadeCharacter } from '../player/character';
+import { isDone, markDone, newStory, nextChapter, type StoryState } from './storyState';
 
 /** A game in Chapter 2, the player in Crestview. */
 function inChapter2(): { world: WorldState; story: StoryState } {
@@ -104,10 +121,16 @@ describe('Chapter 2: the goal on screen and its arrows', () => {
     expect(next.targets[0].personId).not.toBe(target.personId);
   });
 
-  it('shows nothing outside Chapter 2, or once the first pit win is in', () => {
+  it('shows nothing outside Chapter 2, or once the rival is met', () => {
     const { world, story } = inChapter2();
     expect(chapter2Objective(world, newStory())).toBeNull();
-    expect(chapter2Objective(world, markDone(story, ROCK_BOTTOM_BEATS.firstWin))).toBeNull();
+    expect(chapter2Objective(world, metRival(notePitWin(story, 'crestview', 'won', 'pit-building'), world.day))).toBeNull();
+  });
+
+  it('after the first win, points back to that pit until the rival is met', () => {
+    const { world, story } = inChapter2();
+    const won = notePitWin(story, 'crestview', 'won', 'pit-building');
+    expect(chapter2Objective(world, won)?.targets).toEqual([{ buildingId: 'pit-building' }]);
   });
 });
 
@@ -138,5 +161,59 @@ describe("Chapter 2's lines", () => {
     expect(fillLine("I'll make sure {player-they} can't go anywhere.", { name: 'Ryan', playerGender: 'non-binary' })).toBe("I'll make sure they can't go anywhere.");
     expect(fillLine('{rival} brought {their} crew for {name}.', { name: 'Ryan', playerGender: 'man', rival: 'Jo', rivalGender: 'man' })).toBe('Jo brought his crew for Ryan.');
     expect(fillLine('{rival}?', { name: 'Ryan', playerGender: 'man' })).toBe('{rival}?');
+  });
+});
+
+describe('Chapter 2: "Do you remember me?"', () => {
+  const player: MadeCharacter = { ...DEFAULT_PLAYER, name: 'Sam', gender: 'woman' };
+  const rival: MadeCharacter = { name: 'Rex', gender: 'man', look: { skin: 0xf1c27d, hair: 0x111111, shirt: 0x3355aa, legs: 0x222222, hat: 'cap' } };
+  const near = () => true;
+  const won = () => notePitWin(nextChapter(newStory()), 'crestview', 'won', 'pit-building');
+
+  it('counts only a win, in Crestview, in Chapter 2, once', () => {
+    const ch2 = nextChapter(newStory());
+    expect(isDone(notePitWin(ch2, 'crestview', 'lost', 'b'), ROCK_BOTTOM_BEATS.firstWin)).toBe(false);
+    expect(isDone(notePitWin(ch2, 'tin-street', 'won', 'b'), ROCK_BOTTOM_BEATS.firstWin)).toBe(false);
+    expect(isDone(notePitWin(newStory(), 'crestview', 'won', 'b'), ROCK_BOTTOM_BEATS.firstWin)).toBe(false);
+    const story = won();
+    expect(isDone(story, ROCK_BOTTOM_BEATS.firstWin)).toBe(true);
+    expect(notePitWin(story, 'crestview', 'won', 'elsewhere')).toBe(story);
+  });
+
+  it('waits for the first win and for the player to be near that pit', () => {
+    expect(nextRivalScene(nextChapter(newStory()), player, near)).toBeNull();
+    expect(nextRivalScene(won(), player, (id) => id !== 'pit-building')).toBeNull();
+  });
+
+  it('asks first, before the rival is made, with no name or pronouns of theirs in it', () => {
+    const scene = nextRivalScene(won(), player, near)!;
+    expect(scene.beatId).toBe(RIVAL_ASKS_SCENE);
+    expect(isRockBottomScene(scene)).toBe(false);
+    expect(scene.buildingId).toBe('pit-building');
+    expect(scene.actorIds).toEqual([RIVAL_ID]);
+    expect(scene.lines).toEqual([{ speakerId: RIVAL_ID, text: 'Do you remember me?' }]);
+  });
+
+  it('once the rival is made, plays the rest, with the player answering', () => {
+    const story = withRival(won(), rival);
+    expect(rivalOf(story)).toEqual(rival);
+    const scene = nextRivalScene(story, player, near)!;
+    expect(scene.beatId).toBe(ROCK_BOTTOM_BEATS.rival);
+    expect(scene.lines.map((l) => l.speakerId)).toEqual([RIVAL_ID, PLAYER_ID, RIVAL_ID]);
+  });
+
+  it('keeps the first rival made, remembers the day they met, and plays no more after', () => {
+    let story = withRival(withRival(won(), rival), { ...rival, name: 'Other' });
+    expect(rivalOf(story)?.name).toBe('Rex');
+    expect(rivalMetDay(story)).toBeNull();
+    story = metRival(story, 12);
+    expect(rivalMetDay(story)).toBe(12);
+    expect(nextRivalScene(story, player, near)).toBeNull();
+  });
+
+  it("reads an unreadable rival record as no rival, so the menu opens again", () => {
+    const story = { ...won(), choices: { ...won().choices, rival: '{broken' } };
+    expect(rivalOf(story)).toBeNull();
+    expect(nextRivalScene(story, player, near)?.beatId).toBe(RIVAL_ASKS_SCENE);
   });
 });

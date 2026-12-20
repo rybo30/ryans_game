@@ -15,6 +15,7 @@ import {
   typeKey,
   type CharacterForm,
   type FormRow,
+  type MadeCharacter,
 } from '../player/character';
 import type { Direction } from '../world/direction';
 
@@ -41,11 +42,19 @@ const ROW_HEIGHT = 26;
 const LABEL_X = 290;
 const VALUE_X = 390;
 
+/** What the world passes in to use this screen for the rival ("Do you remember me?", Chapter 2). */
+export interface RivalMenuData {
+  rival: (made: MadeCharacter) => void;
+}
+
 /**
  * The character screen at the start of a new game: the player types a
  * name and picks a gender, skin, hair, shirt, pants and hat, with a large
  * preview turning round beside the list. Then the world starts with them.
  * The rules live in src/player/character.ts; this only draws and passes keys.
+ *
+ * In Chapter 2 the same screen, opened over the paused world, makes the
+ * rival: the same choices, and the made rival goes back to the world.
  */
 export class CharacterScene extends Phaser.Scene {
   private form: CharacterForm = newForm();
@@ -54,16 +63,22 @@ export class CharacterScene extends Phaser.Scene {
   private preview!: Phaser.GameObjects.Image;
   private rows: { label: Phaser.GameObjects.Text; value: Phaser.GameObjects.Text }[] = [];
   private problemText!: Phaser.GameObjects.Text;
+  /** Set when the screen makes the rival: where the made rival goes. */
+  private rival: RivalMenuData['rival'] | null = null;
 
   constructor() {
     super('CharacterScene');
   }
 
-  create(): void {
+  create(data?: Partial<RivalMenuData>): void {
     this.form = newForm();
     this.problem = null;
+    this.rival = data?.rival ?? null;
+    this.rows = [];
     const { width, height } = this.scale;
-    this.add.text(width / 2, 26, 'Who are you?', { fontFamily: GAME_FONT, fontSize: '20px', fontStyle: 'bold', color: '#f2e35c', stroke: '#000000', strokeThickness: 4 }).setOrigin(0.5);
+    // Over the world, a dark backdrop so the screen reads the same as at the start.
+    if (this.rival) this.add.rectangle(0, 0, width, height, 0x0b0e14, 0.94).setOrigin(0);
+    this.add.text(width / 2, 26, this.rival ? 'Do you remember me? Who are they?' : 'Who are you?', { fontFamily: GAME_FONT, fontSize: '20px', fontStyle: 'bold', color: '#f2e35c', stroke: '#000000', strokeThickness: 4 }).setOrigin(0.5);
 
     // The preview, on a soft panel, turning round.
     const panel = this.add.graphics();
@@ -87,7 +102,7 @@ export class CharacterScene extends Phaser.Scene {
     });
     this.problemText = this.add.text(LABEL_X, ROW_TOP + FORM_ROWS.length * ROW_HEIGHT + 18, '', { fontFamily: GAME_FONT, fontSize: '11px', color: '#ff8a7a', stroke: '#000000', strokeThickness: 3 });
     this.add
-      .text(width / 2, height - 14, 'Up/Down choose a row  ·  Left/Right change it  ·  type your name  ·  Enter next', { fontFamily: GAME_FONT, fontSize: '11px', color: '#9fbf8f', stroke: '#000000', strokeThickness: 3 })
+      .text(width / 2, height - 14, `Up/Down choose a row  ·  Left/Right change it  ·  type ${this.rival ? 'their' : 'your'} name  ·  Enter next`, { fontFamily: GAME_FONT, fontSize: '11px', color: '#9fbf8f', stroke: '#000000', strokeThickness: 3 })
       .setOrigin(0.5);
 
     this.input.keyboard?.on('keydown', (event: KeyboardEvent) => this.onKey(event));
@@ -107,7 +122,8 @@ export class CharacterScene extends Phaser.Scene {
       else {
         const result = finish(this.form);
         if (result.ok) {
-          this.scene.start('WorldScene', { character: result.character });
+          if (this.rival) this.rival(result.character);
+          else this.scene.start('WorldScene', { character: result.character });
           return;
         }
         this.problem = result.problem;
@@ -127,7 +143,7 @@ export class CharacterScene extends Phaser.Scene {
     FORM_ROWS.forEach((row, i) => {
       const chosen = row === current;
       const { label, value } = this.rows[i];
-      label.setText(`${chosen ? '> ' : '  '}${ROW_LABELS[row]}`).setColor(chosen ? '#f2e35c' : '#e8f5d0');
+      label.setText(`${chosen ? '> ' : '  '}${row === 'done' && this.rival ? "That's them" : ROW_LABELS[row]}`).setColor(chosen ? '#f2e35c' : '#e8f5d0');
       if (row === 'done') value.setText('');
       else if (row === 'name') value.setText(`   ${this.form.name}${chosen && this.form.name.length < NAME_MAX ? '_' : ''}`);
       else value.setText(chosen ? `<  ${pickLabel(this.form, row)}  >` : `   ${pickLabel(this.form, row)}`);
