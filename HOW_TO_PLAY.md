@@ -423,7 +423,7 @@ People remember how you treat them, and **it never fades**. Each person's feelin
 - **Levels run from 1 to 99.** The winner of a fight gains 30% of the damage it dealt as experience. Going from level L to L+1 takes L experience. Each level adds 1 health and 1 attack.
 
 ### Catching
-- Wild creatures roam the grass and the **creature reserves**: the **Volcano** (fire), **Blue Lagoon** (water), **Abandoned Mine** (earth), **Skyreach Cliffs** (air), and the **Great Forest Reserve**, which has every kind. Reserve creatures run from level 5 to 20. A giant level 75 **Sharky** guards the Blue Lagoon's far side, the way out to Stonegate: you can fight it, and food wins it over, but only 1 time in 100.
+- Wild creatures roam the grass and the **creature reserves**: the **Volcano** (fire), **Blue Lagoon** (water), **Abandoned Mine** (earth), **Skyreach Cliffs** (air), and the **Great Forest Reserve**, which has every kind. **Creature businesses:** walk up to a vet, creature store, breeder, kennel or fighting pit and press Space: its service is the first choice (heal, shop, buy or sell a creature, board or fetch creatures, or enter the pit). The same pages are in the creatures panel (C). Reserve creatures run from level 5 to 20. A giant level 75 **Sharky** guards the Blue Lagoon's far side, the way out to Stonegate: you can fight it, and food wins it over, but only 1 time in 100.
 - In battle, **offer food**. The more hurt a creature is, the likelier it eats and joins you. **Food of its own element doubles the chance**; free scraps work at half the chance.
 
 ### Keeping them

@@ -109,7 +109,7 @@ import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simu
 import { isOpenableBuilding, openBusiness } from '../simulation/storefrontOpening';
 import { firmsMenu, developReply, plotMenu, readDevelopChoice, type DevelopChoice } from '../npc/developMenu';
 import { plotAt, startDevelopment } from '../simulation/playerDevelop';
-import { businessPayMenu, businessTermMenu, doorMenu, emptyBuildingName, floorsMenu, highRiseOf, homeMenu, openingMenu, openingReply, readStorefrontChoice, storefrontMenu, storefrontPayMenu, type StorefrontChoice } from '../npc/storefrontMenu';
+import { businessPayMenu, businessTermMenu, doorMenu, emptyBuildingName, floorsMenu, highRiseOf, homeMenu, openingMenu, openingReply, readStorefrontChoice, storefrontMenu, storefrontPayMenu, type DoorService, type StorefrontChoice } from '../npc/storefrontMenu';
 import type { WorldBuilding } from '../world/worldMap';
 import { bankruptMenu, businessMenu, closeMenu, cutMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
 import { advertise, closeBusiness, declareBankruptcy, hireByHand, letGoByHand, setCut, setPrice, setWage, staffByManager, type ManageOutcome } from '../simulation/management';
@@ -1645,6 +1645,33 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /** What a pit is called on its banner: its owner's pit ("Knuckles' Pit"), or the town's. */
+  private pitName(pitId: string): string {
+    const owner = this.world.people[this.world.markets[pitId].ownerId];
+    if (owner && this.world.markets[pitId].ownerId !== PLAYER_ID) {
+      const first = knownAs(owner).split(' ')[0];
+      return `${first}${first.endsWith('s') ? "'" : "'s"} Pit`;
+    }
+    const town = TOWNS[townOfBuilding(this.world.markets[pitId].buildingId)];
+    return `${town?.name ?? 'The'} Pit`;
+  }
+
+  /** A creature business's service, picked at its door: its page of the creatures panel (or the vet's healing, at once). */
+  private useDoorService(service: DoorService): void {
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.leadPick = false;
+    if (service === 'heal') {
+      this.creatureView = 'main';
+      this.goToVet();
+      return;
+    }
+    const views: Record<Exclude<DoorService, 'heal'>, CreaturePanelView> = { shop: 'main', 'buy-creature': 'buy', 'sell-creature': 'sell', kennel: 'kennel', fights: 'fights' };
+    this.creatureView = views[service];
+    this.fetchPage = 0;
+    this.showCreatures();
+  }
+
   /** Moves the party creature at `slot` to the front: it's the first to fight. The rest keep their order. */
   private makeLead(slot: number): void {
     const party = this.playerState.party;
@@ -1696,6 +1723,7 @@ export class WorldScene extends Phaser.Scene {
       foods: {},
       ownerName: challengerName,
       stake: challenge.fee * 2,
+      arena: this.pitName(pitId),
       onEnd: (state) => {
         // Chapter 2: the first win in Crestview's pit brings the rival (story/rockBottom.ts).
         this.story = notePitWin(this.story, this.townHere(), state.outcome, pitBuildingId);
@@ -2778,6 +2806,9 @@ export class WorldScene extends Phaser.Scene {
   private onStorefrontChoice(choice: StorefrontChoice): void {
     switch (choice.kind) {
       case 'done':
+        return;
+      case 'service':
+        this.useDoorService(choice.service);
         return;
       case 'menu':
         if (buildingById(choice.buildingId).kind === 'home') this.openHomeMenu(choice.buildingId);

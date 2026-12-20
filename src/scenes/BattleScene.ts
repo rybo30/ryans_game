@@ -50,6 +50,8 @@ export interface BattleSceneData {
    */
   foes?: readonly Creature[];
   trainer?: boolean;
+  /** A bout in a fighting pit (2026-12-20): fought in an arena, with a crowd, under this banner (the pit's name). */
+  arena?: string;
 }
 
 /** A line of battle text, and how full each health bar should look while it shows. */
@@ -100,6 +102,8 @@ export class BattleScene extends Phaser.Scene {
   private stake = 0;
   /** A trainer's battle: switching and medicine, no food (see BattleSceneData.trainer). */
   private trainer = false;
+  /** The pit's name, when the battle is a pit bout: drawn as an arena with a crowd. */
+  private arena: string | null = null;
   private foods: Partial<Record<FoodId, number>> = {};
   private foodsUsed: FoodId[] = [];
   /** Whether the menu shows the foods (scraps and what the player carries) instead of the moves. */
@@ -132,6 +136,7 @@ export class BattleScene extends Phaser.Scene {
     this.canRecruit = data.canRecruit;
     this.ownerName = data.ownerName;
     this.stake = data.stake ?? 0;
+    this.arena = data.arena ?? null;
     this.foods = { ...data.foods };
     this.foodsUsed = [];
     this.medicine = data.medicine ?? 0;
@@ -200,7 +205,12 @@ export class BattleScene extends Phaser.Scene {
     const wildMax = this.battle.wild.level;
     const first = getSpecies(this.battle.wild.speciesId).name;
     const team = this.battle.foes.length;
-    const opening: Message[] = this.trainer
+    const opening: Message[] = this.arena !== null
+      ? [
+          { text: `Welcome to ${this.arena}! The crowd roars.`, health: start, wildMax },
+          { text: `${this.ownerName ?? 'Your challenger'} sends ${first} into the ring!`, health: start, wildMax },
+        ]
+      : this.trainer
       ? [
           { text: `${this.ownerName} wants to battle!`, health: start, wildMax },
           ...(team > 1 ? [{ text: `${this.ownerName} has ${team} creatures.`, health: start, wildMax }] : []),
@@ -491,10 +501,65 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private drawBackground(): void {
+    if (this.arena !== null) {
+      this.drawArena(this.arena);
+      return;
+    }
     this.add.rectangle(0, 0, 640, PANEL_TOP, 0xbfe3f2).setOrigin(0);
     this.add.rectangle(0, 120, 640, PANEL_TOP - 120, 0x7fbf5a).setOrigin(0);
     this.add.ellipse(470, 170, 200, 40, 0x5a9c4a);
     this.add.ellipse(165, 224, 230, 40, 0x5a9c4a);
+  }
+
+  /**
+   * A fighting pit: a dark hall with tiers of spectators cheering (some
+   * bobbing up and down), a wooden barrier with the pit's banner, and a
+   * sandy floor with a chalk ring where the creatures fight.
+   */
+  private drawArena(name: string): void {
+    const FLOOR_TOP = 118;
+    // The hall, dim, lit from above.
+    this.add.rectangle(0, 0, 640, FLOOR_TOP, 0x1c1714).setOrigin(0);
+    for (const x of [110, 320, 530]) {
+      this.add.triangle(x, 0, 0, 0, -70, FLOOR_TOP + 20, 70, FLOOR_TOP + 20, 0xffe9a8, 0.07).setOrigin(0, 0);
+      this.add.rectangle(x, 4, 18, 6, 0xf2d36b).setOrigin(0.5, 0);
+    }
+    // Three tiers of benches, the back ones darker, each full of spectators.
+    const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac];
+    const SHIRTS = [0xd94f3d, 0x3a6fd9, 0x4caf50, 0xf2c94c, 0x9b51e0, 0xeb5757, 0x2d9cdb, 0xf2994a, 0xbdbdbd];
+    let seed = 7;
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const tiers = [
+      { y: 34, bench: 0x2e241d, spacing: 15, scale: 0.8 },
+      { y: 62, bench: 0x3a2d24, spacing: 17, scale: 0.9 },
+      { y: 92, bench: 0x47372b, spacing: 19, scale: 1 },
+    ];
+    for (const tier of tiers) {
+      this.add.rectangle(0, tier.y + 6, 640, 8, tier.bench).setOrigin(0);
+      for (let x = 6 + next() * 8; x < 640; x += tier.spacing + next() * 6) {
+        const size = tier.scale;
+        const body = this.add.rectangle(x, tier.y + 2, 10 * size, 10 * size, SHIRTS[Math.floor(next() * SHIRTS.length)]).setOrigin(0.5, 1);
+        const head = this.add.circle(x, tier.y - 10 * size, 4 * size, SKINS[Math.floor(next() * SKINS.length)]);
+        // About a third of the crowd is on its feet, cheering.
+        if (next() < 0.35) {
+          this.tweens.add({ targets: [body, head], y: '-=4', duration: 260 + next() * 260, yoyo: true, repeat: -1, delay: next() * 600, ease: 'Sine.inOut' });
+        }
+      }
+    }
+    // The barrier round the pit, with posts and the banner.
+    this.add.rectangle(0, FLOOR_TOP - 14, 640, 14, 0x6b4a2f).setOrigin(0);
+    this.add.rectangle(0, FLOOR_TOP - 14, 640, 3, 0x8a6240).setOrigin(0);
+    for (let x = 0; x <= 640; x += 40) this.add.rectangle(x, FLOOR_TOP - 18, 6, 18, 0x4a3220).setOrigin(0.5, 0);
+    const banner = name.toUpperCase();
+    const label = this.add.text(320, FLOOR_TOP - 7, banner, { fontFamily: FONT, fontSize: '12px', fontStyle: 'bold', color: '#f2e35c' }).setOrigin(0.5);
+    this.add.rectangle(320, FLOOR_TOP - 7, label.width + 24, 18, 0x8c1c13).setStrokeStyle(2, 0xf2c94c);
+    label.setDepth(1);
+    // The floor: packed sand, a few darker patches, and the chalk ring.
+    this.add.rectangle(0, FLOOR_TOP, 640, PANEL_TOP - FLOOR_TOP, 0xc9a46a).setOrigin(0);
+    for (let i = 0; i < 14; i++) this.add.ellipse(next() * 640, FLOOR_TOP + 10 + next() * (PANEL_TOP - FLOOR_TOP - 20), 20 + next() * 40, 6 + next() * 6, 0xb08a52, 0.7);
+    this.add.ellipse(320, 182, 600, 110).setStrokeStyle(3, 0xf4ecd8, 0.8);
+    this.add.ellipse(470, 170, 200, 40, 0x9c7a45);
+    this.add.ellipse(165, 224, 230, 40, 0x9c7a45);
   }
 
   /** Name, level, and an empty health bar; returns the HP text so it can be updated. */

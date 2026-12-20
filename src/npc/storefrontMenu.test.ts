@@ -85,3 +85,23 @@ describe('the storefront menu choices', () => {
     expect(readBuildingChoice('prop|pick|tin-street/building-26-8')).not.toBeNull();
   });
 });
+
+describe("a creature business's door", () => {
+  it("offers its service first: the pit's fights, the vet's healing; a food shop has none", async () => {
+    const { tutorialWorld } = await import('../simulation/tutorialWorld');
+    const world = withPlayer(tutorialWorld(7), 'crestview');
+    const pit = Object.values(world.markets).find((m) => m.kind === 'pit')!;
+    const first = doorMenu(world, pit.buildingId, () => true).choices[0];
+    expect(readStorefrontChoice(first.id)).toEqual({ kind: 'service', service: 'fights' });
+    expect(first.label).toContain('pit');
+    const shop = Object.values(world.markets).find((m) => m.kind === 'shop')!;
+    expect(doorMenu(world, shop.buildingId, () => true).choices.some((c) => readStorefrontChoice(c.id)?.kind === 'service')).toBe(false);
+  });
+
+  it('reads back every service, and nothing else', async () => {
+    const { doorServices } = await import('./storefrontMenu');
+    for (const kind of ['vet', 'creatureStore', 'breeder', 'kennel', 'pit']) expect(doorServices(kind).length).toBeGreaterThan(0);
+    expect(readStorefrontChoice('storefront|service|heal')).toEqual({ kind: 'service', service: 'heal' });
+    expect(readStorefrontChoice('storefront|service|nonsense')).toBeNull();
+  });
+});

@@ -34,7 +34,37 @@ export type StorefrontChoice =
   | { kind: 'cash'; marketId: string; share: boolean }
   | { kind: 'term-menu'; marketId: string; share: boolean; downPercent: number }
   | { kind: 'loan'; marketId: string; share: boolean; downPercent: number; termDays: number }
+  | { kind: 'service'; service: DoorService }
   | { kind: 'done' };
+
+/**
+ * What a creature business does for the player at its door (the user,
+ * 2026-12-20: walk up to the vet, the pit, the breeder and the rest and
+ * use them). Each opens the same page of the creatures panel (C) as before.
+ */
+export type DoorService = 'heal' | 'shop' | 'buy-creature' | 'sell-creature' | 'kennel' | 'fights';
+const DOOR_SERVICES: readonly DoorService[] = ['heal', 'shop', 'buy-creature', 'sell-creature', 'kennel', 'fights'];
+
+/** The services at a business's door, first in its menu, with their labels. */
+export function doorServices(kind: string): { service: DoorService; label: string }[] {
+  switch (kind) {
+    case 'vet':
+      return [{ service: 'heal', label: 'Heal your creatures' }];
+    case 'creatureStore':
+      return [{ service: 'shop', label: 'Shop for creature food and medicine' }];
+    case 'breeder':
+      return [
+        { service: 'buy-creature', label: 'Buy a creature' },
+        { service: 'sell-creature', label: 'Sell a creature' },
+      ];
+    case 'kennel':
+      return [{ service: 'kennel', label: 'Board or fetch creatures' }];
+    case 'pit':
+      return [{ service: 'fights', label: 'Enter the pit: fight, or bet on tonight\'s bouts' }];
+    default:
+      return [];
+  }
+}
 
 const PREFIX = 'storefront';
 const which = (share: boolean) => (share ? 'share' : 'whole');
@@ -65,6 +95,8 @@ function choiceId(c: StorefrontChoice): string {
       return `${PREFIX}|termmenu|${which(c.share)}|${c.downPercent}|${c.marketId}`;
     case 'loan':
       return `${PREFIX}|loan|${which(c.share)}|${c.downPercent}|${c.termDays}|${c.marketId}`;
+    case 'service':
+      return `${PREFIX}|service|${c.service}`;
     case 'done':
       return `${PREFIX}|done`;
   }
@@ -76,6 +108,7 @@ export function readStorefrontChoice(id: string): StorefrontChoice | null {
   const [prefix, op, buildingId, kind] = parts;
   if (prefix !== PREFIX) return null;
   if (op === 'done') return { kind: 'done' };
+  if (op === 'service') return DOOR_SERVICES.includes(buildingId as DoorService) ? { kind: 'service', service: buildingId as DoorService } : null;
   // Buying a business or share: "storefront|paymenu|whole|<id>", "...|cash|...", "...|termmenu|whole|<down>|<id>", "...|loan|whole|<down>|<days>|<id>".
   if (op === 'paymenu' || op === 'cash') {
     const marketId = parts[3];
@@ -200,7 +233,7 @@ export function doorMenu(world: WorldState, buildingId: string, canTalkTo: (pers
   const landlordIsCouncil = info.ownerId === null;
   const landlordText = landlordIsCouncil ? 'the council' : who(info.ownerId!);
   const name = BUSINESS_KINDS[market.kind].name;
-  const choices: ChoiceOption[] = [];
+  const choices: ChoiceOption[] = doorServices(market.kind).map((s) => ({ id: choiceId({ kind: 'service', service: s.service }), label: s.label }));
 
   // Whoever runs the business, and whoever owns the building, always answers the door: they're talked to if they're
   // out and in view, otherwise they call down from upstairs. Buying doesn't need them to be there at all.
