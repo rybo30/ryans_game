@@ -152,3 +152,16 @@ describe('a creature power near a shop', () => {
     expect(panicLines({ done: true, amount: 60, gangCut: 0 }).join(' ')).toContain('60 coins');
   });
 });
+
+describe('talking to the owner of a creature business', () => {
+  it("offers its service: Knuckles puts you in his pit", async () => {
+    const { tutorialWorld } = await import('../simulation/tutorialWorld');
+    const { withPlayer } = await import('../simulation/playerActions');
+    const { approachChoices, readPlayerTalkChoice } = await import('./playerTalk');
+    const world = withPlayer(tutorialWorld(7), 'crestview');
+    const pit = Object.values(world.markets).find((m) => m.kind === 'pit')!;
+    const choice = approachChoices(world, pit.ownerId).find((c) => c.id.startsWith('service:'))!;
+    expect(readPlayerTalkChoice(choice.id)).toEqual({ kind: 'service', service: 'fights' });
+    expect(readPlayerTalkChoice('service:nonsense')).toBeNull();
+  });
+});

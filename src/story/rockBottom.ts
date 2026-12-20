@@ -164,7 +164,7 @@ export function chapter2Objective(world: WorldState, story: StoryState): Objecti
   }
   const pit = pitIn(world, CHAPTER_2_TOWN);
   if (!pit) return null;
-  return { text: "Goal: win a fight in Knuckles Barr's pit. Fights are on fight nights.", targets: [{ buildingId: world.markets[pit].buildingId }] };
+  return { text: "Goal: win a fight in Knuckles Barr's pit. Walk up to its door and pick Enter the pit, then E to fight.", targets: [{ buildingId: world.markets[pit].buildingId }] };
 }
 
 /**

@@ -183,3 +183,14 @@ describe('the rules depend on nobody in particular', () => {
     }
   }, 120_000); // (Six two-year worlds: slow when the whole suite runs at once.)
 });
+
+describe('starting pits', () => {
+  it("open with their owner's house stable", async () => {
+    const { createWorldState } = await import('./world');
+    const { PIT_RULES } = await import('./pitSimulation');
+    const world = createWorldState(3);
+    const pit = Object.values(world.markets).find((m) => m.kind === 'pit' && m.buildingId.startsWith('crestview'))!;
+    const creatures = world.people[pit.ownerId].creatures ?? [];
+    expect(creatures.map((c) => [c.speciesId, c.level, c.health])).toEqual(PIT_RULES.houseStable.map((h) => [h.speciesId, h.level, h.level]));
+  });
+});

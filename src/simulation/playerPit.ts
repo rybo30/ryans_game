@@ -97,15 +97,18 @@ export interface Challenge {
 export type ChallengeOutcome = { done: true; challenge: Challenge } | { done: false; reason: PitRefusal };
 
 /**
- * Who the player would fight at this pit tonight, for their creature `mine`:
- * an owner from the pit's town or the nearest towns, with a creature on its
- * feet and the fee to hand, not on tonight's card, and closest in strength.
+ * Who the player would fight at this pit, for their creature `mine`, on
+ * any day (the user, 2026-12-20: the player never waits for fight night;
+ * the card of bouts and the betting stay weekly): an owner from the pit's
+ * town or the nearest towns, with a creature on its feet and the fee to
+ * hand, not on tonight's card, and closest in strength. With nobody like
+ * that about, the pit's owner sends out one of their own (the house
+ * stable), the one closest in strength.
  */
 export function challengeFor(world: WorldState, pitId: string, mine: Creature): ChallengeOutcome {
   const no = (reason: PitRefusal) => ({ done: false as const, reason });
   const market = world.markets[pitId];
   if (!market || market.kind !== 'pit' || market.wrecked) return no('no-pit');
-  if (!isFightNight(pitId, world.day)) return no('not-fight-night');
   if (mine.health <= 0) return no('no-creature');
   if (savingsOf(world, PLAYER_ID) < PIT_RULES.entryFee) return no('cannot-afford');
   const town = townOfBuilding(market.buildingId);
@@ -114,15 +117,24 @@ export function challengeFor(world: WorldState, pitId: string, mine: Creature): 
   const candidates: { personId: string; index: number; creature: Creature }[] = [];
   for (const id of Object.keys(world.people).sort()) {
     const person = world.people[id];
-    if (id === PLAYER_ID || !towns.includes(person.townId) || onCard.has(id) || isJailed(person)) continue;
+    // (The pit's owner isn't one of them: they fight only as the house, below.)
+    if (id === PLAYER_ID || id === market.ownerId || !towns.includes(person.townId) || onCard.has(id) || isJailed(person)) continue;
     if (savingsOf(world, id) < PIT_RULES.entryFee) continue;
     const standing = (person.creatures ?? []).map((creature, index) => ({ creature, index })).filter((c) => c.creature.health > 0);
     if (standing.length === 0) continue;
     const best = standing.reduce((x, y) => (strength(y.creature) > strength(x.creature) ? y : x));
     candidates.push({ personId: id, index: best.index, creature: best.creature });
   }
-  if (candidates.length === 0) return no('no-challenger');
   const gap = (c: { creature: Creature }) => Math.abs(strength(c.creature) - strength(mine));
+  if (candidates.length === 0) {
+    // The house stable: the owner's own creatures on their feet, if they can put up the fee.
+    const owner = world.people[market.ownerId];
+    if (owner && market.ownerId !== PLAYER_ID && !isJailed(owner) && savingsOf(world, market.ownerId) >= PIT_RULES.entryFee) {
+      const house = (owner.creatures ?? []).map((creature, index) => ({ personId: market.ownerId, index, creature })).filter((c) => c.creature.health > 0);
+      if (house.length > 0) candidates.push(house.reduce((x, y) => (gap(y) < gap(x) ? y : x)));
+    }
+  }
+  if (candidates.length === 0) return no('no-challenger');
   const closest = candidates.reduce((x, y) => (gap(y) < gap(x) ? y : x));
   return { done: true, challenge: { pitId, fee: PIT_RULES.entryFee, challenger: closest } };
 }

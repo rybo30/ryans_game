@@ -68,7 +68,7 @@ describe('the player at a fighting pit', () => {
     expect(placeBet(broke, pitId, 0, 'a', BET_RULES.minStake).outcome).toEqual({ done: false, reason: 'too-big' });
   });
 
-  it('fights a challenger who is not on the card, only on fight night', () => {
+  it('fights a challenger who is not on the card, on any day', () => {
     const { world, pitId, a, b, c, night } = setUp();
     const mine = beast(6);
     const found = challengeFor(world, pitId, mine);
@@ -77,7 +77,9 @@ describe('the player at a fighting pit', () => {
     expect(found.challenge.challenger.personId).not.toBe(PLAYER_ID);
     expect([a, b]).not.toContain(found.challenge.challenger.personId);
     expect(found.challenge.challenger.personId).toBe(c);
-    expect(challengeFor({ ...world, day: night + 1 }, pitId, mine)).toEqual({ done: false, reason: 'not-fight-night' });
+    // (Any day since 2026-12-20: the player never waits for fight night.)
+    const another = challengeFor({ ...world, day: night + 1 }, pitId, mine);
+    expect(another.done).toBe(true);
     expect(challengeFor(world, pitId, beast(6, 0))).toEqual({ done: false, reason: 'no-creature' });
   });
 
@@ -129,5 +131,31 @@ describe('the player at a fighting pit', () => {
     expect(nightEvent && nightEvent.type === 'pit-night' ? nightEvent.player?.staked : undefined).toBe(BET_RULES.minStake);
     expect(ran.world.markets[pitId].card?.night === night + 1 || ran.world.markets[pitId].card === undefined).toBe(true);
     expect(checkMoney(fightDay, ran.world, ran.money)).toBeNull();
+  });
+});
+
+describe("a pit's house stable", () => {
+  /** The pit's town and its neighbours emptied of creatures, so only the house is left to fight. */
+  function nobodyAbout() {
+    const { world, pitId } = setUp();
+    const people = Object.fromEntries(Object.entries(world.people).map(([id, p]) => [id, id === PLAYER_ID ? p : { ...p, creatures: [] }]));
+    const ownerId = world.markets[pitId].ownerId;
+    const house = [beast(3, 3, 'cragboar'), beast(7, 7, 'cinderfox'), beast(12, 12, 'mosacroc')];
+    return { world: { ...world, people: { ...people, [ownerId]: { ...people[ownerId], bank: 500, creatures: house } } }, pitId, ownerId };
+  }
+
+  it('fights the player when nobody else nearby will, with the creature closest in strength', () => {
+    const { world, pitId, ownerId } = nobodyAbout();
+    const found = challengeFor(world, pitId, beast(6));
+    expect(found.done).toBe(true);
+    if (!found.done) return;
+    expect(found.challenge.challenger.personId).toBe(ownerId);
+    expect(found.challenge.challenger.creature.speciesId).toBe('cinderfox');
+  });
+
+  it('sends out only creatures on their feet, and nobody if they are all down', () => {
+    const { world, pitId, ownerId } = nobodyAbout();
+    const down = { ...world, people: { ...world.people, [ownerId]: { ...world.people[ownerId], creatures: world.people[ownerId].creatures!.map((c) => ({ ...c, health: 0 })) } } };
+    expect(challengeFor(down, pitId, beast(6))).toEqual({ done: false, reason: 'no-challenger' });
   });
 });

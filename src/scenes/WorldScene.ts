@@ -2112,6 +2112,12 @@ export class WorldScene extends Phaser.Scene {
       case 'never-mind':
         this.advanceConversation();
         return;
+      case 'service':
+        this.conversation = null;
+        this.ui.hideChoices();
+        this.ui.hideDialogue();
+        this.useDoorService(choice.service);
+        return;
       case 'goods': {
         const menu = goodsForSaleMenu(this.world, id);
         this.conversation = { ...conversation, dialogue: new Conversation([menu.line], menu.choices) };

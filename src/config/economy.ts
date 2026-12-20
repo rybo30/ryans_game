@@ -880,6 +880,16 @@ export const PIT_RULES = {
   nearbyTowns: 2,
   /** A town gets a pit only with at least this many people owning a creature (0: any town may open one, the user's call 2026-12-05). */
   ownersToOpen: 0,
+  /**
+   * The house stable (the user, 2026-12-20): a pit that exists when the world
+   * is made starts with its owner keeping these creatures (kind, level), who
+   * fight the player when nobody else nearby will.
+   */
+  houseStable: [
+    { speciesId: 'cragboar', level: 4 },
+    { speciesId: 'cinderfox', level: 6 },
+    { speciesId: 'mosacroc', level: 9 },
+  ],
   /** Spectators one pair of hands sees to on a fight night before the pit wants help. */
   crowdPerHand: 30,
   maxStaff: 3,

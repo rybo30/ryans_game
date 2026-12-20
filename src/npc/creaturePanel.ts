@@ -306,11 +306,15 @@ function fightsPage(world: WorldState, townId: string | null, stake: number): Cr
   const who = knownAs(world.people[pit.ownerId]);
   const town = TOWNS[townId ?? '']?.name ?? 'town';
   if (!isFightNight(pitId, world.day)) {
+    // (The player can fight any day; the card of bouts and the betting wait for fight night.)
     const night = nextFightNight(pitId, world.day);
     return {
-      summary: [`${who}'s pit in ${town} next fights on day ${night}, ${night - world.day} day${night - world.day === 1 ? '' : 's'} from now.`],
+      summary: [
+        `${who}'s pit in ${town}. E fights with your strongest creature for ${coins(PIT_RULES.entryFee)}; the winner takes both fees.`,
+        `The next card of bouts to bet on is fight night, day ${night} (${night - world.day} day${night - world.day === 1 ? '' : 's'} from now).`,
+      ],
       sections: [],
-      footer: 'F back · C close',
+      footer: 'E fight · F back · C close',
     };
   }
   const card = tonightsCard(world, pitId);

@@ -643,7 +643,8 @@ describe('the politician', () => {
       // (Another politician may make an offer for it, and be refused; the buyer himself never does.)
       expect(later.some((e) => e.type === 'buyout-offer' && e.politicianId === buyer)).toBe(false);
       for (const e of later) expect(e.ownerId).toBe(buyer);
-      expect(later.some((e) => e.type === 'market-day')).toBe(true);
+      // He trades it, unless it closes on him first (a sale keeps the shop's record, so a losing week can close it at once).
+      expect(later.some((e) => e.type === 'market-day' || e.type === 'shop-closed')).toBe(true);
     }
   });
 

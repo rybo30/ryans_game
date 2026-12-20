@@ -12,6 +12,7 @@
  */
 
 import type { ChoiceOption } from '../dialogue/Conversation';
+import { doorServices, readStorefrontChoice, type DoorService } from './storefrontMenu';
 import { businessWord } from '../simulation/farmSimulation';
 import { PLAYER_ID } from '../simulation/people';
 import { BANK_RULES, LOAN_RULES } from '../simulation/bankSimulation';
@@ -61,7 +62,9 @@ export type PlayerTalkChoice =
   | { kind: 'force-sale'; marketId: string }
   | { kind: 'pay-cash'; marketId: string; share: boolean }
   | { kind: 'loan-down'; marketId: string; share: boolean; downPercent: number }
-  | { kind: 'loan'; marketId: string; share: boolean; downPercent: number; termDays: number };
+  | { kind: 'loan'; marketId: string; share: boolean; downPercent: number; termDays: number }
+  /** A creature business's service, asked of its owner (2026-12-20): the same as picking it at the door. */
+  | { kind: 'service'; service: DoorService };
 
 const SIMPLE = ['talk', 'goods', 'threaten', 'mob-up', 'offer', NEVER_MIND] as const;
 // (Longest first where one name starts another's: "buy-share" before "buy".)
@@ -70,6 +73,10 @@ const WITH_BUSINESS = ['ask-job', 'leave-job', 'demand-job', 'extort', 'buy-shar
 /** What a choice id from these menus means, or null if it isn't one of them (say, a starter creature). */
 export function readPlayerTalkChoice(id: string): PlayerTalkChoice | null {
   if ((SIMPLE as readonly string[]).includes(id)) return { kind: id as (typeof SIMPLE)[number] };
+  if (id.startsWith('service:')) {
+    const service = readStorefrontChoice(`storefront|service|${id.slice('service:'.length)}`);
+    return service?.kind === 'service' ? { kind: 'service', service: service.service } : null;
+  }
   // A black-market good from a gang member: "buy-good:<sellerId>:<goodId>".
   if (id.startsWith('buy-good:')) {
     const [, sellerId, ...rest] = id.split(':');
@@ -111,9 +118,15 @@ export function approachChoices(world: WorldState, personId: string): ChoiceOpti
       })
     : [];
   const offer = businessesOwnedBy(world, personId).length > 0 ? [{ id: 'offer', label: 'Make an offer' }] : [];
+  // Someone who runs a creature business does its business for you when asked: Knuckles puts you in his pit.
+  const services = businessesOwnedBy(world, personId)
+    .filter((m) => !m.wrecked)
+    .flatMap((m) => doorServices(m.kind))
+    .filter((s, i, all) => all.findIndex((o) => o.service === s.service) === i)
+    .map((s) => ({ id: `service:${s.service}`, label: s.label }));
   // A gang member holding black-market goods will say what they have.
   const selling = gangOf(world, personId) && goodsHeld(world.people[personId]).length > 0 ? [{ id: 'goods', label: 'What have you got?' }] : [];
-  return [{ id: 'talk', label: 'Talk' }, ...selling, ...jobs, ...offer, { id: 'threaten', label: 'Threaten' }, { id: 'mob-up', label: 'Mob up' }, NEVER_MIND_CHOICE];
+  return [{ id: 'talk', label: 'Talk' }, ...services, ...selling, ...jobs, ...offer, { id: 'threaten', label: 'Threaten' }, { id: 'mob-up', label: 'Mob up' }, NEVER_MIND_CHOICE];
 }
 
 /** What the player can offer to buy from a business owner: each business outright, or a share of it, priced. */

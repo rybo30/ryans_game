@@ -57,7 +57,7 @@ The game saves itself in your browser. From the **Esc** menu you can export a ba
 | ↳ **S / P** | Sell a creature to / buy one from the breeder |
 | ↳ **K** | The kennel (send creatures to board; **F** fetches them back; **N** next page) |
 | ↳ **L** then a number | Make that creature your lead fighter |
-| ↳ **F** | The town's fighting pit (on fight night): number keys to bet, **+ / -** to change your stake, **E** to fight |
+| ↳ **F** | The town's fighting pit: **E** to fight (any day); on fight night, number keys to bet and **+ / -** to change your stake |
 | **U** | Your items, including black-market goods |
 | **Q** | Use a creature's power outside battle |
 | **G** | Your council campaign: stand in your town's next election, or bribe a gang to supervise the vote |
@@ -437,7 +437,8 @@ People remember how you treat them, and **it never fades**. Each person's feelin
 - List prices by level: 1–4: 20 · 5–9: 50 · 10–19: 250 · 20s: 1,000 · 30s: 2,700 · 40s: 7,200 · 50s: 19,000 · 60s: 52,000 · 70s: 140,000 · 80s: 370,000 · 90+: 1,000,000.
 
 ### Fighting pits
-- Each pit holds a **weekly fight night** (open its page with **C → F**). Tonight's card is set the night before.
+- **You can fight at a pit any day:** walk up to its door (or talk to its owner) and pick **Enter the pit**, then **E**. Your opponent is a local creature owner of similar strength, or, when nobody is about, one of the owner's own **house fighters** (every pit the world starts with keeps three). Pit bouts are fought in an arena in front of a crowd.
+- Each pit also holds a **weekly fight night** for the NPCs' card of bouts, and that's when you can bet (open its page with **C → F**). Tonight's card is set the night before.
 - **Bet** on any bout: at least 10 coins, at most 75% of your savings. Winners split the pool after the pit's 5% cut.
 - **Fight** with your strongest standing creature for a **10-coin entry fee**. The winner takes both fees.
 - The **Colosseum** in the big city holds the biggest fight nights: 300 standing, 150 seats and 50 boxes, at 1×, 2× and 5× the admission. Top fighters climb a hidden ladder to get there.
