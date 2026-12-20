@@ -22,9 +22,11 @@ export type Food = 'scraps' | FoodId;
  * whole-number percentage. Hungry, hurt creatures are easier to win over:
  * for store food the chance rises from 10% at full health toward 90% as
  * health drops. Food of the creature's own element doubles that (at most
- * 95%); free scraps halve it. Below 3 health it eats anything.
+ * 95%); free scraps halve it. Below 3 health it eats anything. A creature
+ * with a fixed `catchPercent` (the Lagoon's guardian) eats at that chance.
  */
 export function eatChancePercent(creature: Creature, food: Food = 'scraps'): number {
+  if (creature.catchPercent !== undefined) return creature.catchPercent;
   if (creature.health < ALWAYS_EATS_BELOW_HEALTH) return 100;
   const missing = Math.max(0, creature.level - creature.health) / creature.level;
   const base = FULL_HEALTH_EAT_PERCENT + (NEARLY_BEATEN_EAT_PERCENT - FULL_HEALTH_EAT_PERCENT) * missing;

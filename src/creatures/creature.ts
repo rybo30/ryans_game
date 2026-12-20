@@ -20,6 +20,12 @@ export interface Creature {
   defeats?: number;
   /** The moves it knows, when they differ from its species' starting moves (black-market items can teach or make it forget one). Missing means the species' moves. */
   moves?: string[];
+  /**
+   * A fixed chance, as a percentage, that it eats any food put out,
+   * however hurt it is (the Blue Lagoon's guardian, 2026-12-20). Missing
+   * means the usual rules (recruit.ts). Never kept on a creature that joins.
+   */
+  catchPercent?: number;
 }
 
 /** A creature knows at most this many moves at once. */

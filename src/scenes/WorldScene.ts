@@ -197,6 +197,8 @@ import {
 } from '../story/rockBottom';
 import type { RivalMenuData } from './CharacterScene';
 import { chapter1Objective } from '../story/chapter1Goals';
+import { asCaught, caughtGuardian, GUARDIAN, guardianCreature, guardianStands, guardianTiles } from '../story/lagoonGuardian';
+import { creatureTextureKey } from '../entities/creatureArt';
 import { beatTrainer, ROAD_TRAINERS, spotsBeside, teamOf, trainersOnRoad, type RoadTrainer } from '../story/roadTrainers';
 import { findPath } from '../npc/dailyLife';
 import type { UIScene } from './UIScene';
@@ -392,6 +394,8 @@ export class WorldScene extends Phaser.Scene {
   private rivalSprite: NpcSprite | null = null;
   /** True while the rival walks off after their scene, to vanish once there. */
   private rivalLeaving = false;
+  /** The Blue Lagoon's guardian while it blocks the way to Stonegate (story/lagoonGuardian.ts): its picture and the wall it makes. */
+  private guardian: { image: Phaser.GameObjects.Image; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider } | null = null;
   /** True while the rival's naming menu is open (the world pauses only from the next frame, so the story mustn't start the scene again meanwhile). */
   private rivalMenuOpen = false;
   /** The business Voss is offering for while the player decides (Chapter 1's end). */
@@ -577,6 +581,7 @@ export class WorldScene extends Phaser.Scene {
     // Businesses repaired since this game was saved (or before walls followed repairs) stand whole again.
     this.rebuildRepairedWalls();
     this.placeTrainers();
+    this.placeGuardian();
     this.objectiveArrows = this.add.graphics().setDepth(OBJECTIVE_ARROW_DEPTH);
     this.storyStaging = new StoryStaging(this, {
       sprites: () => (this.rivalSprite ? [...this.npcs, this.rivalSprite] : this.npcs),
@@ -907,6 +912,94 @@ export class WorldScene extends Phaser.Scene {
     // Chapter 2: after the first pit win, the rival walks up. "Do you remember me?"
     const rival = nextRivalScene(this.story, this.character, (buildingId) => isNear(this.player, buildingById(buildingId).door));
     if (rival) this.storyStaging.play(rival, this.time.now);
+  }
+
+  // --- the Blue Lagoon's guardian (story/lagoonGuardian.ts) ---
+
+  /** Puts the giant Sharky in the Lagoon's way out to Stonegate, filling it, while the story says it stands there. */
+  private placeGuardian(): void {
+    if (!guardianStands(this.story)) return;
+    const tiles = guardianTiles(this.grid);
+    if (tiles.length === 0) return;
+    const left = Math.min(...tiles.map((t) => t.x));
+    const top = Math.min(...tiles.map((t) => t.y));
+    const width = Math.max(...tiles.map((t) => t.x)) - left + 1;
+    const height = Math.max(...tiles.map((t) => t.y)) - top + 1;
+    const middle = { x: (left + width / 2) * TILE_SIZE, y: (top + height / 2) * TILE_SIZE };
+    // Drawn as big as the gap it fills (at least three times a normal creature): a ridiculously powerful creature should look it.
+    const image = this.add
+      .image(middle.x, middle.y, creatureTextureKey(GUARDIAN.speciesId))
+      .setScale(Math.max(3, width, height))
+      .setDepth((top + height) * TILE_SIZE);
+    this.tweens.add({ targets: image, y: middle.y - 3, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    const zone = this.add.zone(left * TILE_SIZE, top * TILE_SIZE, width * TILE_SIZE, height * TILE_SIZE).setOrigin(0);
+    this.physics.add.existing(zone, true);
+    const collider = this.physics.add.collider(this.player, zone, () => this.onBumpGuardian());
+    this.guardian = { image, zone, collider };
+  }
+
+  private removeGuardian(): void {
+    if (!this.guardian) return;
+    this.guardian.collider.destroy();
+    this.guardian.zone.destroy();
+    this.guardian.image.destroy();
+    this.guardian = null;
+  }
+
+  /** Walking into the guardian: a battle, as with any wild creature. */
+  private onBumpGuardian(): void {
+    if (this.inBattle || this.conversation || this.game.loop.time < this.encounterCooldownUntil) return;
+    if (this.directionInput.current === null) return;
+    const name = getSpecies(GUARDIAN.speciesId).name;
+    if (!hasStarter(this.playerState)) {
+      this.warn(`A gigantic ${name} blocks the way to Stonegate. It doesn't even look at you.`);
+      return;
+    }
+    const index = fighterIndex(this.playerState);
+    if (index < 0) {
+      this.warn(`A gigantic ${name} (level ${GUARDIAN.level}) blocks the way to Stonegate. Your creatures are in no state to try.`);
+      return;
+    }
+    this.inBattle = true;
+    this.directionInput.clear();
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    const opponent = guardianCreature();
+    const data: BattleSceneData = {
+      player: this.playerState.party[index],
+      party: this.playerState.party,
+      wild: opponent,
+      canRecruit: !isPartyFull(this.playerState) || playerKennel(this.world) !== null,
+      foods: Object.fromEntries(FOOD_IDS.map((f) => [f, countOf(this.world.people[PLAYER_ID].items, f)])),
+      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      onEnd: (state, foodsUsed, medicineUsed) => this.endGuardianBattle(state, opponent.health, foodsUsed, medicineUsed),
+    };
+    this.scene.pause();
+    this.scene.launch('BattleScene', data);
+  }
+
+  /** After a battle with the guardian: caught, it joins the player and the way opens; otherwise it stays put. */
+  private endGuardianBattle(state: BattleState, healthAtStart: number, foodsUsed: readonly FoodId[], medicineUsed: number): void {
+    for (const food of foodsUsed) this.world = usedItem(this.world, food);
+    for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+    this.playerState = { ...this.playerState, party: [...state.party] };
+    this.learnFromBattle(state.active, state, healthAtStart - state.wild.health);
+    const name = getSpecies(GUARDIAN.speciesId).name;
+    if (state.outcome === 'recruited') {
+      const caught = asCaught(state.wild);
+      if (!isPartyFull(this.playerState)) this.playerState = addToParty(this.playerState, caught);
+      else this.world = sendToKennel(this.world, caught) ?? this.world;
+      this.story = caughtGuardian(this.story, this.world.day);
+      this.removeGuardian();
+      this.ui.showNotice(`Unbelievable! The giant ${name} ate it and joined you. The way to Stonegate is open.`, 8000);
+    } else if (state.outcome === 'won') {
+      this.ui.showNotice(`The giant ${name} shakes it off and settles back in the way. Nothing gets past it.`, 6000);
+    }
+    this.directionInput.clear();
+    this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
+    this.inBattle = false;
+    this.scene.resume();
+    this.saveNow();
   }
 
   // --- the rival (story/rockBottom.ts) ---

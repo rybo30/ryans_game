@@ -80,6 +80,8 @@ Chapter 1 replaces the current Marta / Tin Street tutorial. The game opens with 
 
 **Inciting incident:** The player loses everything.
 
+**The Blue Lagoon's guardian (decided 2026-12-20):** a giant level 75 Sharky blocks the Lagoon's way out to Stonegate, so players can't skip the early story through the reserve (they can still go in from Tin Street to catch creatures). It's a real battle; food wins it over only 1 time in 100. If caught, it joins the player at level 75 and the way opens. Somewhere later in the story it leaves and the whole map opens (which chapter: not decided yet).
+
 ### Chapter 2: Rock Bottom
 - Player arrives in the next town broke.
 - Threatens local business owners and fights their guard creatures.
