@@ -926,3 +926,23 @@ describe('a creature that knows different moves', () => {
     }
   });
 });
+
+describe('upgrading a v30 save', () => {
+  it('gives a pit owner with no creatures the house stable, and leaves one who has creatures alone', async () => {
+    const { PIT_RULES } = await import('../simulation/pitSimulation');
+    const save = validSave();
+    const world = save.world!;
+    const pits = Object.values(world.markets).filter((m) => m.kind === 'pit');
+    expect(pits.length).toBeGreaterThan(0);
+    const [bare, ...rest] = pits;
+    const people = { ...world.people, [bare.ownerId]: { ...world.people[bare.ownerId], creatures: [] } };
+    const kept = rest.find((m) => m.ownerId !== bare.ownerId);
+    if (kept) people[kept.ownerId] = { ...people[kept.ownerId], creatures: [{ speciesId: 'rhino', level: 2, attack: 2, health: 2 }] };
+    const parsed = parseSave(JSON.parse(JSON.stringify({ ...save, version: 30, world: { ...world, people } })));
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const after = parsed.save.world!.people;
+    expect(after[bare.ownerId].creatures!.map((c) => [c.speciesId, c.level, c.health])).toEqual(PIT_RULES.houseStable.map((h) => [h.speciesId, h.level, h.level]));
+    if (kept) expect(after[kept.ownerId].creatures!.map((c) => c.speciesId)).toEqual(['rhino']);
+  });
+});

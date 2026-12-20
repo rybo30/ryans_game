@@ -28,7 +28,8 @@
  *   night itself. The player's own fight is run separately, on the battle screen.
  */
 
-import type { Creature } from '../creatures/creature';
+import { createCreature, type Creature } from '../creatures/creature';
+import { getSpecies } from '../creatures/creatures';
 import { strength } from '../creatures/fight';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import type { MovingStaff } from './workSimulation';
@@ -256,4 +257,9 @@ export function settlePool(bets: readonly Bet[], winner: 'a' | 'b', cutPercent: 
     paid += share;
   }
   return { payouts, house: pot - paid };
+}
+
+/** A pit owner's house stable (`PIT_RULES.houseStable`), every creature fresh and on its feet. */
+export function houseStable(): Creature[] {
+  return PIT_RULES.houseStable.map(({ speciesId, level }) => ({ ...createCreature(getSpecies(speciesId)), level, attack: level, health: level }));
 }

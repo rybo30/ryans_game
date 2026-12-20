@@ -18,9 +18,7 @@ import { createDistributor } from './distributorSimulation';
 import { createFarm, withCrops } from './farmSimulation';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import { newRacket, type GangState } from './gangSimulation';
-import { createPit, PIT_RULES } from './pitSimulation';
-import { createCreature } from '../creatures/creature';
-import { getSpecies } from '../creatures/creatures';
+import { createPit, houseStable } from './pitSimulation';
 import { JUSTICE_RULES } from './justiceSimulation';
 import type { PersonState, Role, Traits } from './people';
 import { inventPerson } from './population';
@@ -314,7 +312,7 @@ function generateTown(
       const pit = createPit(written?.id ?? `${townId}-pit-${i + 1}`, ownerId, between(profile.basePrice), front.id);
       world.markets[pit.id] = pit;
       // Its house stable: fighters for anyone who comes to fight when nobody else will (playerPit.ts).
-      const stable = PIT_RULES.houseStable.map(({ speciesId, level }) => ({ ...createCreature(getSpecies(speciesId)), level, attack: level, health: level }));
+      const stable = houseStable();
       world.people[ownerId] = { ...world.people[ownerId], creatures: [...(world.people[ownerId].creatures ?? []), ...stable] };
     });
 

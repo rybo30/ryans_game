@@ -56,7 +56,7 @@ import {
 import { SeededRandom } from '../simulation/random';
 import { WORK_RULES, type Worker } from '../simulation/workSimulation';
 import type { BusinessLoan } from '../simulation/bankSimulation';
-import type { CardFighter, PitCard } from '../simulation/pitSimulation';
+import { houseStable, type CardFighter, type PitCard } from '../simulation/pitSimulation';
 import type { RepairJob } from '../simulation/constructionSimulation';
 import {
   createWorldState,
@@ -80,7 +80,7 @@ import { parseCharacter, type MadeCharacter } from '../player/character';
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 30;
+export const SAVE_VERSION = 31;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -504,6 +504,18 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
   29: (old) => {
     const world = asObject(old.world, 'world') as unknown as WorldState;
     return { ...old, version: 30, world: withEveryTown(withoutTowns(world, townsWithMovedBuildings(world))) };
+  },
+  // v31 (2026-12-20) gave each starting pit's owner a house stable, to fight the player when nobody else will.
+  // An older game gives one to every storefront pit's owner who has no creatures (not the player; the Colosseum keeps none).
+  30: (old) => {
+    const world = asObject(old.world, 'world') as unknown as WorldState;
+    const people = { ...world.people };
+    for (const m of Object.values(world.markets)) {
+      const owner = people[m.ownerId];
+      if (m.kind !== 'pit' || buildingById(m.buildingId).kind === 'arena' || m.ownerId === PLAYER_ID || !owner || (owner.creatures ?? []).length > 0) continue;
+      people[m.ownerId] = { ...owner, creatures: houseStable() };
+    }
+    return { ...old, version: 31, world: { ...world, people } };
   },
 };
 
