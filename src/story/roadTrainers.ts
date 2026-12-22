@@ -1,7 +1,9 @@
 /**
- * The road trainers (docs/STORYLINE.md, decided 2026-12-13): five trainers
- * standing beside the road from Tin Street to Crestview, each tougher than
- * the last. They are story characters, not people in the simulation: they
+ * The road trainers (docs/STORYLINE.md): story trainers standing beside a
+ * road between two towns, each tougher than the last. Chapter 1's five
+ * (decided 2026-12-13) stand on the road from Tin Street to Crestview;
+ * Chapter 3's five (decided 2026-12-20) on the road east from Crestview to
+ * Millwick, there once Chapter 2 is over. They are story characters, not people in the simulation: they
  * have no homes, jobs or savings, and nobody in the world knows them. Each
  * challenges the player once. Beat them and they heal the player's
  * creatures, pay a few coins, and are gone for good; lose (or give up) and
@@ -13,6 +15,7 @@
 
 import type { Creature } from '../creatures/creature';
 import type { CharacterAppearance } from '../world/appearance';
+import type { Side } from '../world/gates';
 import { isDone, markDone, type StoryState } from './storyState';
 
 export interface RoadTrainer {
@@ -33,7 +36,7 @@ export interface RoadTrainer {
   prize: number;
 }
 
-/** The trainers, nearest Tin Street first. */
+/** Chapter 1's trainers, on the road from Tin Street to Crestview, nearest Tin Street first. */
 export const ROAD_TRAINERS: readonly RoadTrainer[] = [
   {
     id: 'trainer-pip',
@@ -101,17 +104,116 @@ export const ROAD_TRAINERS: readonly RoadTrainer[] = [
   },
 ];
 
+/**
+ * Chapter 3's trainers, on the road east from Crestview to Millwick, nearest
+ * Crestview first. Tougher than Chapter 1's (the player has been through
+ * Crestview's pit by now), and paying more: together they pay what the
+ * player's life savings were in Chapter 1 (`LIFE_SAVINGS`, 150), so the
+ * player reaches Millwick with enough to start again.
+ */
+export const MILLWICK_ROAD_TRAINERS: readonly RoadTrainer[] = [
+  {
+    id: 'trainer-mo',
+    name: 'Mo Varga',
+    occupation: 'Bailiff',
+    appearance: { skin: 0xc68642, hair: 0x2a1d14, shirt: 0x2b2b3a, legs: 0x1e1e1e },
+    team: [
+      { speciesId: 'cragboar', level: 7 },
+      { speciesId: 'aquacrab', level: 7 },
+    ],
+    challenge: ["Word is you've got nothing left.", "I'm a bailiff. Taking things off people with nothing is my whole job. Fight me for it!"],
+    beaten: ['You really have got nothing. Not even a sofa. I checked.', "Here. Don't tell the agency. And sit still while I patch those creatures up."],
+    notReady: "Your creatures are worth nothing like that. And believe me, I'd know. Rest them first.",
+    prize: 20,
+  },
+  {
+    id: 'trainer-prudence',
+    name: 'Prudence Lake',
+    occupation: 'Motivational speaker',
+    appearance: { skin: 0xf6d5b8, hair: 0xf2d16b, shirt: 0xe8823a, legs: 0xe8e8e8 },
+    team: [
+      { speciesId: 'stonepangolin', level: 8 },
+      { speciesId: 'embercrow', level: 8 },
+    ],
+    challenge: ['Broke? Being poor is just a mindset!', "Let me show you mine. It's called winning. Battle me!"],
+    beaten: ["I'll call this a growth opportunity. For you. Not me. I'm fine.", 'Here, a scholarship from my seminar fees. Your creatures are healed. Manifest it, champ.'],
+    notReady: "Your creatures have a negative mindset. Also no health. Fix the second one first.",
+    prize: 25,
+  },
+  {
+    id: 'trainer-rex',
+    name: 'Rex Dunmore',
+    occupation: "A landlord's nephew",
+    appearance: { skin: 0xf1c27d, hair: 0x6b4423, shirt: 0x3e7cc4, legs: 0xd8c9a3, hat: 'cap' },
+    team: [
+      { speciesId: 'pyrowasp', level: 9 },
+      { speciesId: 'hydroaxolotl', level: 9 },
+    ],
+    challenge: ["My uncle owns half of Millwick. I'm going to own the other half.", "Once I've found a job. Or a battle. Battle me!"],
+    beaten: ["I'm telling my uncle. He'll put your rent up. Wait, you don't rent anything.", "Fine. Here's my allowance. I'll heal your creatures, that's what the help usually does."],
+    notReady: "Your creatures can't fight like that. Go rest them. Somewhere my uncle doesn't own, if you can find it.",
+    prize: 30,
+  },
+  {
+    id: 'trainer-clive',
+    name: 'Clive Spender',
+    occupation: 'Investment guru',
+    appearance: { skin: 0xd19a66, hair: 0x1c1a19, shirt: 0x9a2f2f, legs: 0x2b2b3a, hat: 'top-hat' },
+    team: [
+      { speciesId: 'zephyrhawk', level: 9 },
+      { speciesId: 'magmantis', level: 10 },
+      { speciesId: 'cragwombat', level: 9 },
+    ],
+    challenge: ['Psst. Want to double your coins overnight?', 'Step one: beat me. Step two: there is no step two. Battle!'],
+    beaten: ["That wasn't in the forecast.", "Here's your return on investment. I've healed your creatures, free of charge. Well. Free of fees. Mostly."],
+    notReady: "Your creatures are a bad investment right now. Rest them, then we'll talk returns.",
+    prize: 35,
+  },
+  {
+    id: 'trainer-nell',
+    name: 'Big Nell Okafor',
+    occupation: 'Mill foreman',
+    appearance: { skin: 0x5e3b25, hair: 0x1c1a19, shirt: 0x5a7a3a, legs: 0x3e5c8a, hat: 'beanie' },
+    team: [
+      { speciesId: 'mosacroc', level: 11 },
+      { speciesId: 'ashlynx', level: 10 },
+      { speciesId: 'terrabison', level: 10 },
+    ],
+    challenge: ['Millwick takes anybody. That doesn\'t mean Millwick likes them.', "Show me you'll pull your weight."],
+    beaten: ["You'll do. Millwick's just past me. Mind the mill owners, they bite harder than I do.", "Here's a shift's pay you didn't work, and your creatures are mended. Don't spend it all on one business."],
+    notReady: "Not with creatures in that state. Rest them. The mill's not going anywhere, and neither am I.",
+    prize: 40,
+  },
+];
+
+/** A road the story puts trainers on: from one town's gate to another's. */
+export interface TrainerRoad {
+  id: string;
+  from: { town: string; side: Side };
+  to: { town: string; side: Side };
+  /** Its trainers, nearest `from` first. */
+  trainers: readonly RoadTrainer[];
+  /** Whether the story has reached this road yet: its trainers stand there only from then on. */
+  isOpen: (story: StoryState) => boolean;
+}
+
+/** The roads with trainers on them, in the order the story reaches them. */
+export const TRAINER_ROADS: readonly TrainerRoad[] = [
+  { id: 'tin-street-to-crestview', from: { town: 'tin-street', side: 'north' }, to: { town: 'crestview', side: 'south' }, trainers: ROAD_TRAINERS, isOpen: () => true },
+  { id: 'crestview-to-millwick', from: { town: 'crestview', side: 'east' }, to: { town: 'millwick', side: 'west' }, trainers: MILLWICK_ROAD_TRAINERS, isOpen: (story) => story.chapter >= 3 },
+];
+
 /** All the coins the road trainers will ever pay: the money that comes into the world from outside it. */
-export const ROAD_PRIZES_TOTAL = ROAD_TRAINERS.reduce((sum, t) => sum + t.prize, 0);
+export const ROAD_PRIZES_TOTAL = TRAINER_ROADS.reduce((sum, road) => sum + road.trainers.reduce((s, t) => s + t.prize, 0), 0);
 
 /** The story beat for beating a trainer. */
 export function trainerBeat(trainerId: string): string {
   return `beat:${trainerId}`;
 }
 
-/** The trainers still on the road: those the player hasn't beaten. */
-export function trainersOnRoad(story: StoryState): RoadTrainer[] {
-  return ROAD_TRAINERS.filter((t) => !isDone(story, trainerBeat(t.id)));
+/** The trainers still on a road (Chapter 1's, unless another is given): those the player hasn't beaten. */
+export function trainersOnRoad(story: StoryState, road: TrainerRoad = TRAINER_ROADS[0]): RoadTrainer[] {
+  return road.trainers.filter((t) => !isDone(story, trainerBeat(t.id)));
 }
 
 /** The story after beating a trainer: they're gone for good. */

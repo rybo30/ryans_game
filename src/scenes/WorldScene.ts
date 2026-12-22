@@ -203,7 +203,7 @@ import type { RivalMenuData } from './CharacterScene';
 import { chapter1Objective } from '../story/chapter1Goals';
 import { asCaught, caughtGuardian, GUARDIAN, guardianCreature, guardianStands, guardianTiles } from '../story/lagoonGuardian';
 import { creatureTextureKey } from '../entities/creatureArt';
-import { beatTrainer, ROAD_TRAINERS, spotsBeside, teamOf, trainersOnRoad, type RoadTrainer } from '../story/roadTrainers';
+import { beatTrainer, spotsBeside, teamOf, TRAINER_ROADS, trainersOnRoad, type RoadTrainer } from '../story/roadTrainers';
 import { findPath } from '../npc/dailyLife';
 import type { UIScene } from './UIScene';
 import { GAME_FONT } from '../config/font';
@@ -394,6 +394,8 @@ export class WorldScene extends Phaser.Scene {
   private storyCheckedAt = 0;
   /** The road trainers still waiting by the road (story/roadTrainers.ts). Story characters: not people in the world. */
   private trainers: { trainer: RoadTrainer; sprite: NpcSprite }[] = [];
+  /** The trainer roads whose trainers have been put out this session (each road once). */
+  private trainerRoadsPlaced = new Set<string>();
   /** The rival while on screen in Chapter 2 (story/rockBottom.ts): a story character, never a person in the world. */
   private rivalSprite: NpcSprite | null = null;
   /** True while the rival walks off after their scene, to vanish once there. */
@@ -608,6 +610,8 @@ export class WorldScene extends Phaser.Scene {
           this.refreshStatus();
           this.refreshBuildingLabels();
           this.planTodaysVisits();
+          // Chapter 3 has begun: its trainers take their places on the road east to Millwick.
+          this.placeTrainers();
           this.saveNow();
           return;
         }
@@ -3376,34 +3380,38 @@ export class WorldScene extends Phaser.Scene {
 
   // --- the road trainers (story/roadTrainers.ts) ---
 
-  /** Puts the trainers the player hasn't beaten beside the road from Tin Street to Crestview. */
+  /** Puts the trainers the player hasn't beaten beside every road the story has reached (each road once a session). */
   private placeTrainers(): void {
-    const waiting = new Set(trainersOnRoad(this.story).map((t) => t.id));
-    if (waiting.size === 0) return;
-    const path = findPath(this.grid, gateOf('tin-street', 'north'), gateOf('crestview', 'south'));
-    if (!path) return;
-    const canStand = (t: { x: number; y: number }) => {
-      const id = this.grid[t.y]?.[t.x];
-      return id !== undefined && !SOLID_TILES.includes(id);
-    };
-    const spots = spotsBeside(path, ROAD_TRAINERS.length, canStand);
-    ROAD_TRAINERS.forEach((trainer, i) => {
-      if (!waiting.has(trainer.id) || !spots[i]) return;
-      // Facing the road, so they see who's coming.
-      const road = path.reduce((best, t) => (Math.hypot(t.x - spots[i].x, t.y - spots[i].y) < Math.hypot(best.x - spots[i].x, best.y - spots[i].y) ? t : best), path[0]);
-      const facing = directionToward({ x: spots[i].x, y: spots[i].y }, { x: road.x, y: road.y });
-      ensureCharacterTextures(this, trainer.id, trainer.appearance);
-      const sprite = new NpcSprite(this, {
-        id: trainer.id,
-        name: trainer.name,
-        occupation: trainer.occupation,
-        home: spots[i],
-        facing: road.x === spots[i].x && road.y === spots[i].y ? 'down' : facing,
-        appearance: trainer.appearance,
-        dialogue: { firstMeeting: trainer.challenge, returning: [] },
+    for (const road of TRAINER_ROADS) {
+      if (this.trainerRoadsPlaced.has(road.id) || !road.isOpen(this.story)) continue;
+      this.trainerRoadsPlaced.add(road.id);
+      const waiting = new Set(trainersOnRoad(this.story, road).map((t) => t.id));
+      if (waiting.size === 0) continue;
+      const path = findPath(this.grid, gateOf(road.from.town, road.from.side), gateOf(road.to.town, road.to.side));
+      if (!path) continue;
+      const canStand = (t: { x: number; y: number }) => {
+        const id = this.grid[t.y]?.[t.x];
+        return id !== undefined && !SOLID_TILES.includes(id);
+      };
+      const spots = spotsBeside(path, road.trainers.length, canStand);
+      road.trainers.forEach((trainer, i) => {
+        if (!waiting.has(trainer.id) || !spots[i]) return;
+        // Facing the road, so they see who's coming.
+        const near = path.reduce((best, t) => (Math.hypot(t.x - spots[i].x, t.y - spots[i].y) < Math.hypot(best.x - spots[i].x, best.y - spots[i].y) ? t : best), path[0]);
+        const facing = directionToward({ x: spots[i].x, y: spots[i].y }, { x: near.x, y: near.y });
+        ensureCharacterTextures(this, trainer.id, trainer.appearance);
+        const sprite = new NpcSprite(this, {
+          id: trainer.id,
+          name: trainer.name,
+          occupation: trainer.occupation,
+          home: spots[i],
+          facing: near.x === spots[i].x && near.y === spots[i].y ? 'down' : facing,
+          appearance: trainer.appearance,
+          dialogue: { firstMeeting: trainer.challenge, returning: [] },
+        });
+        this.trainers.push({ trainer, sprite });
       });
-      this.trainers.push({ trainer, sprite });
-    });
+    }
   }
 
   /** A trainer the player walks right up to challenges them, once, until the player has walked off again. */
