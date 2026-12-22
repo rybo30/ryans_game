@@ -132,6 +132,21 @@ export class BootScene extends Phaser.Scene {
     g.fillStyle(0x8a8278).fillRect(at(TILE.BOULDER) + 3, 4, 9, 8).fillRect(at(TILE.BOULDER) + 5, 3, 6, 2).fillRect(at(TILE.BOULDER) + 2, 7, 11, 4);
     g.fillStyle(0xb0a99f).fillRect(at(TILE.BOULDER) + 5, 4, 3, 2).fillRect(at(TILE.BOULDER) + 4, 6, 2, 2);
 
+    // Inside Town Hall: marble, carpet, the white wall with its gold trim, desks, and the dark round the room.
+    g.fillStyle(0xe6e3dc).fillRect(at(TILE.MARBLE), 0, S, S);
+    g.fillStyle(0xd2cec4).fillRect(at(TILE.MARBLE), 15, S, 1).fillRect(at(TILE.MARBLE) + 15, 0, 1, S).fillRect(at(TILE.MARBLE) + 4, 5, 4, 1).fillRect(at(TILE.MARBLE) + 9, 10, 3, 1);
+    g.fillStyle(0xa32638).fillRect(at(TILE.CARPET), 0, S, S);
+    g.fillStyle(0xb8374a);
+    for (const [px, py] of [[3, 3], [11, 3], [7, 8], [3, 13], [11, 13]]) g.fillRect(at(TILE.CARPET) + px, py, 2, 1);
+    g.fillStyle(0xf2f2f2).fillRect(at(TILE.HALL_WALL), 0, S, S);
+    g.fillStyle(0xd4af37).fillRect(at(TILE.HALL_WALL), 0, S, 3);
+    g.fillStyle(0xcfcfcf).fillRect(at(TILE.HALL_WALL), 9, S, 1).fillRect(at(TILE.HALL_WALL) + 7, 3, 1, 6).fillRect(at(TILE.HALL_WALL) + 12, 10, 1, 6);
+    g.fillStyle(0xe6e3dc).fillRect(at(TILE.DESK), 0, S, S);
+    g.fillStyle(0x7a4e2a).fillRect(at(TILE.DESK), 2, S, 12);
+    g.fillStyle(0x94633a).fillRect(at(TILE.DESK), 2, S, 7);
+    g.fillStyle(0xf7f3e6).fillRect(at(TILE.DESK) + 4, 4, 5, 3);
+    g.fillStyle(0x08080c).fillRect(at(TILE.VOID), 0, S, S);
+
     g.generateTexture(TILESET_KEY, S * TILE_COUNT, S);
     g.destroy();
   }

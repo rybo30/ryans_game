@@ -73,7 +73,8 @@ export function arranged(creatures: readonly Creature[]): { carried: Creature[];
 /**
  * Boarded creatures someone can pay for with `money` at `fee` a day each: if
  * they can't pay for them all, the weakest are turned out until they can.
- * Returns those kept and those turned out.
+ * Returns those kept and those turned out. (The player's Legendaries aren't in
+ * this: they board free and are never turned out, see endDay.)
  */
 export function affordableBoard(boarded: readonly Creature[], fee: number, money: number): { kept: Creature[]; turnedOut: Creature[] } {
   const sorted = [...boarded].sort((a, b) => strength(b) - strength(a));

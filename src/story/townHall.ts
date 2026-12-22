@@ -7,6 +7,11 @@
  * directedActions.ts). It can't be avoided, so the chapter never waits on
  * the simulation's own gangs. Once the player buys one of the wrecks, the
  * opening is over. If every offer runs out first, the gang strikes again.
+ *
+ * Then the gang takes over Town Hall. The player walks in (the room is in
+ * world/townHallRoom.ts) and fights three of them, each standing in the
+ * only way on. The boss, the hostages and the choice of side are in
+ * townHallChoice.ts.
  */
 
 import { isJailed } from '../simulation/justiceSimulation';
@@ -15,9 +20,11 @@ import { knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { bargainPrice, type WorldState } from '../simulation/world';
 import type { FoodMarketState } from '../simulation/foodMarketSimulation';
 import type { MadeCharacter } from '../player/character';
-import { buildingById, TOWNS } from '../world/worldMap';
+import { TOWN_HALL_BACK, TOWN_HALL_GAPS } from '../world/townHallRoom';
+import { buildingById, buildingsIn, TOWNS, type WorldBuilding } from '../world/worldMap';
+import { trainerBeat, type RoadTrainer } from './roadTrainers';
 import { fillLine } from './chapter2Lines';
-import { CLAW_AND_ORDER, SHOP_WRECKED, SHOP_WRECKED_AGAIN, TOWN_HALL_GANG } from './chapter5Lines';
+import { CLAW_AND_ORDER, HALL_GUARDS, SHOP_WRECKED, SHOP_WRECKED_AGAIN, TOWN_HALL_GANG } from './chapter5Lines';
 import type { StagedScene } from './martaOpening';
 import { CHAPTER_5_TOWN_KEY } from './powerAndProsperity';
 import { chapter2Words, type Objective } from './rockBottom';
@@ -137,9 +144,43 @@ export function applyStrike(world: WorldState, story: StoryState, scene: StagedS
   return { world: outsidersWreck(world, TOWN_HALL_GANG, wrecked).world, story: choose(story, struckKey(strikes(story) + 1), wrecked.join(',')), wrecked };
 }
 
-/** Chapter 5's goal: go and see the gang's strike, then buy one of the wrecks. Null once that's done (the rest isn't built yet). */
-export function chapter5Objective(world: WorldState, story: StoryState): Objective | null {
-  if (story.chapter !== 5 || isDone(story, CHAPTER_5_BEATS.firstBargain)) return null;
+// --- Town Hall ---
+
+/** The Town Hall the gang holds, which the player can walk into: their seat's town's, from the end of the opening. Null before then. */
+export function heldTownHall(story: StoryState): WorldBuilding | null {
+  if (story.chapter < 5 || !isDone(story, CHAPTER_5_BEATS.firstBargain)) return null;
+  return buildingsIn(story.choices[CHAPTER_5_TOWN_KEY] ?? '').find((b) => b.kind === 'municipal') ?? null;
+}
+
+/** The gang members still standing in Town Hall's gaps, nearest the door first, and the tile each one holds. */
+export function guardsInTownHall(story: StoryState): { guard: RoadTrainer; tile: { x: number; y: number } }[] {
+  if (!heldTownHall(story)) return [];
+  return HALL_GUARDS.map((guard, i) => ({ guard, tile: TOWN_HALL_GAPS[i] })).filter(({ guard }) => !isDone(story, trainerBeat(guard.id)));
+}
+
+/** Whether this is one of the three holding Town Hall. */
+export function isHallGuard(id: string): boolean {
+  return HALL_GUARDS.some((g) => g.id === id);
+}
+
+/** The goal once the gang holds Town Hall: go in, then get past each of them, then face the Duchess. */
+function townHallObjective(story: StoryState, inside: boolean): Objective | null {
+  const hall = heldTownHall(story);
+  const left = guardsInTownHall(story);
+  if (!hall || story.choices['ch5-side'] !== undefined) return null;
+  if (left.length === 0) {
+    const text = `Goal: Duchess Vane has the politicians at the back of Town Hall. ${inside ? 'Go and face her.' : 'Heal your creatures, then go in and face her.'}`;
+    return { text, targets: [inside ? { tile: TOWN_HALL_BACK } : { buildingId: hall.id }] };
+  }
+  const beaten = `(${HALL_GUARDS.length - left.length}/${HALL_GUARDS.length} beaten)`;
+  if (inside) return { text: `Goal: get to the back of Town Hall. ${left[0].guard.name} is in the way. ${beaten}`, targets: [{ tile: left[0].tile }] };
+  return { text: `Goal: ${TOWN_HALL_GANG.name} have taken over Town Hall in ${TOWNS[hall.townId]?.name ?? 'town'}. Heal your creatures, then go inside. ${beaten}`, targets: [{ buildingId: hall.id }] };
+}
+
+/** Chapter 5's goal: go and see the gang's strike, buy one of the wrecks, then fight through Town Hall. `inside`: the player is in Town Hall. */
+export function chapter5Objective(world: WorldState, story: StoryState, inside = false): Objective | null {
+  if (story.chapter !== 5) return null;
+  if (isDone(story, CHAPTER_5_BEATS.firstBargain)) return townHallObjective(story, inside);
   if (strikeDue(world, story)) {
     const target = strikeTarget(world, story);
     if (!target) return null;

@@ -213,6 +213,8 @@ export function sellReply(outcome: SellOutcome): string {
       return 'There is no breeder here.';
     case 'no-such-creature':
       return "You don't have a creature there.";
+    case 'legendary':
+      return `The breeder backs away slowly. "There is only one of those. It isn't for sale, and neither am I."`;
     case 'last-creature':
       return "You can't sell your last creature. Who would protect you?";
     case 'pens-full':

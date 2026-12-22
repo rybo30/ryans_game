@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { CREATURES, STARTER_IDS, getSpecies } from './creatures';
+import { CREATURES, LEGENDARIES, STARTER_IDS, getSpecies } from './creatures';
 import { ELEMENT_TYPES } from './elements';
-import { MOVES, getMove } from './moves';
+import { LEGENDARY_MOVES, MOVES, getMove } from './moves';
 
 // Guards against mistakes when creatures and moves are added or edited by hand.
 describe('move definitions', () => {
   it('have unique ids', () => {
-    const ids = MOVES.map((m) => m.id);
+    const ids = [...MOVES, ...LEGENDARY_MOVES].map((m) => m.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  for (const move of MOVES) {
+  for (const move of [...MOVES, ...LEGENDARY_MOVES]) {
     it(`${move.id} has sensible numbers`, () => {
       expect(ELEMENT_TYPES).toContain(move.type);
       expect(Number.isInteger(move.accuracyPercent)).toBe(true);
@@ -29,7 +29,7 @@ describe('move definitions', () => {
 
 describe('creature definitions', () => {
   it('have unique ids', () => {
-    const ids = CREATURES.map((c) => c.id);
+    const ids = [...CREATURES, ...LEGENDARIES].map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -37,7 +37,7 @@ describe('creature definitions', () => {
     for (const id of STARTER_IDS) expect(() => getSpecies(id)).not.toThrow();
   });
 
-  for (const species of CREATURES) {
+  for (const species of [...CREATURES, ...LEGENDARIES]) {
     describe(species.id, () => {
       it('knows four different moves that all exist', () => {
         expect(species.moveIds).toHaveLength(4);

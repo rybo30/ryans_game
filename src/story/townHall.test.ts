@@ -4,10 +4,12 @@ import { checkWorld, totalMoney } from '../simulation/healthChecks';
 import { PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { buyBargain, withPlayer } from '../simulation/playerActions';
 import { createWorldState, endDay, type WorldState } from '../simulation/world';
-import { CLAW_AND_ORDER, TOWN_HALL_GANG } from './chapter5Lines';
+import { CLAW_AND_ORDER, HALL_GUARDS, TOWN_HALL_GANG } from './chapter5Lines';
 import { CHAPTER_5_TOWN_KEY } from './powerAndProsperity';
+import { getSpecies } from '../creatures/creatures';
+import { beatTrainer } from './roadTrainers';
 import { newStory, type StoryState } from './storyState';
-import { applyStrike, boughtBargain, CHAPTER_5_BEATS, chapter5Objective, nextStrikeScene, noteChapter5, SHOPS_PER_STRIKE } from './townHall';
+import { applyStrike, boughtBargain, CHAPTER_5_BEATS, chapter5Objective, guardsInTownHall, heldTownHall, nextStrikeScene, noteChapter5, SHOPS_PER_STRIKE } from './townHall';
 
 const TOWNS_TO_TRY = ['tin-street', 'crestview', 'millwick'];
 const fresh = createWorldState(7);
@@ -72,7 +74,7 @@ describe("Chapter 5's opening", () => {
     expect(sale.outcome.done).toBe(true);
     expect(bought(noteChapter5(sale.world, story))).toBe(true);
     expect(bought(boughtBargain(story))).toBe(true);
-    expect(chapter5Objective(sale.world, boughtBargain(story))).toBeNull();
+    expect(chapter5Objective(sale.world, boughtBargain(story))?.text).toContain('Town Hall in Millwick');
   });
 
   it('a bargain bought before the gang has struck does not skip the opening', () => {
@@ -91,5 +93,34 @@ describe("Chapter 5's opening", () => {
     const { world, story } = struck(councillorOf('millwick'), inChapter5('millwick'));
     const { [PLAYER_ID]: _gone, ...politicians } = world.politicians;
     expect(chapter5Objective({ ...world, politicians }, story)?.text).toContain('from its owner');
+  });
+});
+
+describe('Town Hall, held by the gang', () => {
+  const taken = (townId: string): StoryState => ({ ...inChapter5(townId), done: [CHAPTER_5_BEATS.firstBargain] });
+
+  it("opens only after the opening, and is the seat's own town's", () => {
+    expect(heldTownHall(inChapter5('crestview'))).toBeNull();
+    expect(guardsInTownHall(inChapter5('crestview'))).toEqual([]);
+    for (const townId of TOWNS_TO_TRY) expect(heldTownHall(taken(townId))).toMatchObject({ townId, kind: 'municipal' });
+  });
+
+  it('the goal leads to the door, then to each of the gang in turn', () => {
+    const world = councillorOf('millwick');
+    let story = taken('millwick');
+    expect(chapter5Objective(world, story)?.targets).toEqual([{ buildingId: heldTownHall(story)!.id }]);
+    for (const guard of HALL_GUARDS) {
+      expect(chapter5Objective(world, story, true)?.text).toContain(guard.name);
+      story = beatTrainer(story, guard.id);
+    }
+    expect(guardsInTownHall(story)).toEqual([]);
+    expect(chapter5Objective(world, story, true)?.text).toContain('Duchess Vane');
+  });
+
+  it('every creature they bring exists, and nobody pays a prize', () => {
+    for (const guard of HALL_GUARDS) {
+      expect(guard.prize).toBe(0);
+      for (const c of guard.team) expect(getSpecies(c.speciesId)).toBeTruthy();
+    }
   });
 });

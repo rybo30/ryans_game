@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { CREATURES } from '../creatures/creatures';
+import { CREATURES, LEGENDARIES } from '../creatures/creatures';
 import type { ElementType } from '../creatures/elements';
 
 /** Creature textures are 16x16, drawn facing left. Scale them up for battles. */
@@ -447,6 +447,29 @@ const DRAWINGS: Readonly<Record<string, Draw>> = {
     g.fillRect(6, 11, 1, 2).fillRect(8, 11, 1, 2); // legs
     g.fillStyle(EYE).fillRect(3, 5, 1, 1);
   },
+  // The Legendaries (2026-12-22): they fill the whole picture.
+  volcanoth: (g) => {
+    g.fillStyle(0x2e1a1a).fillRect(4, 5, 11, 8); // black rock body
+    g.fillRect(0, 5, 6, 6); // head
+    g.fillRect(4, 13, 3, 3).fillRect(11, 13, 3, 3); // legs
+    g.fillStyle(0x4a2626).fillTriangle(6, 5, 10, 0, 14, 5); // volcano on its back
+    g.fillStyle(0xff7a1a).fillRect(9, 0, 3, 2).fillRect(10, 2, 1, 4); // lava spilling
+    g.fillRect(6, 9, 8, 1).fillRect(8, 7, 1, 5).fillRect(12, 8, 1, 4); // glowing cracks
+    g.fillStyle(0xffd23f).fillRect(10, 0, 1, 1).fillRect(2, 6, 2, 1); // eye and spark
+    g.fillStyle(0xe8d8c0).fillTriangle(1, 5, 0, 2, 3, 5).fillTriangle(4, 5, 5, 2, 6, 5); // horns
+    g.fillStyle(0xffffff).fillRect(0, 10, 1, 2).fillRect(2, 10, 1, 2).fillRect(4, 10, 1, 1); // teeth
+  },
+  abyssaur: (g) => {
+    g.fillStyle(0x12305c).fillRect(4, 6, 10, 7); // deep blue body
+    g.fillRect(0, 4, 6, 7); // head
+    g.fillTriangle(12, 9, 16, 3, 16, 14); // tail
+    g.fillStyle(0x1f5a94).fillTriangle(5, 6, 8, 0, 10, 6).fillTriangle(9, 6, 11, 2, 13, 6); // back fins
+    g.fillTriangle(6, 12, 5, 16, 10, 13); // flipper
+    g.fillStyle(0x39e6d0).fillRect(6, 8, 1, 1).fillRect(8, 9, 1, 1).fillRect(10, 8, 1, 1).fillRect(12, 9, 1, 1); // glowing spots
+    g.fillRect(2, 1, 1, 3).fillRect(1, 0, 2, 2); // lure
+    g.fillStyle(0xf2fffb).fillRect(2, 6, 2, 1); // eye
+    g.fillStyle(0xffffff).fillRect(0, 9, 1, 2).fillRect(2, 9, 1, 2).fillRect(4, 9, 1, 2); // teeth
+  },
 };
 
 /** A simple round creature in its type's colour. */
@@ -461,7 +484,7 @@ export const DRAWN_SPECIES: readonly string[] = Object.keys(DRAWINGS);
 
 /** Creates a placeholder texture for every creature in creatures.ts. */
 export function createCreatureTextures(scene: Phaser.Scene): void {
-  for (const species of CREATURES) {
+  for (const species of [...CREATURES, ...LEGENDARIES]) {
     const g = scene.add.graphics();
     const draw = DRAWINGS[species.id];
     if (draw) draw(g);

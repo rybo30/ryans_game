@@ -150,7 +150,9 @@ Chapter 1 replaces the current Marta / Tin Street tutorial. The game opens with 
 - **What it changes:** whoever the player sided with tells them where one Legendary creature is, the Volcano or the Blue Lagoon, one place for each side: **the gang gives the Blue Lagoon's (water), the politicians give the Volcano's (fire)**.
 - **If the player sides with the gang, the town's real politicians die for good** (all but the player), and their seats stay empty until the town's next election.
 
-*Built 2026-12-22:* the opening, up to the first purchase (`src/story/townHall.ts`, lines in `src/story/chapter5Lines.ts`). Up to 3 shops are wrecked, never more than half the town's; if every offer runs out unbought, the gang strikes again. Next: the Town Hall room.
+*Built 2026-12-22:* the opening, up to the first purchase (`src/story/townHall.ts`, lines in `src/story/chapter5Lines.ts`). Up to 3 shops are wrecked, never more than half the town's; if every offer runs out unbought, the gang strikes again. Then Town Hall itself: the player walks in and fights three of the gang, levels 14 to 17, on the way to the back. The ending is below.
+
+*The ending, built 2026-12-22* (`src/story/townHallChoice.ts`): the boss is **Duchess Vane** (the user's yes: a very posh, very calm woman who adores creatures far more than people). Her huge **Terragator, Precious**, is menacing and terrifies the politicians (the user's choice; never bored). Her team is levels 17 to 20. The player can fight her, side with her (asked twice, as it can't be undone), or go away and think; losing takes nothing. Side with the gang and the seat town's real politicians die, never the player; their seats stay empty and Town Hall stays in ruins until the town next votes; their money and businesses go to the town's five poorest people. A town with no politicians but the player gets a story-only one, Councillor Pratt. The side taken is saved as `ch5-side`, for Chapter 6.
 
 **The original outline:**
 
@@ -180,6 +182,8 @@ The rival's connections to the conspiracy become increasingly apparent.
 - **No Legendary is ever captured** by anyone but the player, so black-market goods aren't made from them. What the juice is made of doesn't matter to the story.
 - **After the loss** the player goes to the gang that sold the rival the goods and beats every member, then the boss, who reveals exactly where the other Legendaries are: the **earth** one in a cave in the Great Forest, the **air** one in a hidden cluster of trees in the Great Forest, and whichever of the **water** (Blue Lagoon) and **fire** (Volcano) ones the player hasn't caught yet.
 - **Chapter 7:** the player catches those other 3.
+
+*Built 2026-12-22* (`src/story/firstLegendary.ts`, lines in `src/story/chapter6Lines.ts`): the chapter's opening. **The user's decisions:** the Legendary sits still in a corner behind trees where no other creature can reach, the player walks up to it, it is at least level 50 and the strongest creature so far, and the romantic interest is in the same reserve and starts talking as the player gets close. **Claude's choices to fill the gaps:** they are named **Volcanoth** (fire) and **Abyssaur** (water) and are **level 80**, as the Lagoon's guardian was already 75. The player makes the researcher (name, gender, look) on the same screen as the rival, just before they come into view. How the player answers their question (kind, charming or blunt) is saved as `ch6-first-answer`, for the romance later. The Legendary eats only the special food, which never runs out: it eats 75% of the time, even at full health (the user, 2026-12-22: super easy). Beaten, it just goes back to sleep, so it can't be lost. The researcher heals the player's creatures for free. A Legendary can't be sold, is boarded free, and is never turned out of a kennel. The other Legendaries' hollow in the other reserve is there but empty until Chapter 7.
 
 **The original outline:**
 

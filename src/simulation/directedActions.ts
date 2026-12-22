@@ -12,6 +12,7 @@ import { offerPrice } from './politicsSimulation';
 import { repairBill, usualRent } from './foodMarketSimulation';
 import { intoPocket, record } from './playerActions';
 import { savingsOf } from './bankSimulation';
+import { rememberDeparture } from './migrationSimulation';
 import { salePrice } from './relationships';
 import { afterPoliticianBuys, BARGAIN_RULES, bargainPrice, handOverBusiness, runBuyoutOffer, type Bargain, type BargainOfferedEvent, type BuyoutOfferEvent, type ProtectionEvent, type WorldEvent, type WorldState } from './world';
 
@@ -313,4 +314,68 @@ export function takeEverything(world: WorldState, victimId: string, takerIds: re
 
   const next: WorldState = { ...world, people, markets, gangs, officers, councils, property, ...(world.loans ? { loans } : {}) };
   return { world: record(next, events), taken };
+}
+
+/**
+ * These people are killed, now, when a building comes down on them: they
+ * leave the world for good, and their council seats stay empty until the
+ * next vote. All they had goes to the heirs in turn (see takeEverything),
+ * what they had in the bank to the first of them, so nothing is made or
+ * lost and their businesses stay open. Their creatures are set free.
+ * With nobody to inherit, nothing happens.
+ */
+export function buildingFallsOn(world: WorldState, victimIds: readonly string[], heirIds: readonly string[], gang: { id: string; name: string }): WorldState {
+  const victims = victimIds.filter((id) => world.people[id]);
+  const heirs = heirIds.filter((id) => world.people[id] && !victims.includes(id));
+  if (heirs.length === 0) return world;
+  // Offers they'd made for the player's businesses and buildings die with them.
+  const standing = <T extends { buyerId: string }>(offers: Record<string, T> | undefined) => offers && Object.fromEntries(Object.entries(offers).filter(([, o]) => !victims.includes(o.buyerId)));
+  let next: WorldState = { ...world, ...(world.offers ? { offers: standing(world.offers) } : {}), ...(world.buildingOffers ? { buildingOffers: standing(world.buildingOffers) } : {}) };
+  victims.forEach((id, turn) => {
+    // Each estate starts with a different heir, so no one of them gets the lot.
+    const order = heirs.map((_, i) => heirs[(turn + i) % heirs.length]);
+    const inherited = takeEverything(next, id, order);
+    if (inherited) next = inherited.world;
+    const { [id]: dead, ...people } = next.people;
+    // A debt goes to the heir too: money owed can't be buried.
+    if (dead.bank !== 0) people[order[0]] = { ...people[order[0]], bank: people[order[0]].bank + dead.bank };
+    const without = <T>(record: Readonly<Record<string, T>>): Record<string, T> => Object.fromEntries(Object.entries(record).filter(([key]) => key !== id));
+    const banks = Object.fromEntries(
+      Object.entries(next.banks).map(([bankId, bank]) => {
+        const held = bank.accounts[id] ?? 0;
+        if (held === 0) return [bankId, bank];
+        const accounts = without(bank.accounts);
+        return [bankId, { ...bank, accounts: { ...accounts, [order[0]]: (accounts[order[0]] ?? 0) + held } }];
+      }),
+    );
+    const markets = Object.fromEntries(Object.entries(next.markets).map(([m, market]) => [m, market.workers.some((w) => w.personId === id) ? { ...market, workers: market.workers.filter((w) => w.personId !== id) } : market]));
+    const gangs = Object.fromEntries(Object.entries(next.gangs).map(([g, pack]) => [g, pack.memberIds.includes(id) ? { ...pack, memberIds: pack.memberIds.filter((m) => m !== id), lastProvided: without(pack.lastProvided) } : pack]));
+    const councils = Object.fromEntries(
+      Object.entries(next.councils).map(([townId, council]) => [
+        townId,
+        {
+          ...council,
+          staff: council.staff.filter((w) => w.personId !== id),
+          ...(council.councillors ? { councillors: council.councillors.filter((c) => c !== id) } : {}),
+          ...(council.mayor === id ? { mayor: null } : {}),
+        },
+      ]),
+    );
+    const event: WorldEvent = { type: 'killed', day: next.day, marketId: null, ownerId: id, gangId: gang.id, gangName: gang.name, townHall: true };
+    next = record(
+      {
+        ...next,
+        people,
+        banks,
+        markets,
+        gangs,
+        councils,
+        politicians: without(next.politicians),
+        officers: without(next.officers),
+        departed: rememberDeparture(next.departed, id, { name: dead.name, day: next.day, townId: dead.townId, fate: 'killed' }),
+      },
+      [event],
+    );
+  });
+  return next;
 }

@@ -22,7 +22,7 @@ export const OPENING_CAST = { shopId: 'marta-shop', ownerId: 'marta', gangId: 't
 export const OPENING_BEATS = { wrecked: 'marta-shop-wrecked', sold: 'marta-shop-sold' } as const;
 
 /** What happens in the world as a line is said. */
-export type StagedEffect = 'wreck' | 'sell' | 'rob' | 'take-everything';
+export type StagedEffect = 'wreck' | 'sell' | 'rob' | 'take-everything' | 'roar' | 'demolish';
 
 export interface StagedLine {
   speakerId: string;

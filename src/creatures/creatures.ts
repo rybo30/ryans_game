@@ -424,12 +424,42 @@ export const CREATURES: readonly CreatureSpecies[] = [
   },
 ];
 
+/**
+ * The Legendaries (the user, 2026-12-22): exactly one of each in the whole
+ * game, for the player alone. Kept apart from CREATURES, which is where wild
+ * creatures, catchers and breeders pick from, so no second one can appear.
+ * Two of the four so far. Their level is the story's (firstLegendary.ts).
+ */
+export const LEGENDARIES: readonly CreatureSpecies[] = [
+  {
+    id: 'volcanoth',
+    name: 'Volcanoth',
+    type: 'fire',
+    moveIds: ['world-ender-flare', 'caldera-crush', 'molten-roar', 'cinderstorm'],
+    startingLevel: 50,
+    startingAttack: 50,
+  },
+  {
+    id: 'abyssaur',
+    name: 'Abyssaur',
+    type: 'water',
+    moveIds: ['drowning-moon', 'trench-jaws', 'pressure-roar', 'black-tide'],
+    startingLevel: 50,
+    startingAttack: 50,
+  },
+];
+
+/** Whether a kind of creature is a Legendary: it can't be sold, or turned out of a kennel. */
+export function isLegendary(speciesId: string): boolean {
+  return LEGENDARIES.some((c) => c.id === speciesId);
+}
+
 /** The creatures the player can choose from at the start of the game. */
 export const STARTER_IDS: readonly string[] = ['dragon', 'sharky', 'rhino'];
 
 /** Looks up a creature by id. Throws if it doesn't exist, which means a typo in the data. */
 export function getSpecies(id: string): CreatureSpecies {
-  const species = CREATURES.find((c) => c.id === id);
+  const species = CREATURES.find((c) => c.id === id) ?? LEGENDARIES.find((c) => c.id === id);
   if (!species) throw new Error(`Unknown creature: ${id}`);
   return species;
 }

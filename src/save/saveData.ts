@@ -1338,7 +1338,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       gangId: asString(e.gangId, `${what}.gangId`),
       gangName: asString(e.gangName, `${what}.gangName`),
     };
-    if (e.type === 'killed') return { type: 'killed', ...common, ...(e.heirId === undefined ? {} : { heirId: asString(e.heirId, `${what}.heirId`) }), ...(e.overthrown === true ? { overthrown: true } : {}) };
+    if (e.type === 'killed') return { type: 'killed', ...common, ...(e.heirId === undefined ? {} : { heirId: asString(e.heirId, `${what}.heirId`) }), ...(e.overthrown === true ? { overthrown: true } : {}), ...(e.townHall === true ? { townHall: true } : {}) };
     if (e.type === 'kicked-out') return { type: 'kicked-out', ...common };
     return { type: 'gang-disbanded', ...common, memberIds: asStringList(e.memberIds, `${what}.memberIds`) };
   }

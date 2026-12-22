@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CREATURES } from '../creatures/creatures';
+import { CREATURES, LEGENDARIES } from '../creatures/creatures';
 import { DRAWN_SPECIES } from './creatureArt';
 
 describe('creature drawings', () => {
@@ -10,7 +10,8 @@ describe('creature drawings', () => {
   });
 
   it('only lists species that exist', () => {
-    const ids = new Set(CREATURES.map((c) => c.id));
+    const ids = new Set([...CREATURES, ...LEGENDARIES].map((c) => c.id));
+    for (const c of LEGENDARIES) expect(DRAWN_SPECIES).toContain(c.id);
     expect(DRAWN_SPECIES.filter((id) => !ids.has(id))).toEqual([]);
   });
 });

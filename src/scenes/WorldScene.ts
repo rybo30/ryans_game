@@ -3,7 +3,7 @@ import * as Phaser from 'phaser';
 import { Conversation, type ChoiceOption } from '../dialogue/Conversation';
 import type { BattleState } from '../battle/battle';
 import { afterDefence, defenderAgainst, seenOff, threatStake, type ThreatAct } from '../simulation/playerFights';
-import { boardCreature, boardedCreatures, fetchCreature, playerKennel, sendToKennel } from '../simulation/playerKennel';
+import { boardCreature, boardedCreatures, fetchCreature, playerKennel, keepLegendary, sendToKennel } from '../simulation/playerKennel';
 import { isKnockedOut, outsideBattleMove } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { playPowerEffect } from '../entities/powerEffects';
@@ -18,7 +18,7 @@ import { NEARBY_RULES, peopleToShow, tooFarToDraw } from '../npc/nearby';
 import { conversationFor, mostNotableNews, recordConversation, starterChosenLines, type NpcState } from '../npc/npc';
 import { NPCS } from '../npc/npcs';
 import { appearanceFor, occupationFor, townsfolkFor } from '../npc/townsfolk';
-import {
+import { partyNeedsHealing,
   chooseStarter,
   addToParty,
   createPlayerState,
@@ -190,11 +190,54 @@ import {
 import { GANG_NAME, WEIR_WOLVES } from '../story/chapter3Lines';
 import { OLD_CATCHER } from '../story/chapter4Lines';
 import { chapter4Objective, checkChapter4End, isChapter4Scene, nextRumourScene, playedChapter4Scene } from '../story/powerAndProsperity';
-import { CLAW_AND_ORDER, TOWN_HALL_GANG } from '../story/chapter5Lines';
-import { applyStrike, BARGAINS_EXPLAINED_BEAT, boughtBargain, CHAPTER_5_BEATS, chapter5Objective, isStrikeScene, nextStrikeScene, noteChapter5 } from '../story/townHall';
+import { CLAW_AND_ORDER, DUCHESS, GANG_SURE_LABELS, GANG_SURE_PROMPT, PRECIOUS, SIDE_LABELS, SIDE_PROMPT, SPARE_POLITICIAN, TOWN_HALL_GANG } from '../story/chapter5Lines';
+import {
+  bringDownTownHall,
+  duchessWaits,
+  endIfInterrupted,
+  hostages,
+  HOSTAGES_DRAWN,
+  hostageSpriteId,
+  isTownHallScene,
+  nextTownHallScene,
+  playedTownHallScene,
+  takeSide,
+  TOWN_HALL_SCENES,
+  townHallState,
+} from '../story/townHallChoice';
+import {
+  applyStrike,
+  BARGAINS_EXPLAINED_BEAT,
+  boughtBargain,
+  CHAPTER_5_BEATS,
+  chapter5Objective,
+  guardsInTownHall,
+  heldTownHall,
+  isHallGuard,
+  isStrikeScene,
+  nextStrikeScene,
+  noteChapter5,
+} from '../story/townHall';
+import { withHollows } from '../world/legendHollows';
+import { AFTERWARDS, ANSWERS, CAUGHT, GIFT, PATCH_UP, RESEARCHER_JOB, RESEARCHER_MENU_TITLE, WAITING } from '../story/chapter6Lines';
+import {
+  caughtFirst,
+  chapter6Line,
+  chapter6Objective,
+  firstLegendary,
+  hasMetResearcher,
+  isFirstCaught,
+  legendaryCreature,
+  meetingLines,
+  metResearcher,
+  RESEARCHER_ID,
+  researcherOf,
+  withResearcher,
+} from '../story/firstLegendary';
+import { isAtTownHallBack, isInTownHall, TOWN_HALL_BEAST, TOWN_HALL_BOSS, TOWN_HALL_ENTRANCE, TOWN_HALL_HOSTAGES, TOWN_HALL_EXIT, withTownHall } from '../world/townHallRoom';
 
 /** Every story-only character a scene can draw (the rival aside): Chapter 3's gang, Chapter 4's old catcher and Chapter 5's gang. */
-const STORY_CAST = [...WEIR_WOLVES, OLD_CATCHER, ...CLAW_AND_ORDER];
+const STORY_CAST = [...WEIR_WOLVES, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN];
 import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
 import {
@@ -326,6 +369,12 @@ const MAP_COLORS: Record<TileId, number> = {
   [TILE.SHALLOW]: 0x7cc4ea,
   [TILE.HOT_SPRING]: 0x5fd0c4,
   [TILE.BOULDER]: 0x8a8278,
+  // Town Hall's inside looks like the forest it's hidden in.
+  [TILE.MARBLE]: 0x24502a,
+  [TILE.CARPET]: 0x24502a,
+  [TILE.HALL_WALL]: 0x24502a,
+  [TILE.DESK]: 0x24502a,
+  [TILE.VOID]: 0x24502a,
 };
 
 /** Keys that open and close the town news panel. */
@@ -353,6 +402,8 @@ const RIVAL_LEAVES_TILES = 14;
 const STORY_CHECK_MS = 500;
 /** How close, in tiles, the player must come for a road trainer to challenge them. */
 const TRAINER_SIGHT_TILES = 2;
+/** How near, in tiles, the player comes to the researcher's spot before they make them (just before they'd be on screen). */
+const RESEARCHER_SEEN_TILES = 12;
 /** How far, in tiles, the player must walk off before a trainer they turned down challenges them again. */
 const TRAINER_FORGET_TILES = 5;
 
@@ -428,6 +479,13 @@ export class WorldScene extends Phaser.Scene {
   private storyCastSprites: NpcSprite[] = [];
   /** True while the story-only characters walk off after their scene (the gang running, the catcher leaving), to vanish once gone. */
   private storyCastLeaving = false;
+  /** Chapter 6's researcher and the sleeping Legendary, while they're out (story/firstLegendary.ts). */
+  private researcher: NpcSprite | null = null;
+  private legendary: { image: Phaser.GameObjects.Image; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider } | null = null;
+  /** A notice to show once the conversation going on is over. */
+  private noticeAfterTalk: string | null = null;
+  /** The researcher has spoken up, and won't again until the player has walked away and come back. */
+  private researcherJustSpoke = false;
   /** The Blue Lagoon's guardian while it blocks the way to Stonegate (story/lagoonGuardian.ts): its picture and the wall it makes. */
   private guardian: { image: Phaser.GameObjects.Image; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider } | null = null;
   /** The closed towns' roadblocks (story/roadblocks.ts), worked out from the map once. */
@@ -439,6 +497,17 @@ export class WorldScene extends Phaser.Scene {
   /** The business Voss is offering for while the player decides (Chapter 1's end). */
   private storyChoiceMarket: string | null = null;
   /** The trainer who last challenged the player as they walked past: they don't ask again until the player has walked off. */
+  /** Duchess Vane and the hostages at the back of Town Hall, and her Terragator (story/townHallChoice.ts). They stand where they're put. */
+  private hallCast: NpcSprite[] = [];
+  private precious: Phaser.GameObjects.Image | null = null;
+  /** What keeps the player from walking through the Duchess and her Terragator. */
+  private hallCastBarriers: { destroy: () => void }[] = [];
+  /** Hand-written characters out of sight in the street because they're hostages. */
+  private hiddenHostages = new Set<NpcSprite>();
+  /** The player asked for time to think, or lost to the Duchess: she waits until they've walked away and come back. */
+  private thinkingItOver = false;
+  /** The barrier behind each gang member holding a gap in Town Hall, by their id. */
+  private hallBarriers = new Map<string, { zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider }>();
   private trainerJustMet: string | null = null;
   /** How each townsperson is currently dressed, to notice when it should change. */
   private readonly looks = new Map<string, string>();
@@ -533,7 +602,8 @@ export class WorldScene extends Phaser.Scene {
 
     const freshGrid = parseAsciiMap(WORLD_MAP);
     const savedTiles = save && savedGrid(save, WORLD_MAP_ID, freshGrid);
-    this.grid = savedTiles ?? freshGrid;
+    // Town Hall's inside and the Legendaries' hollows are laid over the map here, so an older save gets it without losing anything.
+    this.grid = withHollows(withTownHall(savedTiles ?? freshGrid));
     // Scorched ground grows back: the scars saved with the game, and any scorched ground an older game never remembered.
     if (savedTiles) {
       const kept: Scar[] = (save?.ground ?? []).map(([x, y, from, day]) => ({ x, y, from: from as TileId, day }));
@@ -584,7 +654,8 @@ export class WorldScene extends Phaser.Scene {
     // tracks appears as townsfolk when they're near the player (refreshNearby).
     const authored = new Set(NPCS.map((def) => def.id));
     for (const [id, state] of Object.entries(save?.npcs ?? {})) this.npcStates.set(id, state);
-    this.npcs = NPCS.map((def) => new NpcSprite(this, def));
+    // (A hand-written character who has died in the world is gone for good.)
+    this.npcs = NPCS.filter((def) => this.world.people[def.id]).map((def) => new NpcSprite(this, def));
     // Hand-written NPCs stay where the story puts them; everyone else goes about their day.
     this.dailyLife = new DailyLife(
       () => this.world,
@@ -619,18 +690,22 @@ export class WorldScene extends Phaser.Scene {
     // Businesses repaired since this game was saved (or before walls followed repairs) stand whole again.
     this.rebuildRepairedWalls();
     this.placeTrainers();
+    this.placeHallGuards();
+    this.placeHallCast();
     this.placeGuardian();
     this.closedRoadblocks = closedTownRoadblocks(this.grid);
     this.syncRoadblocks();
     this.objectiveArrows = this.add.graphics().setDepth(OBJECTIVE_ARROW_DEPTH);
     this.storyStaging = new StoryStaging(this, {
-      sprites: () => [...this.npcs, ...(this.rivalSprite ? [this.rivalSprite] : []), ...this.storyCastSprites],
+      sprites: () => [...this.hallCast, ...this.npcs, ...(this.rivalSprite ? [this.rivalSprite] : []), ...this.storyCastSprites],
       player: () => this.player,
       grid: () => this.grid,
-      staysPut: (npc) => authored.has(npc.definition.id),
+      staysPut: (npc) => authored.has(npc.definition.id) || this.hallCast.includes(npc),
       isBlocked: (tile) => tile.x === Math.floor(this.player.x / TILE_SIZE) && tile.y === Math.floor(this.player.y / TILE_SIZE),
       bring: (ids, door) => this.bringForStory(ids, door),
       onEffect: (scene, effect) => {
+        if (effect === 'roar') return this.preciousRoars();
+        if (effect === 'demolish') return this.demolishTownHall();
         // Chapter 2's end: the owners take everything the player has on them and owns.
         if (effect === 'take-everything') {
           const done = applyBetrayal(this.world, this.story, scene);
@@ -671,6 +746,12 @@ export class WorldScene extends Phaser.Scene {
         if (scene.beatId === RIVAL_ASKS_SCENE) {
           this.saveNow();
           this.openRivalMenu();
+          return;
+        }
+        if (isTownHallScene(scene)) {
+          this.story = playedTownHallScene(this.story, scene);
+          this.afterTownHallScene(scene);
+          this.saveNow();
           return;
         }
         if (isStrikeScene(scene)) {
@@ -825,13 +906,15 @@ export class WorldScene extends Phaser.Scene {
     // Draw characters lower on screen in front of those above them.
     this.player.setDepth(this.player.y);
     this.enterOrLeaveCave();
+    this.leaveTownHall();
     this.watchForTrainers();
+    this.watchForResearcher();
     if (this.conversation) return;
 
     const target = this.findInteractionTarget();
     const door = target ? null : this.buildingAtDoor();
     const plot = target || door ? null : this.plotHere();
-    this.ui.setPrompt(target ? `Space  Talk to ${target.definition.name}` : door ? this.doorPrompt(door) : plot ? 'Space  Build on this empty plot' : null);
+    this.ui.setPrompt(target ? `Space  Talk to ${target.definition.name}` : this.atTownHallDoor() ? 'Space  Go into Town Hall' : door ? this.doorPrompt(door) : plot ? 'Space  Build on this empty plot' : null);
 
     if (this.time.now >= this.nextNearbyCheck) {
       this.nextNearbyCheck = this.time.now + NEARBY_CHECK_MS;
@@ -864,6 +947,21 @@ export class WorldScene extends Phaser.Scene {
   private refreshNearby(force = false): void {
     const here = this.playerTile();
     const authored = new Set(NPCS.map((def) => def.id));
+    // The hostages are in Town Hall, not out in the street, until the player settles it.
+    const held = new Set(duchessWaits(this.story) || guardsInTownHall(this.story).length > 0 ? hostages(this.world, this.story) : []);
+    for (const npc of [...this.npcs]) {
+      if (!held.has(npc.definition.id) || this.conversation?.npc === npc || this.storyStaging?.isBusy(npc) || this.gangVisits?.isBusy(npc)) continue;
+      if (!authored.has(npc.definition.id)) this.stopDrawing(npc);
+      else if (!npc.isIndoors) {
+        npc.goIndoors();
+        this.hiddenHostages.add(npc);
+      }
+    }
+    for (const npc of this.hiddenHostages) {
+      if (held.has(npc.definition.id)) continue;
+      this.hiddenHostages.delete(npc);
+      if (npc.active) npc.comeOutdoors();
+    }
     for (const npc of [...this.npcs]) {
       if (authored.has(npc.definition.id) || this.conversation?.npc === npc || this.gangVisits?.isBusy(npc) || this.storyStaging?.isBusy(npc)) continue;
       if (tooFarToDraw(here, npc.tile)) this.stopDrawing(npc);
@@ -872,7 +970,7 @@ export class WorldScene extends Phaser.Scene {
     if (!force && last && Math.hypot(here.x - last.x, here.y - last.y) < NEARBY_MOVE_TILES) return;
     this.lastShownFrom = here;
     const shown = new Set(this.npcs.map((npc) => npc.definition.id));
-    this.draw(peopleToShow(this.world, here, shown, authored));
+    this.draw(peopleToShow(this.world, here, shown, new Set([...authored, ...held])));
   }
 
   /**
@@ -922,7 +1020,7 @@ export class WorldScene extends Phaser.Scene {
     const missing = ids.filter((id) => this.world.people[id] && !shown.has(id) && !NPCS.some((def) => def.id === id));
     const near = this.walkFrom(door, STORY_APPROACH_TILES);
     if (ids.includes(RIVAL_ID)) this.showRival(near);
-    this.showStoryCast(ids.filter((id) => STORY_CAST.some((c) => c.id === id)), near);
+    this.showStoryCast(ids.filter((id) => STORY_CAST.some((c) => c.id === id) && !this.hallCast.some((npc) => npc.definition.id === id)), near);
     this.draw(missing, (_id, usual) => (Math.hypot(usual.x - door.x, usual.y - door.y) > STORY_APPROACH_TILES ? near : usual));
   }
 
@@ -974,12 +1072,14 @@ export class WorldScene extends Phaser.Scene {
     }
     this.syncRoadblocks();
     this.noteBargainBought();
+    if (this.placeFirstLegendary()) return;
     this.objective =
       chapter1Objective(this.world, this.story, (this.world.people[PLAYER_ID].creatures?.length ?? 0) > 0) ??
       chapter2Objective(this.world, this.story) ??
       chapter3Objective(this.world, this.story) ??
       chapter4Objective(this.world, this.story) ??
-      chapter5Objective(this.world, this.story);
+      chapter5Objective(this.world, this.story, isInTownHall(this.playerTile())) ??
+      chapter6Objective(this.story);
     this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
@@ -1046,7 +1146,11 @@ export class WorldScene extends Phaser.Scene {
     }
     // Chapter 5: Claw & Order wreck shops in the player's town.
     const strike = nextStrikeScene(this.world, this.story, this.character, (buildingId) => isNear(this.player, buildingById(buildingId).door));
-    if (strike) this.storyStaging.play(strike, this.time.now);
+    if (strike) {
+      this.storyStaging.play(strike, this.time.now);
+      return;
+    }
+    this.playTownHallEnding();
   }
 
   /** Chapter 5's opening ends when the player buys one of the wrecks, from the bargains page or from its owner. */
@@ -1054,13 +1158,285 @@ export class WorldScene extends Phaser.Scene {
     const before = isDone(this.story, CHAPTER_5_BEATS.firstBargain);
     this.story = noteChapter5(this.world, this.story);
     if (before || !isDone(this.story, CHAPTER_5_BEATS.firstBargain)) return;
-    this.saySoFar();
+    this.townHallTaken();
   }
 
-  /** The end of what's built of Chapter 5. */
-  private saySoFar(): void {
-    this.ui.showNotice("Your first distressed business! It's shut until the builders have repaired it. Funny how well councillors do out of gangs... (The next part of Chapter 5, at Town Hall, is still being built.)", 12000);
+  /** The opening is over: the gang takes Town Hall. */
+  private townHallTaken(): void {
+    this.placeHallGuards();
+    this.ui.showNotice(`Your first distressed business! It's shut until the builders have repaired it. But what's that noise? ${TOWN_HALL_GANG.name} have stormed Town Hall, with your fellow councillors inside!`, 12000);
     this.saveNow();
+  }
+
+  // --- inside Town Hall (story/townHall.ts, world/townHallRoom.ts) ---
+
+  /** Puts the gang members the player hasn't beaten in Town Hall's gaps, each with a barrier so nobody walks round them. */
+  private placeHallGuards(): void {
+    for (const { guard, tile } of guardsInTownHall(this.story)) {
+      if (this.hallBarriers.has(guard.id)) continue;
+      ensureCharacterTextures(this, guard.id, guard.appearance);
+      const sprite = new NpcSprite(this, {
+        id: guard.id,
+        name: guard.name,
+        occupation: guard.occupation,
+        home: tile,
+        facing: 'down',
+        appearance: guard.appearance,
+        dialogue: { firstMeeting: guard.challenge, returning: [] },
+      });
+      this.trainers.push({ trainer: guard, sprite });
+      const zone = this.add.zone(tile.x * TILE_SIZE, tile.y * TILE_SIZE, TILE_SIZE, TILE_SIZE).setOrigin(0);
+      this.physics.add.existing(zone, true);
+      this.hallBarriers.set(guard.id, { zone, collider: this.physics.add.collider(this.player, zone) });
+    }
+  }
+
+  /** Whether the player is at the door of the Town Hall the gang holds. */
+  private atTownHallDoor(): boolean {
+    const hall = heldTownHall(this.story);
+    const here = this.playerTile();
+    return !!hall && townHallState(this.story, this.world.day) !== 'ruins' && Math.abs(hall.door.x - here.x) <= 1 && Math.abs(hall.door.y - here.y) <= 1;
+  }
+
+  /** Puts the player on a tile somewhere else, at once. */
+  private movePlayerTo(tile: { x: number; y: number }): void {
+    const x = (tile.x + 0.5) * TILE_SIZE;
+    const y = (tile.y + 0.5) * TILE_SIZE;
+    this.player.setPosition(x, y);
+    this.player.body?.reset(x, y);
+    this.storyCheckedAt = -Infinity;
+  }
+
+  private enterTownHall(): void {
+    this.movePlayerTo(TOWN_HALL_ENTRANCE);
+    this.player.face('up');
+    this.ui.showNotice('You slip in through the front doors of Town Hall.', 2500);
+  }
+
+  /** Stepping on the doormat takes the player back out to the street. */
+  private leaveTownHall(): void {
+    const here = this.playerTile();
+    if (here.x !== TOWN_HALL_EXIT.x || here.y !== TOWN_HALL_EXIT.y) return;
+    const hall = heldTownHall(this.story);
+    this.movePlayerTo(hall ? hall.door : PLAYER_SPAWN);
+    this.player.face('down');
+    this.ui.showNotice('You step back out into the street.', 2500);
+  }
+
+  /** Draws the Duchess, her Terragator and the hostages at the back of the room, while she waits there. */
+  private placeHallCast(): void {
+    if (!duchessWaits(this.story) || this.hallCast.length > 0) return;
+    const add = (id: string, name: string, occupation: string, appearance: typeof DUCHESS.appearance, home: { x: number; y: number }, facing: 'left' | 'down') => {
+      ensureCharacterTextures(this, id, appearance);
+      this.hallCast.push(new NpcSprite(this, { id, name, occupation, home, facing, appearance, dialogue: { firstMeeting: [], returning: [] } }));
+    };
+    add(DUCHESS.id, DUCHESS.name, DUCHESS.occupation, DUCHESS.appearance, TOWN_HALL_BOSS, 'down');
+    const held = hostages(this.world, this.story).slice(0, HOSTAGES_DRAWN);
+    held.forEach((id, i) => {
+      const person = this.world.people[id];
+      add(hostageSpriteId(id), person.name, 'Politician', NPCS.find((def) => def.id === id)?.appearance ?? appearanceFor(id, person), TOWN_HALL_HOSTAGES[i], 'left');
+    });
+    if (held.length === 0) add(SPARE_POLITICIAN.id, SPARE_POLITICIAN.name, SPARE_POLITICIAN.occupation, SPARE_POLITICIAN.appearance, TOWN_HALL_HOSTAGES[0], 'left');
+    this.drawPrecious(TOWN_HALL_BEAST);
+    // Nobody gets past the Terragator to the hostages, or walks through the Duchess.
+    const zone = this.add.zone((TOWN_HALL_BOSS.x + 1) * TILE_SIZE, (TOWN_HALL_BOSS.y - 1) * TILE_SIZE, 6 * TILE_SIZE, 4 * TILE_SIZE).setOrigin(0);
+    this.physics.add.existing(zone, true);
+    this.hallCastBarriers = [this.physics.add.collider(this.player, zone), this.physics.add.collider(this.player, this.hallCast[0]), zone];
+  }
+
+  private dropHallCastBarriers(): void {
+    for (const barrier of this.hallCastBarriers) barrier.destroy();
+    this.hallCastBarriers = [];
+  }
+
+  /** The Terragator, many times its usual size, breathing slowly. */
+  private drawPrecious(tile: { x: number; y: number }): void {
+    this.precious?.destroy();
+    const x = (tile.x + 0.5) * TILE_SIZE;
+    const y = (tile.y + 0.5) * TILE_SIZE;
+    this.precious = this.add.image(x, y, creatureTextureKey(PRECIOUS.speciesId)).setScale(PRECIOUS.scale).setFlipX(true).setDepth(y + TILE_SIZE);
+    this.tweens.add({ targets: this.precious, scaleY: PRECIOUS.scale * 1.06, duration: 1100, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+  }
+
+  /** It lunges at the hostages, and the room shakes. */
+  private preciousRoars(): void {
+    this.cameras.main.shake(700, 0.01);
+    this.cameras.main.flash(250, 120, 10, 10);
+    if (!this.precious) return;
+    this.tweens.add({ targets: this.precious, x: this.precious.x + TILE_SIZE, scaleX: PRECIOUS.scale * 1.25, duration: 160, yoyo: true, repeat: 2, ease: 'Quad.out' });
+    for (const npc of this.hallCast) if (npc.definition.id !== DUCHESS.id) this.tweens.add({ targets: npc, x: npc.x + 2, duration: 50, yoyo: true, repeat: 14 });
+  }
+
+  /** The Duchess, her Terragator and the hostages leave, fading away. */
+  private clearHallCast(): void {
+    this.dropHallCastBarriers();
+    for (const npc of this.hallCast) this.tweens.add({ targets: npc, alpha: 0, duration: 700, onComplete: () => npc.destroy() });
+    this.hallCast = [];
+    this.sendPreciousOff();
+  }
+
+  private sendPreciousOff(): void {
+    const image = this.precious;
+    this.precious = null;
+    if (image) this.tweens.add({ targets: image, alpha: 0, duration: 700, onComplete: () => image.destroy() });
+  }
+
+  /** Chapter 5's ending, when its next scene is ready (story/townHallChoice.ts). */
+  private playTownHallEnding(): void {
+    const here = this.playerTile();
+    const atBack = isAtTownHallBack(here);
+    if (!atBack) this.thinkingItOver = false;
+    const interrupted = endIfInterrupted(this.story);
+    if (interrupted !== this.story) {
+      this.story = interrupted;
+      this.saveNow();
+    }
+    const scene = nextTownHallScene(this.world, this.story, this.character, { atBack, thinking: this.thinkingItOver });
+    if (!scene) return;
+    if (scene.beatId === TOWN_HALL_SCENES.demolition) this.gatherOutsideTownHall();
+    this.storyStaging.play(scene, this.time.now);
+  }
+
+  /** Everyone walks out: the player stands in the street with a good view of Town Hall, and the Terragator at its door. */
+  private gatherOutsideTownHall(): void {
+    const hall = heldTownHall(this.story);
+    if (!hall) return;
+    this.dropHallCastBarriers();
+    for (const npc of this.hallCast) npc.destroy();
+    this.hallCast = [];
+    const { door } = hall;
+    // Which way the door faces: up the map in some towns, down it in others.
+    const out = door.y === hall.y ? -1 : 1;
+    // Past the 4 tiles in which a scene gathers at the door itself: nobody should stand under it.
+    const spots: { x: number; y: number }[] = [];
+    for (let y = 1; y <= 6; y++) for (let x = -6; x <= 6; x++) if (Math.hypot(x, y) > 4.5) spots.push({ x: door.x + x, y: door.y + y * out });
+    // As straight out from the door as there's room for, then as near as can be.
+    const awkward = (s: { x: number; y: number }) => 2 * Math.abs(s.x - door.x) + Math.abs(s.y - door.y);
+    spots.sort((a, b) => awkward(a) - awkward(b));
+    const street = spots.find((s) => !SOLID_TILES.includes(this.grid[s.y]?.[s.x]) && (findPath(this.grid, door, s)?.length ?? Infinity) <= 14);
+    this.movePlayerTo(street ?? this.walkFrom(door, 6));
+    this.player.face(out === 1 ? 'up' : 'down');
+    this.drawPrecious({ x: door.x, y: door.y + out });
+    // The view moves halfway to the building, so all of it is on screen when it goes.
+    const middle = { x: (hall.x + hall.width / 2) * TILE_SIZE, y: (hall.y + hall.height / 2) * TILE_SIZE };
+    this.cameras.main.setFollowOffset((this.player.x - middle.x) / 2, (this.player.y - middle.y) / 2);
+  }
+
+  /** The Terragator sits on Town Hall. It comes down, with every politician in town inside. */
+  private demolishTownHall(): void {
+    const hall = heldTownHall(this.story);
+    if (!hall) return;
+    ({ world: this.world, story: this.story } = bringDownTownHall(this.world, this.story));
+    const next = this.grid.map((row) => [...row]);
+    const destroyed: { x: number; y: number }[] = [];
+    for (let y = hall.y; y < hall.y + hall.height; y++) {
+      for (let x = hall.x; x < hall.x + hall.width; x++) {
+        if (next[y][x] !== TILE.WALL) continue;
+        next[y][x] = TILE.RUBBLE;
+        destroyed.push({ x, y });
+      }
+    }
+    this.grid = next;
+    const center = { x: (hall.x + hall.width / 2) * TILE_SIZE, y: (hall.y + hall.height / 2) * TILE_SIZE };
+    if (this.precious) {
+      this.tweens.killTweensOf(this.precious);
+      this.tweens.add({ targets: this.precious, x: center.x, y: center.y, scale: PRECIOUS.scale * 1.4, duration: 350, ease: 'Back.in' });
+    }
+    playPowerEffect(this, 'earth', { center, radiusTiles: 5, destroyed, showDestroyed: ({ x, y }) => this.ground.putTileAt(this.grid[y][x], x, y) });
+    this.cameras.main.shake(1200, 0.015);
+    // The dead vanish from the streets at once, and the building's roof goes with its walls.
+    this.comeAndGo();
+    this.refreshBuildingLabels();
+    this.afterPlayerAction();
+  }
+
+  /** What follows each of the ending's scenes: the choice, or the end of the chapter. */
+  private afterTownHallScene(scene: StagedScene): void {
+    if (scene.beatId === TOWN_HALL_SCENES.standoff || scene.beatId === TOWN_HALL_SCENES.standoffAgain) {
+      this.askSide();
+      return;
+    }
+    if (scene.beatId === TOWN_HALL_SCENES.demolition) {
+      this.cameras.main.setFollowOffset(0, 0);
+      this.sendPreciousOff();
+      this.sendStoryCastOff(this.playerTile());
+      this.ui.showNotice('That ends Chapter 5. You sided with Claw & Order: the water Legendary is somewhere in the Blue Lagoon. The council is now hiring. Chapter 6: go and find it.', 14000);
+      return;
+    }
+    this.clearHallCast();
+    this.ui.showNotice('That ends Chapter 5. You saved the politicians: the fire Legendary is somewhere in the Volcano. Chapter 6: go and find it.', 14000);
+  }
+
+  /** Duchess Vane asks the player to pick a side. */
+  private askSide(): void {
+    this.openMenu('story-choice', DUCHESS.name, SIDE_PROMPT, [
+      { id: 'side:politicians', label: SIDE_LABELS.politicians },
+      { id: 'side:gang', label: SIDE_LABELS.gang },
+      { id: 'side:later', label: SIDE_LABELS.later },
+    ]);
+  }
+
+  private onSideChoice(id: string): void {
+    if (id === 'side:politicians') {
+      this.challenge(DUCHESS, this.hallCast.find((npc) => npc.definition.id === DUCHESS.id)!);
+      // (Not ready to fight, or beaten: she waits until the player has gone away and come back.)
+      this.thinkingItOver = true;
+    } else if (id === 'side:gang') {
+      this.openMenu('story-choice', DUCHESS.name, GANG_SURE_PROMPT, [
+        { id: 'side:later', label: GANG_SURE_LABELS.no },
+        { id: 'side:gang-sure', label: GANG_SURE_LABELS.yes },
+      ]);
+    } else if (id === 'side:gang-sure') {
+      this.story = takeSide(this.story, 'gang');
+      this.storyCheckedAt = -Infinity;
+      this.saveNow();
+    } else {
+      this.thinkingItOver = true;
+      this.ui.showNotice('Duchess Vane waits. Walk away and come back when you have decided.', 5000);
+    }
+  }
+
+  /** After the fight with the Duchess: won, the politicians go free (their scene follows). Lost, nothing is taken. */
+  private endDuchessFight(won: boolean): void {
+    if (!won) {
+      this.ui.showNotice('Precious sits on your last creature until you give up. Heal your creatures, then come back and try again.', 8000);
+      return;
+    }
+    this.story = takeSide(this.story, 'politicians');
+    this.storyCheckedAt = -Infinity;
+    this.conversation = {
+      kind: 'talk',
+      npc: this.hallCast.find((npc) => npc.definition.id === DUCHESS.id) ?? null,
+      speaker: DUCHESS.name,
+      subtitle: DUCHESS.occupation,
+      dialogue: new Conversation(DUCHESS.beaten.map((line) => line.replace('{name}', this.character.name))),
+      heals: false,
+    };
+    this.showCurrentLine();
+  }
+
+  /** After a fight in Town Hall: beaten, they step aside for good and the way on is open. Lost, and nothing is taken. */
+  private endHallFight(guard: RoadTrainer, won: boolean): void {
+    const met = this.trainers.find((t) => t.trainer.id === guard.id);
+    if (!won || !met) {
+      this.ui.showNotice(`${guard.name} is still in the way. Heal your creatures and come back: anyone you've beaten stays beaten.`, 7000);
+      return;
+    }
+    this.story = beatTrainer(this.story, guard.id);
+    const barrier = this.hallBarriers.get(guard.id);
+    barrier?.collider.destroy();
+    barrier?.zone.destroy();
+    this.conversation = {
+      kind: 'talk',
+      npc: met.sprite,
+      speaker: guard.name,
+      subtitle: guard.occupation,
+      dialogue: new Conversation(guard.beaten),
+      heals: false,
+      then: 'trainer-leaves',
+      trainerId: guard.id,
+    };
+    this.showCurrentLine();
   }
 
   /** The building in a town whose door is nearest the player (where a story scene gathers round them). */
@@ -1073,6 +1449,167 @@ export class WorldScene extends Phaser.Scene {
       if (!best || distance < best.distance) best = { id: b.id, distance };
     }
     return best?.id ?? null;
+  }
+
+  // --- Chapter 6: the researcher and the first Legendary (story/firstLegendary.ts) ---
+
+  /**
+   * Puts out the sleeping Legendary and the researcher beside its hollow.
+   * The first time the player comes near, they make the researcher, as they
+   * did the rival. True if that screen has opened.
+   */
+  private placeFirstLegendary(): boolean {
+    const legend = firstLegendary(this.story);
+    if (!legend) return false;
+    const { bed, lookout } = legend.hollow;
+    if (!this.legendary && !isFirstCaught(this.story)) {
+      const middle = { x: (bed.x + bed.width / 2) * TILE_SIZE, y: (bed.y + bed.height / 2) * TILE_SIZE };
+      // (Drawn a tile low, so it never covers the player standing before it.)
+      const image = this.add.image(middle.x, middle.y + TILE_SIZE, creatureTextureKey(legend.speciesId)).setScale(4).setDepth((bed.y + bed.height) * TILE_SIZE);
+      // Asleep: it only breathes.
+      this.tweens.add({ targets: image, scaleY: 4.2, duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      const zone = this.add.zone(bed.x * TILE_SIZE, bed.y * TILE_SIZE, bed.width * TILE_SIZE, bed.height * TILE_SIZE).setOrigin(0);
+      this.physics.add.existing(zone, true);
+      this.legendary = { image, zone, collider: this.physics.add.collider(this.player, zone, () => this.onBumpLegendary()) };
+    }
+    if (this.researcher) return false;
+    const made = researcherOf(this.story);
+    if (!made) {
+      const here = this.playerTile();
+      if (Math.max(Math.abs(here.x - lookout.x), Math.abs(here.y - lookout.y)) > RESEARCHER_SEEN_TILES) return false;
+      this.openPersonMenu(RESEARCHER_MENU_TITLE, (character) => {
+        this.story = withResearcher(this.story, character);
+      });
+      return true;
+    }
+    redrawCharacterTextures(this, RESEARCHER_ID, made.look);
+    this.researcher = new NpcSprite(this, {
+      id: RESEARCHER_ID,
+      name: made.name,
+      occupation: RESEARCHER_JOB,
+      home: lookout,
+      facing: 'down',
+      appearance: made.look,
+      dialogue: { firstMeeting: [], returning: [] },
+    });
+    this.physics.add.collider(this.player, this.researcher);
+    return false;
+  }
+
+  /** The researcher speaks up as the player comes near: to meet them, and later to patch up hurt creatures. */
+  private watchForResearcher(): void {
+    if (!this.researcher) return;
+    const here = this.playerTile();
+    const { tile } = this.researcher;
+    const away = Math.max(Math.abs(tile.x - here.x), Math.abs(tile.y - here.y));
+    if (away > TRAINER_FORGET_TILES) this.researcherJustSpoke = false;
+    if (away > TRAINER_SIGHT_TILES || this.researcherJustSpoke || this.conversation || this.inBattle || this.storyStaging.isPlaying) return;
+    if (!hasMetResearcher(this.story) || partyNeedsHealing(this.playerState)) this.talkToResearcher();
+  }
+
+  /** What the researcher says: the first meeting (ending in a question), then whatever fits. They always heal the player's creatures. */
+  private talkToResearcher(): void {
+    if (!hasMetResearcher(this.story)) {
+      this.researcherSays(meetingLines(this.story, this.character.name), ANSWERS.map(({ id, label }) => ({ id: `meet:${id}`, label })));
+      return;
+    }
+    this.researcherSays([isFirstCaught(this.story) ? AFTERWARDS : partyNeedsHealing(this.playerState) ? PATCH_UP : WAITING]);
+  }
+
+  private researcherSays(lines: readonly string[], choices: ChoiceOption[] = []): void {
+    const npc = this.researcher;
+    if (!npc) return;
+    this.researcherJustSpoke = true;
+    npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
+    this.conversation = {
+      kind: choices.length > 0 ? 'story-choice' : 'talk',
+      npc,
+      speaker: npc.definition.name,
+      subtitle: npc.definition.occupation,
+      dialogue: new Conversation(lines.map((line) => chapter6Line(line, this.story, this.character.name)), choices),
+      heals: choices.length === 0,
+    };
+    this.player.move(null);
+    this.directionInput.clear();
+    this.ui.setPrompt(null);
+    this.showCurrentLine();
+  }
+
+  /** The player answered the researcher: they're friends now, and the special food is the player's. */
+  private onResearcherAnswer(answerId: string): void {
+    const answer = ANSWERS.find((a) => a.id === answerId);
+    if (!answer) return;
+    this.story = metResearcher(this.story, answer.id);
+    this.storyCheckedAt = -Infinity;
+    this.researcherSays([answer.reply, ...GIFT]);
+    this.saveNow();
+  }
+
+  /** Walking into the Legendary wakes it: a battle, won over only with the special food. */
+  private onBumpLegendary(): void {
+    const legend = firstLegendary(this.story);
+    if (!legend || this.inBattle || this.conversation || this.game.loop.time < this.encounterCooldownUntil || this.directionInput.current === null) return;
+    if (!hasMetResearcher(this.story)) {
+      this.talkToResearcher();
+      return;
+    }
+    const index = fighterIndex(this.playerState);
+    if (index < 0) {
+      this.warn(`${legend.name} opens one eye, sees the state of your creatures, and goes back to sleep. Go and see ${researcherOf(this.story)?.name ?? 'the researcher'}.`);
+      return;
+    }
+    this.inBattle = true;
+    this.directionInput.clear();
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    const opponent = legendaryCreature(legend.speciesId);
+    const data: BattleSceneData = {
+      player: this.playerState.party[index],
+      party: this.playerState.party,
+      wild: opponent,
+      canRecruit: true,
+      specialFood: true,
+      foods: {},
+      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      onEnd: (state, _foodsUsed, medicineUsed) => this.endLegendaryBattle(state, opponent.health, medicineUsed),
+    };
+    this.scene.pause();
+    this.scene.launch('BattleScene', data);
+  }
+
+  /** After a battle with the Legendary: caught, it's the player's and there's no other. Otherwise it goes back to sleep. */
+  private endLegendaryBattle(state: BattleState, healthAtStart: number, medicineUsed: number): void {
+    for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+    this.playerState = { ...this.playerState, party: [...state.party] };
+    this.learnFromBattle(state.active, state, healthAtStart - state.wild.health);
+    const name = getSpecies(state.wild.speciesId).name;
+    const caught = state.outcome === 'recruited';
+    if (caught) {
+      const kept = keepLegendary(this.world, state.wild);
+      this.world = kept.world;
+      this.story = caughtFirst(this.story);
+      this.legendary?.collider.destroy();
+      this.legendary?.zone.destroy();
+      this.legendary?.image.destroy();
+      this.legendary = null;
+      this.objective = null;
+      this.ui.setObjective(null);
+      // Told once the researcher has finished, or their words would cover it.
+      this.noticeAfterTalk =
+        `${name} is yours, and there is no other in the world.${kept.carried ? '' : ' Your party is full, so it is waiting at the kennel (press C).'} (That's as far as Chapter 6 goes for now: the Colosseum is the next part to be built.)`;
+    } else if (state.outcome === 'won') {
+      this.ui.showNotice(`${name} yawns, lies back down and is asleep again at once. Next time, just offer it the special food.`, 7000);
+    } else if (state.outcome === 'lost') {
+      this.ui.showNotice(`${name} rolls over and goes back to sleep. ${researcherOf(this.story)?.name ?? 'The researcher'} can patch your creatures up.`, 7000);
+    }
+    this.directionInput.clear();
+    this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
+    this.inBattle = false;
+    this.researcherJustSpoke = false;
+    this.storyCheckedAt = -Infinity;
+    this.scene.resume();
+    if (caught) this.researcherSays(CAUGHT);
+    this.saveNow();
   }
 
   // --- the Blue Lagoon's guardian (story/lagoonGuardian.ts) ---
@@ -1253,18 +1790,26 @@ export class WorldScene extends Phaser.Scene {
    * new look, and the rest of the scene plays.
    */
   private openRivalMenu(): void {
+    this.openPersonMenu(undefined, (made) => {
+      this.story = withRival(this.story, made);
+      redrawCharacterTextures(this, RIVAL_ID, made.look);
+      this.rivalSprite?.refreshLook();
+    });
+  }
+
+  /** Opens the character screen over the paused world, for the player to make someone in the story. */
+  private openPersonMenu(title: string | undefined, onMade: (made: MadeCharacter) => void): void {
     this.player.move(null);
     this.directionInput.clear();
     this.rivalMenuOpen = true;
     const data: RivalMenuData = {
+      ...(title ? { title } : {}),
       rival: (made) => {
         this.rivalMenuOpen = false;
         this.scene.stop('CharacterScene');
         this.directionInput.clear();
         this.scene.resume();
-        this.story = withRival(this.story, made);
-        redrawCharacterTextures(this, RIVAL_ID, made.look);
-        this.rivalSprite?.refreshLook();
+        onMade(made);
         this.saveNow();
         // The rest of the scene, straight away.
         this.storyCheckedAt = -Infinity;
@@ -1438,6 +1983,10 @@ export class WorldScene extends Phaser.Scene {
       rects.set(key, building);
       if (market.wrecked) wrecked.add(key);
     }
+    // Town Hall, if the story brought it down, stays in ruins until the town has voted again.
+    const hall = heldTownHall(this.story);
+    if (hall && townHallState(this.story, this.world.day) === 'ruins') wrecked.add(`${hall.x},${hall.y}`);
+    else if (hall) rects.set(`${hall.x},${hall.y}`, hall);
     const whole = [...rects].filter(([key]) => !wrecked.has(key)).map(([, rect]) => rect);
     const done = rebuildWalls(this.grid, whole);
     if (done.rebuilt.length === 0) return;
@@ -1509,6 +2058,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private refreshBuildingArt(): void {
     const marketAt = new Map(Object.values(this.world.markets).map((m) => [m.buildingId, m] as const));
+    const ruinedHall = townHallState(this.story, this.world.day) === 'ruins' ? heldTownHall(this.story)?.id : undefined;
     const isWall = (x: number, y: number) => this.grid[y]?.[x] === TILE.WALL;
     const seen = new Set<string>();
     for (const townId of Object.keys(TOWNS)) {
@@ -1518,7 +2068,7 @@ export class WorldScene extends Phaser.Scene {
         const roof: RoofKind | null = market ? market.kind : building.kind === 'storefront' ? 'empty' : building.kind === 'arena' ? 'arena' : building.kind === 'municipal' ? 'municipal' : null;
         if (!roof) continue;
         seen.add(building.id);
-        const wrecked = !!market?.wrecked || this.wreckedToday.has(building.id);
+        const wrecked = !!market?.wrecked || this.wreckedToday.has(building.id) || (building.id === ruinedHall);
         const rects = (wrecked ? wreckedBuildingArt : buildingArt)(building, isWall, ROOF_COLOURS[roof], roofLook(roof));
         const key = rects.length === 0 ? 'gone' : `${roof}${wrecked ? ':wrecked' : ''}`;
         const previous = this.buildingArt.get(building.id);
@@ -2089,6 +2639,7 @@ export class WorldScene extends Phaser.Scene {
   private findInteractionTarget(): NpcSprite | null {
     const point = interactionPoint(this.player.feetCenter, this.player.facing, INTERACT_REACH);
     const near = (npc: NpcSprite) => !npc.isIndoors && rectContains(inflateRect(npc.feetRect, INTERACT_MARGIN), point);
+    if (this.researcher && near(this.researcher)) return this.researcher;
     return this.npcs.find(near) ?? this.trainers.find(({ sprite }) => near(sprite))?.sprite ?? null;
   }
 
@@ -2102,6 +2653,10 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     const npc = this.findInteractionTarget();
+    if (!npc && this.atTownHallDoor()) {
+      this.enterTownHall();
+      return;
+    }
     if (!npc) {
       const door = this.buildingAtDoor();
       if (!door) {
@@ -2114,6 +2669,10 @@ export class WorldScene extends Phaser.Scene {
       if (highRise) this.openFloorsMenu(highRise, 0);
       else if (this.hasBusiness(door.id)) this.openDoorMenu(door.id);
       else this.openStorefrontMenu(door.id);
+      return;
+    }
+    if (npc === this.researcher) {
+      this.talkToResearcher();
       return;
     }
     const trainer = this.trainers.find((t) => t.sprite === npc);
@@ -2189,6 +2748,8 @@ export class WorldScene extends Phaser.Scene {
     this.conversation = null;
     this.ui.hideDialogue();
     this.saveNow();
+    if (this.noticeAfterTalk) this.ui.showNotice(this.noticeAfterTalk, 14000);
+    this.noticeAfterTalk = null;
     if (then === 'name-gang' && npc) this.openNaming(npc);
     if (then === 'trainer-battle' && trainerId) this.startTrainerBattle(trainerId);
     if (then === 'trainer-leaves' && trainerId) this.seeTrainerOff(trainerId);
@@ -2212,6 +2773,8 @@ export class WorldScene extends Phaser.Scene {
       this.conversation = null;
       this.ui.hideDialogue();
       if (choice.id === 'sell' || choice.id === 'keep') this.onStoryChoice(choice.id);
+      else if (choice.id.startsWith('side:')) this.onSideChoice(choice.id);
+      else if (choice.id.startsWith('meet:')) this.onResearcherAnswer(choice.id.slice('meet:'.length));
       return;
     }
     if (kind === 'teach') {
@@ -2569,7 +3132,7 @@ export class WorldScene extends Phaser.Scene {
           this.refreshBuildingLabels();
           this.afterPlayerAction();
           // The first one in Chapter 5 closes the page, so what comes next can be read.
-          if (!before && isDone(this.story, CHAPTER_5_BEATS.firstBargain)) this.saySoFar();
+          if (!before && isDone(this.story, CHAPTER_5_BEATS.firstBargain)) this.townHallTaken();
           else this.openBargains(bargainReply(null));
         } else {
           this.openBargains(bargainReply(bought.outcome.reason));
@@ -2661,6 +3224,10 @@ export class WorldScene extends Phaser.Scene {
 
   /** Asks which creature should use its outside-battle power. */
   private openPowerMenu(): void {
+    if (isInTownHall(this.playerTile())) {
+      this.ui.showNotice('Not in here! There are hostages. And very expensive carpets.');
+      return;
+    }
     if (!hasStarter(this.playerState)) {
       this.ui.showNotice("You don't have a creature yet.");
       return;
@@ -3735,6 +4302,16 @@ export class WorldScene extends Phaser.Scene {
     this.directionInput.clear();
     this.inBattle = false;
     this.scene.resume();
+    if (trainer.id === DUCHESS.id) {
+      this.endDuchessFight(state.outcome === 'won');
+      this.saveNow();
+      return;
+    }
+    if (isHallGuard(trainer.id)) {
+      this.endHallFight(trainer, state.outcome === 'won');
+      this.saveNow();
+      return;
+    }
     if (isGangId(trainer.id)) {
       this.endGangFight(trainer, state.outcome === 'won');
       this.saveNow();
@@ -3769,12 +4346,18 @@ export class WorldScene extends Phaser.Scene {
     if (!met) return;
     this.trainers = this.trainers.filter((t) => t !== met);
     this.tweens.add({ targets: met.sprite, alpha: 0, duration: 600, onComplete: () => met.sprite.destroy() });
+    if (isHallGuard(trainerId) && guardsInTownHall(this.story).length === 0) {
+      this.placeHallCast();
+      this.ui.showNotice('The way to the back of Town Hall is clear. Something very large is growling back there.', 7000);
+    }
   }
 
   /** A road trainer or one of Chapter 3's gang, by id, with their sprite. */
   private storyFoe(id: string): { trainer: RoadTrainer; sprite: NpcSprite } | undefined {
     const trainer = this.trainers.find((t) => t.trainer.id === id);
     if (trainer) return trainer;
+    const duchess = id === DUCHESS.id ? this.hallCast.find((npc) => npc.definition.id === id) : undefined;
+    if (duchess) return { trainer: DUCHESS, sprite: duchess };
     const fighter = WEIR_WOLVES.find((f) => f.id === id);
     const sprite = this.storyCastSprites.find((g) => g.definition.id === id);
     return fighter && sprite ? { trainer: fighter, sprite } : undefined;

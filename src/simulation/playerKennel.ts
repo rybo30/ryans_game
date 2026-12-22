@@ -68,6 +68,15 @@ export function fetchCreature(world: WorldState, index: number): { world: WorldS
   return { world: withPlayerCreatures(world, [...party, boarded[index]], boarded.filter((_, i) => i !== index), at), outcome: { done: true, kennelId: at } };
 }
 
+/** A Legendary the player has just won over: into the party, or with a full one to the kennel, or held for the player if there's no kennel anywhere. It can't be lost for want of room. */
+export function keepLegendary(world: WorldState, creature: Creature): { world: WorldState; carried: boolean } {
+  const party = [...(world.people[PLAYER_ID].creatures ?? [])];
+  const boarded = [...boardedCreatures(world)];
+  const at = playerKennel(world);
+  if (party.length < MAX_PARTY_SIZE) return { world: withPlayerCreatures(world, [...party, creature], boarded, world.people[PLAYER_ID].kennel?.at ?? null), carried: true };
+  return { world: withPlayerCreatures(world, party, [...boarded, creature], at), carried: false };
+}
+
 /** A creature the player has just caught with a full party goes straight to the kennel. Null if there's no kennel anywhere. */
 export function sendToKennel(world: WorldState, creature: Creature): WorldState | null {
   const kennelId = playerKennel(world);

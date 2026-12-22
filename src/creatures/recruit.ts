@@ -14,8 +14,11 @@ export const NEARLY_BEATEN_EAT_PERCENT = 90;
 /** Food of a creature's own element doubles the chance it eats, up to this (the user, 2026-12-04). */
 export const MATCHING_FOOD_CAP_PERCENT = 95;
 
-/** What the player puts out: free scraps, or a food from a creature store. */
-export type Food = 'scraps' | FoodId;
+/** Chance, as a percentage, that a Legendary eats the researcher's special food, however healthy it is (the user, 2026-12-22: super easy). */
+export const SPECIAL_EAT_PERCENT = 75;
+
+/** What the player puts out: free scraps, a food from a creature store, or the researcher's special food (only for a Legendary, story/firstLegendary.ts). */
+export type Food = 'scraps' | 'special' | FoodId;
 
 /**
  * How likely a wild creature is to eat what the player puts out, as a
@@ -28,6 +31,7 @@ export type Food = 'scraps' | FoodId;
 export function eatChancePercent(creature: Creature, food: Food = 'scraps'): number {
   if (creature.catchPercent !== undefined) return creature.catchPercent;
   if (creature.health < ALWAYS_EATS_BELOW_HEALTH) return 100;
+  if (food === 'special') return SPECIAL_EAT_PERCENT;
   const missing = Math.max(0, creature.level - creature.health) / creature.level;
   const base = FULL_HEALTH_EAT_PERCENT + (NEARLY_BEATEN_EAT_PERCENT - FULL_HEALTH_EAT_PERCENT) * missing;
   if (food === 'scraps') return Math.round(base / 2);

@@ -9,7 +9,7 @@
  *   price, if the party has room.
  */
 
-import { getSpecies } from '../creatures/creatures';
+import { getSpecies, isLegendary } from '../creatures/creatures';
 import type { Creature } from '../creatures/creature';
 import { MAX_PARTY_SIZE } from '../player/playerState';
 import { savingsOf } from './bankSimulation';
@@ -33,7 +33,7 @@ function canPay(world: WorldState, breederId: string): number {
   return Math.max(0, breeder.cash) + Math.max(0, world.people[breeder.ownerId].bank);
 }
 
-export type SellRefusal = 'out-of-town' | 'no-breeder' | 'no-such-creature' | 'last-creature' | 'pens-full' | 'breeder-broke';
+export type SellRefusal = 'out-of-town' | 'no-breeder' | 'no-such-creature' | 'last-creature' | 'legendary' | 'pens-full' | 'breeder-broke';
 
 export type SellOutcome =
   | { done: true; breederId: string; creature: Creature; price: number }
@@ -49,6 +49,7 @@ export function sellToBreeder(world: WorldState, townId: string | null, index: n
   const creature = party[index];
   if (!creature) return no('no-such-creature');
   if (party.length <= 1) return no('last-creature');
+  if (isLegendary(creature.speciesId)) return no('legendary');
   const breeder = world.markets[breederId];
   if ((breeder.pens?.length ?? 0) >= BREEDER_RULES.pens) return no('pens-full');
   const price = breederOffer(creature);

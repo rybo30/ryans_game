@@ -7,7 +7,7 @@ import { spotsNear } from '../npc/townsfolk';
 import { PLAYER_ID } from '../simulation/people';
 import type { StagedEffect, StagedScene } from '../story/martaOpening';
 import { directionToward } from '../world/direction';
-import { SOLID_TILES, TILE_SIZE, type TileId } from '../world/tiles';
+import { SOLID_TILES, TILE, TILE_SIZE, type TileId } from '../world/tiles';
 import { buildingById } from '../world/worldMap';
 
 /** How long each line stays up. A little longer than the gang visits': these are the story's lines, worth reading. */
@@ -99,7 +99,10 @@ export class StoryStaging {
     const taken = new Set(this.actors.filter((npc) => this.hooks.staysPut(npc)).map((npc) => `${npc.tile.x},${npc.tile.y}`));
     // Nobody is sent to stand where the player is.
     const player = this.hooks.player().feetCenter;
-    taken.add(`${Math.floor(player.x / TILE_SIZE)},${Math.floor(player.y / TILE_SIZE)}`);
+    const under = { x: Math.floor(player.x / TILE_SIZE), y: Math.floor(player.y / TILE_SIZE) };
+    taken.add(`${under.x},${under.y}`);
+    // ...or walks through them: the player is held still, so anyone waiting for them to move would wait for good.
+    const round = grid.map((row, y) => (y === under.y ? row.map((id, x) => (x === under.x ? TILE.WALL : id)) : row));
     // Round the player (perhaps on a road), any open tile will do; at a door, the usual spots beside it.
     const spots = (door === atDoor ? spotsNear(door, grid) : openTilesNear(door, grid)).filter((s) => !taken.has(`${s.x},${s.y}`));
     for (const npc of this.actors) {
@@ -107,7 +110,7 @@ export class StoryStaging {
       if (this.hooks.staysPut(npc)) continue;
       if (npc.isIndoors) npc.comeOutdoors();
       const spot = spots.shift();
-      const route = spot && findPath(grid, npc.tile, spot);
+      const route = spot && findPath(round, npc.tile, spot);
       if (route) npc.walk(route);
       else npc.halt();
     }

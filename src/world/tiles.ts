@@ -35,6 +35,12 @@ export const TILE = {
   HOT_SPRING: 16,
   /** A big rock on open ground, where earth creatures gather (solid). */
   BOULDER: 17,
+  /** Inside Town Hall (townHallRoom.ts): marble floor, red carpet, white and gold wall (solid), a desk (solid), and the dark outside the room (solid). */
+  MARBLE: 18,
+  CARPET: 19,
+  HALL_WALL: 20,
+  DESK: 21,
+  VOID: 22,
 } as const;
 
 export type TileId = (typeof TILE)[keyof typeof TILE];
@@ -46,7 +52,7 @@ export const TILE_COUNT = Object.keys(TILE).length;
 export const TILE_SIZE = 16;
 
 /** Tiles the player cannot walk through. */
-export const SOLID_TILES: readonly TileId[] = [TILE.TREE, TILE.WATER, TILE.WALL, TILE.FENCE, TILE.LAVA, TILE.CLIFF, TILE.WATERFALL, TILE.HOT_SPRING, TILE.BOULDER];
+export const SOLID_TILES: readonly TileId[] = [TILE.TREE, TILE.WATER, TILE.WALL, TILE.FENCE, TILE.LAVA, TILE.CLIFF, TILE.WATERFALL, TILE.HOT_SPRING, TILE.BOULDER, TILE.HALL_WALL, TILE.DESK, TILE.VOID];
 
 const CHAR_TO_TILE: Record<string, TileId> = {
   '.': TILE.GRASS,
@@ -67,6 +73,11 @@ const CHAR_TO_TILE: Record<string, TileId> = {
   U: TILE.SHALLOW,
   H: TILE.HOT_SPRING,
   O: TILE.BOULDER,
+  M: TILE.MARBLE,
+  R: TILE.CARPET,
+  G: TILE.HALL_WALL,
+  K: TILE.DESK,
+  X: TILE.VOID,
 };
 
 /**

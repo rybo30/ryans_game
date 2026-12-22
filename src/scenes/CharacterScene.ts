@@ -42,8 +42,10 @@ const ROW_HEIGHT = 26;
 const LABEL_X = 290;
 const VALUE_X = 390;
 
-/** What the world passes in to use this screen for the rival ("Do you remember me?", Chapter 2). */
+/** What the world passes in to use this screen for the rival ("Do you remember me?", Chapter 2), or for the researcher (Chapter 6). */
 export interface RivalMenuData {
+  /** The line across the top, when it's somebody other than the rival. */
+  title?: string;
   rival: (made: MadeCharacter) => void;
 }
 
@@ -72,13 +74,15 @@ export class CharacterScene extends Phaser.Scene {
 
   create(data?: Partial<RivalMenuData>): void {
     this.form = newForm();
+    // (Someone new starts out looking different from the player's own starting look.)
+    if (data?.title) this.form = { ...this.form, picks: { ...this.form.picks, hair: 2, shirt: 2, pants: 3 } };
     this.problem = null;
     this.rival = data?.rival ?? null;
     this.rows = [];
     const { width, height } = this.scale;
     // Over the world, a dark backdrop so the screen reads the same as at the start.
     if (this.rival) this.add.rectangle(0, 0, width, height, 0x0b0e14, 0.94).setOrigin(0);
-    this.add.text(width / 2, 26, this.rival ? 'Do you remember me? Who are they?' : 'Who are you?', { fontFamily: GAME_FONT, fontSize: '20px', fontStyle: 'bold', color: '#f2e35c', stroke: '#000000', strokeThickness: 4 }).setOrigin(0.5);
+    this.add.text(width / 2, 26, this.rival ? (data?.title ?? 'Do you remember me? Who are they?') : 'Who are you?', { fontFamily: GAME_FONT, fontSize: '20px', fontStyle: 'bold', color: '#f2e35c', stroke: '#000000', strokeThickness: 4 }).setOrigin(0.5);
 
     // The preview, on a soft panel, turning round.
     const panel = this.add.graphics();

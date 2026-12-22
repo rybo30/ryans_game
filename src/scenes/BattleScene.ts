@@ -33,6 +33,8 @@ export interface BattleSceneData {
   foods: Partial<Record<FoodId, number>>;
   /** How many doses of medicine the player carries (2026-12-08). */
   medicine?: number;
+  /** A Legendary, which eats only the researcher's special food: it's the one food on offer, and it never runs out. */
+  specialFood?: boolean;
   /** Called once with the final state, the store foods put out, and the doses of medicine given, when the battle is over. */
   onEnd: (state: BattleState, foodsUsed: FoodId[], medicineUsed: number) => void;
   /**
@@ -72,6 +74,8 @@ const CONFIRM_KEYS = new Set(['Space', 'KeyE', 'Enter']);
 const RUN = 'run';
 /** Free food scraps. (A store food's option is its item id.) */
 const FOOD = 'food';
+/** The researcher's special food, for a Legendary. */
+const SPECIAL = 'special-food';
 /** Opens the list of foods to put out; BACK closes it. */
 const FOOD_MENU = 'food-menu';
 const BACK = 'back';
@@ -97,6 +101,7 @@ export class BattleScene extends Phaser.Scene {
   private medicine = 0;
   private medicineUsed = 0;
   private canRecruit = true;
+  private specialFood = false;
   /** The opponent's owner, when it isn't wild. */
   private ownerName: string | undefined;
   private stake = 0;
@@ -134,6 +139,7 @@ export class BattleScene extends Phaser.Scene {
     this.trainer = !!data.trainer && data.ownerName !== undefined;
     this.onEnd = data.onEnd;
     this.canRecruit = data.canRecruit;
+    this.specialFood = data.specialFood ?? false;
     this.ownerName = data.ownerName;
     this.stake = data.stake ?? 0;
     this.arena = data.arena ?? null;
@@ -157,7 +163,7 @@ export class BattleScene extends Phaser.Scene {
       // After a knockout there's no going back: a creature must be sent out.
       this.options = [...others.map((i) => `${SEND}${i}`), ...(mustSwitch(this.battle) ? [] : [BACK])];
     } else if (this.foodMenu) {
-      this.options = [FOOD, ...foods, BACK];
+      this.options = this.specialFood ? [SPECIAL, BACK] : [FOOD, ...foods, BACK];
     } else if (this.trainer) {
       const medicine = this.medicine > 0 && this.battle.player.health < this.battle.player.level ? [MEDICINE] : [];
       this.options = [...moves, ...(others.length > 0 ? [SWITCH] : []), ...medicine, RUN];
@@ -304,7 +310,7 @@ export class BattleScene extends Phaser.Scene {
       this.queue([{ text: 'Your party is full. There is no room for another creature.', health: before, wildMax: wildBefore.level }]);
       return;
     }
-    if (food && food !== 'scraps') {
+    if (food && food !== 'scraps' && food !== 'special') {
       this.foods[food] = (this.foods[food] ?? 0) - 1;
       this.foodsUsed.push(food);
       this.setOptions();
@@ -431,6 +437,7 @@ export class BattleScene extends Phaser.Scene {
         : option === BACK ? 'Back'
         : option.startsWith(SEND) ? this.partyLabel(Number(option.slice(SEND.length)))
         : food === 'scraps' ? 'Offer scraps'
+        : food === 'special' ? 'Offer special food'
         : food ? `${ITEMS[food].name} x${this.foods[food] ?? 0}`
         : getMove(option).name;
       const isSelected = i === this.selected;
@@ -477,11 +484,12 @@ export class BattleScene extends Phaser.Scene {
     if (option === BACK) return 'Back to your moves.';
     if (option === FOOD_MENU) {
       if (!this.canRecruit) return 'Your party is full.';
+      if (this.specialFood) return ['It eats only the special food.', 'If it turns you down, just', 'offer it again.'].join('\n');
       return ['Put out food to win it over.', 'Free scraps, or store food', '(twice as tempting if it matches', "the creature's element)."].join('\n');
     }
     const food = foodOf(option);
     if (food) {
-      const what = food === 'scraps' ? 'Put out free food scraps.' : `Put out ${ITEMS[food].name.toLowerCase()} (uses one).`;
+      const what = food === 'scraps' ? 'Put out free food scraps.' : food === 'special' ? 'Put out the special food.' : `Put out ${ITEMS[food].name.toLowerCase()} (uses one).`;
       if (!this.canRecruit) return [what, 'Your party is full.'].join('\n');
       return [
         what,
@@ -601,5 +609,6 @@ export class BattleScene extends Phaser.Scene {
 /** The food a menu option puts out, or null if it isn't food. */
 function foodOf(option: string): Food | null {
   if (option === FOOD) return 'scraps';
+  if (option === SPECIAL) return 'special';
   return (FOOD_IDS as readonly string[]).includes(option) ? (option as FoodId) : null;
 }

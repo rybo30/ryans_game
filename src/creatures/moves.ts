@@ -620,9 +620,24 @@ export const MOVES: readonly MoveDefinition[] = [
   { id: 'oceanic-titan-wave', name: 'Oceanic Titan-Wave', type: 'water', accuracyPercent: 65, damagePercent: 100, usableOutsideBattle: false },
 ];
 
+/** The Legendaries' own moves. Kept apart from MOVES, so no black-market good can teach them to anything else. */
+export const LEGENDARY_MOVES: readonly MoveDefinition[] = [
+  // Volcanoth (Fire)
+  { id: 'world-ender-flare', name: 'World-Ender Flare', type: 'fire', accuracyPercent: 95, damagePercent: 100, usableOutsideBattle: true },
+  { id: 'caldera-crush', name: 'Caldera Crush', type: 'fire', accuracyPercent: 100, damagePercent: 90, usableOutsideBattle: false },
+  { id: 'molten-roar', name: 'Molten Roar', type: 'fire', accuracyPercent: 100, damagePercent: 80, usableOutsideBattle: false },
+  { id: 'cinderstorm', name: 'Cinderstorm', type: 'fire', accuracyPercent: 90, damagePercent: 100, usableOutsideBattle: false },
+
+  // Abyssaur (Water)
+  { id: 'drowning-moon', name: 'Drowning Moon', type: 'water', accuracyPercent: 95, damagePercent: 100, usableOutsideBattle: true },
+  { id: 'trench-jaws', name: 'Trench Jaws', type: 'water', accuracyPercent: 100, damagePercent: 90, usableOutsideBattle: false },
+  { id: 'pressure-roar', name: 'Pressure Roar', type: 'water', accuracyPercent: 100, damagePercent: 80, usableOutsideBattle: false },
+  { id: 'black-tide', name: 'Black Tide', type: 'water', accuracyPercent: 90, damagePercent: 100, usableOutsideBattle: false },
+];
+
 /** Looks up a move by id. Throws if it doesn't exist, which means a typo in the data. */
 export function getMove(id: string): MoveDefinition {
-  const move = MOVES.find((m) => m.id === id);
+  const move = MOVES.find((m) => m.id === id) ?? LEGENDARY_MOVES.find((m) => m.id === id);
   if (!move) throw new Error(`Unknown move: ${id}`);
   return move;
 }

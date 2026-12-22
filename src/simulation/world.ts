@@ -195,7 +195,7 @@ const withCrop = (crop: 'cotton' | 'grain' | undefined) => (crop ? { crop } : {}
 import { createDistributor } from './distributorSimulation';
 import { createDepot } from './depotSimulation';
 import type { Creature } from '../creatures/creature';
-import { getSpecies } from '../creatures/creatures';
+import { getSpecies, isLegendary } from '../creatures/creatures';
 import { businessKindFor, canOpenHere, isChainKind, isLastLink, supplyReady } from './openingRules';
 import { MAX_PARTY_SIZE } from '../player/playerState';
 
@@ -1062,6 +1062,8 @@ export interface KilledEvent {
   heirId?: string;
   /** Killed by their members for having led them into the ground (their leader's mood gone too low). */
   overthrown?: boolean;
+  /** Killed when their Town Hall was brought down on them (Chapter 5 of the story). */
+  townHall?: boolean;
 }
 
 /** The landlord set the rent a business pays (from one level to another). A rise sours the tenant on the landlord. */
@@ -2298,10 +2300,13 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
     // The day's board, from their pocket then the bank; what they can't pay for is turned out.
     const fee = world.markets[at].price;
-    const board = affordableBoard(boarded, fee, people[id].bank + inTheBank(id));
+    // A Legendary (only the player can have one) boards free, whatever they can pay: no kennel dares send it a bill, or turn it out.
+    const legends = boarded.filter((c) => isLegendary(c.speciesId));
+    const board = affordableBoard(boarded.filter((c) => !isLegendary(c.speciesId)), fee, people[id].bank + inTheBank(id));
     const bill = board.kept.length * fee;
+    const staying = [...legends, ...board.kept];
     if (people[id].bank < bill) withdrawFor(id, bill - people[id].bank);
-    people[id] = { ...without, bank: people[id].bank - bill, creatures: carried, ...(board.kept.length > 0 ? { kennel: { at, creatures: board.kept } } : {}) };
+    people[id] = { ...without, bank: people[id].bank - bill, creatures: carried, ...(staying.length > 0 ? { kennel: { at, creatures: staying } } : {}) };
     kennelTakings[at] = (kennelTakings[at] ?? 0) + bill;
     boarders[at] = (boarders[at] ?? 0) + board.kept.length;
     if (board.turnedOut.length > 0) events.push({ type: 'kennel', day: world.day, marketId: at, ownerId: id, turnedOut: board.turnedOut.map((c) => c.speciesId) });
@@ -5334,6 +5339,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     case 'investigation':
       return describeInvestigation(event, nameOf);
     case 'killed':
+      if (event.townHall) return `${nameOf(event.ownerId)} was in Town Hall when it came down. Only a hat has been found.`;
       return `${nameOf(event.ownerId)} was found dead. ${capitalise(event.gangName)} had stopped carrying anyone who didn't bring money in.${event.heirId ? ` ${nameOf(event.heirId)} took in their creatures.` : ''}`;
     case 'rent-set':
       return `${nameOf(event.ownerId)}'s rent ${event.to > event.from ? 'went up' : 'came down'} from ${coins(event.from)} to ${coins(event.to)} a day, set by ${nameOf(event.byId)}.`;

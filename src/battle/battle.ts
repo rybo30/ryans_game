@@ -274,7 +274,7 @@ export function describeEvent(event: BattleEvent, state: BattleState, owned = fa
     case 'medicine':
       return [`You gave your ${playerName} some medicine, and it is back to full health.`];
     case 'food': {
-      const put = event.food === 'scraps' ? 'You put out some food scraps.' : `You put out some ${ITEMS[event.food].name.toLowerCase()}.`;
+      const put = event.food === 'scraps' ? 'You put out some food scraps.' : event.food === 'special' ? 'You put out the special food.' : `You put out some ${ITEMS[event.food].name.toLowerCase()}.`;
       return event.ate
         ? [put, `${wildName} sniffed it... and ate every bite!`, `${wildName} joined your party!`]
         : [put, `${wildName} turned its nose up at it!`];
