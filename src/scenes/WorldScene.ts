@@ -283,6 +283,28 @@ import {
 } from '../story/tournament';
 import { ANNOUNCER, TOURNAMENT_FIGHTERS } from '../story/tournamentLines';
 import {
+  beatCrew,
+  chapter8Objective,
+  crewAboard,
+  heardTuppence,
+  isCrew,
+  isFollowing,
+  isPartyScene,
+  isSubmarineUp,
+  lagoonLines,
+  LEAD_TILES,
+  LED_AWAY,
+  nextPartyScene,
+  partied,
+  reachedVan,
+  rescuedLines,
+  rodeVan,
+  VAN_TILES_AWAY,
+  vanWaits,
+} from '../story/submarine';
+import { AT_THE_LAGOON, CREW, HATCH_PROMPT, ON_THE_WAY, PASSENGERS, SOUP, TUPPENCE, VAN_PROMPT, VAN_RIDE } from '../story/chapter8Lines';
+import { isAboard, LAGOON_ARRIVAL, SUBMARINE_DOCK, SUBMARINE_ENTRANCE, SUBMARINE_LADDER, SUBMARINE_PASSENGERS, withSubmarine } from '../world/submarineRoom';
+import {
   colosseumObjective,
   COLOSSEUM,
   COLOSSEUM_BEATS,
@@ -299,7 +321,7 @@ import {
 import { isAtTownHallBack, isInTownHall, TOWN_HALL_BEAST, TOWN_HALL_BOSS, TOWN_HALL_ENTRANCE, TOWN_HALL_HOSTAGES, TOWN_HALL_EXIT, withTownHall } from '../world/townHallRoom';
 
 /** Every story-only character a scene can draw (the rival aside): Chapter 3's gang, Chapter 4's old catcher, Chapter 5's and 6's gangs and Chapter 7's tournament. */
-const STORY_CAST = [...WEIR_WOLVES, ...JUICE_GANG, ANNOUNCER, ...TOURNAMENT_FIGHTERS, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN];
+const STORY_CAST = [...WEIR_WOLVES, ...JUICE_GANG, ANNOUNCER, ...TOURNAMENT_FIGHTERS, TUPPENCE, ...CREW, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN];
 import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
 import {
@@ -437,6 +459,10 @@ const MAP_COLORS: Record<TileId, number> = {
   [TILE.HALL_WALL]: 0x24502a,
   [TILE.DESK]: 0x24502a,
   [TILE.VOID]: 0x24502a,
+  // And so does the submarine's.
+  [TILE.DECK]: 0x24502a,
+  [TILE.BULKHEAD]: 0x24502a,
+  [TILE.PIPES]: 0x24502a,
 };
 
 /** Keys that open and close the town news panel. */
@@ -470,6 +496,12 @@ const RESEARCHER_SEEN_TILES = 12;
 const LEGEND_SEEN_TILES = 5;
 /** How far, in tiles, the player must walk off before a trainer they turned down challenges them again. */
 const TRAINER_FORGET_TILES = 5;
+/** How long each thing said on the way to the van stays up (Chapter 8). */
+const OVERHEARD_MS = 2600;
+/** How long the Blue Lagoon's wild creatures leave the player alone after the van ride. */
+const QUIET_AT_LAGOON_MS = 30_000;
+/** The party's confetti falls in front of everyone, and behind their speech. */
+const CONFETTI_DEPTH = 90_000;
 
 const CANCEL = 'cancel';
 
@@ -556,6 +588,16 @@ export class WorldScene extends Phaser.Scene {
   private lostToSqueeze = false;
   /** The player has lost a round of the tournament, and is still at the Colosseum's door. */
   private lostRound = false;
+  /** Chapter 8: Tuppence and the men in suits on their way to the van, what they've been overheard saying, and when they last spoke. */
+  private ledAway: NpcSprite[] = [];
+  private overheard = 0;
+  private overheardAt = 0;
+  private vanRoad: { x: number; y: number }[] | null = null;
+  private van: Phaser.GameObjects.Graphics | null = null;
+  /** The player is hidden in the back of the van. */
+  private riding = false;
+  private submarine: Phaser.GameObjects.Graphics | null = null;
+  private passengers: NpcSprite[] = [];
   /** A notice to show once the conversation going on is over. */
   private noticeAfterTalk: string | null = null;
   /** The researcher has spoken up, and won't again until the player has walked away and come back. */
@@ -677,7 +719,7 @@ export class WorldScene extends Phaser.Scene {
     const freshGrid = parseAsciiMap(WORLD_MAP);
     const savedTiles = save && savedGrid(save, WORLD_MAP_ID, freshGrid);
     // Town Hall's inside and the Legendaries' hollows are laid over the map here, so an older save gets it without losing anything.
-    this.grid = withHollows(withTownHall(savedTiles ?? freshGrid));
+    this.grid = withSubmarine(withHollows(withTownHall(savedTiles ?? freshGrid)));
     // Scorched ground grows back: the scars saved with the game, and any scorched ground an older game never remembered.
     if (savedTiles) {
       const kept: Scar[] = (save?.ground ?? []).map(([x, y, from, day]) => ({ x, y, from: from as TileId, day }));
@@ -766,6 +808,7 @@ export class WorldScene extends Phaser.Scene {
     this.placeTrainers();
     this.placeHallGuards();
     this.placeHallCast();
+    this.placeChapter8();
     this.placeGuardian();
     this.closedRoadblocks = closedTownRoadblocks(this.grid);
     this.syncRoadblocks();
@@ -831,6 +874,12 @@ export class WorldScene extends Phaser.Scene {
         if (isColosseumScene(scene)) {
           this.story = playedColosseumScene(this.story, scene);
           this.afterColosseumScene(scene);
+          this.saveNow();
+          return;
+        }
+        if (isPartyScene(scene)) {
+          this.story = partied(this.story);
+          this.afterParty(scene);
           this.saveNow();
           return;
         }
@@ -976,6 +1025,7 @@ export class WorldScene extends Phaser.Scene {
     this.walkRivalOff(Math.min(delta, MAX_FRAME_MS));
     this.walkStoryCastOff(Math.min(delta, MAX_FRAME_MS));
     this.walkCompanion(Math.min(delta, MAX_FRAME_MS));
+    this.walkLedAway(Math.min(delta, MAX_FRAME_MS));
     this.companionHeals();
     this.warnIfPartyDown();
     this.askWhichSeat();
@@ -992,7 +1042,7 @@ export class WorldScene extends Phaser.Scene {
     this.ships?.update(Math.min(delta, MAX_FRAME_MS), this.playerTile());
 
     // The player stands still while a story scene plays, so everyone in it stays on screen.
-    if (this.conversation || this.naming || this.panicking || this.ui.isNewsOpen || this.ui.openPopup || this.storyStaging.isPlaying) {
+    if (this.conversation || this.naming || this.panicking || this.ui.isNewsOpen || this.ui.openPopup || this.storyStaging.isPlaying || this.riding) {
       this.player.move(null);
       return;
     }
@@ -1001,6 +1051,8 @@ export class WorldScene extends Phaser.Scene {
     this.player.setDepth(this.player.y);
     this.enterOrLeaveCave();
     this.leaveTownHall();
+    this.leaveSubmarine();
+    this.watchForTuppence();
     this.watchForTrainers();
     this.watchForResearcher();
     this.watchForLegends();
@@ -1009,7 +1061,7 @@ export class WorldScene extends Phaser.Scene {
     const target = this.findInteractionTarget();
     const door = target ? null : this.buildingAtDoor();
     const plot = target || door ? null : this.plotHere();
-    this.ui.setPrompt(target ? `Space  Talk to ${target.definition.name}` : this.atTownHallDoor() ? 'Space  Go into Town Hall' : door ? this.doorPrompt(door) : plot ? 'Space  Build on this empty plot' : null);
+    this.ui.setPrompt(target ? `Space  Talk to ${target.definition.name}` : this.atTownHallDoor() ? 'Space  Go into Town Hall' : this.chapter8Door() ? `Space  ${this.chapter8Door()!.prompt}` : door ? this.doorPrompt(door) : plot ? 'Space  Build on this empty plot' : null);
 
     if (this.time.now >= this.nextNearbyCheck) {
       this.nextNearbyCheck = this.time.now + NEARBY_CHECK_MS;
@@ -1180,7 +1232,8 @@ export class WorldScene extends Phaser.Scene {
       colosseumObjective(this.story) ??
       juiceObjective(this.world, this.story) ??
       chapter7Objective(this.story, ({ floor, entrance }) => floor.some((c) => c.x === this.playerTile().x && c.y === this.playerTile().y) && !(entrance.x === this.playerTile().x && entrance.y === this.playerTile().y)) ??
-      tournamentObjective(this.story, this.character);
+      tournamentObjective(this.story, this.character) ??
+      chapter8Objective(this.story, { aboard: isAboard(this.playerTile()), ledAwayAt: this.ledAway[1]?.tile ?? null, van: this.vanTile() });
     this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
@@ -1279,6 +1332,13 @@ export class WorldScene extends Phaser.Scene {
       this.storyStaging.play(tournament, this.time.now);
       return;
     }
+    // Chapter 8: the victory party.
+    const party = nextPartyScene(this.story, this.character, () => nearColosseum);
+    if (party && !this.storyCastLeaving && !this.rivalLeaving) {
+      this.confettiOver(buildingById(party.buildingId).door);
+      this.storyStaging.play(party, this.time.now);
+      return;
+    }
     // Chapter 6's end: the gang that sold the juice.
     const bar = juiceBar(this.world, this.story);
     const nearBar = !!bar && isNear(this.player, buildingById(bar).door);
@@ -1314,7 +1374,7 @@ export class WorldScene extends Phaser.Scene {
 
   /** Puts the gang members the player hasn't beaten in Town Hall's gaps, each with a barrier so nobody walks round them. */
   private placeHallGuards(): void {
-    for (const { guard, tile } of guardsInTownHall(this.story)) {
+    for (const { guard, tile } of [...guardsInTownHall(this.story), ...crewAboard(this.story)]) {
       if (this.hallBarriers.has(guard.id)) continue;
       ensureCharacterTextures(this, guard.id, guard.appearance);
       const sprite = new NpcSprite(this, {
@@ -1322,7 +1382,7 @@ export class WorldScene extends Phaser.Scene {
         name: guard.name,
         occupation: guard.occupation,
         home: tile,
-        facing: 'down',
+        facing: isCrew(guard.id) ? 'left' : 'down',
         appearance: guard.appearance,
         dialogue: { firstMeeting: guard.challenge, returning: [] },
       });
@@ -1560,11 +1620,19 @@ export class WorldScene extends Phaser.Scene {
   /** After a fight in Town Hall: beaten, they step aside for good and the way on is open. Lost, and nothing is taken. */
   private endHallFight(guard: RoadTrainer, won: boolean): void {
     const met = this.trainers.find((t) => t.trainer.id === guard.id);
+    // Aboard the submarine there's soup after every fight.
+    const aboard = isCrew(guard.id);
+    if (aboard) this.playerState = healParty(this.playerState);
     if (!won || !met) {
+      if (aboard) {
+        this.ui.showNotice(SOUP.lost, 7000);
+        return;
+      }
       this.ui.showNotice(`${guard.name} is still in the way. Heal your creatures and come back: anyone you've beaten stays beaten.`, 7000);
       return;
     }
-    this.story = beatTrainer(this.story, guard.id);
+    this.story = aboard ? beatCrew(this.story, guard.id) : beatTrainer(this.story, guard.id);
+    if (aboard) this.noticeAfterTalk = SOUP.won;
     const barrier = this.hallBarriers.get(guard.id);
     barrier?.collider.destroy();
     barrier?.zone.destroy();
@@ -1807,7 +1875,7 @@ export class WorldScene extends Phaser.Scene {
 
   /** Whether the researcher isn't walking with the player just now: they have a part in a scene, or they're in the Colosseum's stands. */
   private get isResearcherAway(): boolean {
-    return this.storyCastSprites.some(({ definition: { id } }) => id === RESEARCHER_ID || id === ANNOUNCER.id);
+    return this.storyCastSprites.some(({ definition: { id } }) => id === RESEARCHER_ID || (id === ANNOUNCER.id && this.story.chapter === 7));
   }
 
   /** After a scene, the researcher falls in beside the player instead of leaving with the others. */
@@ -2058,7 +2126,7 @@ export class WorldScene extends Phaser.Scene {
     this.sendRivalOff(door);
     this.sendStoryCastOff(door);
     this.ui.showNotice(
-      `That ends Chapter 7. ${stays ? `${name} is staying with you.` : `${name} has left with ${rivalName(this.story)}. The foam finger is yours.`} (Chapter 8, The Island, is the next part to be built.)`,
+      `That ends Chapter 7. ${stays ? `${name} is staying with you.` : `${name} has left with ${rivalName(this.story)}. The foam finger is yours.`} Chapter 8: everyone is waiting at your victory party!`,
       14000,
     );
   }
@@ -2147,6 +2215,201 @@ export class WorldScene extends Phaser.Scene {
     };
     this.scene.pause();
     this.scene.launch('BattleScene', data);
+  }
+
+  // --- Chapter 8: the party, the van and the submarine (story/submarine.ts) ---
+
+  /** The road from the Colosseum's door as far as the van. */
+  private roadToVan(): { x: number; y: number }[] {
+    if (!COLOSSEUM?.townId) return [];
+    this.vanRoad ??= (findPath(this.grid, COLOSSEUM.door, gateOf(COLOSSEUM.townId)) ?? []).slice(0, VAN_TILES_AWAY);
+    return this.vanRoad;
+  }
+
+  private vanTile(): { x: number; y: number } | null {
+    const road = isFollowing(this.story) || vanWaits(this.story) ? this.roadToVan() : [];
+    return road[road.length - 1] ?? null;
+  }
+
+  /** Puts out whatever Chapter 8 has standing about now: the van, or the submarine with its crew and passengers. */
+  private placeChapter8(): void {
+    const van = this.vanTile();
+    if (van && !this.van) this.van = this.drawSuitsVan(van.x * TILE_SIZE - 6, van.y * TILE_SIZE);
+    if (!van) {
+      this.van?.destroy();
+      this.van = null;
+    }
+    if (!isSubmarineUp(this.story)) return;
+    this.submarine ??= this.drawSubmarine();
+    this.placeHallGuards();
+    if (this.passengers.length > 0) return;
+    this.passengers = [TUPPENCE, ...PASSENGERS].map((c, i) => this.storyPerson(c, SUBMARINE_PASSENGERS[i], 'left'));
+  }
+
+  private storyPerson({ id, name, occupation, appearance }: (typeof STORY_CAST)[number], home: { x: number; y: number }, facing: 'left' | 'down'): NpcSprite {
+    ensureCharacterTextures(this, id, appearance);
+    return new NpcSprite(this, { id, name, occupation, home, facing, appearance, dialogue: { firstMeeting: [], returning: [] } });
+  }
+
+  /** The party's over: Tuppence and the men in suits set off for the van, and everyone else drifts away. */
+  private afterParty(scene: StagedScene): void {
+    this.researcherJoins();
+    const off = LED_AWAY.map(({ id }) => this.storyCastSprites.find((s) => s.definition.id === id)).filter((s): s is NpcSprite => !!s);
+    this.storyCastSprites = this.storyCastSprites.filter((s) => !off.includes(s));
+    this.sendStoryCastOff(buildingById(scene.buildingId).door);
+    this.placeChapter8();
+    this.leadAway(off);
+  }
+
+  private leadAway(sprites: NpcSprite[]): void {
+    const van = this.vanTile();
+    if (!van) return;
+    this.ledAway = sprites;
+    for (const sprite of sprites) sprite.walk(findPath(this.grid, sprite.tile, van) ?? []);
+    this.overheardAt = this.time.now;
+  }
+
+  /** They walk ahead of the player, and dawdle if the player falls behind. At the van, they climb in. */
+  private walkLedAway(deltaMs: number): void {
+    if (!isFollowing(this.story) || this.conversation || this.storyStaging.isPlaying) return;
+    // (After loading a game: they start again from the Colosseum.)
+    if (this.ledAway.length === 0) {
+      const road = this.roadToVan();
+      if (road.length > 0) this.leadAway(LED_AWAY.map((c, i) => this.storyPerson(c, road[Math.max(0, 4 - 2 * i)], 'down')));
+      return;
+    }
+    const here = this.playerTile();
+    const [, tuppence] = this.ledAway;
+    if (Math.hypot(tuppence.tile.x - here.x, tuppence.tile.y - here.y) <= LEAD_TILES) {
+      // A little slower than the player, so they can be kept up with.
+      for (const sprite of this.ledAway) {
+        sprite.stepAlong(deltaMs * (Player.SPEED / NpcSprite.SPEED) * 0.85, () => false);
+        if (!sprite.isWalking) sprite.setVisible(false);
+      }
+      const next = ON_THE_WAY[this.overheard];
+      const speaker = next && this.ledAway.find((s) => s.definition.id === (next.speaker === 'tuppence' ? TUPPENCE.id : next.speaker === 'smith' ? CREW[0].id : CREW[1].id));
+      if (speaker?.visible && this.time.now - this.overheardAt > OVERHEARD_MS) {
+        new SpeechBubble(this, speaker, next.text, OVERHEARD_MS - 200);
+        this.overheard++;
+        this.overheardAt = this.time.now;
+      }
+    }
+    if (this.ledAway.some((s) => s.isWalking)) return;
+    for (const sprite of this.ledAway) sprite.destroy();
+    this.ledAway = [];
+    this.story = reachedVan(this.story);
+    this.storyCheckedAt = -Infinity;
+    if (this.van) this.tweens.add({ targets: this.van, y: this.van.y - 1, duration: 90, yoyo: true, repeat: -1 });
+    this.ui.showNotice(`They've helped ${TUPPENCE.name} into a van, and the engine is running. The back doors are open!`, 6000);
+    this.saveNow();
+  }
+
+  /** The van's back doors or the submarine's hatch, when the player is at one: what it says, and where it goes. */
+  private chapter8Door(): { prompt: string; go: () => void } | null {
+    if (this.riding) return null;
+    const here = this.playerTile();
+    const within = (tile: { x: number; y: number }, reach: number) => Math.max(Math.abs(tile.x - here.x), Math.abs(tile.y - here.y)) <= reach;
+    const van = vanWaits(this.story) ? this.vanTile() : null;
+    if (van && within(van, 2)) return { prompt: VAN_PROMPT, go: () => this.rideVan() };
+    if (isSubmarineUp(this.story) && within(SUBMARINE_DOCK, 1)) return { prompt: HATCH_PROMPT, go: () => this.boardSubmarine() };
+    return null;
+  }
+
+  /** Hidden in the back, all the way to the Blue Lagoon: a few seconds in the dark. */
+  private rideVan(): void {
+    this.riding = true;
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.ui.showNotice(VAN_RIDE, 5000);
+    const camera = this.cameras.main;
+    camera.fadeOut(500, 0, 0, 0);
+    this.time.delayedCall(3500, () => {
+      this.story = rodeVan(this.story);
+      this.movePlayerTo(LAGOON_ARRIVAL);
+      this.player.face('right');
+      this.placeChapter8();
+      camera.fadeIn(700, 0, 0, 0);
+      this.time.delayedCall(800, () => {
+        this.riding = false;
+        // The Lagoon's wild creatures keep clear for a while: the player has somewhere to be.
+        this.encounterCooldownUntil = this.game.loop.time + QUIET_AT_LAGOON_MS;
+        const lines = lagoonLines(this.story, this.character);
+        if (lines && this.companion) this.researcherSays(lines);
+        else this.ui.showNotice(AT_THE_LAGOON.gone, 8000);
+        this.saveNow();
+      });
+    });
+  }
+
+  private boardSubmarine(): void {
+    this.movePlayerTo(SUBMARINE_ENTRANCE);
+    this.player.face('right');
+    this.ui.showNotice('You climb down the ladder. It smells of floor polish and secrets.', 3000);
+  }
+
+  /** Stepping on the mat under the ladder climbs back out. */
+  private leaveSubmarine(): void {
+    const here = this.playerTile();
+    if (here.x !== SUBMARINE_LADDER.x || here.y !== SUBMARINE_LADDER.y) return;
+    this.movePlayerTo(SUBMARINE_DOCK);
+    this.player.face('left');
+    this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
+    this.ui.showNotice('You climb back out into the fresh air.', 2500);
+  }
+
+  /** With the crew beaten, Tuppence tells the player about the island as they come near. */
+  private watchForTuppence(): void {
+    const lines = rescuedLines(this.story);
+    const [tuppence] = this.passengers;
+    if (!lines || !tuppence || this.conversation || this.inBattle) return;
+    const here = this.playerTile();
+    if (Math.max(Math.abs(tuppence.tile.x - here.x), Math.abs(tuppence.tile.y - here.y)) > TRAINER_SIGHT_TILES) return;
+    this.story = heardTuppence(this.story);
+    this.noticeAfterTalk = "The submarine is yours! (That's as far as Chapter 8 goes for now: the island is the next part to be built. The ladder is at the other end.)";
+    this.conversation = { kind: 'talk', npc: tuppence, speaker: TUPPENCE.name, subtitle: TUPPENCE.occupation, dialogue: new Conversation(lines), heals: false };
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.showCurrentLine();
+  }
+
+  /** Paper falling over the party. */
+  private confettiOver(door: { x: number; y: number }): void {
+    const colours = [0xf2c94c, 0xeb5757, 0x56ccf2, 0x6fcf97, 0xbb6bd9];
+    for (let i = 0; i < 90; i++) {
+      const x = (door.x + Phaser.Math.FloatBetween(-10, 10)) * TILE_SIZE;
+      const y = (door.y - 7) * TILE_SIZE;
+      const bit = this.add.rectangle(x, y, 2, 3, colours[i % colours.length]).setDepth(CONFETTI_DEPTH).setAlpha(0);
+      this.tweens.add({ targets: bit, y: y + 11 * TILE_SIZE, x: x + Phaser.Math.Between(-14, 14), angle: 360, alpha: { from: 1, to: 0.6 }, duration: 3200, delay: i * 130, onComplete: () => bit.destroy() });
+    }
+  }
+
+  /** The men in suits' van: black, with a towel painted on it. */
+  private drawSuitsVan(x: number, y: number): Phaser.GameObjects.Graphics {
+    const g = this.add.graphics({ x, y }).setDepth(y + 14);
+    g.fillStyle(0x22222a).fillRect(1, 1, 19, 11).fillRect(20, 5, 8, 7); // body and bonnet
+    g.fillStyle(0x3a3a46).fillRect(1, 1, 19, 2); // roof
+    g.fillStyle(0x9fd3ea).fillRect(20, 3, 5, 4); // windscreen
+    g.fillStyle(0xf4f4f4).fillRect(7, 4, 7, 5).fillStyle(0xe58fb0).fillRect(7, 6, 7, 1); // the towel
+    g.fillStyle(0x000000).fillCircle(7, 12, 2.5).fillCircle(22, 12, 2.5); // wheels
+    g.fillStyle(0xeb5757).fillRect(0, 8, 1, 2); // tail light
+    return g;
+  }
+
+  /** The submarine, up at the end of the Lagoon's road, rocking on the water. */
+  private drawSubmarine(): Phaser.GameObjects.Graphics {
+    const x = (SUBMARINE_DOCK.x + 1) * TILE_SIZE;
+    const y = SUBMARINE_DOCK.y * TILE_SIZE;
+    const g = this.add.graphics({ x, y }).setDepth(y);
+    g.fillStyle(0xffffff, 0.35).fillEllipse(62, 14, 132, 18); // foam
+    g.fillStyle(0x2f3b45).fillRoundedRect(0, -2, 124, 18, 9); // hull
+    g.fillStyle(0x465663).fillRoundedRect(4, -1, 116, 6, 3);
+    g.fillStyle(0x2f3b45).fillRoundedRect(46, -16, 30, 18, 4); // tower
+    g.fillStyle(0x465663).fillRect(48, -15, 26, 3);
+    g.fillStyle(0x2f3b45).fillRect(66, -28, 2, 13).fillRect(66, -28, 7, 3); // periscope
+    g.fillStyle(0xf2c94c).fillCircle(24, 8, 2.5).fillCircle(38, 8, 2.5).fillCircle(86, 8, 2.5).fillCircle(100, 8, 2.5); // portholes
+    g.fillStyle(0xc77a3a).fillRect(6, -4, 8, 3); // hatch
+    this.tweens.add({ targets: g, y: y + 2, duration: 1700, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    return g;
   }
 
   // --- the Blue Lagoon's guardian (story/lagoonGuardian.ts) ---
@@ -3181,10 +3444,11 @@ export class WorldScene extends Phaser.Scene {
     const other = this.npcs.find(near) ?? this.trainers.find(({ sprite }) => near(sprite))?.sprite;
     if (other) return other;
     // The companion is always close by, so a door comes first.
-    return this.companion && near(this.companion) && !this.buildingAtDoor() ? this.companion : null;
+    return this.companion && near(this.companion) && !this.buildingAtDoor() && !this.chapter8Door() ? this.companion : null;
   }
 
   private onInteract(): void {
+    if (this.riding) return;
     if (this.conversation?.dialogue.isChoosing) {
       this.confirmChoice();
       return;
@@ -3196,6 +3460,11 @@ export class WorldScene extends Phaser.Scene {
     const npc = this.findInteractionTarget();
     if (!npc && this.atTownHallDoor()) {
       this.enterTownHall();
+      return;
+    }
+    const way = npc ? null : this.chapter8Door();
+    if (way) {
+      way.go();
       return;
     }
     if (!npc) {
@@ -3777,6 +4046,10 @@ export class WorldScene extends Phaser.Scene {
   private openPowerMenu(): void {
     if (isInTownHall(this.playerTile())) {
       this.ui.showNotice('Not in here! There are hostages. And very expensive carpets.');
+      return;
+    }
+    if (isAboard(this.playerTile())) {
+      this.ui.showNotice('Not in here! One hole and everyone gets wet.');
       return;
     }
     if (!hasStarter(this.playerState)) {
@@ -4865,7 +5138,7 @@ export class WorldScene extends Phaser.Scene {
       this.saveNow();
       return;
     }
-    if (isHallGuard(trainer.id)) {
+    if (isHallGuard(trainer.id) || isCrew(trainer.id)) {
       this.endHallFight(trainer, state.outcome === 'won');
       this.saveNow();
       return;

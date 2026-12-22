@@ -41,6 +41,10 @@ export const TILE = {
   HALL_WALL: 20,
   DESK: 21,
   VOID: 22,
+  /** Inside the submarine (submarineRoom.ts): steel deck, a riveted bulkhead (solid), and pipes and crates (solid). */
+  DECK: 23,
+  BULKHEAD: 24,
+  PIPES: 25,
 } as const;
 
 export type TileId = (typeof TILE)[keyof typeof TILE];
@@ -52,7 +56,7 @@ export const TILE_COUNT = Object.keys(TILE).length;
 export const TILE_SIZE = 16;
 
 /** Tiles the player cannot walk through. */
-export const SOLID_TILES: readonly TileId[] = [TILE.TREE, TILE.WATER, TILE.WALL, TILE.FENCE, TILE.LAVA, TILE.CLIFF, TILE.WATERFALL, TILE.HOT_SPRING, TILE.BOULDER, TILE.HALL_WALL, TILE.DESK, TILE.VOID];
+export const SOLID_TILES: readonly TileId[] = [TILE.TREE, TILE.WATER, TILE.WALL, TILE.FENCE, TILE.LAVA, TILE.CLIFF, TILE.WATERFALL, TILE.HOT_SPRING, TILE.BOULDER, TILE.HALL_WALL, TILE.DESK, TILE.VOID, TILE.BULKHEAD, TILE.PIPES];
 
 const CHAR_TO_TILE: Record<string, TileId> = {
   '.': TILE.GRASS,
@@ -78,6 +82,9 @@ const CHAR_TO_TILE: Record<string, TileId> = {
   G: TILE.HALL_WALL,
   K: TILE.DESK,
   X: TILE.VOID,
+  D: TILE.DECK,
+  B: TILE.BULKHEAD,
+  P: TILE.PIPES,
 };
 
 /**

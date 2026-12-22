@@ -218,6 +218,13 @@ The rival's connections to the conspiracy become increasingly apparent.
 - Depending on the outcome, the romantic interest either remains with the player or leaves with the rival.
 
 ### Chapter 8: The Island
+
+**Decided with the user 2026-12-22:** the submarine is in the Blue Lagoon, found by following a homeless person who is led away from the player's victory party. If the researcher left with the rival they are gone for good: they aren't on the island, and neither is the rival, who is back at the Presidential Council's building (see Chapters 9 and 10).
+
+*The first part, built 2026-12-22* (`src/story/submarine.ts`, lines in `src/story/chapter8Lines.ts`, the inside in `src/world/submarineRoom.ts`). **Claude's choices to fill the gaps:** the party is on the Colosseum's steps, with confetti. Tuppence, who sleeps there, is told by two men in suits (Mr Smith and the other Mr Smith) that she has won a holiday. The player follows them through the city; they wait if the player falls behind, so they can't be lost. The Lagoon is a five-minute walk away, so the player hides in the back of their van and is there in seconds. The submarine is up at the end of the Lagoon's west road. Inside are three hatchways, held by the two Smiths (levels 70 to 84) and Captain Prudence Bilge (90 to 96). Tuppence's soup heals the player's creatures after every fight, won or lost. She and four others are at the far end, and she says there are dozens more people on an island that isn't on any map. All of them exist only in the story. The submarine is now the player's, to sail to the island in the next part.
+
+**The outline:**
+
 - During the victory celebration, the player discovers a secret trafficking operation.
 - Homeless citizens are transported by submarine to an uncharted offshore island.
 - Player infiltrates the submarine and defeats its guards.
@@ -229,6 +236,7 @@ The rival's connections to the conspiracy become increasingly apparent.
 - Either way the island is destroyed and the toxic cloud forms.
 
 ### Chapter 9: The Toxic Aftermath
+- **Decided 2026-12-22:** the rival is waiting at the Presidential Council's building when the player comes back to fight the Council.
 - The explosion creates a toxic cloud threatening entire towns on the mainland.
 - Player returns to the capital while being hunted by the police: for the nuke they set off, or (if they reported it) because the Council has blamed them for its own.
 - Fights through the Presidential building to warn the Council.
@@ -239,6 +247,7 @@ The rival's connections to the conspiracy become increasingly apparent.
 **Second major downfall:** The player realizes that the entire political system is compromised, and their own actions have created an existential threat to civilization: either they pressed the button, or they trusted the authorities with the truth and that is what pressed it.
 
 ### Chapter 10: The Election
+- **Decided 2026-12-22:** once the Council is beaten, the player runs against the rival for President. Every person in the whole county votes for one or the other, and both can bribe any gang. The player must win the election to beat the game.
 - Player defeats the Presidential Council.
 - The Police Chief announces an emergency presidential election.
 - The player and rival become opposing candidates.

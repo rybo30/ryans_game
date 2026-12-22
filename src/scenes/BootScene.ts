@@ -147,6 +147,21 @@ export class BootScene extends Phaser.Scene {
     g.fillStyle(0xf7f3e6).fillRect(at(TILE.DESK) + 4, 4, 5, 3);
     g.fillStyle(0x08080c).fillRect(at(TILE.VOID), 0, S, S);
 
+    // Inside the submarine: a steel deck with treads, a riveted bulkhead with a pipe along it, and crates under pipes.
+    g.fillStyle(0x6f7a84).fillRect(at(TILE.DECK), 0, S, S);
+    g.fillStyle(0x7f8b96);
+    for (const [px, py] of [[2, 3], [10, 3], [6, 8], [14, 8], [2, 13], [10, 13]]) g.fillRect(at(TILE.DECK) + px, py, 2, 1);
+    g.fillStyle(0x5d6771).fillRect(at(TILE.DECK), 15, S, 1);
+    g.fillStyle(0x36454f).fillRect(at(TILE.BULKHEAD), 0, S, S);
+    g.fillStyle(0x4d5f6b).fillRect(at(TILE.BULKHEAD), 0, S, 3);
+    g.fillStyle(0xc77a3a).fillRect(at(TILE.BULKHEAD), 7, S, 2);
+    g.fillStyle(0x8fa1ad);
+    for (const px of [2, 7, 12]) g.fillRect(at(TILE.BULKHEAD) + px, 1, 1, 1).fillRect(at(TILE.BULKHEAD) + px, 13, 1, 1);
+    g.fillStyle(0x6f7a84).fillRect(at(TILE.PIPES), 0, S, S);
+    g.fillStyle(0x7a5a34).fillRect(at(TILE.PIPES) + 1, 2, 14, 13);
+    g.fillStyle(0x9a7446).fillRect(at(TILE.PIPES) + 2, 3, 12, 4).fillRect(at(TILE.PIPES) + 2, 8, 12, 6);
+    g.fillStyle(0x7a5a34).fillRect(at(TILE.PIPES) + 7, 3, 2, 11);
+
     g.generateTexture(TILESET_KEY, S * TILE_COUNT, S);
     g.destroy();
   }
