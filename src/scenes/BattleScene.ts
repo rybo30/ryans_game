@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import {
+  NO_BOOST,
   describeEvent,
   flee,
   mustSwitch,
@@ -54,6 +55,14 @@ export interface BattleSceneData {
   trainer?: boolean;
   /** A bout in a fighting pit (2026-12-20): fought in an arena, with a crowd, under this banner (the pit's name). */
   arena?: string;
+  /** The opponent's creatures never miss (the rival's, at the Colosseum). */
+  sureHits?: boolean;
+  /**
+   * One of `foes` is fed black-market juice as it comes out (the rival's, at
+   * the Colosseum): it's shown at `levelBefore`, then `lines` are said, and
+   * on the last it swells up to what it really is.
+   */
+  juice?: { foe: number; levelBefore: number; lines: readonly string[] };
 }
 
 /** A line of battle text, and how full each health bar should look while it shows. */
@@ -66,6 +75,8 @@ interface Message {
   swap?: boolean;
   /** The opponent's next creature comes onto the field with this message. */
   foeSwap?: boolean;
+  /** The opponent's creature swells up with juice as this message shows. */
+  juiced?: boolean;
   /** The opponent's creature's full health while this message shows (it changes when they send out another). */
   wildMax: number;
 }
@@ -109,6 +120,7 @@ export class BattleScene extends Phaser.Scene {
   private trainer = false;
   /** The pit's name, when the battle is a pit bout: drawn as an arena with a crowd. */
   private arena: string | null = null;
+  private juice: BattleSceneData['juice'];
   private foods: Partial<Record<FoodId, number>> = {};
   private foodsUsed: FoodId[] = [];
   /** Whether the menu shows the foods (scraps and what the player carries) instead of the moves. */
@@ -135,7 +147,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   init(data: BattleSceneData): void {
-    this.battle = startBattle(data.player, data.wild, data.party, undefined, data.foes);
+    this.battle = startBattle(data.player, data.wild, data.party, data.sureHits ? { ...NO_BOOST, opponentCannotMiss: true } : NO_BOOST, data.foes);
     this.trainer = !!data.trainer && data.ownerName !== undefined;
     this.onEnd = data.onEnd;
     this.canRecruit = data.canRecruit;
@@ -143,6 +155,7 @@ export class BattleScene extends Phaser.Scene {
     this.ownerName = data.ownerName;
     this.stake = data.stake ?? 0;
     this.arena = data.arena ?? null;
+    this.juice = data.juice;
     this.foods = { ...data.foods };
     this.foodsUsed = [];
     this.medicine = data.medicine ?? 0;
@@ -337,6 +350,13 @@ export class BattleScene extends Phaser.Scene {
         health.wild = this.battle.wild.health;
         wildMax = this.battle.wild.level;
         describeEvent(event, view, this.ownerName !== undefined).forEach((text) => messages.push({ text, health: { ...health }, foeSwap: true, wildMax }));
+        const juice = this.juice?.foe === this.battle.foeActive ? this.juice : undefined;
+        if (juice) {
+          // It comes out as it was, and swells up on the last line.
+          const plain = { health: { ...health, wild: juice.levelBefore }, wildMax: juice.levelBefore };
+          Object.assign(messages[messages.length - 1], plain);
+          juice.lines.forEach((text, i) => messages.push(i < juice.lines.length - 1 ? { text, ...plain } : { text, health: { ...health }, wildMax, juiced: true }));
+        }
         continue;
       }
       const lines = describeEvent(event, view, this.ownerName !== undefined);
@@ -387,6 +407,8 @@ export class BattleScene extends Phaser.Scene {
     this.drawHealth(message.health, message.wildMax);
     if (message.swap) this.showActive();
     if (message.foeSwap) this.showFoe();
+    if (message.foeSwap && message.wildMax !== this.battle.wild.level) this.levelTexts.wild.setText(`Lv ${message.wildMax}`);
+    if (message.juiced) this.showJuiced(message.wildMax);
     if (message.knockout) {
       this.tweens.add({ targets: this.sprites[message.knockout], alpha: 0, y: '+=12', duration: 400 });
     }
@@ -404,6 +426,14 @@ export class BattleScene extends Phaser.Scene {
     this.sprites.player.setTexture(creatureTextureKey(player.speciesId)).setAlpha(1).setY(182);
     this.nameTexts.player.setText(getSpecies(player.speciesId).name);
     this.levelTexts.player.setText(`Lv ${player.level}`);
+  }
+
+  /** The juice kicks in: the opponent's creature swells up, green, and its level shoots up. */
+  private showJuiced(level: number): void {
+    this.levelTexts.wild.setText(`Lv ${level}`);
+    this.sprites.wild.setTint(0x8cff66);
+    this.tweens.add({ targets: this.sprites.wild, scale: 9, y: 96, duration: 700, ease: 'Back.out' });
+    this.cameras.main.shake(700, 0.008);
   }
 
   /** Puts the opponent's creature now fighting on the field: its picture, name and level. */

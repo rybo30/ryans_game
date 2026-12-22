@@ -5,7 +5,7 @@
  * line here and it changes in the game.
  *
  * Placeholders: `{name}` the player's name, `{researcher}` theirs,
- * `{legend}` the Legendary's.
+ * `{legend}` the Legendary's, `{rival}` the rival's.
  */
 
 import type { Side } from './townHallChoice';
@@ -52,5 +52,6 @@ export const CAUGHT: readonly string[] = [
   "It ate it! It ATE it! Four years, {name}! I'm not crying, I'm allergic to success.",
   "Look at that. It trusts you. I think I do too. Scientifically speaking.",
   "Keep it safe. And come and find me again, won't you? For the research.",
+  "Oh! This was nailed to my tree. 'TONIGHT AT THE COLOSSEUM: {rival} FLATTENS {name}.' Do you know about this?",
 ];
 export const AFTERWARDS = "I'm still writing this up. So far it just says 'WOW' forty times. How is {legend}?";

@@ -234,6 +234,20 @@ import {
   researcherOf,
   withResearcher,
 } from '../story/firstLegendary';
+import {
+  colosseumObjective,
+  COLOSSEUM,
+  COLOSSEUM_BEATS,
+  honestLevel,
+  isColosseumScene,
+  juicingLines,
+  lostAtColosseum,
+  nextColosseumScene,
+  playedColosseumScene,
+  rivalName,
+  rivalTeam,
+  startsColosseumFight,
+} from '../story/colosseum';
 import { isAtTownHallBack, isInTownHall, TOWN_HALL_BEAST, TOWN_HALL_BOSS, TOWN_HALL_ENTRANCE, TOWN_HALL_HOSTAGES, TOWN_HALL_EXIT, withTownHall } from '../world/townHallRoom';
 
 /** Every story-only character a scene can draw (the rival aside): Chapter 3's gang, Chapter 4's old catcher and Chapter 5's gang. */
@@ -482,6 +496,8 @@ export class WorldScene extends Phaser.Scene {
   /** Chapter 6's researcher and the sleeping Legendary, while they're out (story/firstLegendary.ts). */
   private researcher: NpcSprite | null = null;
   private legendary: { image: Phaser.GameObjects.Image; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider } | null = null;
+  /** The player has backed out of the Colosseum fight, and is still at its door. */
+  private colosseumBackedDown = false;
   /** A notice to show once the conversation going on is over. */
   private noticeAfterTalk: string | null = null;
   /** The researcher has spoken up, and won't again until the player has walked away and come back. */
@@ -754,6 +770,12 @@ export class WorldScene extends Phaser.Scene {
           this.saveNow();
           return;
         }
+        if (isColosseumScene(scene)) {
+          this.story = playedColosseumScene(this.story, scene);
+          this.afterColosseumScene(scene);
+          this.saveNow();
+          return;
+        }
         if (isStrikeScene(scene)) {
           this.sendStoryCastOff(buildingById(scene.buildingId).door);
           this.ui.showNotice(`${TOWN_HALL_GANG.name} have wrecked businesses in town, and their owners are desperate. As a councillor you can buy them for next to nothing: press G, then Distressed businesses.`, 12000);
@@ -1020,6 +1042,7 @@ export class WorldScene extends Phaser.Scene {
     const missing = ids.filter((id) => this.world.people[id] && !shown.has(id) && !NPCS.some((def) => def.id === id));
     const near = this.walkFrom(door, STORY_APPROACH_TILES);
     if (ids.includes(RIVAL_ID)) this.showRival(near);
+    if (ids.includes(RESEARCHER_ID)) this.showResearcherInTown(near);
     this.showStoryCast(ids.filter((id) => STORY_CAST.some((c) => c.id === id) && !this.hallCast.some((npc) => npc.definition.id === id)), near);
     this.draw(missing, (_id, usual) => (Math.hypot(usual.x - door.x, usual.y - door.y) > STORY_APPROACH_TILES ? near : usual));
   }
@@ -1079,7 +1102,8 @@ export class WorldScene extends Phaser.Scene {
       chapter3Objective(this.world, this.story) ??
       chapter4Objective(this.world, this.story) ??
       chapter5Objective(this.world, this.story, isInTownHall(this.playerTile())) ??
-      chapter6Objective(this.story);
+      chapter6Objective(this.story) ??
+      colosseumObjective(this.story);
     this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
@@ -1148,6 +1172,18 @@ export class WorldScene extends Phaser.Scene {
     const strike = nextStrikeScene(this.world, this.story, this.character, (buildingId) => isNear(this.player, buildingById(buildingId).door));
     if (strike) {
       this.storyStaging.play(strike, this.time.now);
+      return;
+    }
+    // Chapter 6: the rival at the Colosseum.
+    const nearColosseum = !!COLOSSEUM && isNear(this.player, COLOSSEUM.door);
+    if (!nearColosseum) this.colosseumBackedDown = false;
+    const colosseum = nextColosseumScene(this.story, this.character, {
+      isNear: () => nearColosseum,
+      hasCreature: this.playerState.party.length > 0,
+      backedDown: this.colosseumBackedDown,
+    });
+    if (colosseum && !this.rivalLeaving) {
+      this.storyStaging.play(colosseum, this.time.now);
       return;
     }
     this.playTownHallEnding();
@@ -1596,7 +1632,7 @@ export class WorldScene extends Phaser.Scene {
       this.ui.setObjective(null);
       // Told once the researcher has finished, or their words would cover it.
       this.noticeAfterTalk =
-        `${name} is yours, and there is no other in the world.${kept.carried ? '' : ' Your party is full, so it is waiting at the kennel (press C).'} (That's as far as Chapter 6 goes for now: the Colosseum is the next part to be built.)`;
+        `${name} is yours, and there is no other in the world.${kept.carried ? '' : ' Your party is full, so it is waiting at the kennel (press C).'} Next: ${rivalName(this.story)} is waiting at the Colosseum.`;
     } else if (state.outcome === 'won') {
       this.ui.showNotice(`${name} yawns, lies back down and is asleep again at once. Next time, just offer it the special food.`, 7000);
     } else if (state.outcome === 'lost') {
@@ -1609,6 +1645,85 @@ export class WorldScene extends Phaser.Scene {
     this.storyCheckedAt = -Infinity;
     this.scene.resume();
     if (caught) this.researcherSays(CAUGHT);
+    this.saveNow();
+  }
+
+  // --- Chapter 6: the rival at the Colosseum (story/colosseum.ts) ---
+
+  /** Draws the researcher here, away from their reserve, for a scene. */
+  private showResearcherInTown(at: { x: number; y: number }): void {
+    const made = researcherOf(this.story);
+    if (this.storyCastSprites.some((s) => s.definition.id === RESEARCHER_ID)) return;
+    const look = made?.look ?? DEFAULT_PLAYER.look;
+    // (Not redrawn: the one standing in the reserve is using the same pictures.)
+    ensureCharacterTextures(this, RESEARCHER_ID, look);
+    this.storyCastSprites.push(
+      new NpcSprite(this, {
+        id: RESEARCHER_ID,
+        name: made?.name ?? 'The researcher',
+        occupation: RESEARCHER_JOB,
+        home: at,
+        facing: 'down',
+        appearance: look,
+        dialogue: { firstMeeting: [], returning: [] },
+      }),
+    );
+  }
+
+  /** What follows a Colosseum scene: the fight, the rival strutting off, or the researcher healing everyone. */
+  private afterColosseumScene(scene: StagedScene): void {
+    const door = buildingById(scene.buildingId).door;
+    if (startsColosseumFight(scene)) this.startColosseumFight();
+    else if (scene.beatId === COLOSSEUM_BEATS.brag) this.sendRivalOff(door);
+    else if (scene.beatId === COLOSSEUM_BEATS.comfort) {
+      this.playerState = healParty(this.playerState);
+      this.sendStoryCastOff(door);
+      this.ui.showNotice(`Your creatures are healed. (That's as far as Chapter 6 goes for now: hunting down whoever sold ${rivalName(this.story)} the juice is the next part to be built.)`, 14000);
+    }
+  }
+
+  /** The fight, with everyone healed first by the Colosseum's vet: lost however it's played (see colosseum.ts). */
+  private startColosseumFight(): void {
+    this.playerState = healParty(this.playerState);
+    const { party } = this.playerState;
+    if (party.length === 0) return;
+    const foes = rivalTeam(party);
+    this.inBattle = true;
+    this.directionInput.clear();
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    const data: BattleSceneData = {
+      player: party[0],
+      party,
+      wild: foes[0],
+      foes,
+      trainer: true,
+      ownerName: rivalName(this.story),
+      canRecruit: false,
+      foods: {},
+      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      arena: 'The Colosseum',
+      sureHits: true,
+      juice: { foe: foes.length - 1, levelBefore: honestLevel(party), lines: juicingLines(this.story, this.character) },
+      onEnd: (state, _foods, medicineUsed) => this.endColosseumFight(state, medicineUsed),
+    };
+    this.scene.pause();
+    this.scene.launch('BattleScene', data);
+  }
+
+  /** After the fight: lost, and the rival has plenty to say. Backed down, and they wait for the player to come back. */
+  private endColosseumFight(state: BattleState, medicineUsed: number): void {
+    for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+    this.playerState = { ...this.playerState, party: [...state.party] };
+    if (state.outcome === 'fled') {
+      this.colosseumBackedDown = true;
+      if (COLOSSEUM) this.sendRivalOff(COLOSSEUM.door);
+      this.ui.showNotice('The crowd boos you all the way out. Walk away and come back when you are ready to try again.', 7000);
+    } else this.story = lostAtColosseum(this.story);
+    this.directionInput.clear();
+    this.inBattle = false;
+    this.storyCheckedAt = -Infinity;
+    this.scene.resume();
     this.saveNow();
   }
 
@@ -3459,7 +3574,9 @@ export class WorldScene extends Phaser.Scene {
     if (this.inBattle) return;
     const party = this.world.people[PLAYER_ID]?.creatures ?? [];
     const down = party.length > 0 && party.every(isKnockedOut);
-    if (down && !this.partyWasDown) {
+    // (After the Colosseum the researcher is on their way to heal everyone, free: no need to pay a vet.)
+    const helpComing = isDone(this.story, COLOSSEUM_BEATS.lost) && !isDone(this.story, COLOSSEUM_BEATS.comfort);
+    if (down && !this.partyWasDown && !helpComing) {
       this.ui.showNotice('All your creatures are knocked out! Press C, then V, to send them to the nearest vet (or to Marta, if no vet is open). The farther away, the more it costs.', 9000);
     }
     this.partyWasDown = down;

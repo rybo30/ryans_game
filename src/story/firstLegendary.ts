@@ -17,7 +17,7 @@ import { getSpecies } from '../creatures/creatures';
 import { parseCharacter, type MadeCharacter } from '../player/character';
 import { HOLLOWS, type Hollow } from '../world/legendHollows';
 import { ANSWERS, MEETING, OPINION } from './chapter6Lines';
-import type { Objective } from './rockBottom';
+import { rivalOf, type Objective } from './rockBottom';
 import { choose, isDone, markDone, type StoryState } from './storyState';
 import { sideTaken, type Side } from './townHallChoice';
 
@@ -89,7 +89,7 @@ export function caughtFirst(story: StoryState): StoryState {
 
 /** A Chapter 6 line with its names filled in. */
 export function chapter6Line(line: string, story: StoryState, playerName: string): string {
-  const words: Record<string, string> = { name: playerName, researcher: researcherOf(story)?.name ?? 'the researcher', legend: firstLegendary(story)?.name ?? 'it' };
+  const words: Record<string, string> = { name: playerName, researcher: researcherOf(story)?.name ?? 'the researcher', legend: firstLegendary(story)?.name ?? 'it', rival: rivalOf(story)?.name ?? 'your rival' };
   return line.replace('{opinion}', OPINION[sideTaken(story) ?? 'politicians']).replace(/\{(\w+)\}/g, (whole, key: string) => words[key] ?? whole);
 }
 
