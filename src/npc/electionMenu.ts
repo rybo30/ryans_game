@@ -32,6 +32,7 @@ export type ElectionChoice =
   | { kind: 'gang'; gangId: string }
   | { kind: 'amount'; gangId: string; amount: number }
   | { kind: 'drop' }
+  | { kind: 'bargains' }
   | { kind: 'bargain'; marketId: string }
   | { kind: 'back' };
 
@@ -44,6 +45,7 @@ export function electionChoiceId(choice: ElectionChoice): string {
     case 'gang': return `election:gang:${choice.gangId}`;
     case 'amount': return `election:amount:${choice.gangId}:${choice.amount}`;
     case 'drop': return `election:${DROP}`;
+    case 'bargains': return 'election:bargains';
     case 'bargain': return `election:bargain:${choice.marketId}`;
     case 'back': return `election:${BACK}`;
   }
@@ -63,6 +65,7 @@ export function readElectionChoice(id: string): ElectionChoice | null {
     return { kind: 'amount', gangId: parts.slice(2, -1).join(':'), amount };
   }
   if (parts[1] === DROP) return { kind: 'drop' };
+  if (parts[1] === 'bargains') return { kind: 'bargains' };
   if (parts[1] === 'bargain' && parts[2]) return { kind: 'bargain', marketId: parts.slice(2).join(':') };
   if (parts[1] === BACK) return { kind: 'back' };
   return null;
@@ -108,6 +111,20 @@ export function bargainChoices(world: WorldState): ChoiceOption[] {
     });
 }
 
+/** How the distressed businesses page works, said the first time a councillor opens it. Kept short: the box holds three lines. */
+export const BARGAINS_EXPLAINED =
+  'When a gang robs or wrecks a business in your town, its owner will sell to you cheap, for 7 days only. A wreck stays shut until you pay builders to repair it.';
+
+/** The distressed businesses page: every open bargain, to buy. `explain` adds how it works, for the first time. */
+export function bargainsMenu(world: WorldState, note?: string, explain = false): { line: string; choices: ChoiceOption[] } {
+  const open = bargainChoices(world);
+  const now = open.length > 0 ? 'Which will you take off their hands?' : 'Nobody in your town is desperate enough to sell today.';
+  return {
+    line: [note, explain ? BARGAINS_EXPLAINED : '', now].filter(Boolean).join(' '),
+    choices: [...open, { id: electionChoiceId({ kind: 'menu' }), label: 'Back' }],
+  };
+}
+
 export function campaignReply(problem: CampaignProblem | null): string {
   return problem === null ? 'Done.' : PROBLEM_WORDS[problem];
 }
@@ -141,6 +158,7 @@ export function campaignMenu(world: WorldState, note?: string, townHere: string 
   const when = vote === null ? '' : ` The next vote in ${townName(planTown)} is on day ${vote}.`;
   const line = `${note ? `${note} ` : ''}${seatWords}${planWords}.${when} A plan is used at that vote and then cleared. You can stand in any town: open this menu while you're there.`;
   const choices: ChoiceOption[] = [];
+  if (world.politicians?.[PLAYER_ID]) choices.push({ id: choiceId({ kind: 'bargains' }), label: `Distressed businesses for sale (${bargainChoices(world).length})` });
   if (plan?.stands) choices.push({ id: choiceId({ kind: 'stand', stands: false }), label: `Take my name off the ballot in ${townName(planTown)}` });
   if (townHere && !(plan?.stands && planTown === townHere) && !seats.includes(townHere)) {
     const day = nextVoteDay(world, townHere);
@@ -150,7 +168,6 @@ export function campaignMenu(world: WorldState, note?: string, townHere: string 
   }
   choices.push({ id: choiceId({ kind: 'bribe-menu' }), label: `Bribe a gang to supervise the vote in ${townName(planTown)}` });
   if (plan?.bid) choices.push({ id: choiceId({ kind: 'drop' }), label: 'Drop the bribe' });
-  choices.push(...bargainChoices(world));
   choices.push({ id: choiceId({ kind: 'back' }), label: 'Back' });
   return { line, choices };
 }

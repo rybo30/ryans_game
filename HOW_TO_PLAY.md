@@ -387,7 +387,7 @@ That's the loop the whole world runs on: **gangs bribe police → gangs wreck a 
 - **Plan one bribe** (25 to 1,000 coins) to a gang with members in the town you're standing in.
 - Your plan is used at that town's next election and then cleared, so plan again for each one.
 - **One seat at a time:** if you win a second seat, the menu asks which to keep, and you give up the other (if you were mayor there, the next councillor takes over).
-- As a councillor, your open **bargains** appear in this menu.
+- As a councillor, choose **Distressed businesses** at the top of this menu to see and buy your open **bargains**. The first time, it explains how they work. A new bargain is also announced when the day begins.
 
 ### Police staffing
 Each town wants one officer for every **20 residents**. Short towns take on volunteers from their jobless and working people. Officers are paid by the council (the minimum wage at rank 0, plus 4 coins for each rank), only as far as the treasury goes.

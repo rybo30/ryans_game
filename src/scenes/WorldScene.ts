@@ -31,7 +31,7 @@ import {
 } from '../player/playerState';
 import { downloadSave, pickSaveFile } from '../save/backup';
 import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveData';
-import { newStory, type StoryState } from '../story/storyState';
+import { isDone, markDone, newStory, type StoryState } from '../story/storyState';
 import { DEFAULT_PLAYER, lookOf, newForm, type MadeCharacter } from '../player/character';
 import {
   archiveGame,
@@ -87,7 +87,7 @@ import {
   sellBuildingMenu,
   type BuildingChoice,
 } from '../npc/buildingMenu';
-import { bargainReply, bribeAmountMenu, bribeGangMenu, campaignMenu, campaignReply, readElectionChoice, type ElectionChoice } from '../npc/electionMenu';
+import { bargainReply, bargainsMenu, bribeAmountMenu, bribeGangMenu, campaignMenu, campaignReply, readElectionChoice, type ElectionChoice } from '../npc/electionMenu';
 import { keepSeat, playerSeats, setBribe, setStanding, type CampaignProblem } from '../simulation/playerElection';
 import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
@@ -190,9 +190,11 @@ import {
 import { GANG_NAME, WEIR_WOLVES } from '../story/chapter3Lines';
 import { OLD_CATCHER } from '../story/chapter4Lines';
 import { chapter4Objective, checkChapter4End, isChapter4Scene, nextRumourScene, playedChapter4Scene } from '../story/powerAndProsperity';
+import { CLAW_AND_ORDER, TOWN_HALL_GANG } from '../story/chapter5Lines';
+import { applyStrike, BARGAINS_EXPLAINED_BEAT, boughtBargain, CHAPTER_5_BEATS, chapter5Objective, isStrikeScene, nextStrikeScene, noteChapter5 } from '../story/townHall';
 
-/** Every story-only character a scene can draw (the rival aside): Chapter 3's gang and Chapter 4's old catcher. */
-const STORY_CAST = [...WEIR_WOLVES, OLD_CATCHER];
+/** Every story-only character a scene can draw (the rival aside): Chapter 3's gang, Chapter 4's old catcher and Chapter 5's gang. */
+const STORY_CAST = [...WEIR_WOLVES, OLD_CATCHER, ...CLAW_AND_ORDER];
 import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
 import {
@@ -648,7 +650,8 @@ export class WorldScene extends Phaser.Scene {
           this.saveNow();
           return;
         }
-        ({ world: this.world, story: this.story } = isDownfall(scene)
+        if (isStrikeScene(scene)) ({ world: this.world, story: this.story } = applyStrike(this.world, this.story, scene));
+        else ({ world: this.world, story: this.story } = isDownfall(scene)
           ? applyDownfallEffect(this.world, this.story, scene, effect)
           : applyEffect(this.world, this.story, scene, effect));
         if (effect === 'wreck') this.cameras.main.shake(500, 0.008);
@@ -668,6 +671,12 @@ export class WorldScene extends Phaser.Scene {
         if (scene.beatId === RIVAL_ASKS_SCENE) {
           this.saveNow();
           this.openRivalMenu();
+          return;
+        }
+        if (isStrikeScene(scene)) {
+          this.sendStoryCastOff(buildingById(scene.buildingId).door);
+          this.ui.showNotice(`${TOWN_HALL_GANG.name} have wrecked businesses in town, and their owners are desperate. As a councillor you can buy them for next to nothing: press G, then Distressed businesses.`, 12000);
+          this.saveNow();
           return;
         }
         if (isChapter4Scene(scene)) {
@@ -943,6 +952,8 @@ export class WorldScene extends Phaser.Scene {
    * not during a conversation, a battle or another scene.
    */
   private playStory(): void {
+    // The goal makes way for a scene's speech bubbles, and comes back after it.
+    if (this.storyStaging.isPlaying) this.ui.setObjective(null);
     if (this.storyStaging.isPlaying || this.rivalMenuOpen || this.conversation || this.inBattle || this.time.now - this.storyCheckedAt < STORY_CHECK_MS) return;
     this.storyCheckedAt = this.time.now;
     // Chapter 2: remember the Crestview owners the player has threatened (they hire the rival later).
@@ -950,23 +961,25 @@ export class WorldScene extends Phaser.Scene {
     this.story = noteArrival(this.world, this.story, this.townHere());
     this.story = noteMillwick(this.world, this.story, this.townHere());
     this.story = noteChapter3Cast(this.world, this.story);
-    // Chapter 4 ends once the player holds a seat and owns enough: Chapter 5 is still being written.
+    // Chapter 4 ends once the player holds a seat and owns enough: Chapter 5 begins at once.
     const before = this.story.chapter;
     this.story = checkChapter4End(this.world, this.story);
     if (before === 4 && this.story.chapter === 5) {
       this.removeGuardian();
       this.ui.showNotice(
-        'You hold a council seat and own a real stake in the county. That ends Chapter 4. The roadblocks are coming down and the giant at the Lagoon has wandered off: the whole map is open. Chapter 5 is still being written: for now, keep building your empire.',
+        'You hold a council seat and own a real stake in the county. That ends Chapter 4. The roadblocks are coming down and the giant at the Lagoon has wandered off: the whole map is open. Chapter 5: there is trouble in your town, councillor.',
         12000,
       );
       this.saveNow();
     }
     this.syncRoadblocks();
+    this.noteBargainBought();
     this.objective =
       chapter1Objective(this.world, this.story, (this.world.people[PLAYER_ID].creatures?.length ?? 0) > 0) ??
       chapter2Objective(this.world, this.story) ??
       chapter3Objective(this.world, this.story) ??
-      chapter4Objective(this.world, this.story);
+      chapter4Objective(this.world, this.story) ??
+      chapter5Objective(this.world, this.story);
     this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
@@ -1027,7 +1040,27 @@ export class WorldScene extends Phaser.Scene {
     // Chapter 4: an old catcher's rumour of a Legendary creature, once the player owns a business.
     const town = this.townHere();
     const rumour = town ? nextRumourScene(this.world, this.story, this.character, () => this.nearestBuildingIn(town)) : null;
-    if (rumour) this.storyStaging.play(rumour, this.time.now);
+    if (rumour) {
+      this.storyStaging.play(rumour, this.time.now);
+      return;
+    }
+    // Chapter 5: Claw & Order wreck shops in the player's town.
+    const strike = nextStrikeScene(this.world, this.story, this.character, (buildingId) => isNear(this.player, buildingById(buildingId).door));
+    if (strike) this.storyStaging.play(strike, this.time.now);
+  }
+
+  /** Chapter 5's opening ends when the player buys one of the wrecks, from the bargains page or from its owner. */
+  private noteBargainBought(): void {
+    const before = isDone(this.story, CHAPTER_5_BEATS.firstBargain);
+    this.story = noteChapter5(this.world, this.story);
+    if (before || !isDone(this.story, CHAPTER_5_BEATS.firstBargain)) return;
+    this.saySoFar();
+  }
+
+  /** The end of what's built of Chapter 5. */
+  private saySoFar(): void {
+    this.ui.showNotice("Your first distressed business! It's shut until the builders have repaired it. Funny how well councillors do out of gangs... (The next part of Chapter 5, at Town Hall, is still being built.)", 12000);
+    this.saveNow();
   }
 
   /** The building in a town whose door is nearest the player (where a story scene gathers round them). */
@@ -1590,7 +1623,10 @@ export class WorldScene extends Phaser.Scene {
     const fromCuts = (cuts > 0 ? `, ${cuts} from your shares` : '') + (loanPaid > 0 ? `, ${loanPaid} paid to the bank` : '');
     const offer = events.filter((e) => e.type === 'sale-offer' && e.ownerId === PLAYER_ID).at(-1);
     const forBuilding = events.filter((e) => e.type === 'building-offer' && e.ownerId === PLAYER_ID).at(-1);
-    const offerNote = offer
+    const bargain = events.filter((e) => e.type === 'bargain-offered').at(-1);
+    const offerNote = bargain
+      ? ` ${this.describeEvent(bargain)} (G, then Distressed businesses.)`
+      : offer
       ? ` ${this.describeEvent(offer)} (B, then S, to sell.)`
       : forBuilding
         ? ` ${this.describeEvent(forBuilding)} (B, then L, to sell.)`
@@ -2478,6 +2514,16 @@ export class WorldScene extends Phaser.Scene {
     this.openMenu('council', 'Council campaign', menu.line, menu.choices);
   }
 
+  /** The councillor's distressed businesses, with how it works explained the first time. */
+  private openBargains(note?: string): void {
+    const explain = !isDone(this.story, BARGAINS_EXPLAINED_BEAT);
+    const menu = bargainsMenu(this.world, note, explain);
+    this.openMenu('council', 'Distressed businesses', menu.line, menu.choices);
+    if (!explain) return;
+    this.story = markDone(this.story, BARGAINS_EXPLAINED_BEAT);
+    this.saveNow();
+  }
+
   /** The player picked something in the campaign menus: plan a candidacy or a bribe, then show the plan. */
   private onElectionChoice(choice: ElectionChoice): void {
     let result: { world: WorldState; problem: CampaignProblem | null } | null = null;
@@ -2512,14 +2558,21 @@ export class WorldScene extends Phaser.Scene {
       case 'drop':
         result = setBribe(this.world, null, 0);
         break;
+      case 'bargains':
+        return this.openBargains();
       case 'bargain': {
         const bought = buyBargain(this.world, choice.marketId);
         if (bought.outcome.done) {
           this.world = bought.world;
+          const before = isDone(this.story, CHAPTER_5_BEATS.firstBargain);
+          this.story = boughtBargain(this.story);
+          this.refreshBuildingLabels();
           this.afterPlayerAction();
-          this.openCampaignMenu(bargainReply(null));
+          // The first one in Chapter 5 closes the page, so what comes next can be read.
+          if (!before && isDone(this.story, CHAPTER_5_BEATS.firstBargain)) this.saySoFar();
+          else this.openBargains(bargainReply(null));
         } else {
-          this.openCampaignMenu(bargainReply(bought.outcome.reason));
+          this.openBargains(bargainReply(bought.outcome.reason));
         }
         return;
       }

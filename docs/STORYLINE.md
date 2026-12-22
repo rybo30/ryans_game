@@ -37,13 +37,15 @@ Ultimately, the rival becomes the player's opponent in the presidential election
 
 ## 3. Legendary Creatures
 
-There are five original Legendary creatures, each with unique abilities that influence the physical world and the economy.
+There are four original Legendary creatures, one per element (fire, water, earth, air; decided with the user 2026-12-22, it was five), each with unique abilities that influence the physical world and the economy.
 
 They are not simply powerful battle companions. Their abilities have significant consequences for civilization, infrastructure, natural resources, industry, and the environment.
 
 Their existence creates political and economic incentives for governments, corporations, gangs, and researchers to control them.
 
 The gangs have been protecting certain Legendary creatures from exploitation, creating a moral conflict in which criminals sometimes have more ethical motivations than legitimate authorities.
+
+**One of each (the user, 2026-12-22):** only one of each Legendary exists in the whole game. They never spawn as ordinary wild creatures, and once the player has one, nobody else can have it or take it from them.
 
 ### Legendary Hybrids
 
@@ -55,7 +57,7 @@ They are more powerful than the original Legendary creatures, but their artifici
 
 The Council uses these creatures as instruments of political and economic control.
 
-The final battle is a five-on-one confrontation between the player and the five Council members, each possessing a Legendary hybrid.
+The final battle is a five-on-one confrontation between the player and the five Council members, each possessing a Legendary hybrid. The hybrids are stronger than the Legendaries themselves, so the player has to get creative to win (the user, 2026-12-22). How the hybrids were made is to be decided later.
 
 **Important distinction:** Original Legendary creatures represent extraordinary natural power. Legendary hybrids represent humanity attempting to manufacture, commercialize, and monopolize that power.
 
@@ -139,6 +141,19 @@ Chapter 1 replaces the current Marta / Tin Street tutorial. The game opens with 
 *Built 2026-12-22, with the user's go-ahead on each:* story scenes now gather round the player (at the building's door only if the player is within 4 tiles of it) and the player stands still until the last line (`src/scenes/StoryStaging.ts`). The betrayal no longer waits a day: it starts as soon as the player walks away from the pit door after meeting the rival. Police roadblocks (`src/story/roadblocks.ts`) stand in the gate of every closed town that can be reached from the open three; they keep the player out from one side only, so an older save past one is never shut in. Crestview's own gates are blocked (keeping the player in) from the first pit win until the betrayal. Catching the Lagoon guardian clears the Lagoon but not the roadblocks. When Chapter 4 ends (`isMapOpen` in `lagoonGuardian.ts`: Chapter 5 or later), every roadblock comes down and the guardian leaves. Pits: whole teams on both sides, for the player and for the NPC card (see docs/CREATURES.md).
 
 ### Chapter 5: The Town Hall Incident
+
+**Decided with the user 2026-12-22 (replaces the outline below where they differ):**
+- **The opening:** the player is a councillor. A new story-only gang wrecks shops in the seat's town on purpose, so it can't be avoided and the chapter never waits on the simulation's own gangs (in a 200-day test of two worlds, Millwick's shops were never robbed or wrecked). The wrecked shops, their owners and the repairs are real. The simulation can be changed to encourage gang violence later. The player gets a notice to open the councillor's distressed businesses page (G), which explains itself the first time, and buys their first wreck.
+- **The gang is new, and nothing to do with the rival** (so not the Weir Wolves). Working name: **Claw & Order**, creature protectors.
+- **Town Hall:** after that purchase the gang takes over Town Hall. The player goes inside: one big room, with gang members in the way who can't be avoided and must be fought. At the back the gang boss holds the town's politicians hostage with a creature. The boss says the politicians abuse creatures and make mutant hybrids, and that the gangs hide the Legendary creatures' identities and whereabouts to protect them. The politicians deny it.
+- **The choice:** (a) beat the boss and free the politicians; or (b) side with the gang: the player and the gang walk out and use a creature to wreck Town Hall from the outside, politicians and all. Cartoon-dark, and implied rather than shown. This absorbs the old third option (destroying the building).
+- **What it changes:** whoever the player sided with tells them where one Legendary creature is, the Volcano or the Blue Lagoon, one place for each side: **the gang gives the Blue Lagoon's (water), the politicians give the Volcano's (fire)**.
+- **If the player sides with the gang, the town's real politicians die for good** (all but the player), and their seats stay empty until the town's next election.
+
+*Built 2026-12-22:* the opening, up to the first purchase (`src/story/townHall.ts`, lines in `src/story/chapter5Lines.ts`). Up to 3 shops are wrecked, never more than half the town's; if every offer runs out unbought, the gang strikes again. Next: the Town Hall room.
+
+**The original outline:**
+
 A gang takes Town Hall hostage.
 
 The player can:
@@ -157,6 +172,17 @@ The rival's connections to the conspiracy become increasingly apparent.
 **Major revelation:** The legitimate political system is deeply intertwined with organized crime.
 
 ### Chapter 6: Thornberry
+
+**Decided with the user 2026-12-22 (replaces the outline below where they differ):** Chapter 6 opens with the location of one Legendary creature, in the Volcano or the Blue Lagoon, depending on the side taken in Chapter 5. In that reserve the player meets their romantic interest: a researcher checking the health of the reserves' creatures, who has special food and helps the player find and catch the Legendary. Then the player fights in the Colosseum and loses, because the opponent's creatures are juiced with black-market goods.
+
+**Added by the user later the same day:**
+- **The Colosseum opponent is the rival**, who wins and brags that the black-market juice is why they're so strong.
+- **No Legendary is ever captured** by anyone but the player, so black-market goods aren't made from them. What the juice is made of doesn't matter to the story.
+- **After the loss** the player goes to the gang that sold the rival the goods and beats every member, then the boss, who reveals exactly where the other Legendaries are: the **earth** one in a cave in the Great Forest, the **air** one in a hidden cluster of trees in the Great Forest, and whichever of the **water** (Blue Lagoon) and **fire** (Volcano) ones the player hasn't caught yet.
+- **Chapter 7:** the player catches those other 3.
+
+**The original outline:**
+
 - Player enters Thornberry, the capital city.
 - Two major gangs fight for control of the black market.
 - Player can join either gang or remain independent.
@@ -213,7 +239,7 @@ The ending depends on the player's decisions, alliances, relationships, and elec
 
 The storyline must coexist with the independently functioning world simulation.
 
-**The rule (decided with the user 2026-12-22): the story and the simulation intertwine wherever they can.** The story's people, gangs, businesses and money are the world's real ones, moved only by actions any NPC could take. Story-only characters are used only for people who don't exist in the world (the rival, the road trainers), and they never own anything on the map.
+**The rule (decided with the user 2026-12-22): the story and the simulation intertwine wherever they can.** The story's people, gangs, businesses and money are the world's real ones, moved only by actions any NPC could take. Story-only characters are used only for people who don't exist in the world (the rival, the road trainers), and they never own anything on the map. (Since 2026-12-22 a story-only gang may do real damage to real businesses when a chapter needs it, moving no money: see Chapter 5.)
 
 - **The world does not revolve around the player.** NPCs pursue their own lives and ambitions.
 - **The rival progresses independently.** Their wealth, relationships, businesses, and political influence evolve even without player interaction.

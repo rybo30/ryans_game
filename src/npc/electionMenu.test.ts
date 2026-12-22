@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bribeAmountMenu, bribeGangMenu, campaignMenu, electionChoiceId, nextVoteDay, readElectionChoice } from './electionMenu';
+import { bargainsMenu, BARGAINS_EXPLAINED, bribeAmountMenu, bribeGangMenu, campaignMenu, electionChoiceId, nextVoteDay, readElectionChoice } from './electionMenu';
 import { withPlayer } from '../simulation/playerActions';
 import { PLAYER_ID } from '../simulation/people';
 import { setBribe, setStanding } from '../simulation/playerElection';
@@ -13,6 +13,28 @@ function world(bank: number): WorldState {
   return { ...w, people: { ...w.people, [PLAYER_ID]: { ...w.people[PLAYER_ID], bank } } };
 }
 
+describe('the distressed businesses page', () => {
+  const councillor = (): WorldState => {
+    const w = world(5000);
+    return { ...w, politicians: { ...w.politicians, [PLAYER_ID]: { id: PLAYER_ID, offers: {} } } };
+  };
+
+  it('is offered first to a councillor, with how many are for sale, and to nobody else', () => {
+    const w = councillor();
+    const shop = Object.values(w.markets).find((m) => m.ownerId !== PLAYER_ID)!;
+    const withOne = { ...w, bargains: { [shop.id]: { marketId: shop.id, ownerId: shop.ownerId, price: 40, until: w.day + 7 } } };
+    expect(campaignMenu(withOne).choices[0].label).toBe('Distressed businesses for sale (1)');
+    expect(bargainsMenu(withOne).choices.map((c) => readElectionChoice(c.id)?.kind)).toEqual(['bargain', 'menu']);
+    expect(campaignMenu(world(5000)).choices.some((c) => c.label.startsWith('Distressed'))).toBe(false);
+  });
+
+  it('explains itself only when asked to, and says so when nothing is for sale', () => {
+    expect(bargainsMenu(councillor(), undefined, true).line).toContain(BARGAINS_EXPLAINED);
+    expect(bargainsMenu(councillor()).line).not.toContain(BARGAINS_EXPLAINED);
+    expect(bargainsMenu(councillor()).line).toContain('Nobody in your town');
+  });
+});
+
 describe('the council campaign menus', () => {
   it('every choice id reads back as the choice that made it', () => {
     const choices = [
@@ -25,6 +47,8 @@ describe('the council campaign menus', () => {
       { kind: 'gang' as const, gangId: 'a:b' },
       { kind: 'amount' as const, gangId: CREW, amount: 250 },
       { kind: 'drop' as const },
+      { kind: 'bargains' as const },
+      { kind: 'bargain' as const, marketId: 'a:b' },
       { kind: 'back' as const },
     ];
     for (const choice of choices) expect(readElectionChoice(electionChoiceId(choice))).toEqual(choice);

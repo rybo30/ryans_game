@@ -4859,6 +4859,12 @@ export interface BargainOfferedEvent {
   reason: 'robbed' | 'wrecked';
 }
 
+/** What a councillor pays for a business offered as a bargain: its value less the discount, less any repairs it needs. */
+export function bargainPrice(market: FoodMarketState): number {
+  const repairs = market.wrecked ? repairBill(market) : 0;
+  return Math.max(1, Math.floor((businessValue(market.rent) * (100 - BARGAIN_RULES.discountPercent)) / 100) - repairs);
+}
+
 /**
  * Bargains for the councillor: a business in their town that a gang has robbed or wrecked is offered to them at a
  * discount for BARGAIN_RULES.days days. Bargains end when they run out or the business changes hands. Pure: returns
@@ -4884,8 +4890,7 @@ export function councillorBargains(
     const reason = worstNewsToday(events, market);
     if (reason !== 'robbed' && reason !== 'wrecked') continue;
     if (next[id] || market.ownerId === PLAYER_ID || politicians[market.ownerId] || townOfBuilding(market.buildingId) !== councillorTownId) continue;
-    const repairs = market.wrecked ? repairBill(market) : 0;
-    const price = Math.max(1, Math.floor((businessValue(market.rent) * (100 - BARGAIN_RULES.discountPercent)) / 100) - repairs);
+    const price = bargainPrice(market);
     const until = day + BARGAIN_RULES.days;
     next[id] = { marketId: id, ownerId: market.ownerId, price, until };
     offered.push({ type: 'bargain-offered', day, marketId: id, ownerId: market.ownerId, price, until, reason });

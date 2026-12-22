@@ -13,7 +13,7 @@ import { repairBill, usualRent } from './foodMarketSimulation';
 import { intoPocket, record } from './playerActions';
 import { savingsOf } from './bankSimulation';
 import { salePrice } from './relationships';
-import { afterPoliticianBuys, handOverBusiness, runBuyoutOffer, type BuyoutOfferEvent, type ProtectionEvent, type WorldEvent, type WorldState } from './world';
+import { afterPoliticianBuys, BARGAIN_RULES, bargainPrice, handOverBusiness, runBuyoutOffer, type Bargain, type BargainOfferedEvent, type BuyoutOfferEvent, type ProtectionEvent, type WorldEvent, type WorldState } from './world';
 
 /**
  * A gang wrecks a business whose owner refuses to pay, now: the shelves are
@@ -69,6 +69,51 @@ export function gangWrecks(
     ...(repairs ? { repairs } : {}),
   };
   return { world: record(next, [event]), event };
+}
+
+/**
+ * A gang from outside the world wrecks these businesses, now, and each is
+ * offered to the councillor as a bargain, as after any gang's wrecking: the
+ * shelves are emptied, the building is wrecked (any repair under way starts
+ * over), and the news says who did it. The outsiders keep nothing and no
+ * money moves. Businesses that are gone are left out.
+ */
+export function outsidersWreck(world: WorldState, gang: { id: string; name: string }, marketIds: readonly string[]): { world: WorldState; events: WorldEvent[] } {
+  const markets = { ...world.markets };
+  const repairs = { ...(world.repairs ?? {}) };
+  const bargains: Record<string, Bargain> = { ...(world.bargains ?? {}) };
+  const events: WorldEvent[] = [];
+  for (const marketId of new Set(marketIds)) {
+    const found = markets[marketId];
+    if (!found) continue;
+    const { repairDaysLeft: _undone, ...market } = found;
+    const wrecked = { ...market, stock: 0, wrecked: true };
+    markets[marketId] = wrecked;
+    if (repairs[marketId]) repairs[marketId] = { ...repairs[marketId], laid: 0 };
+    const ruined: ProtectionEvent = {
+      type: 'protection',
+      day: world.day,
+      gangId: gang.id,
+      gangName: gang.name,
+      marketId,
+      ownerId: market.ownerId,
+      demand: GANG_RULES.minDemand,
+      recentIncome: 0,
+      paid: false,
+      response: 'punish',
+      punishment: 'wrecked',
+      stolen: market.stock,
+      nextDemand: GANG_RULES.minDemand,
+      collectorIds: [],
+    };
+    const price = bargainPrice(wrecked);
+    const until = world.day + BARGAIN_RULES.days;
+    bargains[marketId] = { marketId, ownerId: market.ownerId, price, until };
+    const offered: BargainOfferedEvent = { type: 'bargain-offered', day: world.day, marketId, ownerId: market.ownerId, price, until, reason: 'wrecked' };
+    events.push(ruined, offered);
+  }
+  if (events.length === 0) return { world, events };
+  return { world: record({ ...world, markets, bargains, ...(Object.keys(repairs).length > 0 ? { repairs } : {}) }, events), events };
 }
 
 /**
