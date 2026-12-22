@@ -93,8 +93,13 @@ export function runCouncilElection(input: {
   officers: Readonly<Record<string, OfficerState>>;
   /** Bribes the player makes to gangs to supervise the vote. NPCs' bids are decided here (electionDecisions.ts). */
   bids?: readonly SeatBid[];
-  /** Candidates who stand by their own choice (the player, when they put their name on the ballot). */
+  /**
+   * Candidates who stand by their own choice (the player, when they put their name on the ballot). The player may stand in
+   * any town, not only where they live (the user, 2026-12-22); NPCs stand only where they live.
+   */
   playerStands?: readonly string[];
+  /** Whether someone holds a seat on another town's council (then losing this one doesn't end their time in office). */
+  seatedElsewhere?: (personId: string) => boolean;
 }): {
   people: Record<string, PersonState>;
   politicians: Record<string, PoliticianState>;
@@ -109,7 +114,10 @@ export function runCouncilElection(input: {
   const roll = () => random.next();
 
   const electors = Object.keys(people).filter((id) => people[id].townId === townId).sort();
-  const incumbents = Object.keys(politicians).filter((id) => people[id]?.townId === townId).sort();
+  // (A councillor's seat is the town they live in; the player's, the council whose seat they hold, since they can sit anywhere.)
+  const incumbents = Object.keys(politicians)
+    .filter((id) => (isPlayer(id) ? (council.councillors ?? []).includes(id) : people[id]?.townId === townId))
+    .sort();
 
   // Who stands: the councillors; NPCs who decide to run (electionDecisions.ts); and anyone who stands by their own choice.
   // A police officer may stand only if another officer stays on the beat, so the town is never left unpoliced.
@@ -125,7 +133,7 @@ export function runCouncilElection(input: {
     officersStanding++;
     return true;
   });
-  const choosers = (input.playerStands ?? []).filter((id) => electors.includes(id) && !incumbents.includes(id) && !nominees.includes(id));
+  const choosers = (input.playerStands ?? []).filter((id) => (electors.includes(id) || isPlayer(id)) && !!people[id] && !incumbents.includes(id) && !nominees.includes(id));
   const candidates = [...incumbents, ...nominees, ...choosers];
 
   // Bribes: a gang with members in town supervises the vote if a bribe reaches it. Only bids from candidates who can pay count.
@@ -166,6 +174,7 @@ export function runCouncilElection(input: {
   const nextPoliticians: Record<string, PoliticianState> = { ...politicians };
   const nextPeople: Record<string, PersonState> = { ...people };
   for (const id of unseated) {
+    if (input.seatedElsewhere?.(id)) continue;
     delete nextPoliticians[id];
     if (people[id].role === 'politician') {
       nextPeople[id] = { ...people[id], role: input.ownsBusiness(id) ? 'shop-owner' : 'unemployed' };

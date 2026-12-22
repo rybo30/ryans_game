@@ -19,6 +19,8 @@ describe('the council campaign menus', () => {
       { kind: 'menu' as const },
       { kind: 'stand' as const, stands: true },
       { kind: 'stand' as const, stands: false },
+      { kind: 'stand' as const, stands: true, townId: 'crestview' },
+      { kind: 'keep' as const, townId: 'millwick' },
       { kind: 'bribe-menu' as const },
       { kind: 'gang' as const, gangId: 'a:b' },
       { kind: 'amount' as const, gangId: CREW, amount: 250 },
@@ -31,7 +33,7 @@ describe('the council campaign menus', () => {
 
   it('offers standing, and the bribe, and says when the next vote is', () => {
     const menu = campaignMenu(world(5000));
-    expect(menu.choices.map((c) => c.label)).toEqual(['Stand in the next vote', 'Bribe a gang to supervise the vote', 'Back']);
+    expect(menu.choices.map((c) => c.label)).toEqual(["Stand in Tin Street's next vote", 'Bribe a gang to supervise the vote in Tin Street', 'Back']);
     expect(menu.line).toContain('No plan yet');
     expect(menu.line).toContain('day 51');
     expect(nextVoteDay(world(5000), 'tin-street')).toBe(51);
@@ -41,8 +43,22 @@ describe('the council campaign menus', () => {
     const planned = setBribe(setStanding(world(5000), true).world, CREW, 100).world;
     const menu = campaignMenu(planned);
     expect(menu.line).toContain('You will stand');
-    expect(menu.choices.map((c) => c.label)).toContain('Take my name off the ballot');
+    expect(menu.choices.map((c) => c.label)).toContain('Take my name off the ballot in Tin Street');
     expect(menu.choices.map((c) => c.label)).toContain('Drop the bribe');
+  });
+
+  it('offers to stand in the town the player is standing in, any town', () => {
+    const menu = campaignMenu(world(5000), undefined, 'crestview');
+    const stand = menu.choices.find((c) => c.label.startsWith("Stand in Crestview's next vote"))!;
+    expect(readElectionChoice(stand.id)).toEqual({ kind: 'stand', stands: true, townId: 'crestview' });
+  });
+
+  it('with two seats, asks only which to keep', () => {
+    const w = world(5000);
+    const councils = { ...w.councils, 'tin-street': { ...w.councils['tin-street'], councillors: [PLAYER_ID] }, crestview: { ...w.councils.crestview, councillors: [PLAYER_ID] } };
+    const politicians = { ...w.politicians, [PLAYER_ID]: { id: PLAYER_ID, offers: {} } };
+    const menu = campaignMenu({ ...w, councils, politicians });
+    expect(menu.choices.map((c) => c.label)).toEqual(['Keep my seat in Crestview', 'Keep my seat in Tin Street']);
   });
 
   it('bribe amounts are only the ones the player can pay', () => {

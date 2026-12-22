@@ -60,7 +60,7 @@ The game saves itself in your browser. From the **Esc** menu you can export a ba
 | ↳ **F** | The town's fighting pit: **E** to fight (any day); on fight night, number keys to bet and **+ / -** to change your stake |
 | **U** | Your items, including black-market goods |
 | **Q** | Use a creature's power outside battle |
-| **G** | Your council campaign: stand in your town's next election, or bribe a gang to supervise the vote |
+| **G** | Your council campaign: stand in the next election of the town you're in, or bribe a gang to supervise the vote |
 | **N** | The town news |
 | **T** | Town statistics for every town |
 | **Esc** | Game menu (saves, backups, new game) |
@@ -383,9 +383,10 @@ A councillor gets **bargains**: when a gang robs or wrecks a business in their t
 That's the loop the whole world runs on: **gangs bribe police → gangs wreck a shop → a politician buys it cheap → the politician pays gangs to rig the next vote.** Corrupt officers get **promoted** for the bribes they take (rank 1 after 5 bribes, rank 2 after 15), with a pay rise each time.
 
 ### You in elections (G)
-- **Stand** in your own town's next vote.
-- **Plan one bribe** (25 to 1,000 coins) to a gang with members in your town.
-- Your plan is used at your town's next election and then cleared, so plan again for each one.
+- **Stand in any town's next vote:** open the menu while you're in that town. You don't have to live there.
+- **Plan one bribe** (25 to 1,000 coins) to a gang with members in the town you're standing in.
+- Your plan is used at that town's next election and then cleared, so plan again for each one.
+- **One seat at a time:** if you win a second seat, the menu asks which to keep, and you give up the other (if you were mayor there, the next councillor takes over).
 - As a councillor, your open **bargains** appear in this menu.
 
 ### Police staffing

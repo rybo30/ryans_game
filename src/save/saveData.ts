@@ -952,6 +952,8 @@ function asWorldState(value: unknown): WorldState {
     const plan = asObject(world.playerCampaign, what);
     const bid = plan.bid === null ? null : asObject(plan.bid, `${what}.bid`);
     playerCampaign = {
+      // (The town the plan is for: missing in saves from before the player could stand in any town.)
+      ...(plan.townId !== undefined ? { townId: asString(plan.townId, `${what}.townId`) } : {}),
       stands: asBoolean(plan.stands, `${what}.stands`),
       bid: bid === null ? null : { gangId: asString(bid.gangId, `${what}.bid.gangId`), amount: asWholeNumber(bid.amount, `${what}.bid.amount`, 1) },
     };

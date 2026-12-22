@@ -146,7 +146,7 @@ import { BANK_RULES, canLend, createVault, heldByBank, LOAN_RULES, newLoan, savi
 import { businessValue } from './politicsSimulation';
 import { electionsOn } from './elections';
 import { electionSeed, runCouncilElection } from './councilElections';
-import { campaignInputFor, type PlayerCampaign } from './playerElection';
+import { campaignInputFor, playerSeats, type PlayerCampaign } from './playerElection';
 import { passOnCreatures } from './creatureOwnership';
 import { createVet, healedAll, isHurt, needsVet, rested, VET_RULES, VET_STAFF, vetHands } from './vetSimulation';
 import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatureStoreSimulation';
@@ -2828,7 +2828,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     councils[townId] = { ...council, councillors, mayor: mayorGone ? null : council.mayor };
   }
   // The councillor's bargains (2026-12-08): from today's bad news in their town, and dropping the ones that have run out.
-  const bargainsNow = councillorBargains(markets, world.bargains ?? {}, events, world.day, politicians[PLAYER_ID] ? (people[PLAYER_ID]?.townId ?? null) : null, politicians);
+  const bargainsNow = councillorBargains(markets, world.bargains ?? {}, events, world.day, politicians[PLAYER_ID] ? (playerSeats(world)[0] ?? null) : null, politicians);
   events.push(...bargainsNow.events);
   for (const marketId of Object.keys(markets).sort()) {
     const reason = worstNewsToday(events, markets[marketId]);
@@ -3698,7 +3698,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const playerTownId = people[PLAYER_ID]?.townId;
   for (const townId of voting.towns) {
     const plan = campaignInputFor(campaign, playerTownId, townId);
-    if (townId === playerTownId) campaign = undefined;
+    if (campaign && townId === (campaign.townId ?? playerTownId)) campaign = undefined;
     const ran = runCouncilElection({
       playerStands: plan.playerStands,
       bids: plan.bids,
@@ -3714,6 +3714,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       markets,
       gangs,
       officers,
+      seatedElsewhere: (id) => Object.entries(councils).some(([other, c]) => other !== townId && (c.councillors ?? []).includes(id)),
     });
     people = ran.people;
     electedPoliticians = ran.politicians;

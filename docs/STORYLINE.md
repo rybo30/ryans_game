@@ -121,6 +121,14 @@ Chapter 1 replaces the current Marta / Tin Street tutorial. The game opens with 
 - Learns rumors of a Legendary creature living in the reserves.
 - Gangs increasingly target the player's businesses and properties.
 
+**Decided with the user 2026-12-22:**
+- **Open play, little help:** Chapter 4 begins straight after Chapter 3's double-cross, in Millwick, and the player makes their own way. The goal line only says what's wanted, not how.
+- **The end:** Chapter 4 ends once the player **holds a council seat (in any town) and owns at least 3 businesses or buildings**, both at once. Chapter 5's Town Hall hostage then happens in the town whose seat they hold.
+- **Running for office anywhere:** the player can stand in any town's election, holds one seat at a time, and if they win while already seated, chooses which seat to keep. (Town analytics to help pick where to run come later, as their own step.)
+- **The Legendary rumour:** after the player first owns a business in Chapter 4, an old catcher (a story-only character) walks up and tells them about something huge seen deep in a reserve. Only words for now: no Legendary creatures exist yet.
+- **Gangs:** the story doesn't push gangs at the player. Real gangs go after the player's businesses the same way they go after anyone's.
+- **Built 2026-12-22** (`src/story/powerAndProsperity.ts`, lines in `src/story/chapter4Lines.ts`; any-town standing in `src/simulation/playerElection.ts`). The old catcher is Old Wick Marrow. "3 businesses or buildings" counts places: a business and the building it stands in count once.
+
 ### Chapter 5: The Town Hall Incident
 A gang takes Town Hall hostage.
 

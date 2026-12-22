@@ -1,7 +1,9 @@
 /**
  * The player's council campaign, from the Council key (2026-12-08): put
- * your name on the ballot in your town's next vote, and bribe one gang
- * with members in town to supervise the vote. The rules are in
+ * your name on the ballot in a town's next vote, and bribe one gang with
+ * members in that town to supervise it. Since 2026-12-22 the player can
+ * stand in any town: the one they're standing in when they open the menu.
+ * They hold one seat at a time: with two, the menu asks which to keep. The rules are in
  * simulation/playerElection.ts; the vote is in councilElections.ts. No
  * Phaser code.
  */
@@ -9,7 +11,7 @@
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { knownAs, PLAYER_ID } from '../simulation/people';
 import { ELECTION_RULES, electionsOn } from '../simulation/elections';
-import { bribeProblem, type CampaignProblem } from '../simulation/playerElection';
+import { bribeProblem, campaignTown, playerSeats, type CampaignProblem } from '../simulation/playerElection';
 import type { BargainRefusal } from '../simulation/playerActions';
 import type { WorldState } from '../simulation/world';
 import { TOWNS } from '../world/worldMap';
@@ -24,7 +26,8 @@ const DROP = 'drop-bribe';
 /** Choices the election menus can return. */
 export type ElectionChoice =
   | { kind: 'menu' }
-  | { kind: 'stand'; stands: boolean }
+  | { kind: 'stand'; stands: boolean; townId?: string }
+  | { kind: 'keep'; townId: string }
   | { kind: 'bribe-menu' }
   | { kind: 'gang'; gangId: string }
   | { kind: 'amount'; gangId: string; amount: number }
@@ -35,7 +38,8 @@ export type ElectionChoice =
 export function electionChoiceId(choice: ElectionChoice): string {
   switch (choice.kind) {
     case 'menu': return 'election:menu';
-    case 'stand': return `election:stand:${choice.stands ? 'yes' : 'no'}`;
+    case 'stand': return `election:stand:${choice.stands ? 'yes' : 'no'}${choice.townId ? `:${choice.townId}` : ''}`;
+    case 'keep': return `election:keep:${choice.townId}`;
     case 'bribe-menu': return 'election:bribe';
     case 'gang': return `election:gang:${choice.gangId}`;
     case 'amount': return `election:amount:${choice.gangId}:${choice.amount}`;
@@ -50,7 +54,8 @@ export function readElectionChoice(id: string): ElectionChoice | null {
   const parts = id.split(':');
   if (parts[0] !== 'election') return null;
   if (parts[1] === 'menu') return { kind: 'menu' };
-  if (parts[1] === 'stand') return { kind: 'stand', stands: parts[2] === 'yes' };
+  if (parts[1] === 'stand') return { kind: 'stand', stands: parts[2] === 'yes', ...(parts[3] ? { townId: parts.slice(3).join(':') } : {}) };
+  if (parts[1] === 'keep' && parts[2]) return { kind: 'keep', townId: parts.slice(2).join(':') };
   if (parts[1] === 'bribe') return { kind: 'bribe-menu' };
   if (parts[1] === 'gang' && parts[2]) return { kind: 'gang', gangId: parts.slice(2).join(':') };
   if (parts[1] === 'amount' && parts[2] && parts[3]) {
@@ -74,7 +79,7 @@ export function nextVoteDay(world: WorldState, townId: string): number | null {
 const PROBLEM_WORDS: Record<CampaignProblem, string> = {
   jailed: 'You are in jail, so you cannot stand or bribe anyone.',
   'no-such-gang': 'That gang is gone.',
-  'gang-not-in-town': 'That gang has no one in your town to supervise the vote.',
+  'gang-not-in-town': 'That gang has no one in that town to supervise the vote.',
   'bad-amount': 'A bribe must be a whole number of coins.',
   'too-poor': 'You cannot afford that bribe.',
 };
@@ -107,39 +112,58 @@ export function campaignReply(problem: CampaignProblem | null): string {
   return problem === null ? 'Done.' : PROBLEM_WORDS[problem];
 }
 
-/** The player's campaign: stand or stop standing, bribe a gang, and see the plan. */
-export function campaignMenu(world: WorldState, note?: string): { line: string; choices: ChoiceOption[] } {
-  const player = world.people[PLAYER_ID];
-  const townId = player?.townId ?? '';
-  const town = TOWNS[townId]?.name ?? townId;
+/** A town's name, as the menus say it. */
+function townName(townId: string): string {
+  return TOWNS[townId]?.name ?? townId;
+}
+
+/**
+ * The player's campaign: stand or stop standing, bribe a gang, and see the
+ * plan. `townHere` is the town the player is standing in (null on the
+ * roads): they can sign up for its vote. With two seats, the only choices
+ * are which one to keep.
+ */
+export function campaignMenu(world: WorldState, note?: string, townHere: string | null = null): { line: string; choices: ChoiceOption[] } {
+  const seats = playerSeats(world);
+  if (seats.length > 1) {
+    return {
+      line: `${note ? `${note} ` : ''}You've won a seat in ${seats.map(townName).join(' and ')}, but you can only hold one seat at a time. Which do you keep? You give up the other.`,
+      choices: seats.map((townId) => ({ id: choiceId({ kind: 'keep', townId }), label: `Keep my seat in ${townName(townId)}` })),
+    };
+  }
   const plan = world.playerCampaign;
-  const vote = nextVoteDay(world, townId);
+  const planTown = campaignTown(world);
+  const vote = nextVoteDay(world, planTown);
+  const seatWords = seats.length === 1 ? `You hold a council seat in ${townName(seats[0])}. ` : '';
   const planWords = plan
-    ? [plan.stands ? 'You will stand' : 'You will not stand', plan.bid ? `and bribe ${world.gangs[plan.bid.gangId]?.name ?? 'a gang'} with ${plan.bid.amount} coins` : 'and bribe no one']
+    ? `${plan.stands ? `You will stand in ${townName(planTown)}` : `You will not stand in ${townName(planTown)}`} ${plan.bid ? `and bribe ${world.gangs[plan.bid.gangId]?.name ?? 'a gang'} with ${plan.bid.amount} coins` : 'and bribe no one'}`
     : 'No plan yet';
-  const when = vote === null ? '' : ` The next vote in ${town} is on day ${vote}.`;
-  const line = `${note ? `${note} ` : ''}${planWords}.${when} A plan is used at that vote and then cleared.`;
-  const choices: ChoiceOption[] = [
-    plan?.stands
-      ? { id: choiceId({ kind: 'stand', stands: false }), label: 'Take my name off the ballot' }
-      : { id: choiceId({ kind: 'stand', stands: true }), label: 'Stand in the next vote' },
-    { id: choiceId({ kind: 'bribe-menu' }), label: 'Bribe a gang to supervise the vote' },
-  ];
+  const when = vote === null ? '' : ` The next vote in ${townName(planTown)} is on day ${vote}.`;
+  const line = `${note ? `${note} ` : ''}${seatWords}${planWords}.${when} A plan is used at that vote and then cleared. You can stand in any town: open this menu while you're there.`;
+  const choices: ChoiceOption[] = [];
+  if (plan?.stands) choices.push({ id: choiceId({ kind: 'stand', stands: false }), label: `Take my name off the ballot in ${townName(planTown)}` });
+  if (townHere && !(plan?.stands && planTown === townHere) && !seats.includes(townHere)) {
+    const day = nextVoteDay(world, townHere);
+    choices.push({ id: choiceId({ kind: 'stand', stands: true, townId: townHere }), label: `Stand in ${townName(townHere)}'s next vote${day === null ? '' : ` (day ${day})`}` });
+  } else if (!townHere && !plan?.stands && !seats.includes(planTown)) {
+    choices.push({ id: choiceId({ kind: 'stand', stands: true }), label: `Stand in ${townName(planTown)}'s next vote` });
+  }
+  choices.push({ id: choiceId({ kind: 'bribe-menu' }), label: `Bribe a gang to supervise the vote in ${townName(planTown)}` });
   if (plan?.bid) choices.push({ id: choiceId({ kind: 'drop' }), label: 'Drop the bribe' });
   choices.push(...bargainChoices(world));
   choices.push({ id: choiceId({ kind: 'back' }), label: 'Back' });
   return { line, choices };
 }
 
-/** The gangs with someone in the player's town, to choose one to bribe. */
+/** The gangs with someone in the plan's town, to choose one to bribe. */
 export function bribeGangMenu(world: WorldState): { line: string; choices: ChoiceOption[] } {
-  const player = world.people[PLAYER_ID];
+  const townId = campaignTown(world);
   const choices: ChoiceOption[] = Object.values(world.gangs)
-    .filter((gang) => gang.memberIds.some((id) => world.people[id]?.townId === player?.townId))
+    .filter((gang) => gang.memberIds.some((id) => world.people[id]?.townId === townId))
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((gang) => ({ id: choiceId({ kind: 'gang', gangId: gang.id }), label: gang.name }));
   choices.push({ id: choiceId({ kind: 'menu' }), label: 'Back' });
-  const line = choices.length === 1 ? 'No gang in your town will supervise a vote.' : 'Which gang should supervise the vote? It backs whoever pays it most, and is paid only if it wins the vote.';
+  const line = choices.length === 1 ? `No gang in ${townName(townId)} will supervise a vote.` : 'Which gang should supervise the vote? It backs whoever pays it most, and is paid only if it wins the vote.';
   return { line, choices };
 }
 

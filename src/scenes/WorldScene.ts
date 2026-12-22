@@ -88,7 +88,7 @@ import {
   type BuildingChoice,
 } from '../npc/buildingMenu';
 import { bargainReply, bribeAmountMenu, bribeGangMenu, campaignMenu, campaignReply, readElectionChoice, type ElectionChoice } from '../npc/electionMenu';
-import { setBribe, setStanding, type CampaignProblem } from '../simulation/playerElection';
+import { keepSeat, playerSeats, setBribe, setStanding, type CampaignProblem } from '../simulation/playerElection';
 import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
 import { withCreatures } from '../simulation/creatureOwnership';
@@ -188,6 +188,11 @@ import {
   playedChapter3Scene,
 } from '../story/makingConnections';
 import { GANG_NAME, WEIR_WOLVES } from '../story/chapter3Lines';
+import { OLD_CATCHER } from '../story/chapter4Lines';
+import { chapter4Objective, checkChapter4End, isChapter4Scene, nextRumourScene, playedChapter4Scene } from '../story/powerAndProsperity';
+
+/** Every story-only character a scene can draw (the rival aside): Chapter 3's gang and Chapter 4's old catcher. */
+const STORY_CAST = [...WEIR_WOLVES, OLD_CATCHER];
 import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
 import {
@@ -415,10 +420,10 @@ export class WorldScene extends Phaser.Scene {
   private rivalLeaving = false;
   /** Whether every creature in the party was knocked out when last looked (so the vet hint shows once each time). */
   private partyWasDown = false;
-  /** Chapter 3's gang while on screen (story/makingConnections.ts): story characters, never people in the world. */
-  private gangSprites: NpcSprite[] = [];
-  /** True while the gang runs off after the leader is beaten, to vanish once gone. */
-  private gangLeaving = false;
+  /** Story-only characters on screen (Chapter 3's gang, Chapter 4's old catcher): never people in the world. */
+  private storyCastSprites: NpcSprite[] = [];
+  /** True while the story-only characters walk off after their scene (the gang running, the catcher leaving), to vanish once gone. */
+  private storyCastLeaving = false;
   /** The Blue Lagoon's guardian while it blocks the way to Stonegate (story/lagoonGuardian.ts): its picture and the wall it makes. */
   private guardian: { image: Phaser.GameObjects.Image; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider } | null = null;
   /** True while the rival's naming menu is open (the world pauses only from the next frame, so the story mustn't start the scene again meanwhile). */
@@ -609,7 +614,7 @@ export class WorldScene extends Phaser.Scene {
     this.placeGuardian();
     this.objectiveArrows = this.add.graphics().setDepth(OBJECTIVE_ARROW_DEPTH);
     this.storyStaging = new StoryStaging(this, {
-      sprites: () => [...this.npcs, ...(this.rivalSprite ? [this.rivalSprite] : []), ...this.gangSprites],
+      sprites: () => [...this.npcs, ...(this.rivalSprite ? [this.rivalSprite] : []), ...this.storyCastSprites],
       player: () => this.player,
       grid: () => this.grid,
       staysPut: (npc) => authored.has(npc.definition.id),
@@ -654,6 +659,12 @@ export class WorldScene extends Phaser.Scene {
         if (scene.beatId === RIVAL_ASKS_SCENE) {
           this.saveNow();
           this.openRivalMenu();
+          return;
+        }
+        if (isChapter4Scene(scene)) {
+          this.story = playedChapter4Scene(this.story, scene);
+          this.sendStoryCastOff(buildingById(scene.buildingId).door);
+          this.saveNow();
           return;
         }
         if (isChapter3Scene(scene)) {
@@ -772,8 +783,9 @@ export class WorldScene extends Phaser.Scene {
     this.gangVisits.update(this.time.now, Math.min(delta, MAX_FRAME_MS), this.world.msIntoDay / DAY_LENGTH_MS);
     this.storyStaging.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
     this.walkRivalOff(Math.min(delta, MAX_FRAME_MS));
-    this.walkGangOff(Math.min(delta, MAX_FRAME_MS));
+    this.walkStoryCastOff(Math.min(delta, MAX_FRAME_MS));
     this.warnIfPartyDown();
+    this.askWhichSeat();
     this.drawObjectiveArrows();
     this.playStory();
     this.dailyLife.update(
@@ -891,7 +903,7 @@ export class WorldScene extends Phaser.Scene {
     const missing = ids.filter((id) => this.world.people[id] && !shown.has(id) && !NPCS.some((def) => def.id === id));
     const near = this.walkFrom(door, STORY_APPROACH_TILES);
     if (ids.includes(RIVAL_ID)) this.showRival(near);
-    this.showGang(ids.filter(isGangId), near);
+    this.showStoryCast(ids.filter((id) => STORY_CAST.some((c) => c.id === id)), near);
     this.draw(missing, (_id, usual) => (Math.hypot(usual.x - door.x, usual.y - door.y) > STORY_APPROACH_TILES ? near : usual));
   }
 
@@ -928,10 +940,18 @@ export class WorldScene extends Phaser.Scene {
     this.story = noteArrival(this.world, this.story, this.townHere());
     this.story = noteMillwick(this.world, this.story, this.townHere());
     this.story = noteChapter3Cast(this.world, this.story);
+    // Chapter 4 ends once the player holds a seat and owns enough: Chapter 5 is still being written.
+    const before = this.story.chapter;
+    this.story = checkChapter4End(this.world, this.story);
+    if (before === 4 && this.story.chapter === 5) {
+      this.ui.showNotice('You hold a council seat and own a real stake in the county. That ends Chapter 4. Chapter 5 is still being written: for now, keep building your empire.', 10000);
+      this.saveNow();
+    }
     this.objective =
       chapter1Objective(this.world, this.story, (this.world.people[PLAYER_ID].creatures?.length ?? 0) > 0) ??
       chapter2Objective(this.world, this.story) ??
-      chapter3Objective(this.world, this.story);
+      chapter3Objective(this.world, this.story) ??
+      chapter4Objective(this.world, this.story);
     this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
@@ -985,7 +1005,14 @@ export class WorldScene extends Phaser.Scene {
       isNear: (buildingId) => isNear(this.player, buildingById(buildingId).door),
       nearestBuilding: () => this.nearestBuildingIn(CHAPTER_3_TOWN),
     });
-    if (chapter3) this.storyStaging.play(chapter3, this.time.now);
+    if (chapter3) {
+      this.storyStaging.play(chapter3, this.time.now);
+      return;
+    }
+    // Chapter 4: an old catcher's rumour of a Legendary creature, once the player owns a business.
+    const town = this.townHere();
+    const rumour = town ? nextRumourScene(this.world, this.story, this.character, () => this.nearestBuildingIn(town)) : null;
+    if (rumour) this.storyStaging.play(rumour, this.time.now);
   }
 
   /** The building in a town whose door is nearest the player (where a story scene gathers round them). */
@@ -2357,7 +2384,7 @@ export class WorldScene extends Phaser.Scene {
   /** After the player changes the world: the corner, the townsfolk's clothes, today's gang visits and the save catch up. */
   /** The campaign menu: stand in your town's next vote, or bribe a gang to supervise it. */
   private openCampaignMenu(note?: string): void {
-    const menu = campaignMenu(this.world, note);
+    const menu = campaignMenu(this.world, note, this.townHere());
     this.openMenu('council', 'Council campaign', menu.line, menu.choices);
   }
 
@@ -2382,8 +2409,13 @@ export class WorldScene extends Phaser.Scene {
         return;
       }
       case 'stand':
-        result = setStanding(this.world, choice.stands);
+        result = setStanding(this.world, choice.stands, choice.townId);
         break;
+      case 'keep':
+        this.world = keepSeat(this.world, choice.townId);
+        this.afterPlayerAction();
+        this.openCampaignMenu(`You keep your seat in ${TOWNS[choice.townId]?.name ?? choice.townId}.`);
+        return;
       case 'amount':
         result = setBribe(this.world, choice.gangId, choice.amount);
         break;
@@ -2702,6 +2734,14 @@ export class WorldScene extends Phaser.Scene {
       if (!best || distance < best.distance) best = { id: piece.id, distance };
     }
     return best?.id ?? null;
+  }
+
+  /** With a second council seat won, the campaign menu asks which to keep (one seat at a time), until the player picks. */
+  private askWhichSeat(): void {
+    if (this.conversation || this.inBattle || this.storyStaging.isPlaying || this.rivalMenuOpen) return;
+    if (playerSeats(this.world).length < 2) return;
+    this.player.move(null);
+    this.openCampaignMenu('Election results are in!');
   }
 
   /** When the last creature standing is knocked out (outside a battle), a hint that the vet can be reached from the creatures panel. */
@@ -3593,19 +3633,19 @@ export class WorldScene extends Phaser.Scene {
     const trainer = this.trainers.find((t) => t.trainer.id === id);
     if (trainer) return trainer;
     const fighter = WEIR_WOLVES.find((f) => f.id === id);
-    const sprite = this.gangSprites.find((g) => g.definition.id === id);
+    const sprite = this.storyCastSprites.find((g) => g.definition.id === id);
     return fighter && sprite ? { trainer: fighter, sprite } : undefined;
   }
 
   // --- Chapter 3 (story/makingConnections.ts) ---
 
-  /** Draws the gang members asked for who aren't drawn yet, here. */
-  private showGang(ids: readonly string[], at: { x: number; y: number }): void {
+  /** Draws the story-only characters asked for who aren't drawn yet, here. */
+  private showStoryCast(ids: readonly string[], at: { x: number; y: number }): void {
     for (const id of ids) {
-      const fighter = WEIR_WOLVES.find((f) => f.id === id);
-      if (!fighter || this.gangSprites.some((g) => g.definition.id === id)) continue;
+      const fighter = STORY_CAST.find((f) => f.id === id);
+      if (!fighter || this.storyCastSprites.some((g) => g.definition.id === id)) continue;
       ensureCharacterTextures(this, fighter.id, fighter.appearance);
-      this.gangSprites.push(
+      this.storyCastSprites.push(
         new NpcSprite(this, {
           id: fighter.id,
           name: fighter.name,
@@ -3623,17 +3663,17 @@ export class WorldScene extends Phaser.Scene {
   private afterChapter3Scene(scene: StagedScene): void {
     const door = buildingById(scene.buildingId).door;
     if (scene.beatId === CHAPTER_3_BEATS.hideout || scene.beatId === HIDEOUT_AGAIN_SCENE) this.startGangFight();
-    else if (scene.beatId === CHAPTER_3_BEATS.gangFlees) this.sendGangOff(door);
+    else if (scene.beatId === CHAPTER_3_BEATS.gangFlees) this.sendStoryCastOff(door);
     else if (scene.beatId === CHAPTER_3_BEATS.doubleCross) {
       this.sendRivalOff(door);
-      this.ui.showNotice('That ends Chapter 3. Chapter 4 is still being written: for now, the world is yours to make your fortune in.', 10000);
+      this.ui.showNotice('That ends Chapter 3. Chapter 4: you are on your own now. Win a council seat in any town and own 3 businesses or buildings.', 10000);
     }
   }
 
   /** The next of the gang steps up: a battle once their lines are read, or, if no creature of the player's can fight, a word to come back. */
   private startGangFight(): void {
     const fighter = nextGangFighter(this.story);
-    const sprite = fighter && this.gangSprites.find((g) => g.definition.id === fighter.id);
+    const sprite = fighter && this.storyCastSprites.find((g) => g.definition.id === fighter.id);
     if (!fighter || !sprite) return;
     sprite.face(directionToward(sprite.feetCenter, this.player.feetCenter));
     const ready = this.playerState.party.some((c) => !isKnockedOut(c));
@@ -3657,7 +3697,7 @@ export class WorldScene extends Phaser.Scene {
    * follows). Lost, and nothing is taken: the player can come back.
    */
   private endGangFight(fighter: RoadTrainer, won: boolean): void {
-    const sprite = this.gangSprites.find((g) => g.definition.id === fighter.id) ?? null;
+    const sprite = this.storyCastSprites.find((g) => g.definition.id === fighter.id) ?? null;
     if (!won) {
       this.ui.showNotice(`${GANG_NAME[0].toUpperCase()}${GANG_NAME.slice(1)} laugh you out of the basement. Heal your creatures and come back: the ones you've beaten stay beaten.`, 8000);
       return;
@@ -3678,22 +3718,22 @@ export class WorldScene extends Phaser.Scene {
     this.showCurrentLine();
   }
 
-  /** The gang runs off up the street and is gone. */
-  private sendGangOff(door: { x: number; y: number }): void {
-    for (const sprite of this.gangSprites) {
+  /** The story-only characters on screen walk off up the street and are gone. */
+  private sendStoryCastOff(door: { x: number; y: number }): void {
+    for (const sprite of this.storyCastSprites) {
       const route = findPath(this.grid, sprite.tile, this.walkFrom(door, RIVAL_LEAVES_TILES));
       if (route && route.length > 0) sprite.walk(route);
     }
-    this.gangLeaving = true;
+    this.storyCastLeaving = true;
   }
 
-  private walkGangOff(deltaMs: number): void {
-    if (!this.gangLeaving) return;
-    for (const sprite of this.gangSprites) if (sprite.isWalking) sprite.stepAlong(deltaMs, () => false);
-    if (this.gangSprites.some((sprite) => sprite.isWalking)) return;
-    for (const sprite of this.gangSprites) sprite.destroy();
-    this.gangSprites = [];
-    this.gangLeaving = false;
+  private walkStoryCastOff(deltaMs: number): void {
+    if (!this.storyCastLeaving) return;
+    for (const sprite of this.storyCastSprites) if (sprite.isWalking) sprite.stepAlong(deltaMs, () => false);
+    if (this.storyCastSprites.some((sprite) => sprite.isWalking)) return;
+    for (const sprite of this.storyCastSprites) sprite.destroy();
+    this.storyCastSprites = [];
+    this.storyCastLeaving = false;
   }
 
   private setUpInput(): void {
