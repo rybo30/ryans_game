@@ -129,12 +129,14 @@ Chapter 1 replaces the current Marta / Tin Street tutorial. The game opens with 
 - **Gangs:** the story doesn't push gangs at the player. Real gangs go after the player's businesses the same way they go after anyone's.
 - **Built 2026-12-22** (`src/story/powerAndProsperity.ts`, lines in `src/story/chapter4Lines.ts`; any-town standing in `src/simulation/playerElection.ts`). The old catcher is Old Wick Marrow. "3 businesses or buildings" counts places: a business and the building it stands in count once.
 
-**Playtest notes from the user, 2026-12-22 (to do, not built yet):**
+**Playtest notes from the user, 2026-12-22 (all built 2026-12-22, see below):**
 1. **No leaving Crestview after the pit win until the betrayal.** A barrier blocks Crestview's roads from the pit win until the rival's betrayal is done. (In the playtest the betrayal fired while the player was walking out of town, and none of the dialog could be read.)
 2. **Story scenes always on screen.** The rival and everyone else in a scene must be visible while they talk, wherever the player is standing.
 3. **Only three towns open until Chapter 4 ends.** Tin Street, Crestview and Millwick are the whole map. The player can buy, build and stand for election in any of them.
 4. **Chapter 4's ending opens the whole map.** Once the player holds a seat and owns 3 places, every barrier is removed, including the level 75 Lagoon guardian.
 5. **Pits use the whole team.** A pit fight uses every creature the trainer carries, not only the strongest. (The user loved the spectators in the background.)
+
+*Built 2026-12-22, with the user's go-ahead on each:* story scenes now gather round the player (at the building's door only if the player is within 4 tiles of it) and the player stands still until the last line (`src/scenes/StoryStaging.ts`). The betrayal no longer waits a day: it starts as soon as the player walks away from the pit door after meeting the rival. Police roadblocks (`src/story/roadblocks.ts`) stand in the gate of every closed town that can be reached from the open three; they keep the player out from one side only, so an older save past one is never shut in. Crestview's own gates are blocked (keeping the player in) from the first pit win until the betrayal. Catching the Lagoon guardian clears the Lagoon but not the roadblocks. When Chapter 4 ends (`isMapOpen` in `lagoonGuardian.ts`: Chapter 5 or later), every roadblock comes down and the guardian leaves. Pits: whole teams on both sides, for the player and for the NPC card (see docs/CREATURES.md).
 
 ### Chapter 5: The Town Hall Incident
 A gang takes Town Hall hostage.

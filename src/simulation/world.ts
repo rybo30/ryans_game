@@ -153,10 +153,10 @@ import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatur
 import { BREEDER_RULES, BREEDER_STAFF, breederHands, breederOffer, createBreeder } from './breederSimulation';
 import { catcherEarnings, caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
 import { creaturesWanted, CREATURE_OWNER_RULES, scuffled } from './petSimulation';
-import { ARENA_RULES, arenaTierFor, attendChance, backingChance, createPit, fighterOf, findFighter, isFightNight, ladderAfterBout, ladderReach, LADDER_RULES, nextStreak, pairBouts, pitSeats, PIT_RULES, PIT_STAFF, pitHands, settlePool, stakeFor, type ArenaTier, type Bet, type CardFighter, type Entrant, type PitCard } from './pitSimulation';
+import { ARENA_RULES, arenaTierFor, attendChance, boutTeam, createPit, fighterOf, findFighter, isFightNight, ladderAfterBout, ladderReach, LADDER_RULES, nextStreak, pairBouts, pitSeats, PIT_RULES, PIT_STAFF, pitHands, settlePool, stakeFor, teamBackingChance, type ArenaTier, type Bet, type CardFighter, type Entrant, type PitCard } from './pitSimulation';
 import { affordableBoard, arranged, cheapestKennel, createKennel, KENNEL_RULES, KENNEL_STAFF, kennelHands, kennelOpen, openKennels, reviewedFee } from './kennelSimulation';
 import { gangBeast, guardFor, GUARD_RULES, guardReady } from './guardSimulation';
-import { fight } from '../creatures/fight';
+import { fight, teamFight, teamStrength } from '../creatures/fight';
 import { ITEMS, REVIVE_HEALTH_PERCENT } from '../creatures/items';
 import { campaignsToday, cleaned, createMedia, groupCleaned, groupPriceFor, MEDIA_RULES, MEDIA_STAFF, mediaPrice, nextMediaPrice, wantsCleaning } from './mediaSimulation';
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice } from './luxurySimulation';
@@ -2374,7 +2374,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         if (person.bank + inTheBank(id) < PIT_RULES.entryFee * PIT_RULES.entrySavingsTimes) continue;
         if (creatureRoll() * 100 >= PIT_RULES.enterChancePercent) continue;
         const best = standing.reduce((x, y) => (y.creature.level * 1000 + y.creature.health > x.creature.level * 1000 + x.creature.health ? y : x));
-        entrants.push({ personId: id, index: best.index, creature: best.creature });
+        // The strongest leads; the whole team fights (2026-12-22), and is paired by its strength.
+        entrants.push({ personId: id, index: best.index, creature: best.creature, power: teamStrength(person.creatures ?? []) });
         booked.add(id);
       }
       return { night, bouts: pairBouts(entrants).map(([a, b]) => ({ a: fighterOf(a), b: fighterOf(b) })), bets: [] };
@@ -2407,6 +2408,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       });
       const liveAt = new Map(live.map((l, i) => [l.source, i]));
       const bouts = live.map((l) => l.pair);
+      // Each fighter's team (2026-12-22): their lead, then their other creatures on their feet.
+      const teamsOf = (e: Entrant) => boutTeam(people[e.personId].creatures, e.index);
+      const teams = bouts.map(([a, b]) => [teamsOf(a), teamsOf(b)] as const);
+      const creaturesAt = (id: string, indexes: readonly number[]) => indexes.map((i) => people[id].creatures![i]);
       // The player's bets on the card: taken like anyone's, on a bout that runs (and only if they can still pay).
       const bets: Bet[][] = bouts.map(() => []);
       let staked = 0;
@@ -2444,7 +2449,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
         // They bet on one bout: a stake by their savings and their recent record (see stakeFor).
         const bout = Math.floor(creatureRoll() * bouts.length);
         const [a, b] = bouts[bout];
-        const side = creatureRoll() < backingChance(a.creature, b.creature) ? 'a' : 'b';
+        const side = creatureRoll() < teamBackingChance(creaturesAt(a.personId, teams[bout][0]), creaturesAt(b.personId, teams[bout][1])) ? 'a' : 'b';
         const amount = stakeFor(people[id].bank + inTheBank(id), people[id].pitStreak ?? 0);
         if (amount === null || !pay(id, amount)) continue;
         // The betting tax comes out of the stake, to the town's council.
@@ -2455,11 +2460,15 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       // The fights, and the money.
       const results: PitBout[] = [];
       bouts.forEach(([a, b], i) => {
-        const result = fight(a.creature, b.creature, creatureRoll);
-        for (const [entrant, after] of [[a, result.a], [b, result.b]] as const) {
+        const [teamA, teamB] = teams[i];
+        const result = teamFight(creaturesAt(a.personId, teamA), creaturesAt(b.personId, teamB), creatureRoll);
+        for (const [entrant, indexes, after] of [[a, teamA, result.a], [b, teamB, result.b]] as const) {
           const fought = (entrant === a ? result.winner === 'a' : result.winner === 'b');
-          const record = { ...after, defeats: fought ? 0 : (people[entrant.personId].creatures?.[entrant.index]?.defeats ?? 0) + 1 };
-          const creatures = (people[entrant.personId].creatures ?? []).map((c, j) => (j === entrant.index ? record : c));
+          // The lead's record of defeats moves with the bout, as when one creature fought; the rest just come back hurt.
+          const byIndex = new Map(indexes.map((index, k) => [index, after[k]]));
+          const lead = { ...after[0], defeats: fought ? 0 : (people[entrant.personId].creatures?.[entrant.index]?.defeats ?? 0) + 1 };
+          byIndex.set(entrant.index, lead);
+          const creatures = (people[entrant.personId].creatures ?? []).map((c, j) => byIndex.get(j) ?? c);
           people[entrant.personId] = { ...people[entrant.personId], creatures };
         }
         const winnerId = result.winner === 'a' ? a.personId : b.personId;

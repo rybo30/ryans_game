@@ -55,3 +55,46 @@ export function fight(a: Creature, b: Creature, random: () => number): FightResu
 export function strength(creature: Creature): number {
   return creature.level * 1000 + creature.health;
 }
+
+/** How strong a team is: its standing creatures' strength, added up. */
+export function teamStrength(team: readonly Creature[]): number {
+  return team.filter((c) => !isKnockedOut(c)).reduce((sum, c) => sum + strength(c), 0);
+}
+
+export interface TeamFightResult {
+  /** Which team won. */
+  winner: 'a' | 'b';
+  /** Both teams afterwards, in the order they came. */
+  a: Creature[];
+  b: Creature[];
+}
+
+/**
+ * Two teams fight (the user, 2026-12-22: pit bouts use every creature each
+ * side carries): each sends out its first standing creature, they fight
+ * (see `fight`), the loser's side sends out its next, and the winner fights
+ * on as it is, hurt. The team with a creature left wins. Each team needs one
+ * standing creature to begin with.
+ */
+export function teamFight(a: readonly Creature[], b: readonly Creature[], random: () => number): TeamFightResult {
+  const sides = { a: [...a], b: [...b] };
+  // A creature that has lost is out, even if a long run of misses left it standing.
+  const out = { a: new Set<number>(), b: new Set<number>() };
+  const next = (side: 'a' | 'b') => sides[side].findIndex((c, i) => !out[side].has(i) && !isKnockedOut(c));
+  let i = next('a');
+  let j = next('b');
+  if (i < 0 || j < 0) throw new Error('Each team needs a creature on its feet');
+  while (i >= 0 && j >= 0) {
+    const result = fight(sides.a[i], sides.b[j], random);
+    sides.a[i] = result.a;
+    sides.b[j] = result.b;
+    if (result.winner === 'a') {
+      out.b.add(j);
+      j = next('b');
+    } else {
+      out.a.add(i);
+      i = next('a');
+    }
+  }
+  return { winner: i >= 0 ? 'a' : 'b', a: sides.a, b: sides.b };
+}

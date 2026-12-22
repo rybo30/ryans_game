@@ -18,7 +18,7 @@
 import type { BattleOutcome } from '../battle/battle';
 import type { Creature } from '../creatures/creature';
 import { experienceFor, gainExperience } from '../creatures/experience';
-import { strength } from '../creatures/fight';
+import { strength, teamStrength } from '../creatures/fight';
 import { savingsOf } from './bankSimulation';
 import { isJailed } from './justiceSimulation';
 import { nearestTowns } from './migrationSimulation';
@@ -102,10 +102,7 @@ export interface Challenge {
 
 export type ChallengeOutcome = { done: true; challenge: Challenge } | { done: false; reason: PitRefusal };
 
-/** How strong a team is: its standing creatures' strength, added up. */
-export function teamStrength(team: readonly Creature[]): number {
-  return team.filter((c) => c.health > 0).reduce((sum, c) => sum + strength(c), 0);
-}
+export { teamStrength };
 
 /** Someone's creatures on their feet, in the order they carry them: the team they'd take into a pit. */
 export function standingTeam(creatures: readonly Creature[] | undefined): TeamMember[] {

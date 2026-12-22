@@ -155,11 +155,22 @@ export interface PitCard {
   bets: PlayerBet[];
 }
 
-/** Someone entering a creature: who, which of their carried creatures, and the creature. */
+/**
+ * Someone entering a pit: who, which of their carried creatures leads, and
+ * that creature. Since 2026-12-22 the rest of their standing creatures fight
+ * too (see `boutTeam`); `power` is the whole team's strength, for pairing.
+ */
 export interface Entrant {
   personId: string;
   index: number;
   creature: Creature;
+  power?: number;
+}
+
+/** An entrant's team on the night: the lead first, then their other creatures on their feet, in the order they carry them. */
+export function boutTeam(creatures: readonly Creature[] | undefined, lead: number): number[] {
+  const list = creatures ?? [];
+  return [lead, ...list.flatMap((c, i) => (i !== lead && c.health > 0 ? [i] : []))];
 }
 
 /** The card's record of an entrant. */
@@ -179,9 +190,10 @@ export function findFighter(creatures: readonly Creature[] | undefined, fighter:
   return list.findIndex(matches);
 }
 
-/** The night's bouts: entrants sorted strongest first and paired off in turn (so evenly matched), up to `max`. */
+/** The night's bouts: entrants sorted strongest team first and paired off in turn (so evenly matched), up to `max`. */
 export function pairBouts(entrants: readonly Entrant[], max: number = PIT_RULES.boutsPerNight): [Entrant, Entrant][] {
-  const sorted = [...entrants].sort((a, b) => strength(b.creature) - strength(a.creature) || a.personId.localeCompare(b.personId));
+  const power = (e: Entrant) => e.power ?? strength(e.creature);
+  const sorted = [...entrants].sort((a, b) => power(b) - power(a) || a.personId.localeCompare(b.personId));
   const bouts: [Entrant, Entrant][] = [];
   for (let i = 0; i + 1 < sorted.length && bouts.length < max; i += 2) bouts.push([sorted[i], sorted[i + 1]]);
   return bouts;
@@ -190,6 +202,12 @@ export function pairBouts(entrants: readonly Entrant[], max: number = PIT_RULES.
 /** The chance a punter backs the first fighter: by level, so the stronger is the favourite. */
 export function backingChance(a: Creature, b: Creature): number {
   return a.level / (a.level + b.level);
+}
+
+/** The chance a punter backs the first team: by their levels added up. */
+export function teamBackingChance(a: readonly Creature[], b: readonly Creature[]): number {
+  const levels = (team: readonly Creature[]) => team.reduce((sum, c) => sum + c.level, 0);
+  return levels(a) / (levels(a) + levels(b));
 }
 
 // (The BET_RULES settings are in config/economy.ts.)

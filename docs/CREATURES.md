@@ -150,6 +150,7 @@ One step at a time, each tested in the world runner (money only changes hands, h
 - **The ladder** (`LADDER_RULES` in `pitSimulation.ts`): every fighter has a rung, from 0 to 2. Five wins in a row raise them a rung; three losses in a row drop them one. No creature level is needed. Each rung widens where they fight: their town and 2 nearest towns (rung 0), 5 nearest (rung 1), the whole county (rung 2).
 - **The Colosseum** takes only rung-2 fighters, and if there are fewer than two, anyone in the county, by level.
 - Nobody is booked on two pits on the same night. The ladder is hidden from the player; the storyline will introduce it.
+- **Whole teams (the user, 2026-12-22):** a pit fight uses every creature each side carries that is on its feet, not just the strongest. The player's own fight is a trainer-style battle on the battle screen (switching and medicine, no food; giving up is backing down), against a challenger whose whole team is closest in strength; the house stable sends out the group of its creatures closest to the player's team (`challengeFor` in `playerPit.ts`). NPC bouts on the card are team fights too (`teamFight` in `creatures/fight.ts`): the strongest leads, the rest follow in the order they're carried, and the winner fights on hurt. Entrants are paired by team strength, and punters back a team by its levels added up (`teamBackingChance`). Only the lead's record of defeats moves with a bout.
 
 ## Move lists (2026-12-08)
 
