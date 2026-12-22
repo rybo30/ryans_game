@@ -7,13 +7,39 @@ import { spotsNear } from '../npc/townsfolk';
 import { PLAYER_ID } from '../simulation/people';
 import type { StagedEffect, StagedScene } from '../story/martaOpening';
 import { directionToward } from '../world/direction';
-import type { TileId } from '../world/tiles';
+import { SOLID_TILES, TILE_SIZE, type TileId } from '../world/tiles';
 import { buildingById } from '../world/worldMap';
 
 /** How long each line stays up. A little longer than the gang visits': these are the story's lines, worth reading. */
 const LINE_MS = 3200;
 /** Give up waiting for stragglers after this long, and start without them. */
 const GATHER_TIMEOUT_MS = 15_000;
+/**
+ * A scene gathers at its building's door when the player is this close to
+ * it; otherwise round the player, wherever they are, so its lines are always
+ * on screen (the user, 2026-12-22: a scene played up the road can't be read).
+ */
+const DOOR_NEAR_TILES = 4;
+
+/** The nearest open tiles round a tile (not the tile itself), nearest first: up to 12. */
+function openTilesNear(center: { x: number; y: number }, grid: readonly (readonly TileId[])[]): { x: number; y: number }[] {
+  const spots: { x: number; y: number }[] = [];
+  const seen = new Set([`${center.x},${center.y}`]);
+  const queue = [center];
+  while (queue.length > 0 && spots.length < 12) {
+    const cell = queue.shift()!;
+    for (const [dx, dy] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+      const next = { x: cell.x + dx, y: cell.y + dy };
+      const key = `${next.x},${next.y}`;
+      const tile = grid[next.y]?.[next.x];
+      if (seen.has(key) || tile === undefined || SOLID_TILES.includes(tile)) continue;
+      seen.add(key);
+      queue.push(next);
+      spots.push(next);
+    }
+  }
+  return spots;
+}
 
 /** What the staging needs from the world scene. */
 export interface StoryStagingHooks {
@@ -60,17 +86,22 @@ export class StoryStaging {
     return this.busy.has(npc);
   }
 
-  /** Starts a scene now: everyone walks over to the door. */
+  /** Starts a scene now: everyone walks over to the door, or to the player if the door is out of the way. */
   play(scene: StagedScene, now: number): void {
     this.scene = scene;
-    const door = buildingById(scene.buildingId).door;
     const grid = this.hooks.grid();
+    const atDoor = buildingById(scene.buildingId).door;
+    const door = this.meetingPoint(atDoor);
     this.hooks.bring(scene.actorIds, door);
     this.actors = scene.actorIds
       .map((id) => this.hooks.sprites().find((npc) => npc.definition.id === id))
       .filter((npc): npc is NpcSprite => !!npc);
     const taken = new Set(this.actors.filter((npc) => this.hooks.staysPut(npc)).map((npc) => `${npc.tile.x},${npc.tile.y}`));
-    const spots = spotsNear(door, grid).filter((s) => !taken.has(`${s.x},${s.y}`));
+    // Nobody is sent to stand where the player is.
+    const player = this.hooks.player().feetCenter;
+    taken.add(`${Math.floor(player.x / TILE_SIZE)},${Math.floor(player.y / TILE_SIZE)}`);
+    // Round the player (perhaps on a road), any open tile will do; at a door, the usual spots beside it.
+    const spots = (door === atDoor ? spotsNear(door, grid) : openTilesNear(door, grid)).filter((s) => !taken.has(`${s.x},${s.y}`));
     for (const npc of this.actors) {
       this.busy.add(npc);
       if (this.hooks.staysPut(npc)) continue;
@@ -82,6 +113,13 @@ export class StoryStaging {
     }
     this.stage = 'gathering';
     this.since = now;
+  }
+
+  /** Where a scene gathers: the door if the player is near it, otherwise where the player stands. */
+  private meetingPoint(door: { x: number; y: number }): { x: number; y: number } {
+    const player = this.hooks.player();
+    const here = { x: Math.floor(player.feetCenter.x / TILE_SIZE), y: Math.floor(player.feetCenter.y / TILE_SIZE) };
+    return Math.hypot(door.x - here.x, door.y - here.y) <= DOOR_NEAR_TILES ? door : here;
   }
 
   update(now: number, deltaMs: number): void {

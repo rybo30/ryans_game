@@ -55,7 +55,7 @@ export function chapter4Objective(world: WorldState, story: StoryState): Objecti
   const seat = seats.length > 0 ? `seat in ${TOWNS[seats[0]]?.name ?? seats[0]} ✓` : 'no seat yet';
   const owned = Math.min(placesOwned(world), PLACES_NEEDED);
   return {
-    text: `Goal: make your fortune. Win a council seat in any town (G) and own ${PLACES_NEEDED} businesses or buildings. (${seat} · ${owned}/${PLACES_NEEDED} owned)`,
+    text: `Goal: make your fortune. Win a council seat in Tin Street, Crestview or Millwick (G) and own ${PLACES_NEEDED} businesses or buildings, and the whole map opens. (${seat} · ${owned}/${PLACES_NEEDED} owned)`,
     targets: [],
   };
 }

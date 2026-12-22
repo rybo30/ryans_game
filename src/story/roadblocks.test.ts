@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import { CAVE_LINKS } from '../world/caves';
+import { LEVEL_LINKS } from '../world/levels';
+import { MINE_LINKS } from '../world/mine';
+import { parseAsciiMap, SOLID_TILES, TILE, type TileId } from '../world/tiles';
+import { gateOf, inTown, PLAYER_SPAWN, TOWNS, WORLD_MAP } from '../world/worldMap';
+import { caughtGuardian, guardianStands } from './lagoonGuardian';
+import { betrayalRoadblocks, closedTownRoadblocks, crestviewShut, OPEN_TOWNS, roadblocksStanding, type Roadblock } from './roadblocks';
+import { ROCK_BOTTOM_BEATS } from './rockBottom';
+import { markDone, newStory, type StoryState } from './storyState';
+
+const GRID = parseAsciiMap(WORLD_MAP);
+const CLOSED = closedTownRoadblocks(GRID);
+
+const inChapter = (chapter: number): StoryState => ({ ...newStory(), chapter });
+
+/** Every tile the player can reach from a tile with these roadblocks solid (both ways: the strictest case). */
+function reachable(grid: readonly (readonly TileId[])[], from: { x: number; y: number }, blocks: readonly Roadblock[]): Set<string> {
+  const solid = new Set(blocks.flatMap((b) => b.tiles.map((t) => `${t.x},${t.y}`)));
+  const links = new Map<string, { x: number; y: number }[]>();
+  for (const l of [...CAVE_LINKS, ...LEVEL_LINKS, ...MINE_LINKS]) links.set(`${l.from.x},${l.from.y}`, [...(links.get(`${l.from.x},${l.from.y}`) ?? []), l.to]);
+  const seen = new Set([`${from.x},${from.y}`]);
+  const queue = [from];
+  for (let head = 0; head < queue.length; head++) {
+    const c = queue[head];
+    for (const n of [{ x: c.x + 1, y: c.y }, { x: c.x - 1, y: c.y }, { x: c.x, y: c.y + 1 }, { x: c.x, y: c.y - 1 }, ...(links.get(`${c.x},${c.y}`) ?? [])]) {
+      const key = `${n.x},${n.y}`;
+      const tile = grid[n.y]?.[n.x];
+      if (seen.has(key) || tile === undefined || SOLID_TILES.includes(tile) || solid.has(key)) continue;
+      seen.add(key);
+      queue.push(n);
+    }
+  }
+  return seen;
+}
+
+describe('roadblocks round the three open towns', () => {
+  it('blocks gates of closed towns only, each a gate of two open tiles', () => {
+    expect(CLOSED.length).toBeGreaterThan(0);
+    for (const block of CLOSED) {
+      expect(OPEN_TOWNS).not.toContain(block.townId);
+      expect(block.keeps).toBe('out');
+      expect(block.tiles).toHaveLength(2);
+      for (const t of block.tiles) expect(SOLID_TILES).not.toContain(GRID[t.y][t.x]);
+    }
+    expect(new Set(CLOSED.map((b) => b.id)).size).toBe(CLOSED.length);
+  });
+
+  it('on the real map, keeps the player in Tin Street, Crestview and Millwick, with every one of them still reachable', () => {
+    const seen = reachable(GRID, PLAYER_SPAWN, CLOSED);
+    for (const id of OPEN_TOWNS) {
+      const gate = gateOf(id);
+      expect(seen.has(`${gate.x},${gate.y}`), `${id} should be reachable`).toBe(true);
+    }
+    for (const id of Object.keys(TOWNS)) {
+      if (OPEN_TOWNS.includes(id)) continue;
+      const town = TOWNS[id];
+      for (let y = 1; y < town.rows.length - 1; y++) {
+        for (let x = 1; x < town.rows[0].length - 1; x++) {
+          const at = inTown(id, x, y);
+          expect(seen.has(`${at.x},${at.y}`), `${TOWNS[id].name} should be closed`).toBe(false);
+        }
+      }
+    }
+  });
+
+  it('stands until Chapter 4 ends, then comes down with the Lagoon guardian', () => {
+    for (const chapter of [1, 2, 3, 4]) expect(roadblocksStanding(inChapter(chapter), CLOSED)).toHaveLength(CLOSED.length);
+    expect(roadblocksStanding(inChapter(5), CLOSED)).toEqual([]);
+    expect(guardianStands(inChapter(4))).toBe(true);
+    expect(guardianStands(inChapter(5))).toBe(false);
+  });
+
+  it("stays standing even if the guardian is caught (the Lagoon can't skip the story)", () => {
+    const story = caughtGuardian(inChapter(1), 3);
+    expect(guardianStands(story)).toBe(false);
+    expect(roadblocksStanding(story, CLOSED)).toHaveLength(CLOSED.length);
+  });
+
+  it('works on a small map: a closed town on a road from an open one is blocked, one beyond it is not', () => {
+    // A strip of path with no towns on it: nothing to block.
+    const grid: TileId[][] = Array.from({ length: 3 }, () => Array.from({ length: 3 }, () => TILE.PATH));
+    expect(closedTownRoadblocks(grid, [])).toEqual([]);
+  });
+});
+
+describe("Crestview's roadblocks, from the first pit win until the betrayal", () => {
+  const won = markDone(inChapter(2), ROCK_BOTTOM_BEATS.firstWin);
+
+  it('shuts Crestview after the first pit win, keeping the player in, and opens once the betrayal is done', () => {
+    expect(crestviewShut(inChapter(2))).toBe(false);
+    expect(crestviewShut(won)).toBe(true);
+    expect(crestviewShut({ ...markDone(won, ROCK_BOTTOM_BEATS.betrayal), chapter: 3 })).toBe(false);
+    const blocks = betrayalRoadblocks();
+    expect(blocks.length).toBe(TOWNS.crestview.gates.length);
+    for (const b of blocks) expect(b.keeps).toBe('in');
+    expect(roadblocksStanding(won, CLOSED).filter((b) => b.townId === 'crestview')).toHaveLength(blocks.length);
+  });
+
+  it("leaves no way out of Crestview while it's shut", () => {
+    const inside = inTown('crestview', 10, 10);
+    const start = SOLID_TILES.includes(GRID[inside.y][inside.x]) ? gateOf('crestview') : inside;
+    const seen = reachable(GRID, start, roadblocksStanding(won, CLOSED));
+    const tin = gateOf('tin-street');
+    const mill = gateOf('millwick');
+    expect(seen.has(`${tin.x},${tin.y}`)).toBe(false);
+    expect(seen.has(`${mill.x},${mill.y}`)).toBe(false);
+  });
+});

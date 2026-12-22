@@ -6,9 +6,10 @@
  *
  * It is a real creature to fight, and it can be won over with food, but
  * only 1 time in 100, whatever the food and however hurt it is. Caught,
- * it joins the player at level 75 and the way is open. Beaten, it shakes
- * it off and keeps blocking. Later in the story `openLagoon` sends it off
- * and the whole map is open.
+ * it joins the player at level 75 and the way is open (though the roads
+ * beyond stay closed until Chapter 4 ends: see roadblocks.ts). Beaten, it
+ * shakes it off and keeps blocking. When Chapter 4 ends it leaves, along
+ * with every roadblock, and the whole map is open.
  *
  * Like the road trainers, it's a story character, not part of the world's
  * simulation: wild creatures aren't simulated.
@@ -34,9 +35,17 @@ const CAUGHT = 'lagoon-guardian-caught';
 /** The beat that sends the guardian off for good, for a later chapter. */
 export const LAGOON_OPENED = 'lagoon-opened';
 
-/** Whether the guardian still blocks the way: not caught, and the story hasn't opened the Lagoon. */
+/** The chapter whose start opens the whole map (the user, 2026-12-22: once Chapter 4 ends, every barrier goes). */
+export const MAP_OPENS_IN_CHAPTER = 5;
+
+/** Whether the whole map is open: Chapter 4 is over (or the story has opened the Lagoon). */
+export function isMapOpen(story: StoryState): boolean {
+  return story.chapter >= MAP_OPENS_IN_CHAPTER || isDone(story, LAGOON_OPENED);
+}
+
+/** Whether the guardian still blocks the way: not caught, and the map isn't open yet. */
 export function guardianStands(story: StoryState): boolean {
-  return story.choices[CAUGHT] === undefined && !isDone(story, LAGOON_OPENED);
+  return story.choices[CAUGHT] === undefined && !isMapOpen(story);
 }
 
 /** The story once the player has caught the guardian. */

@@ -130,7 +130,7 @@ export function crestviewTargets(world: WorldState, story: StoryState): string[]
 /**
  * Chapter 2's goal on screen: lean on two Crestview owners, then fight in
  * Knuckles Barr's pit, then (after the first win) back to the pit to meet
- * the rival, then to stay in town for the next day. Null outside Chapter 2,
+ * the rival, then to walk round town (the betrayal). Null outside Chapter 2,
  * or if there's nothing to point to.
  */
 export function chapter2Objective(world: WorldState, story: StoryState): Objective | null {
@@ -146,7 +146,7 @@ export function chapter2Objective(world: WorldState, story: StoryState): Objecti
     // (Pit fights can be started from anywhere in town: back to the pit, where the rival walks up.)
     const buildingId = story.choices[FIRST_WIN_BUILDING];
     if (isDone(story, ROCK_BOTTOM_BEATS.rival)) {
-      return { text: "Goal: you're making a name in Crestview's pits. Stay in Crestview: tomorrow's another day.", targets: [] };
+      return { text: "Goal: you're making a name in Crestview's pits. Take a walk round Crestview.", targets: [] };
     }
     if (!buildingId) return null;
     return { text: 'Goal: you won! Someone is waiting for you outside the pit.', targets: [{ buildingId }] };
@@ -201,7 +201,7 @@ export const RIVAL_ASKS_SCENE = 'rival-asks';
 const RIVAL_KEY = 'rival';
 /** The building of the pit where the player first won in Crestview (where the rival walks up). */
 const FIRST_WIN_BUILDING = 'first-pit-win-building';
-/** The day the player met the rival (the betrayal comes the morning after). */
+/** The day the player met the rival (the betrayal comes as soon as they walk away from the pit). */
 const RIVAL_MET_DAY = 'rival-met-day';
 
 /**
@@ -275,7 +275,7 @@ export function nextRivalScene(story: StoryState, player: MadeCharacter, isNear:
   };
 }
 
-// --- the betrayal: the morning after meeting the rival ---
+// --- the betrayal: as soon as the player walks away from the pit after meeting the rival ---
 
 /** The town Chapter 3 begins in: the next town east, along the road out of Crestview. */
 export const CHAPTER_3_TOWN = 'millwick';
@@ -303,9 +303,11 @@ export function betrayers(world: WorldState, story: StoryState): string[] {
 }
 
 /**
- * The betrayal, once a day has passed since the player met the rival, when
- * the player is in Crestview: the rival turns up with the owners, at the
- * building nearest the player (`nearestBuilding`). Null while waiting.
+ * The betrayal, once the player has met the rival and walked away from the
+ * pit's door (not `nearPit`), while still in Crestview (the user, 2026-12-22:
+ * the player never waits a day for it, and the roads out of Crestview are
+ * closed until it's done; see roadblocks.ts): the rival turns up with the
+ * owners, at the building nearest the player (`nearestBuilding`). Null while waiting.
  */
 export function nextBetrayalScene(
   world: WorldState,
@@ -313,10 +315,10 @@ export function nextBetrayalScene(
   player: MadeCharacter,
   townHere: string | null,
   nearestBuilding: () => string | null,
+  nearPit: boolean,
 ): StagedScene | null {
   if (story.chapter !== 2 || isDone(story, ROCK_BOTTOM_BEATS.betrayal)) return null;
-  const met = rivalMetDay(story);
-  if (met === null || world.day <= met || townHere !== CHAPTER_2_TOWN) return null;
+  if (rivalMetDay(story) === null || nearPit || townHere !== CHAPTER_2_TOWN) return null;
   const owners = betrayers(world, story);
   const buildingId = nearestBuilding();
   if (owners.length === 0 || !buildingId) return null;

@@ -129,11 +129,11 @@ describe('Chapter 2: the goal on screen and its arrows', () => {
     expect((next.targets[0] as AtBuilding).personId).not.toBe(target.personId);
   });
 
-  it('shows nothing outside Chapter 2; once the rival is met, says to stay in town', () => {
+  it('shows nothing outside Chapter 2; once the rival is met, says to walk round town', () => {
     const { world, story } = inChapter2();
     expect(chapter2Objective(world, newStory())).toBeNull();
     const met = metRival(notePitWin(story, 'crestview', 'won', 'pit-building'), world.day);
-    expect(chapter2Objective(world, met)?.text).toContain('Stay in Crestview');
+    expect(chapter2Objective(world, met)?.text).toContain('walk round Crestview');
     expect(chapter2Objective(world, nextChapter(met))).toBeNull();
   });
 
@@ -263,18 +263,17 @@ describe("Chapter 2's end: the betrayal", () => {
     return { world, story, owners: threatenedOwners(story) };
   }
 
-  it('waits for the next day, and for the player to be in Crestview', () => {
+  it('waits only for the player to walk away from the pit, in Crestview (the same day)', () => {
     const { world, story } = rivalMet();
-    expect(nextBetrayalScene(world, story, player, 'crestview', nearest)).toBeNull();
-    const tomorrow = { ...world, day: world.day + 1 };
-    expect(nextBetrayalScene(tomorrow, story, player, 'tin-street', nearest)).toBeNull();
-    expect(nextBetrayalScene(tomorrow, story, player, 'crestview', nearest)).not.toBeNull();
+    expect(nextBetrayalScene(world, story, player, 'crestview', nearest, true)).toBeNull();
+    expect(nextBetrayalScene(world, story, player, 'tin-street', nearest, false)).toBeNull();
+    expect(nextBetrayalScene(world, story, player, 'crestview', nearest, false)).not.toBeNull();
   });
 
   it('brings the rival and the owners the player threatened, and the owner speaks for them', () => {
     const { world, story, owners } = rivalMet();
     expect(owners.length).toBeGreaterThanOrEqual(2);
-    const scene = nextBetrayalScene({ ...world, day: world.day + 1 }, story, player, 'crestview', nearest)!;
+    const scene = nextBetrayalScene({ ...world, day: world.day + 1 }, story, player, 'crestview', nearest, false)!;
     expect(scene.actorIds).toEqual([RIVAL_ID, ...owners]);
     expect(scene.buildingId).toBe('some-building');
     expect(scene.lines.filter((l) => l.effect === 'take-everything').map((l) => l.speakerId)).toEqual([RIVAL_ID]);
@@ -284,7 +283,7 @@ describe("Chapter 2's end: the betrayal", () => {
   it('takes the pocket for the owners, keeps the bank and creatures, moves no money, and ends Chapter 2', () => {
     const { world: before, story, owners } = rivalMet();
     const world: WorldState = { ...before, people: { ...before.people, [PLAYER_ID]: { ...before.people[PLAYER_ID], bank: 300 } } };
-    const scene = nextBetrayalScene({ ...world, day: world.day + 1 }, story, player, 'crestview', nearest)!;
+    const scene = nextBetrayalScene({ ...world, day: world.day + 1 }, story, player, 'crestview', nearest, false)!;
     const done = applyBetrayal(world, story, scene);
     expect(done.world.people[PLAYER_ID].bank).toBe(0);
     expect(done.taken?.coins).toBe(300);
@@ -295,7 +294,7 @@ describe("Chapter 2's end: the betrayal", () => {
     expect(totalMoney(done.world)).toBe(totalMoney(world));
     expect(done.story.chapter).toBe(3);
     expect(isDone(done.story, ROCK_BOTTOM_BEATS.betrayal)).toBe(true);
-    expect(nextBetrayalScene({ ...done.world, day: world.day + 1 }, done.story, player, 'crestview', nearest)).toBeNull();
+    expect(nextBetrayalScene({ ...done.world, day: world.day + 1 }, done.story, player, 'crestview', nearest, false)).toBeNull();
   });
 
   it("with no threatened owner about, Crestview's other shop owners stand in", () => {

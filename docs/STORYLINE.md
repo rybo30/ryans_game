@@ -129,6 +129,13 @@ Chapter 1 replaces the current Marta / Tin Street tutorial. The game opens with 
 - **Gangs:** the story doesn't push gangs at the player. Real gangs go after the player's businesses the same way they go after anyone's.
 - **Built 2026-12-22** (`src/story/powerAndProsperity.ts`, lines in `src/story/chapter4Lines.ts`; any-town standing in `src/simulation/playerElection.ts`). The old catcher is Old Wick Marrow. "3 businesses or buildings" counts places: a business and the building it stands in count once.
 
+**Playtest notes from the user, 2026-12-22 (to do, not built yet):**
+1. **No leaving Crestview after the pit win until the betrayal.** A barrier blocks Crestview's roads from the pit win until the rival's betrayal is done. (In the playtest the betrayal fired while the player was walking out of town, and none of the dialog could be read.)
+2. **Story scenes always on screen.** The rival and everyone else in a scene must be visible while they talk, wherever the player is standing.
+3. **Only three towns open until Chapter 4 ends.** Tin Street, Crestview and Millwick are the whole map. The player can buy, build and stand for election in any of them.
+4. **Chapter 4's ending opens the whole map.** Once the player holds a seat and owns 3 places, every barrier is removed, including the level 75 Lagoon guardian.
+5. **Pits use the whole team.** A pit fight uses every creature the trainer carries, not only the strongest. (The user loved the spectators in the background.)
+
 ### Chapter 5: The Town Hall Incident
 A gang takes Town Hall hostage.
 
