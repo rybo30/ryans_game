@@ -3,7 +3,7 @@ import type { Creature } from '../creatures/creature';
 import { checkMoney } from './healthChecks';
 import { isFightNight, PIT_RULES } from './pitSimulation';
 import { PLAYER_ID, townOfBuilding } from './people';
-import { challengeFor, placeBet, settleChallenge, strongestStanding, tonightsCard } from './playerPit';
+import { challengeFor, placeBet, settleChallenge, strongestStanding, teamStrength, tonightsCard } from './playerPit';
 import { BET_RULES } from './pitSimulation';
 import { withPlayer } from './playerActions';
 import { findFighter, fighterOf } from './pitSimulation';
@@ -68,9 +68,23 @@ describe('the player at a fighting pit', () => {
     expect(placeBet(broke, pitId, 0, 'a', BET_RULES.minStake).outcome).toEqual({ done: false, reason: 'too-big' });
   });
 
+  it('brings the whole team on both sides: every standing creature the challenger carries', () => {
+    const { world, pitId, c } = setUp();
+    const teamWorld = { ...world, people: { ...world.people, [c]: { ...world.people[c], creatures: [beast(4, 4, 'sharky'), beast(3, 0, 'cragboar'), beast(2, 2, 'cinderfox')] } } };
+    const found = challengeFor(teamWorld, pitId, [beast(6), beast(3)]);
+    if (!found.done) throw new Error('no challenger');
+    expect(found.challenge.challenger.personId).toBe(c);
+    expect(found.challenge.challenger.team.map((m) => m.index)).toEqual([0, 2]);
+    expect(teamStrength([beast(6), beast(3), beast(9, 0)])).toBe(6006 + 3003);
+    // Settling puts each creature back in its own slot, the knocked-out one untouched.
+    const settled = settleChallenge(teamWorld, found.challenge, { outcome: 'won', challengerTeam: [beast(4, 0, 'sharky'), beast(2, 0, 'cinderfox')], playerHealthTaken: 3 });
+    expect(settled.world.people[c].creatures?.map((x) => x.health)).toEqual([0, 0, 0]);
+    expect(settled.world.people[c].creatures?.map((x) => x.speciesId)).toEqual(['sharky', 'cragboar', 'cinderfox']);
+  });
+
   it('fights a challenger who is not on the card, on any day', () => {
     const { world, pitId, a, b, c, night } = setUp();
-    const mine = beast(6);
+    const mine = [beast(6)];
     const found = challengeFor(world, pitId, mine);
     expect(found.done).toBe(true);
     if (!found.done) return;
@@ -80,37 +94,36 @@ describe('the player at a fighting pit', () => {
     // (Any day since 2026-12-20: the player never waits for fight night.)
     const another = challengeFor({ ...world, day: night + 1 }, pitId, mine);
     expect(another.done).toBe(true);
-    expect(challengeFor(world, pitId, beast(6, 0))).toEqual({ done: false, reason: 'no-creature' });
+    expect(challengeFor(world, pitId, [beast(6, 0)])).toEqual({ done: false, reason: 'no-creature' });
   });
 
   it('settles a won fight: the winner takes both fees, and the money only moves between the two', () => {
     const { world, pitId } = setUp();
-    const found = challengeFor(world, pitId, beast(6));
+    const found = challengeFor(world, pitId, [beast(6)]);
     if (!found.done) throw new Error('no challenger');
     const { challenge } = found;
     const cid = challenge.challenger.personId;
     const before = savingsOf(world, PLAYER_ID) + savingsOf(world, cid);
-    const settled = settleChallenge(world, challenge, {
-      outcome: 'won',
-      player: beast(6, 4),
-      challenger: beast(5, 0),
-      playerHealthAtStart: 6,
-      challengerHealthAtStart: 5,
-    });
+    const settled = settleChallenge(world, challenge, { outcome: 'won', challengerTeam: [beast(4, 0, 'sharky')], playerHealthTaken: 2 });
     expect(savingsOf(settled.world, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) + PIT_RULES.entryFee);
     expect(savingsOf(settled.world, cid)).toBe(savingsOf(world, cid) - PIT_RULES.entryFee);
     expect(savingsOf(settled.world, PLAYER_ID) + savingsOf(settled.world, cid)).toBe(before);
-    expect(settled.player.exp ?? 0).toBeGreaterThan(0);
+    // The challenger's creatures go back as the fight left them.
+    expect(settled.world.people[cid].creatures?.[0].health).toBe(0);
   });
 
   it('a lost fight, or backing down, pays the challenger', () => {
     const { world, pitId } = setUp();
-    const found = challengeFor(world, pitId, beast(6));
+    const found = challengeFor(world, pitId, [beast(6)]);
     if (!found.done) throw new Error('no challenger');
     const cid = found.challenge.challenger.personId;
-    const settled = settleChallenge(world, found.challenge, { outcome: 'fled', player: beast(6, 6), challenger: beast(5, 5), playerHealthAtStart: 6, challengerHealthAtStart: 5 });
+    const settled = settleChallenge(world, found.challenge, { outcome: 'lost', challengerTeam: [beast(4, 2, 'sharky')], playerHealthTaken: 6 });
     expect(savingsOf(settled.world, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) - PIT_RULES.entryFee);
     expect(savingsOf(settled.world, cid)).toBe(savingsOf(world, cid) + PIT_RULES.entryFee);
+    // The winner learns from the health it took.
+    expect(settled.world.people[cid].creatures?.[0].exp ?? 0).toBeGreaterThan(0);
+    const fled = settleChallenge(world, found.challenge, { outcome: 'fled', challengerTeam: [beast(4, 4, 'sharky')], playerHealthTaken: 0 });
+    expect(savingsOf(fled.world, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) - PIT_RULES.entryFee);
   });
 
   it('keeps the strongest standing creature, and finds fighters again by species and level', () => {
@@ -146,16 +159,24 @@ describe("a pit's house stable", () => {
 
   it('fights the player when nobody else nearby will, with the creature closest in strength', () => {
     const { world, pitId, ownerId } = nobodyAbout();
-    const found = challengeFor(world, pitId, beast(6));
+    const found = challengeFor(world, pitId, [beast(6)]);
     expect(found.done).toBe(true);
     if (!found.done) return;
     expect(found.challenge.challenger.personId).toBe(ownerId);
-    expect(found.challenge.challenger.creature.speciesId).toBe('cinderfox');
+    expect(found.challenge.challenger.team.map((m) => m.creature.speciesId)).toEqual(['cinderfox']);
+  });
+
+  it("sends out a team matched to the player's whole team", () => {
+    const { world, pitId } = nobodyAbout();
+    const found = challengeFor(world, pitId, [beast(6), beast(4)]);
+    if (!found.done) throw new Error('no challenger');
+    expect(found.challenge.challenger.team.map((m) => m.creature.speciesId)).toEqual(['cragboar', 'cinderfox']);
+    expect(found.challenge.challenger.team.map((m) => m.index)).toEqual([0, 1]);
   });
 
   it('sends out only creatures on their feet, and nobody if they are all down', () => {
     const { world, pitId, ownerId } = nobodyAbout();
     const down = { ...world, people: { ...world.people, [ownerId]: { ...world.people[ownerId], creatures: world.people[ownerId].creatures!.map((c) => ({ ...c, health: 0 })) } } };
-    expect(challengeFor(down, pitId, beast(6))).toEqual({ done: false, reason: 'no-challenger' });
+    expect(challengeFor(down, pitId, [beast(6)])).toEqual({ done: false, reason: 'no-challenger' });
   });
 });

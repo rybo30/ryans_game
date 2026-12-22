@@ -336,7 +336,7 @@ function fightsPage(world: WorldState, townId: string | null, stake: number): Cr
     const night = nextFightNight(pitId, world.day);
     return {
       summary: [
-        `${who}'s pit in ${town}. E fights with your strongest creature for ${coins(PIT_RULES.entryFee)}; the winner takes both fees.`,
+        `${who}'s pit in ${town}. E fights with your whole team for ${coins(PIT_RULES.entryFee)}; the winner takes both fees.`,
         `The next card of bouts to bet on is fight night, day ${night} (${night - world.day} day${night - world.day === 1 ? '' : 's'} from now).`,
       ],
       sections: [],
@@ -349,7 +349,7 @@ function fightsPage(world: WorldState, townId: string | null, stake: number): Cr
   const summary = [
     `Fight night at ${who}'s pit in ${town}. Admission ${coins(pit.price)}.`,
     `Your stake: ${coins(stake)} (+ and - to change; from ${coins(BET_RULES.minStake)} up to ${coins(maxStake(savingsOf(world, PLAYER_ID)))}). Number keys back a fighter with it.`,
-    `E fights with your strongest creature for ${coins(PIT_RULES.entryFee)}; the winner takes both fees.`,
+    `E fights with your whole team for ${coins(PIT_RULES.entryFee)}; the winner takes both fees.`,
   ];
   return {
     summary,

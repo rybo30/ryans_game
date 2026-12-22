@@ -208,6 +208,7 @@ export class BattleScene extends Phaser.Scene {
     const opening: Message[] = this.arena !== null
       ? [
           { text: `Welcome to ${this.arena}! The crowd roars.`, health: start, wildMax },
+          ...(team > 1 ? [{ text: `${this.ownerName ?? 'Your challenger'} has brought ${team} creatures.`, health: start, wildMax }] : []),
           { text: `${this.ownerName ?? 'Your challenger'} sends ${first} into the ring!`, health: start, wildMax },
         ]
       : this.trainer
@@ -423,7 +424,7 @@ export class BattleScene extends Phaser.Scene {
       const row = onLeft ? leftRows++ : rightRows++;
       const food = foodOf(option);
       const label =
-        option === RUN ? (this.trainer ? 'Give up' : this.ownerName !== undefined ? 'Back down' : 'Run')
+        option === RUN ? (this.trainer && this.stake === 0 ? 'Give up' : this.ownerName !== undefined ? 'Back down' : 'Run')
         : option === FOOD_MENU ? 'Offer food'
         : option === MEDICINE ? `Medicine x${this.medicine}`
         : option === SWITCH ? 'Switch creature'
@@ -470,7 +471,7 @@ export class BattleScene extends Phaser.Scene {
       return [`${getSpecies(c.speciesId).name}, level ${c.level}, ${c.health}/${c.level} health.`, cost].join('\n');
     }
     if (option === RUN) {
-      if (this.trainer) return 'Give up the fight. You can challenge them again later.';
+      if (this.trainer && this.stake === 0) return 'Give up the fight. You can challenge them again later.';
       return this.ownerName !== undefined ? `Back down, and pay up${this.stake > 0 ? ` (${this.stake} coins)` : ''}.` : 'Get away from the battle.';
     }
     if (option === BACK) return 'Back to your moves.';

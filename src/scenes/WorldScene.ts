@@ -93,7 +93,7 @@ import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
 import { withCreatures } from '../simulation/creatureOwnership';
 import { BUY_KEYS, betReply, buyCreatureReply, buyReply, creaturePanel, FETCH_PAGE_SIZE, fighterForKey, kennelReply, pitReply, sellReply, useReply, vetReply, type CreaturePanelView } from '../npc/creaturePanel';
-import { adjustStake, challengeFor, pitIn, placeBet, settleChallenge, strongestStanding } from '../simulation/playerPit';
+import { adjustStake, challengeFor, pitIn, placeBet, settleChallenge } from '../simulation/playerPit';
 import { BET_RULES } from '../simulation/pitSimulation';
 import { breederIn, buyFromBreeder, sellToBreeder } from '../simulation/playerBreeder';
 import { saleList } from '../simulation/breederSimulation';
@@ -1843,19 +1843,23 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /**
-   * The player fights tonight at this town's pit: their strongest creature
-   * against a challenger, on the battle screen. The fees and the winnings are
-   * settled when it ends (see settleChallenge in playerPit.ts).
+   * The player fights at this town's pit: their whole team against a
+   * challenger's whole team (the user, 2026-12-22), on the battle screen, led
+   * by the first of theirs on its feet (see makeLead). The fees and the
+   * winnings are settled when it ends (see settleChallenge in playerPit.ts).
    */
   private startPitFight(): void {
     const pitId = pitIn(this.world, this.townHere());
     if (!pitId) return this.showCreatures(pitReply('no-pit'));
-    const index = strongestStanding(this.playerState.party);
-    if (index < 0) return this.showCreatures(pitReply('no-creature'));
-    const mine = this.playerState.party[index];
-    const found = challengeFor(this.world, pitId, mine);
+    const party = this.playerState.party;
+    const lead = party.findIndex((c) => !isKnockedOut(c));
+    if (lead < 0) return this.showCreatures(pitReply('no-creature'));
+    const found = challengeFor(this.world, pitId, party);
     if (!found.done) return this.showCreatures(pitReply(found.reason));
     const challenge = found.challenge;
+    const foes = challenge.challenger.team.map((m) => m.creature);
+    const foesHealth = foes.reduce((sum, c) => sum + c.health, 0);
+    const partyHealth = party.reduce((sum, c) => sum + Math.max(0, c.health), 0);
     const pitBuildingId = this.world.markets[pitId].buildingId;
     const challengerName = this.shortNameOf(challenge.challenger.personId);
     this.ui.hidePopup();
@@ -1866,36 +1870,43 @@ export class WorldScene extends Phaser.Scene {
     this.ui.hideChoices();
     this.ui.hideDialogue();
     const data: BattleSceneData = {
-      player: mine,
-      wild: challenge.challenger.creature,
+      player: party[lead],
+      party,
+      wild: foes[0],
+      foes,
+      trainer: true,
       canRecruit: false,
       foods: {},
+      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
       ownerName: challengerName,
       stake: challenge.fee * 2,
       arena: this.pitName(pitId),
-      onEnd: (state) => {
+      onEnd: (state, _foods, medicineUsed) => {
+        for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
         // Chapter 2: the first win in Crestview's pit brings the rival (story/rockBottom.ts).
         this.story = notePitWin(this.story, this.townHere(), state.outcome, pitBuildingId);
+        const foesAfter = state.foes.map((c, i) => (i === state.foeActive ? state.wild : c));
+        const partyAfter = state.party.map((c, i) => (i === state.active ? state.player : c));
         const settled = settleChallenge(this.world, challenge, {
           outcome: state.outcome,
-          player: state.player,
-          challenger: state.wild,
-          playerHealthAtStart: mine.health,
-          challengerHealthAtStart: challenge.challenger.creature.health,
+          challengerTeam: foesAfter,
+          playerHealthTaken: partyHealth - partyAfter.reduce((sum, c) => sum + Math.max(0, c.health), 0),
         });
         this.world = settled.world;
-        this.playerState = updatePartyCreature(this.playerState, index, settled.player);
+        this.playerState = { ...this.playerState, party: partyAfter };
+        // The creature fighting at the end learns from all the health the player's team took.
+        this.learnFromBattle(state.active, { ...state, party: partyAfter }, foesHealth - foesAfter.reduce((sum, c) => sum + Math.max(0, c.health), 0));
         this.directionInput.clear();
         this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
         this.inBattle = false;
         this.scene.resume();
-        const beast = getSpecies(challenge.challenger.creature.speciesId).name;
+        const team = foes.length === 1 ? `${challengerName}'s ${getSpecies(foes[0].speciesId).name}` : `${challengerName}'s team of ${foes.length}`;
         this.ui.showNotice(
           state.outcome === 'won'
-            ? `You beat ${challengerName}'s ${beast} and take ${coinsText(challenge.fee * 2)}.`
+            ? `You beat ${team} and take ${coinsText(challenge.fee * 2)}.`
             : state.outcome === 'fled'
               ? `You backed down and lost ${coinsText(challenge.fee)}.`
-              : `${challengerName}'s ${beast} won. You lose ${coinsText(challenge.fee)}.`,
+              : `${team.charAt(0).toUpperCase()}${team.slice(1)} won. You lose ${coinsText(challenge.fee)}.`,
           5000,
         );
         this.afterPlayerAction();
