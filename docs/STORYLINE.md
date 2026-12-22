@@ -239,6 +239,12 @@ The rival's connections to the conspiracy become increasingly apparent.
 
 ### Chapter 9: The Toxic Aftermath
 - **Decided 2026-12-22:** the rival is waiting at the Presidential Council's building when the player comes back to fight the Council.
+- **Decided 2026-12-22:** the player sneaks or fights their way to the Presidential building. Beating the Council doesn't stop the cloud: only the President can (see Chapter 10).
+
+*The first part, built 2026-12-22* (`src/story/manhunt.ts`, lines in `src/story/chapter9Lines.ts`, the inside in `src/world/councilRoom.ts`). **Claude's choices to fill the gaps:** Police Chief Constance Bobbins catches up with the player (what's said depends on who set off Baby Nuke), and Tuppence drives them off to the capital's southern edge. Five officers (levels 86 to 92) patrol the streets with the island's lit-up sight. A test checks the building can be reached unseen, and that just walking the shortest way usually gets you caught. Losing puts the player back at the edge, healed; anyone beaten stays beaten, and there's no jail. Inside, three guards (91 to 97) each stand in the only way on, with healing biscuits after every fight. In the chamber are all five councillors (Sneed, Frost, Sir Montague Grasp, Lady Philippa Thorne and Dr Erasmus Quill) and the rival. They already knew, and want the empty towns cheap. Dr Quill lets slip that a machine could blow the cloud back out to sea, but only the President can switch it on. The rival expects to be the next President, one who does as they're told. The Council sends for its five "pets", and the police hunt ends there. The battle with the hybrids is next.
+
+**The outline:**
+
 - The explosion creates a toxic cloud threatening entire towns on the mainland.
 - Player returns to the capital while being hunted by the police: for the nuke they set off, or (if they reported it) because the Council has blamed them for its own.
 - Fights through the Presidential building to warn the Council.
@@ -250,6 +256,7 @@ The rival's connections to the conspiracy become increasingly apparent.
 
 ### Chapter 10: The Election
 - **Decided 2026-12-22:** once the Council is beaten, the player runs against the rival for President. Every person in the whole county votes for one or the other, and both can bribe any gang. The player must win the election to beat the game.
+- **Decided 2026-12-22, what the election is for:** if the player is elected President, they can stop the toxic cloud. If they lose, the rival doesn't stop it: it poisons everyone in the towns in its way, and the region's politicians use it to buy up all their businesses and properties.
 - Player defeats the Presidential Council.
 - The Police Chief announces an emergency presidential election.
 - The player and rival become opposing candidates.

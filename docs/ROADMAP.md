@@ -138,9 +138,12 @@ The order is now graphics, then hierarchies and relationships, then the story (t
   - [x] Chapter 7, The Partnership (details in `docs/STORYLINE.md`).
     - [x] The researcher walks and fights beside the player, and the other 3 Legendaries (2026-12-22, `story/partnership.ts`, `Ally` in `battle/battle.ts`): Titanolith in a cave and Tempestrix in a ring of trees, both in the Great Forest, and whichever of Volcanoth and Abyssaur is left. A talk after each catch, with the player's answers saved. Checked in the running game (headless Edge).
     - [x] The Colosseum tournament, the rival's attack, and whether the researcher stays (2026-12-22, `story/tournament.ts`): three rounds with the researcher in the stands, then one fight with the rival that decides it. Checked in the running game (headless Edge): won, lost, and closed in the middle.
-  - [ ] Chapter 8, The Island (details in `docs/STORYLINE.md`).
+  - [x] Chapter 8, The Island (details in `docs/STORYLINE.md`).
     - [x] The victory party, following the men in suits, the van, and the submarine and its crew (2026-12-22, `story/submarine.ts`, `world/submarineRoom.ts`). Checked in the running game (headless Edge) with the researcher there and gone.
     - [x] The island: sneaking the prisoners out past the guards, then Baby Nuke or the Presidential Council, the crater and the toxic cloud (2026-12-22, `story/island.ts`, `world/islandMap.ts`). Checked in the running game (headless Edge): both choices, with the researcher there and gone, a lost guard fight, and reloading. Chapter 8 is complete.
+  - [ ] **Chapter 9, The Toxic Aftermath.**
+    - [x] The police hunt through the capital, the Presidential building and the Council's reveal (2026-12-22, `story/manhunt.ts`, `world/councilRoom.ts`). Checked in the running game (headless Edge) with both of Chapter 8's endings, lost fights inside and out, and reloading.
+    - [ ] Next: the battle with the Council's five hybrids.
 - [x] **The Blue Lagoon as a training ground** (the user, 2026-12-13): a hot spring above the waterfall with 3 fire creatures, boulders on the south beach with 3 earth creatures, 3 air creatures on the grass round the edge, and water creatures everywhere else (20 in all, as before). Each spot's creatures stay on their spot.
 - [x] **Scorched ground grows back** (the user, 2026-12-13): grass, trees, fields, fences and paths burnt by a power heal a few tiles each day and are all back within 7 days. Building rubble stays until repaired.
 - [x] **Repaired buildings show their walls again** (2026-12-13): a business blasted to rubble stands whole once its owner has had it repaired. Homes and empty buildings have no repairs in the simulation yet.

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { findPath } from '../npc/dailyLife';
 import { GROUP_SPOTS, PATROLS } from './island';
+import { SECONDS_A_STEP, stepsUnseen, walked } from './sneaking.testkit';
 import { GUESTS } from './islandLines';
-import type { Direction } from '../world/direction';
 import { GUARD_SIGHT, ISLAND_MIDDLE, ISLAND_PATCH, isIslandPatch, JETTY, onIsland, seenFrom, withIsland } from '../world/islandMap';
 import { withHollows } from '../world/legendHollows';
 import { SUBMARINE_PATCH, withSubmarine } from '../world/submarineRoom';
@@ -51,18 +51,6 @@ describe('the island', () => {
   });
 });
 
-/** A guard's patrol as they walk it: every tile, and the way they face there. */
-function walked(round: readonly Cell[]): { at: Cell; facing: Direction }[] {
-  return round.flatMap((from, i) => {
-    let last = from;
-    return findPath(grid, from, round[(i + 1) % round.length])!.filter((c) => key(c) !== key(from)).map((at) => {
-      const facing: Direction = at.x > last.x ? 'right' : at.x < last.x ? 'left' : at.y > last.y ? 'down' : 'up';
-      last = at;
-      return { at, facing };
-    });
-  });
-}
-
 describe('the guards', () => {
   it('see a cone ahead of them, and nothing behind a hedge or a wall', () => {
     const field: TileId[][] = Array.from({ length: 21 }, () => Array<TileId>(21).fill(TILE.GRASS));
@@ -80,40 +68,16 @@ describe('the guards', () => {
   });
 
   it('never see the jetty', () => {
-    for (const round of Object.values(PATROLS)) for (const { at, facing } of walked(round)) expect(seenFrom(grid, at, facing).map(key)).not.toContain(key(JETTY));
+    for (const round of Object.values(PATROLS)) for (const { at, facing } of walked(grid, round)) expect(seenFrom(grid, at, facing).map(key)).not.toContain(key(JETTY));
   });
 
   it('can all be slipped past: every group can be reached without a fight, whenever the player lands', () => {
-    // In steps of the time the player takes to walk a tile (90 pixels a second; a guard, 30).
-    const rounds = Object.values(PATROLS).map(walked);
-    const cache = new Map<string, Set<string>>();
-    const watched = (t: number) =>
-      rounds.map((round, g) => {
-        const i = Math.floor(t / 3) % round.length;
-        const id = `${g}:${i}`;
-        if (!cache.has(id)) cache.set(id, new Set(seenFrom(grid, round[i].at, round[i].facing).map(key)));
-        return cache.get(id)!;
-      });
     for (const landed of [0, 40, 95]) {
       for (const [group, spots] of Object.entries(GROUP_SPOTS)) {
-        let front = new Map([[key(JETTY), JETTY]]);
-        let reached = -1;
-        for (let t = landed; t < landed + 500 && reached < 0; t++) {
-          const eyes = watched(t + 1);
-          const next = new Map<string, Cell>();
-          for (const cell of front.values()) {
-            for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) {
-              const to = { x: cell.x + dx, y: cell.y + dy };
-              if (next.has(key(to)) || !isIslandPatch(to) || !open(to) || eyes.some((e) => e.has(key(to)))) continue;
-              next.set(key(to), to);
-              if (spots.some((s) => Math.max(Math.abs(s.x - to.x), Math.abs(s.y - to.y)) <= 1)) reached = t - landed;
-            }
-          }
-          front = next;
-        }
-        expect(reached, `${group}, landing at ${landed}`).toBeGreaterThan(0);
+        const steps = stepsUnseen(grid, Object.values(PATROLS), JETTY, (to) => spots.some((s) => Math.max(Math.abs(s.x - to.x), Math.abs(s.y - to.y)) <= 1), isIslandPatch, landed);
+        expect(steps, `${group}, landing at ${landed}`).toBeGreaterThan(0);
         // And without a long wait: under half a minute.
-        expect(reached * (16 / 90), group).toBeLessThan(30);
+        expect(steps * SECONDS_A_STEP, group).toBeLessThan(30);
       }
     }
   });

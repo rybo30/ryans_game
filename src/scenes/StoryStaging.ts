@@ -109,8 +109,9 @@ export class StoryStaging {
       this.busy.add(npc);
       if (this.hooks.staysPut(npc)) continue;
       if (npc.isIndoors) npc.comeOutdoors();
-      const spot = spots.shift();
-      const route = spot && findPath(round, npc.tile, spot);
+      // The nearest free spot they can get to: one may be shut off behind the player (a doorway they stand in front of).
+      let route: { x: number; y: number }[] | null = null;
+      while (!route && spots.length > 0) route = findPath(round, npc.tile, spots.shift()!);
       if (route) npc.walk(route);
       else npc.halt();
     }
