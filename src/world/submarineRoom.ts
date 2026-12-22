@@ -54,6 +54,9 @@ export const SUBMARINE_HATCHWAYS: readonly Cell[] = [inRoom(7, 4), inRoom(15, 4)
 /** Where the passengers are kept, in the last room. The first is where Tuppence stands. */
 export const SUBMARINE_PASSENGERS: readonly Cell[] = [inRoom(27, 4), inRoom(28, 2), inRoom(26, 2), inRoom(28, 6), inRoom(26, 6)];
 
+/** The wheel, at the very front. */
+export const SUBMARINE_HELM: Cell = inRoom(29, 4);
+
 /** Whether a tile is aboard. */
 export function isAboard(tile: Cell): boolean {
   const corner = inRoom(0, 0);

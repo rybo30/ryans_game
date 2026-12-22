@@ -303,7 +303,53 @@ import {
   vanWaits,
 } from '../story/submarine';
 import { AT_THE_LAGOON, CREW, HATCH_PROMPT, ON_THE_WAY, PASSENGERS, SOUP, TUPPENCE, VAN_PROMPT, VAN_RIDE } from '../story/chapter8Lines';
-import { isAboard, LAGOON_ARRIVAL, SUBMARINE_DOCK, SUBMARINE_ENTRANCE, SUBMARINE_LADDER, SUBMARINE_PASSENGERS, withSubmarine } from '../world/submarineRoom';
+import {
+  allFreed,
+  beatGuard,
+  COUNCIL_BUILDING,
+  decideFate,
+  endsChapter8,
+  fateOf,
+  fateQuestion,
+  freeGroup,
+  GROUP_SPOTS,
+  groupsLeft,
+  guardsLeft,
+  isIslandGone,
+  isIslandGuard,
+  isIslandOpen,
+  isIslandScene,
+  islandObjective,
+  isLaunchDue,
+  launched,
+  nextIslandScene,
+  nuker,
+  PATROLS,
+  playedIslandScene,
+  withNuker,
+} from '../story/island';
+import {
+  ASHORE,
+  ASHORE_WITH,
+  COUNCILLORS,
+  FATE_LABELS,
+  FATE_SPEAKER,
+  FATE_SURE,
+  FATE_SURE_LABELS,
+  FLASK,
+  FREE_PROMPT,
+  GROUPS,
+  GUESTS,
+  HELM_PROMPT,
+  JETTY_PROMPT,
+  NO_POWER_HERE,
+  NO_POWER_YET,
+  NUKE_CAPTIONS,
+  SAILING_BACK,
+  SAILING_OUT,
+} from '../story/islandLines';
+import { ISLAND_MIDDLE, isIslandPatch, islandTiles, JETTY, onIsland, seenFrom, withIsland } from '../world/islandMap';
+import { isAboard, LAGOON_ARRIVAL, SUBMARINE_DOCK, SUBMARINE_ENTRANCE, SUBMARINE_HELM, SUBMARINE_LADDER, SUBMARINE_PASSENGERS, withSubmarine } from '../world/submarineRoom';
 import {
   colosseumObjective,
   COLOSSEUM,
@@ -321,7 +367,7 @@ import {
 import { isAtTownHallBack, isInTownHall, TOWN_HALL_BEAST, TOWN_HALL_BOSS, TOWN_HALL_ENTRANCE, TOWN_HALL_HOSTAGES, TOWN_HALL_EXIT, withTownHall } from '../world/townHallRoom';
 
 /** Every story-only character a scene can draw (the rival aside): Chapter 3's gang, Chapter 4's old catcher, Chapter 5's and 6's gangs and Chapter 7's tournament. */
-const STORY_CAST = [...WEIR_WOLVES, ...JUICE_GANG, ANNOUNCER, ...TOURNAMENT_FIGHTERS, TUPPENCE, ...CREW, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN];
+const STORY_CAST = [...WEIR_WOLVES, ...JUICE_GANG, ANNOUNCER, ...TOURNAMENT_FIGHTERS, TUPPENCE, ...CREW, ...COUNCILLORS, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN];
 import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
 import {
@@ -500,6 +546,15 @@ const TRAINER_FORGET_TILES = 5;
 const OVERHEARD_MS = 2600;
 /** How long the Blue Lagoon's wild creatures leave the player alone after the van ride. */
 const QUIET_AT_LAGOON_MS = 30_000;
+/** The island (Chapter 8): how fast its guards stroll (against an ordinary walk), and how long they miss the player after landing or a fight. */
+const GUARD_PACE = 0.75;
+const UNSEEN_MS = 4000;
+/** How often a guest near the player says something. */
+const GUEST_TALKS_MS = 4200;
+/** What the guards see is lit on the ground: above it, below people. */
+const SIGHT_CONE_DEPTH = 0.7;
+/** How far the camera draws back to show the whole island. */
+const ISLAND_ZOOM = 0.32;
 /** The party's confetti falls in front of everyone, and behind their speech. */
 const CONFETTI_DEPTH = 90_000;
 
@@ -533,7 +588,7 @@ interface ConversationState {
    * Something to do once the last line has been read: ask the player to name a new gang, start a road trainer's
    * battle, or see a beaten trainer off.
    */
-  then?: 'name-gang' | 'trainer-battle' | 'trainer-leaves' | 'gang-fight' | 'squeeze-healing' | 'squeeze-fight' | 'tournament-healing' | 'tournament-round' | 'tournament-leaves';
+  then?: 'name-gang' | 'trainer-battle' | 'trainer-leaves' | 'gang-fight' | 'squeeze-healing' | 'squeeze-fight' | 'tournament-healing' | 'tournament-round' | 'tournament-leaves' | 'group-leaves';
   /** The road trainer the conversation is with. */
   trainerId?: string;
 }
@@ -598,6 +653,18 @@ export class WorldScene extends Phaser.Scene {
   private riding = false;
   private submarine: Phaser.GameObjects.Graphics | null = null;
   private passengers: NpcSprite[] = [];
+  /** The island's guards on patrol (with the ground each one sees), its prisoners by group, those running for the jetty, and its guests. */
+  private patrols: { trainer: RoadTrainer; sprite: NpcSprite; corner: number }[] = [];
+  private sightCones: Phaser.GameObjects.Graphics | null = null;
+  private prisoners = new Map<string, NpcSprite[]>();
+  private escaping: NpcSprite[] = [];
+  private guests: NpcSprite[] = [];
+  private guestSpokeAt = 0;
+  private islandSubmarine: Phaser.GameObjects.Graphics | null = null;
+  /** The guards don't notice the player until this moment (just landed, or just fought one). */
+  private unseenUntil = 0;
+  /** The researcher has said their piece about the island (once a session). */
+  private saidAshore = false;
   /** A notice to show once the conversation going on is over. */
   private noticeAfterTalk: string | null = null;
   /** The researcher has spoken up, and won't again until the player has walked away and come back. */
@@ -719,11 +786,11 @@ export class WorldScene extends Phaser.Scene {
     const freshGrid = parseAsciiMap(WORLD_MAP);
     const savedTiles = save && savedGrid(save, WORLD_MAP_ID, freshGrid);
     // Town Hall's inside and the Legendaries' hollows are laid over the map here, so an older save gets it without losing anything.
-    this.grid = withSubmarine(withHollows(withTownHall(savedTiles ?? freshGrid)));
+    this.grid = withIsland(withSubmarine(withHollows(withTownHall(savedTiles ?? freshGrid))), !!save?.story && isIslandGone(save.story));
     // Scorched ground grows back: the scars saved with the game, and any scorched ground an older game never remembered.
     if (savedTiles) {
       const kept: Scar[] = (save?.ground ?? []).map(([x, y, from, day]) => ({ x, y, from: from as TileId, day }));
-      this.scars = [...kept, ...unrememberedScars(savedTiles, freshGrid, kept, save?.world.day ?? 1)];
+      this.scars = [...kept, ...unrememberedScars(savedTiles, freshGrid, kept, save?.world.day ?? 1)].filter((scar) => !isIslandPatch(scar));
     }
     // The player lives in the world as one more person (added to saves from before they did).
     this.world = withPlayer(save?.world ?? createWorldState(newSeed()));
@@ -877,6 +944,13 @@ export class WorldScene extends Phaser.Scene {
           this.saveNow();
           return;
         }
+        if (isIslandScene(scene)) {
+          this.story = playedIslandScene(this.story, scene);
+          if (endsChapter8(scene)) this.afterChapter8(scene);
+          this.storyCheckedAt = -Infinity;
+          this.saveNow();
+          return;
+        }
         if (isPartyScene(scene)) {
           this.story = partied(this.story);
           this.afterParty(scene);
@@ -1026,6 +1100,7 @@ export class WorldScene extends Phaser.Scene {
     this.walkStoryCastOff(Math.min(delta, MAX_FRAME_MS));
     this.walkCompanion(Math.min(delta, MAX_FRAME_MS));
     this.walkLedAway(Math.min(delta, MAX_FRAME_MS));
+    this.walkIsland(Math.min(delta, MAX_FRAME_MS));
     this.companionHeals();
     this.warnIfPartyDown();
     this.askWhichSeat();
@@ -1200,7 +1275,7 @@ export class WorldScene extends Phaser.Scene {
   private playStory(): void {
     // The goal makes way for a scene's speech bubbles, and comes back after it.
     if (this.storyStaging.isPlaying) this.ui.setObjective(null);
-    if (this.storyStaging.isPlaying || this.rivalMenuOpen || this.conversation || this.inBattle || this.time.now - this.storyCheckedAt < STORY_CHECK_MS) return;
+    if (this.storyStaging.isPlaying || this.rivalMenuOpen || this.conversation || this.inBattle || this.riding || this.time.now - this.storyCheckedAt < STORY_CHECK_MS) return;
     this.storyCheckedAt = this.time.now;
     // Chapter 2: remember the Crestview owners the player has threatened (they hire the rival later).
     this.story = noteThreats(this.world, this.story);
@@ -1233,7 +1308,8 @@ export class WorldScene extends Phaser.Scene {
       juiceObjective(this.world, this.story) ??
       chapter7Objective(this.story, ({ floor, entrance }) => floor.some((c) => c.x === this.playerTile().x && c.y === this.playerTile().y) && !(entrance.x === this.playerTile().x && entrance.y === this.playerTile().y)) ??
       tournamentObjective(this.story, this.character) ??
-      chapter8Objective(this.story, { aboard: isAboard(this.playerTile()), ledAwayAt: this.ledAway[1]?.tile ?? null, van: this.vanTile() });
+      chapter8Objective(this.story, { aboard: isAboard(this.playerTile()), ledAwayAt: this.ledAway[1]?.tile ?? null, van: this.vanTile() }) ??
+      islandObjective(this.story, { aboard: isAboard(this.playerTile()), ashore: isIslandPatch(this.playerTile()) });
     this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
@@ -1330,6 +1406,21 @@ export class WorldScene extends Phaser.Scene {
         this.storyCastSprites = [];
       }
       this.storyStaging.play(tournament, this.time.now);
+      return;
+    }
+    // Chapter 8's end: the island goes up, and the last scenes either side of it.
+    if (fateOf(this.story) === 'reported' && isIslandPatch(this.playerTile()) && COUNCIL_BUILDING) {
+      // The game was closed on the way to the capital: carry on from there.
+      this.movePlayerTo(COUNCIL_BUILDING.door);
+      this.placeChapter8();
+    }
+    if (isLaunchDue(this.story)) {
+      this.destroyIsland();
+      return;
+    }
+    const last = nextIslandScene(this.story, this.character, (buildingId) => isNear(this.player, buildingById(buildingId).door));
+    if (last && !this.storyCastLeaving) {
+      this.storyStaging.play(last, this.time.now);
       return;
     }
     // Chapter 8: the victory party.
@@ -2239,8 +2330,14 @@ export class WorldScene extends Phaser.Scene {
       this.van?.destroy();
       this.van = null;
     }
-    if (!isSubmarineUp(this.story)) return;
-    this.submarine ??= this.drawSubmarine();
+    this.placeIsland();
+    if (!isSubmarineUp(this.story)) {
+      for (const drawn of [this.submarine, ...this.passengers]) drawn?.destroy();
+      this.submarine = null;
+      this.passengers = [];
+      return;
+    }
+    this.submarine ??= this.drawSubmarine({ x: SUBMARINE_DOCK.x + 1, y: SUBMARINE_DOCK.y });
     this.placeHallGuards();
     if (this.passengers.length > 0) return;
     this.passengers = [TUPPENCE, ...PASSENGERS].map((c, i) => this.storyPerson(c, SUBMARINE_PASSENGERS[i], 'left'));
@@ -2312,33 +2409,52 @@ export class WorldScene extends Phaser.Scene {
     const van = vanWaits(this.story) ? this.vanTile() : null;
     if (van && within(van, 2)) return { prompt: VAN_PROMPT, go: () => this.rideVan() };
     if (isSubmarineUp(this.story) && within(SUBMARINE_DOCK, 1)) return { prompt: HATCH_PROMPT, go: () => this.boardSubmarine() };
+    if (!isIslandOpen(this.story)) return null;
+    if (isAboard(here) && within(SUBMARINE_HELM, 2)) return { prompt: HELM_PROMPT, go: () => this.sailToIsland() };
+    if (!isIslandPatch(here)) return null;
+    const group = groupsLeft(this.story).find(({ id }) => GROUP_SPOTS[id].some((spot) => within(spot, 1)));
+    if (group) return { prompt: FREE_PROMPT, go: () => this.talkToGroup(group) };
+    if (within(JETTY, 2)) return { prompt: JETTY_PROMPT, go: () => (allFreed(this.story) ? this.askFate() : this.sailBack()) };
     return null;
   }
 
-  /** Hidden in the back, all the way to the Blue Lagoon: a few seconds in the dark. */
-  private rideVan(): void {
+  /** A journey: a few seconds in the dark with a line to read, then the player is there. */
+  private travel(line: string, go: () => void, arrived: () => void): void {
     this.riding = true;
     this.player.move(null);
     this.ui.setPrompt(null);
-    this.ui.showNotice(VAN_RIDE, 5000);
+    this.ui.showNotice(line, 4500);
     const camera = this.cameras.main;
     camera.fadeOut(500, 0, 0, 0);
-    this.time.delayedCall(3500, () => {
-      this.story = rodeVan(this.story);
-      this.movePlayerTo(LAGOON_ARRIVAL);
-      this.player.face('right');
+    this.time.delayedCall(3200, () => {
+      go();
       this.placeChapter8();
       camera.fadeIn(700, 0, 0, 0);
       this.time.delayedCall(800, () => {
         this.riding = false;
+        arrived();
+        this.saveNow();
+      });
+    });
+  }
+
+  /** Hidden in the back, all the way to the Blue Lagoon. */
+  private rideVan(): void {
+    this.travel(
+      VAN_RIDE,
+      () => {
+        this.story = rodeVan(this.story);
+        this.movePlayerTo(LAGOON_ARRIVAL);
+        this.player.face('right');
+      },
+      () => {
         // The Lagoon's wild creatures keep clear for a while: the player has somewhere to be.
         this.encounterCooldownUntil = this.game.loop.time + QUIET_AT_LAGOON_MS;
         const lines = lagoonLines(this.story, this.character);
         if (lines && this.companion) this.researcherSays(lines);
         else this.ui.showNotice(AT_THE_LAGOON.gone, 8000);
-        this.saveNow();
-      });
-    });
+      },
+    );
   }
 
   private boardSubmarine(): void {
@@ -2365,7 +2481,7 @@ export class WorldScene extends Phaser.Scene {
     const here = this.playerTile();
     if (Math.max(Math.abs(tuppence.tile.x - here.x), Math.abs(tuppence.tile.y - here.y)) > TRAINER_SIGHT_TILES) return;
     this.story = heardTuppence(this.story);
-    this.noticeAfterTalk = "The submarine is yours! (That's as far as Chapter 8 goes for now: the island is the next part to be built. The ladder is at the other end.)";
+    this.noticeAfterTalk = "The submarine is yours! The wheel is right behind Tuppence. Set sail when you're ready.";
     this.conversation = { kind: 'talk', npc: tuppence, speaker: TUPPENCE.name, subtitle: TUPPENCE.occupation, dialogue: new Conversation(lines), heals: false };
     this.player.move(null);
     this.ui.setPrompt(null);
@@ -2395,10 +2511,10 @@ export class WorldScene extends Phaser.Scene {
     return g;
   }
 
-  /** The submarine, up at the end of the Lagoon's road, rocking on the water. */
-  private drawSubmarine(): Phaser.GameObjects.Graphics {
-    const x = (SUBMARINE_DOCK.x + 1) * TILE_SIZE;
-    const y = SUBMARINE_DOCK.y * TILE_SIZE;
+  /** The submarine, its stern on this tile, rocking on the water. */
+  private drawSubmarine(at: { x: number; y: number }): Phaser.GameObjects.Graphics {
+    const x = at.x * TILE_SIZE;
+    const y = at.y * TILE_SIZE;
     const g = this.add.graphics({ x, y }).setDepth(y);
     g.fillStyle(0xffffff, 0.35).fillEllipse(62, 14, 132, 18); // foam
     g.fillStyle(0x2f3b45).fillRoundedRect(0, -2, 124, 18, 9); // hull
@@ -2410,6 +2526,278 @@ export class WorldScene extends Phaser.Scene {
     g.fillStyle(0xc77a3a).fillRect(6, -4, 8, 3); // hatch
     this.tweens.add({ targets: g, y: y + 2, duration: 1700, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
     return g;
+  }
+
+  // --- Chapter 8: the island (story/island.ts) ---
+
+  /** Puts out everyone on the island while the player can sail there, and clears them away once its fate is settled. */
+  private placeIsland(): void {
+    if (!isIslandOpen(this.story)) {
+      if (!fateOf(this.story)) return;
+      for (const drawn of [this.sightCones, this.islandSubmarine, ...this.patrols.map((p) => p.sprite), ...[...this.prisoners.values()].flat(), ...this.escaping, ...this.guests]) drawn?.destroy();
+      this.sightCones = this.islandSubmarine = null;
+      this.patrols = [];
+      this.prisoners.clear();
+      this.escaping = [];
+      this.guests = [];
+      return;
+    }
+    if (this.guests.length > 0) return;
+    this.sightCones = this.add.graphics().setDepth(SIGHT_CONE_DEPTH);
+    this.islandSubmarine = this.drawSubmarine(onIsland(-8, 16));
+    this.patrols = guardsLeft(this.story).map((trainer) => ({ trainer, sprite: this.storyPerson(trainer, PATROLS[trainer.id][0], 'down'), corner: 0 }));
+    for (const { id, people } of groupsLeft(this.story)) this.prisoners.set(id, people.map((c, i) => this.storyPerson(c, GROUP_SPOTS[id][i], 'left')));
+    this.guests = GUESTS.map((g) => this.storyPerson(g, onIsland(...g.at), 'down'));
+  }
+
+  private sailToIsland(): void {
+    this.travel(
+      SAILING_OUT,
+      () => {
+        this.movePlayerTo(JETTY);
+        this.player.face('right');
+      },
+      () => {
+        this.unseenUntil = this.time.now + UNSEEN_MS;
+        // The researcher has their say the first time.
+        if (this.companion && groupsLeft(this.story).length === GROUPS.length && !this.saidAshore) {
+          this.saidAshore = true;
+          this.noticeAfterTalk = ASHORE;
+          this.researcherSays(ASHORE_WITH);
+        } else this.ui.showNotice(ASHORE, 9000);
+      },
+    );
+  }
+
+  private sailBack(): void {
+    this.travel(
+      SAILING_BACK,
+      () => this.movePlayerTo(SUBMARINE_DOCK),
+      () => (this.encounterCooldownUntil = this.game.loop.time + QUIET_AT_LAGOON_MS),
+    );
+  }
+
+  /** While the player is ashore: the guards patrol and look about, freed prisoners run for the jetty, and the guests want more ice. */
+  private walkIsland(deltaMs: number): void {
+    const here = this.playerTile();
+    if (!isIslandPatch(here) || !isIslandOpen(this.story)) return;
+    for (const sprite of [...this.escaping]) {
+      if (sprite.isWalking) sprite.stepAlong(deltaMs * 2.4, () => false);
+      if (sprite.isWalking) continue;
+      this.escaping = this.escaping.filter((s) => s !== sprite);
+      sprite.destroy();
+    }
+    if (this.conversation || this.inBattle || this.riding || this.ui.openPopup || this.storyStaging.isPlaying) return;
+    this.sightCones?.clear();
+    const noticing = this.time.now >= this.unseenUntil;
+    let spotter: (typeof this.patrols)[number] | null = null;
+    for (const patrol of this.patrols) {
+      const { sprite, trainer } = patrol;
+      if (!sprite.isWalking) {
+        const round = PATROLS[trainer.id];
+        patrol.corner = (patrol.corner + 1) % round.length;
+        sprite.walk(findPath(this.grid, sprite.tile, round[patrol.corner]) ?? []);
+      }
+      sprite.stepAlong(deltaMs * GUARD_PACE, () => false);
+      const seen = seenFrom(this.grid, sprite.tile, sprite.direction);
+      this.sightCones?.fillStyle(0xffe066, noticing ? 0.3 : 0.12);
+      for (const { x, y } of seen) this.sightCones?.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+      if (seen.some((c) => c.x === here.x && c.y === here.y)) spotter ??= patrol;
+    }
+    if (spotter && noticing) {
+      this.unseenUntil = this.time.now + UNSEEN_MS;
+      this.cameras.main.shake(150, 0.004);
+      this.directionInput.clear();
+      this.challenge(spotter.trainer, spotter.sprite);
+      return;
+    }
+    if (this.time.now - this.guestSpokeAt < GUEST_TALKS_MS) return;
+    const guest = this.guests.find(({ tile }) => Math.max(Math.abs(tile.x - here.x), Math.abs(tile.y - here.y)) <= 3);
+    if (!guest) return;
+    this.guestSpokeAt = this.time.now;
+    new SpeechBubble(this, guest, Phaser.Utils.Array.GetRandom([...GUESTS.find((g) => g.id === guest.definition.id)!.says]), GUEST_TALKS_MS - 1200);
+  }
+
+  /** After a fight with a guard: everyone healed. Beaten, they're gone; lost, the player is put back on the jetty. */
+  private endIslandFight(guard: RoadTrainer, won: boolean): void {
+    this.playerState = healParty(this.playerState);
+    this.unseenUntil = this.time.now + UNSEEN_MS;
+    const met = this.patrols.find((p) => p.trainer.id === guard.id);
+    if (!won || !met) {
+      this.movePlayerTo(JETTY);
+      this.ui.showNotice(FLASK.lost, 7000);
+      return;
+    }
+    this.story = beatGuard(this.story, guard.id);
+    this.noticeAfterTalk = FLASK.won;
+    this.conversation = {
+      kind: 'talk',
+      npc: met.sprite,
+      speaker: guard.name,
+      subtitle: guard.occupation,
+      dialogue: new Conversation(guard.beaten),
+      heals: false,
+      then: 'trainer-leaves',
+      trainerId: guard.id,
+    };
+    this.showCurrentLine();
+  }
+
+  private talkToGroup(group: ReturnType<typeof groupsLeft>[number]): void {
+    const [first] = group.people;
+    this.conversation = {
+      kind: 'talk',
+      npc: this.prisoners.get(group.id)?.[0] ?? null,
+      speaker: first.name,
+      subtitle: first.occupation,
+      dialogue: new Conversation(group.says),
+      heals: false,
+      then: 'group-leaves',
+      trainerId: group.id,
+    };
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.showCurrentLine();
+  }
+
+  /** A group is free: they run for the submarine. (Nobody here ever looks at the staff.) */
+  private sendGroupHome(id: string): void {
+    this.story = freeGroup(this.story, id);
+    const sprites = this.prisoners.get(id) ?? [];
+    this.prisoners.delete(id);
+    for (const sprite of sprites) sprite.walk(findPath(this.grid, sprite.tile, JETTY) ?? []);
+    this.escaping.push(...sprites);
+    const left = groupsLeft(this.story);
+    this.ui.showNotice(left.length > 0 ? `They're off to the submarine! Still to find: ${left.map((g) => g.where).join(', ')}.` : "That's everyone! Get back to the submarine.", 6000);
+    this.storyCheckedAt = -Infinity;
+    this.saveNow();
+  }
+
+  /** Everyone's aboard: what should happen to the island? */
+  private askFate(): void {
+    this.openMenu('story-choice', FATE_SPEAKER, fateQuestion(this.playerState.party), [
+      { id: 'fate:nuke', label: FATE_LABELS.nuke },
+      { id: 'fate:report', label: FATE_LABELS.report },
+      { id: 'fate:later', label: FATE_LABELS.later },
+    ]);
+  }
+
+  private onFateChoice(id: string): void {
+    if (id === 'nuke' || id === 'report') {
+      this.openMenu('story-choice', FATE_SPEAKER, FATE_SURE[id], [
+        { id: 'fate:later', label: FATE_SURE_LABELS.later },
+        { id: `fate:${id}-sure`, label: FATE_SURE_LABELS[id] },
+      ]);
+    } else if (id === 'nuke-sure') {
+      this.story = decideFate(this.story, 'nuked');
+      this.storyCheckedAt = -Infinity;
+      this.saveNow();
+    } else if (id === 'report-sure') {
+      this.story = decideFate(this.story, 'reported');
+      this.travel(
+        'The submarine turns for the capital, as fast as it will go.',
+        () => {
+          if (COUNCIL_BUILDING) this.movePlayerTo(COUNCIL_BUILDING.door);
+        },
+        () => (this.storyCheckedAt = -Infinity),
+      );
+    }
+  }
+
+  /**
+   * Baby Nuke: the whole island in view, the blast, the crater it leaves, and
+   * the toxic cloud. Used by the player's own creature from the submarine, or
+   * by the Council, from far away.
+   */
+  private destroyIsland(): void {
+    const fate = fateOf(this.story)!;
+    const { party } = this.playerState;
+    const [before, bang, after] = NUKE_CAPTIONS[fate].map((line) => withNuker(line, party));
+    const camera = this.cameras.main;
+    const zoom = camera.zoom;
+    const middle = { x: (ISLAND_MIDDLE.x + 0.5) * TILE_SIZE, y: (ISLAND_MIDDLE.y + 0.5) * TILE_SIZE };
+    const extras: Phaser.GameObjects.GameObject[] = [];
+    this.riding = true;
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.objective = null;
+    this.ui.setObjective(null);
+    camera.fadeOut(400, 0, 0, 0);
+    const steps: [number, () => void][] = [
+      [500, () => {
+        // Everyone is well away: the player comes ashore in the capital.
+        if (fate === 'nuked' && COLOSSEUM) this.movePlayerTo(COLOSSEUM.door);
+        this.placeChapter8();
+        const deck = onIsland(-6, 15);
+        if (fate === 'nuked') {
+          const user = nuker(party);
+          extras.push(this.drawSubmarine(onIsland(-10, 16)));
+          if (user) extras.push(this.add.image((deck.x - 1) * TILE_SIZE, deck.y * TILE_SIZE - 4, creatureTextureKey(user.creature.speciesId)).setScale(3).setDepth(CONFETTI_DEPTH));
+        }
+        camera.stopFollow();
+        camera.setZoom(zoom * ISLAND_ZOOM);
+        // (With room on the left for the submarine.)
+        camera.centerOn(middle.x - (fate === 'nuked' ? 5 * TILE_SIZE : 0), middle.y);
+        camera.fadeIn(500, 0, 0, 0);
+        this.ui.showNotice(before, 2600);
+      }],
+      [3000, () => {
+        const from = fate === 'nuked' ? { x: onIsland(-6, 15).x * TILE_SIZE, y: onIsland(-6, 14).y * TILE_SIZE } : { x: middle.x + 120, y: middle.y - 330 };
+        const bomb = this.add.graphics({ x: from.x, y: from.y }).setDepth(CONFETTI_DEPTH + 1);
+        bomb.fillStyle(0x2b2b33).fillCircle(0, 0, 9).fillRect(-3, -13, 6, 5);
+        bomb.fillStyle(0xf2c94c).fillCircle(-3, -2, 1.5).fillCircle(3, -2, 1.5); // its eyes
+        bomb.lineStyle(1.5, 0xf2c94c).beginPath().arc(0, 1, 4, 0.2, Math.PI - 0.2).strokePath(); // and its smile
+        this.tweens.add({ targets: bomb, x: middle.x, duration: 1300 });
+        this.tweens.chain({
+          targets: bomb,
+          tweens: fate === 'nuked'
+            ? [{ y: from.y - 110, duration: 650, ease: 'Quad.out' }, { y: middle.y, duration: 650, ease: 'Quad.in' }]
+            : [{ y: middle.y, duration: 1300, ease: 'Quad.in' }],
+          onComplete: () => bomb.destroy(),
+        });
+        this.ui.showNotice(bang, 2600);
+      }],
+      [4350, () => {
+        const crater = islandTiles(true).filter(({ x, y, tile }) => this.grid[y][x] !== tile);
+        this.grid = withIsland(this.grid, true);
+        playPowerEffect(this, 'fire', { center: middle, radiusTiles: 26, destroyed: crater, showDestroyed: ({ x, y }) => this.ground.putTileAt(this.grid[y][x], x, y) });
+        camera.shake(2200, 0.02);
+      }],
+      [6600, () => {
+        this.ui.showNotice(after, 6000);
+        for (let i = 0; i < 46; i++) {
+          const puff = this.add
+            .circle(middle.x + Phaser.Math.Between(-90, 90), middle.y + Phaser.Math.Between(-60, 60), Phaser.Math.Between(18, 34), i % 4 === 0 ? 0xb8e04a : i % 3 === 0 ? 0x4f8a2a : 0x7fc241)
+            .setAlpha(0)
+            .setScale(0.3)
+            .setDepth(CONFETTI_DEPTH);
+          extras.push(puff);
+          this.tweens.add({ targets: puff, alpha: 0.6, scale: Phaser.Math.FloatBetween(1.4, 2.6), x: puff.x + Phaser.Math.Between(-150, 170), y: puff.y - Phaser.Math.Between(10, 120), duration: 4200, delay: i * 25, ease: 'Sine.out' });
+        }
+      }],
+      [11800, () => camera.fadeOut(500, 0, 0, 0)],
+      [12400, () => {
+        for (const extra of extras) {
+          this.tweens.killTweensOf(extra);
+          extra.destroy();
+        }
+        camera.setZoom(zoom);
+        camera.startFollow(this.player, true);
+        camera.fadeIn(600, 0, 0, 0);
+        this.story = launched(this.story);
+        this.riding = false;
+        this.storyCheckedAt = -Infinity;
+        this.saveNow();
+      }],
+    ];
+    for (const [at, step] of steps) this.time.delayedCall(at, step);
+  }
+
+  private afterChapter8(scene: StagedScene): void {
+    this.researcherJoins();
+    this.sendStoryCastOff(buildingById(scene.buildingId).door);
+    this.placeChapter8();
+    this.ui.showNotice('That ends Chapter 8. A toxic cloud is on its way. (Chapter 9, The Toxic Aftermath, is the next part to be built.)', 14000);
   }
 
   // --- the Blue Lagoon's guardian (story/lagoonGuardian.ts) ---
@@ -3031,7 +3419,8 @@ export class WorldScene extends Phaser.Scene {
     const image = canvas.context.createImageData(width, height);
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
-        const color = MAP_COLORS[this.grid[y][x]] ?? 0x000000;
+        // (The island isn't on any map.)
+        const color = MAP_COLORS[isIslandPatch({ x, y }) ? TILE.TREE : this.grid[y][x]] ?? 0x000000;
         const i = (y * width + x) * 4;
         image.data[i] = (color >> 16) & 0xff;
         image.data[i + 1] = (color >> 8) & 0xff;
@@ -3572,6 +3961,7 @@ export class WorldScene extends Phaser.Scene {
     if (then === 'squeeze-fight') this.startSqueezeFight();
     if (then === 'tournament-healing') this.tournamentTalk(ANNOUNCER.id, [roundLine(this.story, this.character, true)], { then: 'tournament-round' });
     if (then === 'tournament-round') this.startTournamentRound();
+    if (then === 'group-leaves' && trainerId) this.sendGroupHome(trainerId);
     if (then === 'tournament-leaves' && COLOSSEUM) this.sendStoryCastOff(COLOSSEUM.door);
   }
 
@@ -3594,6 +3984,7 @@ export class WorldScene extends Phaser.Scene {
       if (choice.id === 'sell' || choice.id === 'keep') this.onStoryChoice(choice.id);
       else if (choice.id.startsWith('side:')) this.onSideChoice(choice.id);
       else if (choice.id.startsWith('meet:')) this.onResearcherAnswer(choice.id.slice('meet:'.length));
+      else if (choice.id.startsWith('fate:')) this.onFateChoice(choice.id.slice('fate:'.length));
       else if (choice.id.startsWith('talk:')) this.onTalkAnswer(choice.id.slice('talk:'.length));
       return;
     }
@@ -4052,6 +4443,10 @@ export class WorldScene extends Phaser.Scene {
       this.ui.showNotice('Not in here! One hole and everyone gets wet.');
       return;
     }
+    if (isIslandPatch(this.playerTile())) {
+      this.ui.showNotice(allFreed(this.story) ? NO_POWER_HERE : NO_POWER_YET);
+      return;
+    }
     if (!hasStarter(this.playerState)) {
       this.ui.showNotice("You don't have a creature yet.");
       return;
@@ -4312,6 +4707,7 @@ export class WorldScene extends Phaser.Scene {
 
   /** Welcomes the player on the banner when they walk into a town or reserve (once per visit). */
   private announcePlace(): void {
+    if (this.riding) return;
     const name = this.placeHere();
     if (name === this.lastPlace) return;
     this.lastPlace = name;
@@ -5138,6 +5534,11 @@ export class WorldScene extends Phaser.Scene {
       this.saveNow();
       return;
     }
+    if (isIslandGuard(trainer.id)) {
+      this.endIslandFight(trainer, state.outcome === 'won');
+      this.saveNow();
+      return;
+    }
     if (isHallGuard(trainer.id) || isCrew(trainer.id)) {
       this.endHallFight(trainer, state.outcome === 'won');
       this.saveNow();
@@ -5183,6 +5584,12 @@ export class WorldScene extends Phaser.Scene {
 
   /** A beaten trainer walks off the road for good: they fade away. */
   private seeTrainerOff(trainerId: string): void {
+    const patrol = this.patrols.find((p) => p.trainer.id === trainerId);
+    if (patrol) {
+      this.patrols = this.patrols.filter((p) => p !== patrol);
+      this.tweens.add({ targets: patrol.sprite, alpha: 0, duration: 600, onComplete: () => patrol.sprite.destroy() });
+      return;
+    }
     const met = this.trainers.find((t) => t.trainer.id === trainerId);
     if (!met) return;
     this.trainers = this.trainers.filter((t) => t !== met);
@@ -5195,7 +5602,7 @@ export class WorldScene extends Phaser.Scene {
 
   /** A road trainer or one of Chapter 3's gang, by id, with their sprite. */
   private storyFoe(id: string): { trainer: RoadTrainer; sprite: NpcSprite } | undefined {
-    const trainer = this.trainers.find((t) => t.trainer.id === id);
+    const trainer = this.trainers.find((t) => t.trainer.id === id) ?? this.patrols.find((p) => p.trainer.id === id);
     if (trainer) return trainer;
     const duchess = id === DUCHESS.id ? this.hallCast.find((npc) => npc.definition.id === id) : undefined;
     if (duchess) return { trainer: DUCHESS, sprite: duchess };

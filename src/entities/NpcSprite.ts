@@ -49,6 +49,10 @@ export class NpcSprite extends Phaser.Physics.Arcade.Sprite {
   /** The way the NPC is facing. */
   private facing: Direction = 'down';
 
+  get direction(): Direction {
+    return this.facing;
+  }
+
   face(dir: Direction): void {
     this.facing = dir;
     this.setTexture(characterTextureKey(this.definition.id, dir));
