@@ -346,15 +346,6 @@ export function endChapter2(story: StoryState): StoryState {
   return nextChapter(markDone(story, ROCK_BOTTOM_BEATS.betrayal));
 }
 
-/** Chapter 3's first goal: the road east to Millwick, until the player is first there. */
-export function chapter3Objective(story: StoryState): Objective | null {
-  if (story.chapter !== 3 || story.choices[REACHED_MILLWICK] !== undefined) return null;
-  return {
-    text: 'Goal: Crestview has taken everything. Head east along the road to Millwick and start again.',
-    targets: [{ tile: gateOf(CHAPTER_3_TOWN, 'west') }],
-  };
-}
-
 /** The story's record of the day the player first reached Millwick in Chapter 3. */
 const REACHED_MILLWICK = 'reached-millwick';
 

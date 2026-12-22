@@ -10,9 +10,7 @@ import type { StagedScene } from './martaOpening';
 import {
   applyBetrayal,
   betrayers,
-  chapter3Objective,
   nextBetrayalScene,
-  noteMillwick,
   chapter2Objective,
   isRockBottomScene,
   metRival,
@@ -305,13 +303,5 @@ describe("Chapter 2's end: the betrayal", () => {
     const stand = betrayers(world, nextChapter(newStory()));
     expect(stand.length).toBeGreaterThan(0);
     for (const id of stand) expect(Object.values(world.markets).some((m) => m.ownerId === id)).toBe(true);
-  });
-
-  it('then Chapter 3 points east to Millwick, until the player is there', () => {
-    const story = nextChapter(nextChapter(newStory()));
-    const world = withPlayer(tutorialWorld(7), 'crestview');
-    expect(chapter3Objective(story)?.targets).toEqual([{ tile: gateOf('millwick', 'west') }]);
-    expect(chapter3Objective(noteMillwick(world, story, 'crestview'))).not.toBeNull();
-    expect(chapter3Objective(noteMillwick(world, story, 'millwick'))).toBeNull();
   });
 });

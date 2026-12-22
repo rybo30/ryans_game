@@ -59,6 +59,8 @@ export interface LineWords {
   rival?: string;
   rivalGender?: Gender;
   owner?: string;
+  /** Chapter 3's councillor in Millwick. */
+  politician?: string;
 }
 
 /** A line with its placeholders filled in. */
@@ -69,6 +71,7 @@ export function fillLine(text: string, words: LineWords): string {
     name: words.name,
     rival: words.rival,
     owner: words.owner,
+    politician: words.politician,
     they: rival?.they,
     them: rival?.them,
     their: rival?.their,

@@ -102,6 +102,13 @@ Chapter 1 replaces the current Marta / Tin Street tutorial. The game opens with 
 ### Chapter 3: Making Connections
 **Outline from the user (2026-12-20), not yet decided in detail:** the player arrives in the next town with a little money and can buy a business or building. Chapter 3 begins when the local politician (a real person in the world) asks for help investigating a local gang (a real gang) and uncovering a black-market creature-smuggling operation. The player beats all the gang members in creature fights. Then they find out that the politician is secretly working with the rival, and the two start their own smuggling ring. The rival's gang tries to rob the player, and the player fights them off. This ends Chapter 3. **The smuggling is story-only for now** (shown in scenes and dialogue, like the rival), because the real black market (`docs/BLACK_MARKET.md`) isn't built yet; it can become real later.
 
+**Decided with the user 2026-12-22 (replaces the outline above):**
+- **Arrival:** when the player first reaches Millwick, Millwick's politician (a real councillor in the world) meets them at the town's entrance, introduces themselves and explains the gang problem.
+- **The hideout:** the politician leads the player to the gang's hideout: the basement of a Millwick business the gang extorts (a real gang, a real business). Buildings have no insides yet, so the scene plays outside that business's door, and the lines say the gang meets in the basement.
+- **The fights:** the politician asks the player to kick the gang out. The player fights every gang member, then the leader. The leader says something like "We're the good guys. You think this sleazy politician is worth fighting for?" and the gang runs off. **Nothing changes for the real gang in the world** (they carry on as before).
+- **The gang is story-only (decided with the user 2026-12-22):** the world has no gang in Millwick, and real gang members' creatures are too weak for a boss fight, so the gang is written for the story, like the rival and the road trainers: **the Weir Wolves** (Sprocket, Dimmy Lark, Pell Thatcher, and their leader Fenna Grist), with fixed teams of levels 11–15. They own nothing and do nothing in the world. Beaten members stay beaten; losing costs nothing. They're there to set up the trafficking story, and can become a real gang once the black market exists. The councillor and the shop are real.
+- **The double-cross:** once the gang has gone, the politician tells the player they're no longer welcome, and the rival walks up: "Thanks for doing our dirty work. This is easy." **That ends Chapter 3.** (The earlier robbery attempt is dropped.) **Built 2026-12-22** (`src/story/makingConnections.ts`, lines in `src/story/chapter3Lines.ts`).
+
 - Player battles increasingly powerful trainers.
 - Teams up with a local politician to investigate a gang and uncover black-market smuggling.
 - Discovers the politician secretly collaborates with the rival's criminal organization.
@@ -188,6 +195,8 @@ The ending depends on the player's decisions, alliances, relationships, and elec
 ## 5. Narrative Design Principles
 
 The storyline must coexist with the independently functioning world simulation.
+
+**The rule (decided with the user 2026-12-22): the story and the simulation intertwine wherever they can.** The story's people, gangs, businesses and money are the world's real ones, moved only by actions any NPC could take. Story-only characters are used only for people who don't exist in the world (the rival, the road trainers), and they never own anything on the map.
 
 - **The world does not revolve around the player.** NPCs pursue their own lives and ambitions.
 - **The rival progresses independently.** Their wealth, relationships, businesses, and political influence evolve even without player interaction.
