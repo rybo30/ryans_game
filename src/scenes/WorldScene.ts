@@ -413,6 +413,8 @@ export class WorldScene extends Phaser.Scene {
   private rivalSprite: NpcSprite | null = null;
   /** True while the rival walks off after their scene, to vanish once there. */
   private rivalLeaving = false;
+  /** Whether every creature in the party was knocked out when last looked (so the vet hint shows once each time). */
+  private partyWasDown = false;
   /** Chapter 3's gang while on screen (story/makingConnections.ts): story characters, never people in the world. */
   private gangSprites: NpcSprite[] = [];
   /** True while the gang runs off after the leader is beaten, to vanish once gone. */
@@ -771,6 +773,7 @@ export class WorldScene extends Phaser.Scene {
     this.storyStaging.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
     this.walkRivalOff(Math.min(delta, MAX_FRAME_MS));
     this.walkGangOff(Math.min(delta, MAX_FRAME_MS));
+    this.warnIfPartyDown();
     this.drawObjectiveArrows();
     this.playStory();
     this.dailyLife.update(
@@ -1595,7 +1598,7 @@ export class WorldScene extends Phaser.Scene {
   /** The player's businesses, shares and loans, and what needs looking at. */
   private showCreatures(note?: string): void {
     const town = this.townHere();
-    const { summary, sections, footer } = creaturePanel(this.world, town, this.creatureView, this.fetchPage, this.pitStake);
+    const { summary, sections, footer } = creaturePanel(this.world, town, this.creatureView, this.fetchPage, this.pitStake, this.vetFrom());
     // (A notice would sit hidden behind the panel, so what just happened goes at the top.)
     this.ui.showCreatures(note ? [note, ...summary] : summary, sections, footer);
   }
@@ -1896,9 +1899,9 @@ export class WorldScene extends Phaser.Scene {
     this.openItemsPanel(useReply(result.outcome));
   }
 
-  /** The party to the vet in the town the player stands in. */
+  /** The party to the nearest vet, counted from the town the player is in, or the nearest one (playerVet.ts). */
   private goToVet(): void {
-    const result = healAtVet(this.world, this.townHere());
+    const result = healAtVet(this.world, this.vetFrom());
     const reply = vetReply(this.world, result.outcome);
     if (result.outcome.done) {
       this.world = result.world;
@@ -2685,6 +2688,33 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** The town the player is standing in, or null on the road between towns. */
+  /** The town the vet is counted from: the one the player is in, or else the one whose edge is nearest. */
+  private vetFrom(): string | null {
+    const town = this.townHere();
+    if (town) return town;
+    const here = this.playerTile();
+    let best: { id: string; distance: number } | null = null;
+    for (const piece of WORLD_LAYOUT) {
+      if (!TOWNS[piece.id]) continue;
+      const dx = Math.max(piece.at.x - here.x, 0, here.x - (piece.at.x + piece.rows[0].length - 1));
+      const dy = Math.max(piece.at.y - here.y, 0, here.y - (piece.at.y + piece.rows.length - 1));
+      const distance = dx + dy;
+      if (!best || distance < best.distance) best = { id: piece.id, distance };
+    }
+    return best?.id ?? null;
+  }
+
+  /** When the last creature standing is knocked out (outside a battle), a hint that the vet can be reached from the creatures panel. */
+  private warnIfPartyDown(): void {
+    if (this.inBattle) return;
+    const party = this.world.people[PLAYER_ID]?.creatures ?? [];
+    const down = party.length > 0 && party.every(isKnockedOut);
+    if (down && !this.partyWasDown) {
+      this.ui.showNotice('All your creatures are knocked out! Press C, then V, to send them to the nearest vet (the farther away it is, the more it costs).', 9000);
+    }
+    this.partyWasDown = down;
+  }
+
   private townHere(): string | null {
     const here = this.playerTile();
     return (

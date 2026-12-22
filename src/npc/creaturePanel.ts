@@ -11,7 +11,7 @@ import { MAX_PARTY_SIZE } from '../player/playerState';
 import { knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { savingsOf } from '../simulation/bankSimulation';
 import { boardedCreatures, playerKennel, type KennelOutcome } from '../simulation/playerKennel';
-import { vetIn, type VetOutcome } from '../simulation/playerVet';
+import { nearestVet, type VetOutcome } from '../simulation/playerVet';
 import { storeIn, type BuyOutcome, type UseOutcome } from '../simulation/playerStore';
 import { countOf, ITEM_IDS, ITEMS, REVIVE_HEALTH_PERCENT, type ItemId } from '../creatures/items';
 import { TOWNS } from '../world/worldMap';
@@ -50,12 +50,20 @@ export interface CreaturePanelPage {
  * the breeder's pages the number keys sell a party creature, or buy one
  * from the pens (in the order `saleList` gives).
  */
-export function creaturePanel(world: WorldState, townId: string | null, view: CreaturePanelView = 'main', page = 0, stake: number = BET_RULES.minStake): CreaturePanelPage {
+export function creaturePanel(
+  world: WorldState,
+  townId: string | null,
+  view: CreaturePanelView = 'main',
+  page = 0,
+  stake: number = BET_RULES.minStake,
+  /** The town the vet is counted from: the one the player is in, or the nearest (see playerVet.ts). */
+  vetFrom: string | null = townId,
+): CreaturePanelPage {
   if (view === 'kennel' || view === 'fetch') return kennelPage(world, view, page);
   if (view === 'fights') return fightsPage(world, townId, stake);
   const breederId = townId ? breederIn(world, townId) : null;
   if (view !== 'main' && breederId) return breederPage(world, breederId, view);
-  return mainPage(world, townId);
+  return mainPage(world, townId, vetFrom);
 }
 
 /** Where the player's kennel is, and what it costs, as a line. */
@@ -135,18 +143,14 @@ function partyLine(c: { speciesId: string; level: number; health: number; exp?: 
   return down ? `!! ${line}` : line;
 }
 
-function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
+function mainPage(world: WorldState, townId: string | null, vetFrom: string | null): CreaturePanelPage {
   const breederId = townId ? breederIn(world, townId) : null;
   const party = world.people[PLAYER_ID]?.creatures ?? [];
   const items = world.people[PLAYER_ID]?.items;
-  const vetId = townId ? vetIn(world, townId) : null;
+  const vet = vetFrom ? nearestVet(world, vetFrom) : null;
   const storeId = townId ? storeIn(world, townId) : null;
   const town = townId ? (TOWNS[townId]?.name ?? 'town') : null;
-  const vetLine = !townId
-    ? 'Out of town: no vet out here. Creatures heal a little each day on their own.'
-    : vetId
-      ? `${knownAs(world.people[world.markets[vetId].ownerId])}'s vet in ${town} heals every creature for ${coins(VET_RULES.fee)} (V).`
-      : `${town} has no vet yet. Creatures heal a little each day on their own.`;
+  const vetLine = !vet ? 'There is no vet open anywhere yet. Creatures heal a little each day on their own.' : vetText(world, vet);
   const partyLines = party.map(partyLine);
   const storeLine = !townId
     ? null
@@ -164,7 +168,7 @@ function mainPage(world: WorldState, townId: string | null): CreaturePanelPage {
     : breederId
       ? `${knownAs(world.people[world.markets[breederId].ownerId])}'s breeder in ${town} buys creatures at ¾ of list price (S) and has ${forSaleCount === 1 ? '1 creature' : `${forSaleCount} creatures`} for sale (P).`
       : `${town} has no breeder yet.`;
-  const keys = [...(vetId ? ['V vet'] : []), ...(storeId ? ['1-6 buy'] : []), ...(breederId ? ['S sell', 'P buy creatures'] : []), ...(pitIn(world, townId) ? ['F fights'] : []), 'L lead the fight (then a number)', 'K kennel', 'U items', 'C close'];
+  const keys = [...(vet ? ['V vet'] : []), ...(storeId ? ['1-6 buy'] : []), ...(breederId ? ['S sell', 'P buy creatures'] : []), ...(pitIn(world, townId) ? ['F fights'] : []), 'L lead the fight (then a number)', 'K kennel', 'U items', 'C close'];
   return {
     summary: [`Party ${party.length}/${MAX_PARTY_SIZE}`, vetLine, ...(storeLine ? [storeLine] : []), ...(breederLine ? [breederLine] : []), kennelLine(world)],
     sections: [
@@ -267,21 +271,31 @@ export function useReply(outcome: UseOutcome): string {
       : "None of your creatures is knocked out.";
 }
 
+/** The vet line: who heals the party, where, and for how much (more the farther away). */
+function vetText(world: WorldState, vet: { vetId: string; away: number; fee: number }): string {
+  const market = world.markets[vet.vetId];
+  const where = TOWNS[townOfBuilding(market.buildingId)]?.name ?? 'town';
+  const who = `${knownAs(world.people[market.ownerId])}'s vet in ${where}`;
+  if (vet.away === 0) return `${who} heals every creature for ${coins(vet.fee)} (V).`;
+  return `Nearest vet: ${who}, ${vet.away === 1 ? '1 town' : `${vet.away} towns`} away. Sending your creatures there heals them all for ${coins(vet.fee)} (V)${vet.away > 1 ? `, ${vet.away}× the usual fee for the distance` : ''}.`;
+}
+
 /** What happened at the vet, as a short notice. */
 export function vetReply(world: WorldState, outcome: VetOutcome): string {
   if (outcome.done) {
     const who = knownAs(world.people[world.markets[outcome.vetId].ownerId]);
-    return `${who} patches up ${outcome.healed === 1 ? 'your hurt creature' : outcome.healed === 2 ? 'both your hurt creatures' : `all ${outcome.healed} of your hurt creatures`} for ${coins(outcome.fee)}. "Try not to let them get eaten."`;
+    const sent = outcome.away > 0 ? 'You send your creatures off, and ' : '';
+    return `${sent}${who} patches up ${outcome.healed === 1 ? 'your hurt creature' : outcome.healed === 2 ? 'both your hurt creatures' : `all ${outcome.healed} of your hurt creatures`} for ${coins(outcome.fee)}. "Try not to let them get eaten."`;
   }
   switch (outcome.reason) {
     case 'out-of-town':
-      return "There's no vet out here. Get back to town.";
+      return "There's no vet anywhere near here.";
     case 'no-vet':
-      return 'This town has no vet yet.';
+      return 'There is no vet open anywhere yet.';
     case 'all-well':
       return 'Your creatures are all in fine shape. "Come back when something\'s bleeding."';
     case 'cannot-afford':
-      return `The vet wants ${coins(VET_RULES.fee)}, and you don't have it.`;
+      return `The vet wants ${coins(outcome.fee ?? VET_RULES.fee)}, and you don't have it.`;
   }
 }
 

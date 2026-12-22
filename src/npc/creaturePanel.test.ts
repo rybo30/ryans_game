@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { PLAYER_ID } from '../simulation/people';
+import { PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { withPlayer } from '../simulation/playerActions';
 import { createWorldState } from '../simulation/world';
+import { createVet } from '../simulation/vetSimulation';
 import { buyCreatureReply, buyReply, creaturePanel, sellReply, useReply, vetReply } from './creaturePanel';
 
 describe('the creatures panel', () => {
@@ -16,7 +17,7 @@ describe('the creatures panel', () => {
     expect(panel.summary[0]).toBe('Party 1/6');
     const line = panel.sections[0].lines[0];
     expect(line).toBe(`!! 1  Dragon         Lv  6  knocked out   XP ${'█'.repeat(3)}${'░'.repeat(5)} 2/6`);
-    expect(panel.summary[1]).toContain('Out of town');
+    expect(panel.summary[1]).toContain('no vet open anywhere');
   });
 
   it('draws a healthy creature with a full health bar', () => {
@@ -28,9 +29,24 @@ describe('the creatures panel', () => {
     expect(creaturePanel(base, null).sections[0].lines[0]).toContain('Marta');
   });
 
+  it('offers the nearest vet from anywhere, saying how far it is and what that costs', () => {
+    // (A vet in the first shop of the first town, run by its owner.)
+    const shop = Object.values(world.markets).find((m) => m.kind !== 'vet')!;
+    const own = townOfBuilding(shop.buildingId);
+    const withVet = { ...world, markets: { ...Object.fromEntries(Object.entries(world.markets).filter(([, m]) => m.kind !== 'vet')), 'test-vet': createVet('test-vet', shop.ownerId, 8, shop.buildingId) } };
+    expect(creaturePanel(withVet, own).summary[1]).toMatch(/heals every creature for .*\(V\)/);
+    const without = withVet.towns.find((t) => t !== own);
+    if (without) {
+      const line = creaturePanel(withVet, null, 'main', 0, undefined, without).summary[1];
+      expect(line).toContain('Nearest vet');
+      expect(line).toMatch(/towns? away/);
+    }
+    expect(creaturePanel(withVet, null, 'main', 0, undefined, own).footer).toContain('V vet');
+  });
+
   it('says why the vet could not help', () => {
     expect(vetReply(world, { done: false, reason: 'all-well' })).toContain('fine shape');
-    expect(vetReply(world, { done: false, reason: 'out-of-town' })).toContain('no vet out here');
+    expect(vetReply(world, { done: false, reason: 'out-of-town' })).toContain('no vet anywhere near here');
   });
 
   it('shows what the player carries, and only the keys that work here', () => {

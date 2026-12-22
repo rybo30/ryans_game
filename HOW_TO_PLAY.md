@@ -52,7 +52,7 @@ The game saves itself in your browser. From the **Esc** menu you can export a ba
 | ↳ **L** | Your buildings and their rents |
 | ↳ **I** | Pay a media company to clean up your name |
 | **C** | Creatures panel: your party, the vet, the creature store, breeders, kennel and the fighting pit |
-| ↳ **V** | Heal your whole party at the town's vet |
+| ↳ **V** | Send your whole party to the nearest vet, from anywhere (costs more the farther away it is) |
 | ↳ **1–6** | Buy from the creature store (foods, medicine, revives) |
 | ↳ **S / P** | Sell a creature to / buy one from the breeder |
 | ↳ **K** | The kennel (send creatures to board; **F** fetches them back; **N** next page) |
@@ -428,7 +428,7 @@ People remember how you treat them, and **it never fades**. Each person's feelin
 
 ### Keeping them
 - You carry **6**. The rest board at a **kennel** for a daily fee (manage it from anywhere with **C → K**). A creature caught with a full party goes straight to the kennel.
-- **Vet:** 2 coins heals your whole party (in town only).
+- **Vet:** 2 coins heals your whole party. From the creatures panel (C, then V) you can send them to the nearest open vet from anywhere: in your own town or the next one over it's 2 coins, and further off it's 2 coins times how many towns away it is (3 towns away: 6 coins). If every creature you have is knocked out, the game reminds you.
 - **Creature store:** element foods (1 coin), **medicine** (3, fully heals your most hurt creature, anywhere), **revive** (5, brings a knocked-out creature back at half health).
 - Creatures heal 10% of their health a day on their own.
 

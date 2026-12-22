@@ -5,7 +5,8 @@ import { savingsOf } from './bankSimulation';
 import { checkMoney, checkWorld, totalMoney } from './healthChecks';
 import { PLAYER_ID, townOfBuilding } from './people';
 import { withPlayer } from './playerActions';
-import { healAtVet, vetIn } from './playerVet';
+import { healAtVet, nearestVet, townsAway, vetFee, vetIn } from './playerVet';
+import { nearestTowns } from './migrationSimulation';
 import { createVet, healedAll, isHurt, needsVet, rested, VET_RULES } from './vetSimulation';
 import { createWorldState, endDay, type WorldEvent, type WorldState } from './world';
 import { DEFAULT_POLICIES } from './councilSimulation';
@@ -94,7 +95,7 @@ describe('the player at the vet', () => {
     const { world, vetId, townId } = worldWithVet();
     expect(vetIn(world, townId)).toBe(vetId);
     const { world: after, outcome } = healAtVet(world, townId);
-    expect(outcome).toEqual({ done: true, vetId, fee: VET_RULES.fee, healed: 1 });
+    expect(outcome).toEqual({ done: true, vetId, fee: VET_RULES.fee, healed: 1, away: 0 });
     expect(after.people[PLAYER_ID].creatures![0].health).toBe(5);
     expect(savingsOf(after, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) - VET_RULES.fee);
     expect(after.markets[vetId].cash).toBe(world.markets[vetId].cash + VET_RULES.fee);
@@ -102,17 +103,38 @@ describe('the player at the vet', () => {
     expect(checkWorld(after)).toEqual([]);
   });
 
-  it("can't out of town, where there's no vet, with nothing hurt, or without the fee", () => {
+  it('from any town, at the nearest vet, for the fee times how many towns away it is', () => {
+    const { world, townId, vetId } = worldWithVet();
+    // (Only this one vet, so the distance is to it.)
+    const markets = Object.fromEntries(Object.entries(world.markets).filter(([id, m]) => m.kind !== 'vet' || id === vetId));
+    const one = { ...world, markets };
+    const byDistance = nearestTowns(townId, one.towns);
+    const third = byDistance[2];
+    expect(townsAway(one, third, townId)).toBe(nearestTowns(third, one.towns).indexOf(townId) + 1);
+    const away = townsAway(one, third, townId);
+    expect(nearestVet(one, third)).toEqual({ vetId, away, fee: VET_RULES.fee * Math.max(1, away) });
+    const { world: after, outcome } = healAtVet(one, third);
+    expect(outcome).toEqual({ done: true, vetId, fee: VET_RULES.fee * Math.max(1, away), healed: 1, away });
+    expect(after.markets[vetId].cash).toBe(one.markets[vetId].cash + VET_RULES.fee * Math.max(1, away));
+    expect(totalMoney(after)).toBe(totalMoney(one));
+  });
+
+  it('costs the plain fee in its own town or the next one over, and 3 times it 3 towns away', () => {
+    expect(vetFee(0)).toBe(VET_RULES.fee);
+    expect(vetFee(1)).toBe(VET_RULES.fee);
+    expect(vetFee(3)).toBe(VET_RULES.fee * 3);
+  });
+
+  it("can't with no town to count from, no open vet anywhere, nothing hurt, or without the fee", () => {
     const { world, townId, vetId } = worldWithVet();
     expect(healAtVet(world, null).outcome).toEqual({ done: false, reason: 'out-of-town' });
-    const elsewhere = world.towns.find((t) => !vetIn(world, t))!;
-    expect(healAtVet(world, elsewhere).outcome).toEqual({ done: false, reason: 'no-vet' });
+    const noVets = { ...world, markets: Object.fromEntries(Object.entries(world.markets).map(([id, m]) => [id, m.kind === 'vet' ? { ...m, wrecked: true } : m])) };
+    expect(healAtVet(noVets, townId).outcome).toEqual({ done: false, reason: 'no-vet' });
     const well = { ...world, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], creatures: [hurt(5, 5)] } } };
     expect(healAtVet(well, townId).outcome).toEqual({ done: false, reason: 'all-well' });
     const broke = { ...world, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], bank: 1 } } };
-    expect(healAtVet(broke, townId).outcome).toEqual({ done: false, reason: 'cannot-afford' });
-    const wrecked = { ...world, markets: { ...world.markets, [vetId]: { ...world.markets[vetId], wrecked: true } } };
-    expect(healAtVet(wrecked, townId).outcome).toEqual({ done: false, reason: 'no-vet' });
+    expect(healAtVet(broke, townId).outcome).toEqual({ done: false, reason: 'cannot-afford', fee: VET_RULES.fee });
+    expect(nearestVet(world, townId)?.vetId).toBe(vetId);
   });
 
   it('a patient with a hurt creature and no vet in town just rests', () => {
