@@ -68,8 +68,11 @@ export function caughtLegend(story: StoryState, speciesId: string): StoryState {
 
 // --- the researcher, at the player's side ---
 
-/** Whether the researcher is travelling with the player. */
-export const hasCompanion = (story: StoryState) => story.chapter === 7 && researcherOf(story) !== null;
+/** The story's record of the fight with the rival that ends Chapter 7 (tournament.ts): `won` or `lost`. */
+export const SHOWDOWN_KEY = 'ch7-showdown';
+
+/** Whether the researcher is travelling with the player: from Chapter 7 on, unless losing to the rival sent them away. */
+export const hasCompanion = (story: StoryState) => story.chapter >= 7 && researcherOf(story) !== null && story.choices[SHOWDOWN_KEY] !== 'lost';
 
 /** How often they can put a fallen creature back on its feet in one battle. */
 export const REVIVES = 2;

@@ -265,6 +265,24 @@ import {
 } from '../story/juiceGang';
 import { DUMPLING, GRANNY_ID, JUICE_GANG } from '../story/juiceGangLines';
 import {
+  fiveLevel,
+  foughtRival,
+  isTournamentFighter,
+  isTournamentScene,
+  lastCrateLines,
+  nextFighter,
+  nextTournamentScene,
+  playedTournamentScene,
+  roundLine,
+  showdownTeam,
+  startsRound,
+  startsShowdown,
+  TOURNAMENT_BEATS,
+  tournamentObjective,
+  wonRound,
+} from '../story/tournament';
+import { ANNOUNCER, TOURNAMENT_FIGHTERS } from '../story/tournamentLines';
+import {
   colosseumObjective,
   COLOSSEUM,
   COLOSSEUM_BEATS,
@@ -280,8 +298,8 @@ import {
 } from '../story/colosseum';
 import { isAtTownHallBack, isInTownHall, TOWN_HALL_BEAST, TOWN_HALL_BOSS, TOWN_HALL_ENTRANCE, TOWN_HALL_HOSTAGES, TOWN_HALL_EXIT, withTownHall } from '../world/townHallRoom';
 
-/** Every story-only character a scene can draw (the rival aside): Chapter 3's gang, Chapter 4's old catcher and Chapter 5's gang. */
-const STORY_CAST = [...WEIR_WOLVES, ...JUICE_GANG, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN];
+/** Every story-only character a scene can draw (the rival aside): Chapter 3's gang, Chapter 4's old catcher, Chapter 5's and 6's gangs and Chapter 7's tournament. */
+const STORY_CAST = [...WEIR_WOLVES, ...JUICE_GANG, ANNOUNCER, ...TOURNAMENT_FIGHTERS, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN];
 import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
 import {
@@ -483,7 +501,7 @@ interface ConversationState {
    * Something to do once the last line has been read: ask the player to name a new gang, start a road trainer's
    * battle, or see a beaten trainer off.
    */
-  then?: 'name-gang' | 'trainer-battle' | 'trainer-leaves' | 'gang-fight' | 'squeeze-healing' | 'squeeze-fight';
+  then?: 'name-gang' | 'trainer-battle' | 'trainer-leaves' | 'gang-fight' | 'squeeze-healing' | 'squeeze-fight' | 'tournament-healing' | 'tournament-round' | 'tournament-leaves';
   /** The road trainer the conversation is with. */
   trainerId?: string;
 }
@@ -536,6 +554,8 @@ export class WorldScene extends Phaser.Scene {
   private colosseumBackedDown = false;
   /** The player has lost to the Squeeze, and is still at the juice bar's door. */
   private lostToSqueeze = false;
+  /** The player has lost a round of the tournament, and is still at the Colosseum's door. */
+  private lostRound = false;
   /** A notice to show once the conversation going on is over. */
   private noticeAfterTalk: string | null = null;
   /** The researcher has spoken up, and won't again until the player has walked away and come back. */
@@ -811,6 +831,12 @@ export class WorldScene extends Phaser.Scene {
         if (isColosseumScene(scene)) {
           this.story = playedColosseumScene(this.story, scene);
           this.afterColosseumScene(scene);
+          this.saveNow();
+          return;
+        }
+        if (isTournamentScene(scene)) {
+          this.story = playedTournamentScene(this.story, scene);
+          this.afterTournamentScene(scene);
           this.saveNow();
           return;
         }
@@ -1153,7 +1179,8 @@ export class WorldScene extends Phaser.Scene {
       chapter6Objective(this.story) ??
       colosseumObjective(this.story) ??
       juiceObjective(this.world, this.story) ??
-      chapter7Objective(this.story, ({ floor, entrance }) => floor.some((c) => c.x === this.playerTile().x && c.y === this.playerTile().y) && !(entrance.x === this.playerTile().x && entrance.y === this.playerTile().y));
+      chapter7Objective(this.story, ({ floor, entrance }) => floor.some((c) => c.x === this.playerTile().x && c.y === this.playerTile().y) && !(entrance.x === this.playerTile().x && entrance.y === this.playerTile().y)) ??
+      tournamentObjective(this.story, this.character);
     this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
@@ -1234,6 +1261,22 @@ export class WorldScene extends Phaser.Scene {
     });
     if (colosseum && !this.rivalLeaving) {
       this.storyStaging.play(colosseum, this.time.now);
+      return;
+    }
+    // Chapter 7's end: the tournament, and the rival's attack.
+    if (!nearColosseum) this.lostRound = false;
+    const tournament = nextTournamentScene(this.story, this.character, {
+      isNear: () => nearColosseum,
+      hasCreature: this.playerState.party.length > 0,
+      justLost: this.lostRound,
+    });
+    if (tournament && !this.storyCastLeaving && !this.rivalLeaving) {
+      // By the time the fight with the rival is over, everyone else has run for it.
+      if (tournament.beatId === TOURNAMENT_BEATS.ending) {
+        for (const sprite of this.storyCastSprites) sprite.destroy();
+        this.storyCastSprites = [];
+      }
+      this.storyStaging.play(tournament, this.time.now);
       return;
     }
     // Chapter 6's end: the gang that sold the juice.
@@ -1719,7 +1762,7 @@ export class WorldScene extends Phaser.Scene {
       this.noticeAfterTalk =
         `${name} is yours, and there is no other in the world.${kept.carried ? '' : ' Your party is full, so it is waiting at the kennel (press C).'} ${
           allFourCaught(this.story)
-            ? "All four Legendaries are yours! (That's as far as Chapter 7 goes for now: the Colosseum tournament is the next part to be built.)"
+            ? 'All four Legendaries are yours! Next: the Colosseum tournament.'
             : this.story.chapter >= 7
               ? `${legendsAsleep(this.story).length} more to find.`
               : `Next: ${rivalName(this.story)} is waiting at the Colosseum.`
@@ -1762,9 +1805,30 @@ export class WorldScene extends Phaser.Scene {
     this.companionTrail = [...(findPath(this.grid, at, this.playerTile()) ?? [this.playerTile()])];
   }
 
+  /** Whether the researcher isn't walking with the player just now: they have a part in a scene, or they're in the Colosseum's stands. */
+  private get isResearcherAway(): boolean {
+    return this.storyCastSprites.some(({ definition: { id } }) => id === RESEARCHER_ID || id === ANNOUNCER.id);
+  }
+
+  /** After a scene, the researcher falls in beside the player instead of leaving with the others. */
+  private researcherJoins(): void {
+    const at = this.takeResearcherOut();
+    if (at) this.placeCompanion(at);
+  }
+
+  /** Takes the researcher out of a scene's cast. Returns where they stood. */
+  private takeResearcherOut(): { x: number; y: number } | null {
+    const sprite = this.storyCastSprites.find((s) => s.definition.id === RESEARCHER_ID);
+    if (!sprite) return null;
+    const at = sprite.tile;
+    this.storyCastSprites = this.storyCastSprites.filter((s) => s !== sprite);
+    sprite.destroy();
+    return at;
+  }
+
   /** The researcher follows in the player's footsteps, a tile behind. Left far behind (a cave, a door), they catch up at once. */
   private walkCompanion(deltaMs: number): void {
-    if (!hasCompanion(this.story)) {
+    if (!hasCompanion(this.story) || this.isResearcherAway) {
       this.companion?.destroy();
       this.companion = null;
       return;
@@ -1910,12 +1974,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     // The researcher stays: from here on they walk with the player.
-    const researcher = this.storyCastSprites.find((s) => s.definition.id === RESEARCHER_ID);
-    if (researcher) {
-      this.storyCastSprites = this.storyCastSprites.filter((s) => s !== researcher);
-      this.placeCompanion(researcher.tile);
-      researcher.destroy();
-    }
+    this.researcherJoins();
     this.sendStoryCastOff(buildingById(scene.buildingId).door);
     this.ui.showNotice(`That ends Chapter 6. Chapter 7: ${researcherOf(this.story)?.name ?? 'The researcher'} is coming with you. They will fight beside you and heal your creatures. Find the other three Legendaries!`, 14000);
   }
@@ -1975,6 +2034,119 @@ export class WorldScene extends Phaser.Scene {
       ...(won ? { then: 'squeeze-fight' as const } : {}),
     };
     this.showCurrentLine();
+  }
+
+  // --- Chapter 7's end: the tournament and the rival's attack (story/tournament.ts) ---
+
+  /** What follows a tournament scene: a round, the rival's attack, or, with that settled, the end of the chapter. */
+  private afterTournamentScene(scene: StagedScene): void {
+    const door = buildingById(scene.buildingId).door;
+    if (startsRound(scene)) {
+      // Off to the stands.
+      this.takeResearcherOut();
+      this.playerState = healParty(this.playerState);
+      this.startTournamentRound();
+      return;
+    }
+    if (startsShowdown(scene)) {
+      this.startShowdown();
+      return;
+    }
+    const name = researcherOf(this.story)?.name ?? 'The researcher';
+    const stays = hasCompanion(this.story);
+    if (stays) this.researcherJoins();
+    this.sendRivalOff(door);
+    this.sendStoryCastOff(door);
+    this.ui.showNotice(
+      `That ends Chapter 7. ${stays ? `${name} is staying with you.` : `${name} has left with ${rivalName(this.story)}. The foam finger is yours.`} (Chapter 8, The Island, is the next part to be built.)`,
+      14000,
+    );
+  }
+
+  /** The next fighter steps up: a battle once their lines are read (the vet has healed everyone). */
+  private startTournamentRound(): void {
+    const fighter = nextFighter(this.story);
+    if (!fighter || !COLOSSEUM) return;
+    // The one just beaten makes way: the next takes their spot.
+    const beaten = this.storyCastSprites.filter((s) => isTournamentFighter(s.definition.id) && s.definition.id !== fighter.id);
+    const spot = beaten[0]?.tile ?? this.walkFrom(COLOSSEUM.door, 2);
+    this.storyCastSprites = this.storyCastSprites.filter((s) => !beaten.includes(s));
+    for (const sprite of beaten) sprite.destroy();
+    this.showStoryCast([fighter.id], spot);
+    const sprite = this.storyCastSprites.find((s) => s.definition.id === fighter.id)!;
+    sprite.face(directionToward(sprite.feetCenter, this.player.feetCenter));
+    this.tournamentTalk(fighter.id, fighter.challenge, { then: 'trainer-battle', trainerId: fighter.id });
+  }
+
+  /** One of the tournament's people has something to say. */
+  private tournamentTalk(id: string, lines: string[], next: Partial<Pick<ConversationState, 'then' | 'trainerId'>> = {}): void {
+    const { name, occupation } = STORY_CAST.find((c) => c.id === id)!;
+    this.conversation = {
+      kind: 'talk',
+      npc: this.storyCastSprites.find((s) => s.definition.id === id) ?? null,
+      speaker: name,
+      subtitle: occupation,
+      dialogue: new Conversation(lines),
+      heals: false,
+      ...next,
+    };
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.showCurrentLine();
+  }
+
+  /** After a round: win or lose, the vet heals everyone. Beaten, a fighter stays beaten; after the last, the rival is on their way. */
+  private endTournamentRound(fighter: RoadTrainer, won: boolean): void {
+    this.playerState = healParty(this.playerState);
+    this.storyCheckedAt = -Infinity;
+    if (won) {
+      this.story = wonRound(this.story, fighter.id);
+      this.tournamentTalk(fighter.id, fighter.beaten, nextFighter(this.story) ? { then: 'tournament-healing' } : {});
+      return;
+    }
+    this.lostRound = true;
+    this.tournamentTalk(ANNOUNCER.id, [roundLine(this.story, this.character, false)], { then: 'tournament-leaves' });
+  }
+
+  /** The rival's attack: everyone healed first, nobody to help, and no giving up. */
+  private startShowdown(): void {
+    this.playerState = healParty(this.playerState);
+    const { party } = this.playerState;
+    if (party.length === 0) return;
+    const foes = showdownTeam(party);
+    const teamHealth = foes.reduce((sum, c) => sum + c.health, 0);
+    this.inBattle = true;
+    this.directionInput.clear();
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    const data: BattleSceneData = {
+      player: party[0],
+      party,
+      wild: foes[0],
+      foes,
+      trainer: true,
+      ownerName: rivalName(this.story),
+      canRecruit: false,
+      noRetreat: true,
+      foods: {},
+      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      arena: 'The Colosseum',
+      juice: { foe: foes.length - 1, levelBefore: fiveLevel(party), lines: lastCrateLines(this.story, this.character) },
+      onEnd: (state, _foods, medicineUsed) => {
+        for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+        this.playerState = { ...this.playerState, party: [...state.party] };
+        this.learnFromBattle(state.active, state, teamHealth - state.foes.reduce((sum, c) => sum + Math.max(0, c.health), 0));
+        this.playerState = healParty(this.playerState);
+        this.story = foughtRival(this.story, state.outcome === 'won');
+        this.directionInput.clear();
+        this.inBattle = false;
+        this.storyCheckedAt = -Infinity;
+        this.scene.resume();
+        this.saveNow();
+      },
+    };
+    this.scene.pause();
+    this.scene.launch('BattleScene', data);
   }
 
   // --- the Blue Lagoon's guardian (story/lagoonGuardian.ts) ---
@@ -3129,6 +3301,9 @@ export class WorldScene extends Phaser.Scene {
     if (then === 'gang-fight') this.startGangFight();
     if (then === 'squeeze-healing') this.squeezeHealing(true);
     if (then === 'squeeze-fight') this.startSqueezeFight();
+    if (then === 'tournament-healing') this.tournamentTalk(ANNOUNCER.id, [roundLine(this.story, this.character, true)], { then: 'tournament-round' });
+    if (then === 'tournament-round') this.startTournamentRound();
+    if (then === 'tournament-leaves' && COLOSSEUM) this.sendStoryCastOff(COLOSSEUM.door);
   }
 
   /** The player picked the highlighted option: a creature to use its power, or a starter. */
@@ -4659,7 +4834,8 @@ export class WorldScene extends Phaser.Scene {
       foes: team,
       trainer: true,
       ownerName: met.trainer.name,
-      ally: companionAlly(this.story, false),
+      // (Not in the Colosseum: the researcher is in the stands.)
+      ...(isTournamentFighter(trainerId) ? { arena: 'The Colosseum' } : { ally: companionAlly(this.story, false) }),
       canRecruit: false,
       foods: {},
       medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
@@ -4691,6 +4867,11 @@ export class WorldScene extends Phaser.Scene {
     }
     if (isHallGuard(trainer.id)) {
       this.endHallFight(trainer, state.outcome === 'won');
+      this.saveNow();
+      return;
+    }
+    if (isTournamentFighter(trainer.id)) {
+      this.endTournamentRound(trainer, state.outcome === 'won');
       this.saveNow();
       return;
     }
@@ -4745,7 +4926,7 @@ export class WorldScene extends Phaser.Scene {
     if (trainer) return trainer;
     const duchess = id === DUCHESS.id ? this.hallCast.find((npc) => npc.definition.id === id) : undefined;
     if (duchess) return { trainer: DUCHESS, sprite: duchess };
-    const fighter = [...WEIR_WOLVES, ...JUICE_GANG].find((f) => f.id === id);
+    const fighter = [...WEIR_WOLVES, ...JUICE_GANG, ...TOURNAMENT_FIGHTERS].find((f) => f.id === id);
     const sprite = this.storyCastSprites.find((g) => g.definition.id === id);
     return fighter && sprite ? { trainer: fighter, sprite } : undefined;
   }

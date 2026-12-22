@@ -58,6 +58,8 @@ export interface BattleSceneData {
   arena?: string;
   /** Someone fighting beside the player (Chapter 7's researcher). */
   ally?: Ally;
+  /** There's no giving up (the rival's attack that ends Chapter 7). */
+  noRetreat?: boolean;
   /** The opponent's creatures never miss (the rival's, at the Colosseum). */
   sureHits?: boolean;
   /**
@@ -121,6 +123,7 @@ export class BattleScene extends Phaser.Scene {
   private stake = 0;
   /** A trainer's battle: switching and medicine, no food (see BattleSceneData.trainer). */
   private trainer = false;
+  private noRetreat = false;
   /** The pit's name, when the battle is a pit bout: drawn as an arena with a crowd. */
   private arena: string | null = null;
   private juice: BattleSceneData['juice'];
@@ -152,6 +155,7 @@ export class BattleScene extends Phaser.Scene {
   init(data: BattleSceneData): void {
     this.battle = startBattle(data.player, data.wild, data.party, data.sureHits ? { ...NO_BOOST, opponentCannotMiss: true } : NO_BOOST, data.foes, data.ally);
     this.trainer = !!data.trainer && data.ownerName !== undefined;
+    this.noRetreat = !!data.noRetreat;
     this.onEnd = data.onEnd;
     this.canRecruit = data.canRecruit;
     this.specialFood = data.specialFood ?? false;
@@ -182,7 +186,7 @@ export class BattleScene extends Phaser.Scene {
       this.options = this.specialFood ? [SPECIAL, BACK] : [FOOD, ...foods, BACK];
     } else if (this.trainer) {
       const medicine = this.medicine > 0 && this.battle.player.health < this.battle.player.level ? [MEDICINE] : [];
-      this.options = [...moves, ...(others.length > 0 ? [SWITCH] : []), ...medicine, RUN];
+      this.options = [...moves, ...(others.length > 0 ? [SWITCH] : []), ...medicine, ...(this.noRetreat ? [] : [RUN])];
     } else if (this.ownerName !== undefined) {
       this.options = [...moves, RUN];
     } else {
