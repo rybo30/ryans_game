@@ -173,7 +173,7 @@ The rival's connections to the conspiracy become increasingly apparent.
 
 **Major revelation:** The legitimate political system is deeply intertwined with organized crime.
 
-### Chapter 6: Thornberry
+### Chapter 6: Thornbury
 
 **Decided with the user 2026-12-22 (replaces the outline below where they differ):** Chapter 6 opens with the location of one Legendary creature, in the Volcano or the Blue Lagoon, depending on the side taken in Chapter 5. In that reserve the player meets their romantic interest: a researcher checking the health of the reserves' creatures, who has special food and helps the player find and catch the Legendary. Then the player fights in the Colosseum and loses, because the opponent's creatures are juiced with black-market goods.
 
@@ -187,9 +187,11 @@ The rival's connections to the conspiracy become increasingly apparent.
 
 *The Colosseum, built 2026-12-22* (`src/story/colosseum.ts`, lines in `src/story/colosseumLines.ts`). **Claude's choices to fill the gaps:** a poster nailed to the researcher's tree sends the player there. The fight starts at the Colosseum's door, with the player's creatures healed first. The rival sends out two honest creatures (as strong as the player's best, at most level 22), then a **Pelagipenguin**, which drinks a crate of Poppy's Secret Juice and swells up, green. Its level is worked out from the player's team so that no team can win, however lucky. Losing takes nothing. The player can back out and come back. Afterwards the rival brags and leaves, and the researcher heals everyone and picks up a bottle the rival dropped: the clue that leads to the gang that made it.
 
+*The gang, built 2026-12-22* (`src/story/juiceGang.ts`, lines in `src/story/juiceGangLines.ts`): the end of the chapter. **Claude's choices to fill the gaps:** the gang is **the Squeeze**, who run **Poppy's Juice Bar** in the basement under a real Thornbury shop near the Colosseum. They are story-only, like the Weir Wolves: Pips, Zesty Lemmon and Big Pulp (levels 24 to 31), then the boss, **Granny Poppy** (34 to 36, and Dumpling, a wombat she juices from 30 to 70 in the ring). The researcher heals the player's creatures after every fight, and members stay beaten, so losing costs nothing. Beaten, Granny Poppy says where the other three Legendaries are, as above, and retires. The researcher asks to come along ("for the research"), which leads into Chapter 7.
+
 **The original outline:**
 
-- Player enters Thornberry, the capital city.
+- Player enters Thornbury, the capital city.
 - Two major gangs fight for control of the black market.
 - Player can join either gang or remain independent.
 - Politicians exploit widespread destruction to acquire properties cheaply.

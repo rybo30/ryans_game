@@ -235,6 +235,21 @@ import {
   withResearcher,
 } from '../story/firstLegendary';
 import {
+  beatSqueezer,
+  dumplingLines,
+  healingLine,
+  isJuiceScene,
+  isSqueezeId,
+  juiceBar,
+  juiceObjective,
+  nextJuiceScene,
+  nextSqueezer,
+  noteJuiceBar,
+  playedJuiceScene,
+  startsSqueezeFight,
+} from '../story/juiceGang';
+import { DUMPLING, GRANNY_ID, JUICE_GANG } from '../story/juiceGangLines';
+import {
   colosseumObjective,
   COLOSSEUM,
   COLOSSEUM_BEATS,
@@ -251,7 +266,7 @@ import {
 import { isAtTownHallBack, isInTownHall, TOWN_HALL_BEAST, TOWN_HALL_BOSS, TOWN_HALL_ENTRANCE, TOWN_HALL_HOSTAGES, TOWN_HALL_EXIT, withTownHall } from '../world/townHallRoom';
 
 /** Every story-only character a scene can draw (the rival aside): Chapter 3's gang, Chapter 4's old catcher and Chapter 5's gang. */
-const STORY_CAST = [...WEIR_WOLVES, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN];
+const STORY_CAST = [...WEIR_WOLVES, ...JUICE_GANG, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN];
 import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
 import {
@@ -451,7 +466,7 @@ interface ConversationState {
    * Something to do once the last line has been read: ask the player to name a new gang, start a road trainer's
    * battle, or see a beaten trainer off.
    */
-  then?: 'name-gang' | 'trainer-battle' | 'trainer-leaves' | 'gang-fight';
+  then?: 'name-gang' | 'trainer-battle' | 'trainer-leaves' | 'gang-fight' | 'squeeze-healing' | 'squeeze-fight';
   /** The road trainer the conversation is with. */
   trainerId?: string;
 }
@@ -498,6 +513,8 @@ export class WorldScene extends Phaser.Scene {
   private legendary: { image: Phaser.GameObjects.Image; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider } | null = null;
   /** The player has backed out of the Colosseum fight, and is still at its door. */
   private colosseumBackedDown = false;
+  /** The player has lost to the Squeeze, and is still at the juice bar's door. */
+  private lostToSqueeze = false;
   /** A notice to show once the conversation going on is over. */
   private noticeAfterTalk: string | null = null;
   /** The researcher has spoken up, and won't again until the player has walked away and come back. */
@@ -773,6 +790,12 @@ export class WorldScene extends Phaser.Scene {
         if (isColosseumScene(scene)) {
           this.story = playedColosseumScene(this.story, scene);
           this.afterColosseumScene(scene);
+          this.saveNow();
+          return;
+        }
+        if (isJuiceScene(scene)) {
+          this.story = playedJuiceScene(this.story, scene);
+          this.afterJuiceScene(scene);
           this.saveNow();
           return;
         }
@@ -1082,6 +1105,7 @@ export class WorldScene extends Phaser.Scene {
     this.story = noteArrival(this.world, this.story, this.townHere());
     this.story = noteMillwick(this.world, this.story, this.townHere());
     this.story = noteChapter3Cast(this.world, this.story);
+    this.story = noteJuiceBar(this.world, this.story);
     // Chapter 4 ends once the player holds a seat and owns enough: Chapter 5 begins at once.
     const before = this.story.chapter;
     this.story = checkChapter4End(this.world, this.story);
@@ -1103,7 +1127,8 @@ export class WorldScene extends Phaser.Scene {
       chapter4Objective(this.world, this.story) ??
       chapter5Objective(this.world, this.story, isInTownHall(this.playerTile())) ??
       chapter6Objective(this.story) ??
-      colosseumObjective(this.story);
+      colosseumObjective(this.story) ??
+      juiceObjective(this.world, this.story);
     this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
@@ -1184,6 +1209,19 @@ export class WorldScene extends Phaser.Scene {
     });
     if (colosseum && !this.rivalLeaving) {
       this.storyStaging.play(colosseum, this.time.now);
+      return;
+    }
+    // Chapter 6's end: the gang that sold the juice.
+    const bar = juiceBar(this.world, this.story);
+    const nearBar = !!bar && isNear(this.player, buildingById(bar).door);
+    if (!nearBar) this.lostToSqueeze = false;
+    const juice = nextJuiceScene(this.world, this.story, this.character, {
+      isNear: () => nearBar,
+      hasCreature: this.playerState.party.length > 0,
+      justLost: this.lostToSqueeze,
+    });
+    if (juice && !this.storyCastLeaving) {
+      this.storyStaging.play(juice, this.time.now);
       return;
     }
     this.playTownHallEnding();
@@ -1678,7 +1716,7 @@ export class WorldScene extends Phaser.Scene {
     else if (scene.beatId === COLOSSEUM_BEATS.comfort) {
       this.playerState = healParty(this.playerState);
       this.sendStoryCastOff(door);
-      this.ui.showNotice(`Your creatures are healed. (That's as far as Chapter 6 goes for now: hunting down whoever sold ${rivalName(this.story)} the juice is the next part to be built.)`, 14000);
+      this.ui.showNotice(`Your creatures are healed. Next: find Poppy's Juice Bar, and whoever sold ${rivalName(this.story)} the juice.`, 9000);
     }
   }
 
@@ -1725,6 +1763,76 @@ export class WorldScene extends Phaser.Scene {
     this.storyCheckedAt = -Infinity;
     this.scene.resume();
     this.saveNow();
+  }
+
+  // --- Chapter 6's end: the gang that sold the juice (story/juiceGang.ts) ---
+
+  /** What follows a juice bar scene: the fights, or, with Granny Poppy's secret told, the end of the chapter. */
+  private afterJuiceScene(scene: StagedScene): void {
+    if (startsSqueezeFight(scene)) {
+      this.playerState = healParty(this.playerState);
+      this.startSqueezeFight();
+      return;
+    }
+    this.sendStoryCastOff(buildingById(scene.buildingId).door);
+    this.ui.showNotice('That ends Chapter 6. You know where the other three Legendaries are. (Chapter 7, and catching them, is the next part to be built.)', 14000);
+  }
+
+  /** The next of the Squeeze steps up: a battle once their lines are read (the researcher has healed everyone). */
+  private startSqueezeFight(): void {
+    const fighter = nextSqueezer(this.story);
+    const sprite = fighter && this.storyCastSprites.find((g) => g.definition.id === fighter.id);
+    if (!fighter || !sprite) return;
+    sprite.face(directionToward(sprite.feetCenter, this.player.feetCenter));
+    this.conversation = {
+      kind: 'talk',
+      npc: sprite,
+      speaker: fighter.name,
+      subtitle: fighter.occupation,
+      dialogue: new Conversation(fighter.challenge),
+      heals: false,
+      then: 'trainer-battle',
+      trainerId: fighter.id,
+    };
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.showCurrentLine();
+  }
+
+  /** After a fight with one of the Squeeze: win or lose, the researcher heals everyone. Beaten, they stay beaten, and the next steps up. */
+  private endSqueezeFight(fighter: RoadTrainer, won: boolean): void {
+    this.playerState = healParty(this.playerState);
+    if (won) this.story = beatSqueezer(this.story, fighter.id);
+    else this.lostToSqueeze = true;
+    const more = won && nextSqueezer(this.story) !== null;
+    this.player.move(null);
+    // (After the boss, her secret follows by itself: the player is at the door.)
+    this.storyCheckedAt = -Infinity;
+    if (!won) return this.squeezeHealing(false);
+    this.conversation = {
+      kind: 'talk',
+      npc: this.storyCastSprites.find((g) => g.definition.id === fighter.id) ?? null,
+      speaker: fighter.name,
+      subtitle: fighter.occupation,
+      dialogue: new Conversation(fighter.beaten),
+      heals: false,
+      ...(more ? { then: 'squeeze-healing' as const } : {}),
+    };
+    this.showCurrentLine();
+  }
+
+  /** The researcher's word as they heal everyone: after a win, the next of the gang then steps up. */
+  private squeezeHealing(won: boolean): void {
+    this.conversation = {
+      kind: 'talk',
+      npc: this.storyCastSprites.find((g) => g.definition.id === RESEARCHER_ID) ?? null,
+      speaker: researcherOf(this.story)?.name ?? 'The researcher',
+      subtitle: RESEARCHER_JOB,
+      dialogue: new Conversation([healingLine(this.story, this.character, won)]),
+      heals: false,
+      ...(won ? { then: 'squeeze-fight' as const } : {}),
+    };
+    this.showCurrentLine();
   }
 
   // --- the Blue Lagoon's guardian (story/lagoonGuardian.ts) ---
@@ -2869,6 +2977,8 @@ export class WorldScene extends Phaser.Scene {
     if (then === 'trainer-battle' && trainerId) this.startTrainerBattle(trainerId);
     if (then === 'trainer-leaves' && trainerId) this.seeTrainerOff(trainerId);
     if (then === 'gang-fight') this.startGangFight();
+    if (then === 'squeeze-healing') this.squeezeHealing(true);
+    if (then === 'squeeze-fight') this.startSqueezeFight();
   }
 
   /** The player picked the highlighted option: a creature to use its power, or a starter. */
@@ -4400,6 +4510,8 @@ export class WorldScene extends Phaser.Scene {
       canRecruit: false,
       foods: {},
       medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      // Granny Poppy juices her last creature as it comes out.
+      ...(trainerId === GRANNY_ID ? { juice: { foe: team.length - 1, levelBefore: DUMPLING.levelBefore, lines: dumplingLines(this.story, this.character) } } : {}),
       onEnd: (state, _foods, medicineUsed) => this.endTrainerBattle(met.trainer, state, teamHealth, medicineUsed),
     };
     this.scene.pause();
@@ -4426,6 +4538,11 @@ export class WorldScene extends Phaser.Scene {
     }
     if (isHallGuard(trainer.id)) {
       this.endHallFight(trainer, state.outcome === 'won');
+      this.saveNow();
+      return;
+    }
+    if (isSqueezeId(trainer.id)) {
+      this.endSqueezeFight(trainer, state.outcome === 'won');
       this.saveNow();
       return;
     }
@@ -4475,7 +4592,7 @@ export class WorldScene extends Phaser.Scene {
     if (trainer) return trainer;
     const duchess = id === DUCHESS.id ? this.hallCast.find((npc) => npc.definition.id === id) : undefined;
     if (duchess) return { trainer: DUCHESS, sprite: duchess };
-    const fighter = WEIR_WOLVES.find((f) => f.id === id);
+    const fighter = [...WEIR_WOLVES, ...JUICE_GANG].find((f) => f.id === id);
     const sprite = this.storyCastSprites.find((g) => g.definition.id === id);
     return fighter && sprite ? { trainer: fighter, sprite } : undefined;
   }

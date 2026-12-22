@@ -80,7 +80,8 @@ export function rivalTeam(party: readonly Creature[]): Creature[] {
 
 // --- the scenes ---
 
-function words(line: string, story: StoryState, player: MadeCharacter): string {
+/** A Chapter 6 line with everyone's names filled in. */
+export function storyWords(line: string, story: StoryState, player: MadeCharacter): string {
   const cast = chapter2Words(story, player);
   return chapter6Line(fillLine(line, { ...cast, rival: cast.rival ?? 'Your rival' }), story, player.name);
 }
@@ -89,7 +90,7 @@ function words(line: string, story: StoryState, player: MadeCharacter): string {
 export const rivalName = (story: StoryState) => rivalOf(story)?.name ?? 'Your rival';
 
 /** What the battle says as the penguin is juiced. */
-export const juicingLines = (story: StoryState, player: MadeCharacter) => JUICING.map((line) => words(line, story, player));
+export const juicingLines = (story: StoryState, player: MadeCharacter) => JUICING.map((line) => storyWords(line, story, player));
 
 /**
  * The Colosseum's next scene, when it's ready: the challenge at its door
@@ -110,7 +111,7 @@ export function nextColosseumScene(
     actorIds: [actorId],
     lines: lines.map(({ speaker, text }) => ({
       speakerId: speaker === 'player' ? PLAYER_ID : speaker === 'rival' ? RIVAL_ID : RESEARCHER_ID,
-      text: words(text, story, player),
+      text: storyWords(text, story, player),
     })),
   });
   if (!isDone(story, COLOSSEUM_BEATS.lost)) {

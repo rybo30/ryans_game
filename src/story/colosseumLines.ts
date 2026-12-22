@@ -48,7 +48,8 @@ export const COMFORT: readonly ColosseumLine[] = [
   { speaker: 'researcher', text: "{name}! I saw everything. I bought a foam finger. I've thrown it away now." },
   { speaker: 'researcher', text: "Hold still, {legend}. There. Everyone's all better. Physically." },
   { speaker: 'researcher', text: 'Penguins are not supposed to be that size. Or that green. Somebody is selling this stuff.' },
-  { speaker: 'researcher', text: '{rival} dropped a bottle. If we find who made it, we can stop it.' },
+  { speaker: 'researcher', text: "{rival} dropped a bottle. It says: 'Poppy's Juice Bar. Totally legal. Do not tell anyone.'" },
+  { speaker: 'researcher', text: "It's right here in town. If we find them, we can stop them." },
   { speaker: 'player', text: "We?" },
   { speaker: 'researcher', text: "Well, you'll need someone to hold the bottle." },
 ];
