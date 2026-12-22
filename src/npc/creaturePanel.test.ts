@@ -17,7 +17,7 @@ describe('the creatures panel', () => {
     expect(panel.summary[0]).toBe('Party 1/6');
     const line = panel.sections[0].lines[0];
     expect(line).toBe(`!! 1  Dragon         Lv  6  knocked out   XP ${'█'.repeat(3)}${'░'.repeat(5)} 2/6`);
-    expect(panel.summary[1]).toContain('no vet open anywhere');
+    expect(panel.summary[1]).toContain('no vet anywhere near here');
   });
 
   it('draws a healthy creature with a full health bar', () => {
@@ -42,6 +42,13 @@ describe('the creatures panel', () => {
       expect(line).toMatch(/towns? away/);
     }
     expect(creaturePanel(withVet, null, 'main', 0, undefined, own).footer).toContain('V vet');
+  });
+
+  it('offers Marta when no vet is open anywhere', () => {
+    const noVets = { ...world, markets: Object.fromEntries(Object.entries(world.markets).filter(([, m]) => m.kind !== 'vet')) };
+    const line = creaturePanel(noVets, null, 'main', 0, undefined, 'tin-street').summary[1];
+    expect(line).toContain('Marta in Tin Street');
+    expect(creaturePanel(noVets, null, 'main', 0, undefined, 'tin-street').footer).toContain('V vet');
   });
 
   it('says why the vet could not help', () => {

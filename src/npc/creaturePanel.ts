@@ -11,7 +11,7 @@ import { MAX_PARTY_SIZE } from '../player/playerState';
 import { knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { savingsOf } from '../simulation/bankSimulation';
 import { boardedCreatures, playerKennel, type KennelOutcome } from '../simulation/playerKennel';
-import { nearestVet, type VetOutcome } from '../simulation/playerVet';
+import { healerFor, MARTA_ID, type Healer, type VetOutcome } from '../simulation/playerVet';
 import { storeIn, type BuyOutcome, type UseOutcome } from '../simulation/playerStore';
 import { countOf, ITEM_IDS, ITEMS, REVIVE_HEALTH_PERCENT, type ItemId } from '../creatures/items';
 import { TOWNS } from '../world/worldMap';
@@ -147,10 +147,10 @@ function mainPage(world: WorldState, townId: string | null, vetFrom: string | nu
   const breederId = townId ? breederIn(world, townId) : null;
   const party = world.people[PLAYER_ID]?.creatures ?? [];
   const items = world.people[PLAYER_ID]?.items;
-  const vet = vetFrom ? nearestVet(world, vetFrom) : null;
+  const vet = vetFrom ? healerFor(world, vetFrom) : null;
   const storeId = townId ? storeIn(world, townId) : null;
   const town = townId ? (TOWNS[townId]?.name ?? 'town') : null;
-  const vetLine = !vet ? 'There is no vet open anywhere yet. Creatures heal a little each day on their own.' : vetText(world, vet);
+  const vetLine = !vet ? 'There is no vet anywhere near here. Creatures heal a little each day on their own.' : vetText(world, vet);
   const partyLines = party.map(partyLine);
   const storeLine = !townId
     ? null
@@ -271,19 +271,31 @@ export function useReply(outcome: UseOutcome): string {
       : "None of your creatures is knocked out.";
 }
 
-/** The vet line: who heals the party, where, and for how much (more the farther away). */
-function vetText(world: WorldState, vet: { vetId: string; away: number; fee: number }): string {
-  const market = world.markets[vet.vetId];
-  const where = TOWNS[townOfBuilding(market.buildingId)]?.name ?? 'town';
-  const who = `${knownAs(world.people[market.ownerId])}'s vet in ${where}`;
-  if (vet.away === 0) return `${who} heals every creature for ${coins(vet.fee)} (V).`;
-  return `Nearest vet: ${who}, ${vet.away === 1 ? '1 town' : `${vet.away} towns`} away. Sending your creatures there heals them all for ${coins(vet.fee)} (V)${vet.away > 1 ? `, ${vet.away}× the usual fee for the distance` : ''}.`;
+/** Who heals: the vet's owner and town, or Marta. */
+function healerName(world: WorldState, healer: Healer): string {
+  const where = TOWNS[healer.townId]?.name ?? 'town';
+  if (healer.kind === 'marta') return `Marta in ${where}`;
+  return `${knownAs(world.people[world.markets[healer.vetId].ownerId])}'s vet in ${where}`;
+}
+
+/** The vet line: who heals the party, where, and for how much (more the farther away). Marta when no vet is open anywhere. */
+function vetText(world: WorldState, healer: Healer): string {
+  const who = healerName(world, healer);
+  const distance = healer.away === 0 ? '' : `, ${healer.away === 1 ? '1 town' : `${healer.away} towns`} away`;
+  const extra = healer.away > 0 ? `, ${healer.away + 1}× the usual fee for the distance` : '';
+  if (healer.kind === 'marta') return `No vet is open anywhere, but ${who}${distance} will heal every creature for ${coins(healer.fee)} (V)${extra}.`;
+  if (healer.away === 0) return `${who} heals every creature for ${coins(healer.fee)} (V).`;
+  return `Nearest vet: ${who}${distance}. Sending your creatures there heals them all for ${coins(healer.fee)} (V)${extra}.`;
 }
 
 /** What happened at the vet, as a short notice. */
 export function vetReply(world: WorldState, outcome: VetOutcome): string {
   if (outcome.done) {
-    const who = knownAs(world.people[world.markets[outcome.vetId].ownerId]);
+    if (outcome.healer.kind === 'marta') {
+      const marta = world.people[MARTA_ID] ? 'Marta' : 'A kindly neighbour of Marta\'s';
+      return `${outcome.away > 0 ? 'You send your creatures off, and ' : ''}${marta} patches them all up for ${coins(outcome.fee)}. "No vet open? Typical. Good thing I've still got my old bandages."`;
+    }
+    const who = knownAs(world.people[world.markets[outcome.healer.vetId].ownerId]);
     const sent = outcome.away > 0 ? 'You send your creatures off, and ' : '';
     return `${sent}${who} patches up ${outcome.healed === 1 ? 'your hurt creature' : outcome.healed === 2 ? 'both your hurt creatures' : `all ${outcome.healed} of your hurt creatures`} for ${coins(outcome.fee)}. "Try not to let them get eaten."`;
   }
@@ -291,7 +303,7 @@ export function vetReply(world: WorldState, outcome: VetOutcome): string {
     case 'out-of-town':
       return "There's no vet anywhere near here.";
     case 'no-vet':
-      return 'There is no vet open anywhere yet.';
+      return 'There is no vet open anywhere, and Marta is nowhere to be found.';
     case 'all-well':
       return 'Your creatures are all in fine shape. "Come back when something\'s bleeding."';
     case 'cannot-afford':

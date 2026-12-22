@@ -2710,7 +2710,7 @@ export class WorldScene extends Phaser.Scene {
     const party = this.world.people[PLAYER_ID]?.creatures ?? [];
     const down = party.length > 0 && party.every(isKnockedOut);
     if (down && !this.partyWasDown) {
-      this.ui.showNotice('All your creatures are knocked out! Press C, then V, to send them to the nearest vet (the farther away it is, the more it costs).', 9000);
+      this.ui.showNotice('All your creatures are knocked out! Press C, then V, to send them to the nearest vet (or to Marta, if no vet is open). The farther away, the more it costs.', 9000);
     }
     this.partyWasDown = down;
   }
