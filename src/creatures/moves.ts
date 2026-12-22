@@ -633,6 +633,18 @@ export const LEGENDARY_MOVES: readonly MoveDefinition[] = [
   { id: 'trench-jaws', name: 'Trench Jaws', type: 'water', accuracyPercent: 100, damagePercent: 90, usableOutsideBattle: false },
   { id: 'pressure-roar', name: 'Pressure Roar', type: 'water', accuracyPercent: 100, damagePercent: 80, usableOutsideBattle: false },
   { id: 'black-tide', name: 'Black Tide', type: 'water', accuracyPercent: 90, damagePercent: 100, usableOutsideBattle: false },
+
+  // Titanolith (Earth)
+  { id: 'continental-shrug', name: 'Continental Shrug', type: 'earth', accuracyPercent: 95, damagePercent: 100, usableOutsideBattle: true },
+  { id: 'bedrock-bite', name: 'Bedrock Bite', type: 'earth', accuracyPercent: 100, damagePercent: 90, usableOutsideBattle: false },
+  { id: 'boulder-yawn', name: 'Boulder Yawn', type: 'earth', accuracyPercent: 100, damagePercent: 80, usableOutsideBattle: false },
+  { id: 'mountain-drop', name: 'Mountain Drop', type: 'earth', accuracyPercent: 90, damagePercent: 100, usableOutsideBattle: false },
+
+  // Tempestrix (Air)
+  { id: 'sky-splitter', name: 'Sky Splitter', type: 'air', accuracyPercent: 95, damagePercent: 100, usableOutsideBattle: true },
+  { id: 'hurricane-talons', name: 'Hurricane Talons', type: 'air', accuracyPercent: 100, damagePercent: 90, usableOutsideBattle: false },
+  { id: 'thunder-shriek', name: 'Thunder Shriek', type: 'air', accuracyPercent: 100, damagePercent: 80, usableOutsideBattle: false },
+  { id: 'eye-of-the-storm', name: 'Eye of the Storm', type: 'air', accuracyPercent: 90, damagePercent: 100, usableOutsideBattle: false },
 ];
 
 /** Looks up a move by id. Throws if it doesn't exist, which means a typo in the data. */

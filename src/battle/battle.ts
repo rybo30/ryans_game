@@ -28,6 +28,21 @@ export interface BattleBoost {
 export const NO_BOOST: BattleBoost = { doubleTurn: false, cannotMiss: false, superEffective: false, opponentCannotMiss: false };
 
 /**
+ * Someone fighting beside the player (Chapter 7's researcher). Their
+ * creature attacks after the player's each round and can't be hit. When one
+ * of the player's creatures falls they put it back on its feet, at full
+ * health, up to `revives` times.
+ */
+export interface Ally {
+  name: string;
+  creature: Creature;
+  /** How many more times they can do it in this battle. */
+  revives: number;
+  /** With a wild creature: never takes it below half its health, so it doesn't spoil a catch. */
+  gentle: boolean;
+}
+
+/**
  * A battle between the player's creatures and a wild creature, or a team of
  * up to 6 of someone's creatures (a trainer's), fought one at a time.
  * Contains no Phaser code so it can be unit tested and, later, run by the
@@ -51,6 +66,7 @@ export interface BattleState {
   foeActive: number;
   /** Boosts for the player's creature in this battle. */
   boost: BattleBoost;
+  ally?: Ally;
 }
 
 /** Something that happened during a turn, in order, for the battle screen to describe. */
@@ -65,6 +81,10 @@ export type BattleEvent =
       effectivenessPercent: number;
     }
   | { kind: 'knockout'; side: Side }
+  /** The ally's creature attacked the opponent's. */
+  | { kind: 'ally-attack'; moveId: string; hit: boolean; damage: number }
+  /** The ally put the player's fallen creature back on its feet. */
+  | { kind: 'revive'; healed: number }
   | { kind: 'switch'; from: string; to: string }
   /** The opponent sent out their next creature after one was knocked out. */
   | { kind: 'send-out'; speciesId: string }
@@ -90,12 +110,13 @@ export function startBattle(
   party: readonly Creature[] = [player],
   boost: BattleBoost = NO_BOOST,
   foes: readonly Creature[] = [wild],
+  ally?: Ally,
 ): BattleState {
   if (isKnockedOut(player)) throw new Error("The player's creature is knocked out");
   if (isKnockedOut(wild)) throw new Error("The opponent's creature is knocked out");
   if (foes.length > MAX_TEAM) throw new Error(`A team has at most ${MAX_TEAM} creatures`);
   const foeActive = Math.max(0, foes.indexOf(wild));
-  return { player, wild, outcome: 'ongoing', party, active: Math.max(0, party.indexOf(player)), boost, foes: foes.length > 0 ? foes : [wild], foeActive };
+  return { player, wild, outcome: 'ongoing', party, active: Math.max(0, party.indexOf(player)), boost, foes: foes.length > 0 ? foes : [wild], foeActive, ...(ally ? { ally } : {}) };
 }
 
 /** How many of the opponent's creatures are still standing, the one fighting included. */
@@ -157,6 +178,13 @@ export function takeTurn(state: BattleState, moveId: string, random: () => numbe
     if (isKnockedOut(wild)) return foeDown({ ...state, wild }, events);
   }
 
+  if (state.ally) {
+    const helped = allyAttack(state.ally, wild, random);
+    wild = helped.wild;
+    events.push(...helped.events);
+    if (isKnockedOut(wild)) return foeDown({ ...state, wild }, events);
+  }
+
   const foes = state.foes.map((c, i) => (i === state.foeActive ? wild : c));
   return wildResponds({ ...state, wild, foes }, events, random);
 }
@@ -207,6 +235,19 @@ export function useMedicine(state: BattleState, random: () => number = Math.rand
   return wildResponds(healedState, [{ kind: 'medicine', healed }], random);
 }
 
+/** The ally's creature joins in with a random move. A gentle one holds back once a wild creature is down to half its health. */
+function allyAttack(ally: Ally, wild: Creature, random: () => number): { wild: Creature; events: BattleEvent[] } {
+  const floor = ally.gentle ? Math.ceil(wild.level / 2) : 0;
+  if (wild.health <= floor) return { wild, events: [] };
+  const moveId = chooseWildMove(ally.creature, random);
+  const result = useMove(ally.creature, moveId, wild, random);
+  const health = Math.max(floor, result.defender.health);
+  const next = { ...wild, health };
+  const events: BattleEvent[] = [{ kind: 'ally-attack', moveId, hit: result.hit, damage: wild.health - health }];
+  if (isKnockedOut(next)) events.push({ kind: 'knockout', side: 'wild' });
+  return { wild: next, events };
+}
+
 /** The wild creature's half of a round: it attacks with a random move. */
 function wildResponds(state: BattleState, events: BattleEvent[], random: () => number): TurnResult {
   const wildAttack = attack(state.wild, chooseWildMove(state.wild, random), state.player, 'wild', random, {
@@ -214,6 +255,10 @@ function wildResponds(state: BattleState, events: BattleEvent[], random: () => n
   });
   const next = withActive(state, wildAttack.defender);
   const all = [...events, ...wildAttack.events];
+  if (isKnockedOut(next.player) && state.ally && state.ally.revives > 0) {
+    const revived = withActive(next, { ...next.player, health: next.player.level });
+    return { state: { ...revived, ally: { ...state.ally, revives: state.ally.revives - 1 } }, events: [...all, { kind: 'revive', healed: next.player.level }] };
+  }
   const outcome = isKnockedOut(next.player) && !hasStandingReserve(next) ? 'lost' : 'ongoing';
   return { state: { ...next, outcome }, events: all };
 }
@@ -265,6 +310,12 @@ export function describeEvent(event: BattleEvent, state: BattleState, owned = fa
       lines.push(`${target} took ${event.damage} damage.`);
       return lines;
     }
+    case 'ally-attack': {
+      const lines = [`${state.ally?.name}'s ${getSpecies(state.ally?.creature.speciesId ?? 'aquacrab').name} joins in with ${getMove(event.moveId).name}!`];
+      return [...lines, event.hit ? `${wildName} took ${event.damage} damage.` : 'It missed!'];
+    }
+    case 'revive':
+      return [`${state.ally?.name} rushes in with a plaster!`, `${playerName} is back on its feet!`];
     case 'knockout':
       return [`${nameOf(event.side)} was knocked out!`];
     case 'switch':

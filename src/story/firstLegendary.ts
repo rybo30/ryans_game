@@ -56,8 +56,8 @@ export function firstLegendary(story: StoryState): FirstLegendary | null {
 export const isFirstCaught = (story: StoryState) => isDone(story, FIRST_LEGENDARY_CAUGHT);
 
 /** A fresh, full-health Legendary to battle. */
-export function legendaryCreature(speciesId: string): Creature {
-  return { ...createCreature(getSpecies(speciesId)), level: LEGENDARY_LEVEL, attack: LEGENDARY_LEVEL, health: LEGENDARY_LEVEL };
+export function legendaryCreature(speciesId: string, level = LEGENDARY_LEVEL): Creature {
+  return { ...createCreature(getSpecies(speciesId)), level, attack: level, health: level };
 }
 
 /** The researcher the player made, or null if they haven't been (or the record can't be read). */

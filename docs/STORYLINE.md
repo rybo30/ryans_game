@@ -200,6 +200,13 @@ The rival's connections to the conspiracy become increasingly apparent.
 - Meets their romantic interest and saves them from a gang attack.
 
 ### Chapter 7: The Partnership
+
+**Decided with the user 2026-12-22:** the researcher walks around with the player, fights beside them, and heals their creatures when they fall.
+
+*The first part, built 2026-12-22* (`src/story/partnership.ts`, lines in `src/story/chapter7Lines.ts`). **Claude's choices to fill the gaps** (the user asked for the names): the earth Legendary is **Titanolith**, in a cave whose mouth is in the south-west edge of the Great Forest, and the air one is **Tempestrix**, in a ring of trees in its north-east, with a stolen van. They can be caught in any order, at levels 85, 90 and 95, each stronger than the last, with the same special food (75%). In battle the Aquacrab from the researcher's hood (level 40) attacks after the player's creature each round, never taking a wild creature below half its health, and the researcher puts a fallen creature back on its feet twice a battle. Outside battle they heal everyone at once, free. They don't join pit fights, or fights the player picks by threatening people. After each catch the two of them talk, and the answers (`ch7-talk-1` to `-3`: warm, tease or cool) are saved for the end of the chapter. In the second talk, the rival has offered the researcher a job.
+
+**The outline:**
+
 - Romantic interest becomes the player's companion and fights alongside them.
 - Together they pursue the remaining Legendary creatures.
 - Player enters another major Colosseum tournament and wins.

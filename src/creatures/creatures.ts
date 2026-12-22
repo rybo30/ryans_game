@@ -428,7 +428,7 @@ export const CREATURES: readonly CreatureSpecies[] = [
  * The Legendaries (the user, 2026-12-22): exactly one of each in the whole
  * game, for the player alone. Kept apart from CREATURES, which is where wild
  * creatures, catchers and breeders pick from, so no second one can appear.
- * Two of the four so far. Their level is the story's (firstLegendary.ts).
+ * Their level is the story's (firstLegendary.ts, partnership.ts).
  */
 export const LEGENDARIES: readonly CreatureSpecies[] = [
   {
@@ -444,6 +444,22 @@ export const LEGENDARIES: readonly CreatureSpecies[] = [
     name: 'Abyssaur',
     type: 'water',
     moveIds: ['drowning-moon', 'trench-jaws', 'pressure-roar', 'black-tide'],
+    startingLevel: 50,
+    startingAttack: 50,
+  },
+  {
+    id: 'titanolith',
+    name: 'Titanolith',
+    type: 'earth',
+    moveIds: ['continental-shrug', 'bedrock-bite', 'boulder-yawn', 'mountain-drop'],
+    startingLevel: 50,
+    startingAttack: 50,
+  },
+  {
+    id: 'tempestrix',
+    name: 'Tempestrix',
+    type: 'air',
+    moveIds: ['sky-splitter', 'hurricane-talons', 'thunder-shriek', 'eye-of-the-storm'],
     startingLevel: 50,
     startingAttack: 50,
   },

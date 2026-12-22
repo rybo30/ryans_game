@@ -55,7 +55,8 @@ describe('the fight at the Colosseum', () => {
 
   it('a team with the Legendary always gets to see the penguin', () => {
     const random = dice(9);
-    for (const legend of LEGENDARIES) {
+    // (Fire or water: the two the player can have by then.)
+    for (const legend of LEGENDARIES.filter((l) => l.type === 'fire' || l.type === 'water')) {
       for (let i = 0; i < 200; i++) {
         const party = [creature(legend.id, LEGENDARY_LEVEL)];
         const team = rivalTeam(party);

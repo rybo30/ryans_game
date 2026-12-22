@@ -470,6 +470,26 @@ const DRAWINGS: Readonly<Record<string, Draw>> = {
     g.fillStyle(0xf2fffb).fillRect(2, 6, 2, 1); // eye
     g.fillStyle(0xffffff).fillRect(0, 9, 1, 2).fillRect(2, 9, 1, 2).fillRect(4, 9, 1, 2); // teeth
   },
+  titanolith: (g) => {
+    g.fillStyle(0x6b6459).fillRect(3, 4, 12, 9); // stone body
+    g.fillRect(0, 6, 5, 6); // head
+    g.fillStyle(0x4d473f).fillRect(3, 13, 4, 3).fillRect(11, 13, 4, 3); // legs
+    g.fillRect(5, 6, 1, 4).fillRect(6, 9, 3, 1).fillRect(10, 5, 1, 3).fillRect(11, 7, 3, 1); // cracks
+    g.fillStyle(0x8c8577).fillTriangle(4, 4, 6, 0, 9, 4).fillTriangle(8, 4, 11, 1, 14, 4); // crags on its back
+    g.fillStyle(0x5a9c4a).fillRect(4, 3, 3, 1).fillRect(9, 3, 5, 1).fillRect(6, 1, 1, 2); // moss
+    g.fillStyle(0xffb347).fillRect(1, 8, 2, 1).fillRect(12, 9, 1, 2).fillRect(8, 11, 1, 1); // eye and amber
+    g.fillStyle(0xe8e0d0).fillRect(0, 12, 1, 1).fillRect(2, 12, 1, 1).fillRect(4, 12, 1, 1); // teeth
+  },
+  tempestrix: (g) => {
+    g.fillStyle(0x4b4f7a).fillTriangle(5, 8, 13, 0, 16, 8).fillTriangle(6, 9, 12, 16, 16, 9); // storm-cloud wings
+    g.fillStyle(0xdfe6f5).fillRect(4, 6, 8, 5); // pale body
+    g.fillRect(1, 3, 5, 5); // head
+    g.fillTriangle(12, 7, 16, 6, 16, 11); // tail
+    g.fillStyle(0x8fa0d8).fillTriangle(3, 3, 6, 0, 6, 3).fillRect(6, 10, 5, 1); // crest and belly
+    g.fillStyle(0xffe14d).fillRect(2, 5, 2, 1); // eye
+    g.fillRect(11, 3, 1, 2).fillRect(12, 4, 1, 2).fillRect(11, 11, 1, 2).fillRect(12, 12, 1, 2); // lightning in its wings
+    g.fillStyle(0xf2994a).fillTriangle(1, 5, 1, 8, -1, 7).fillRect(5, 11, 1, 3).fillRect(8, 11, 1, 3); // beak and talons
+  },
 };
 
 /** A simple round creature in its type's colour. */

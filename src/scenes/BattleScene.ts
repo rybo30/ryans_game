@@ -9,6 +9,7 @@ import {
   switchCreature,
   takeTurn,
   useMedicine,
+  type Ally,
   type BattleEvent,
   type BattleState,
   type Side,
@@ -55,6 +56,8 @@ export interface BattleSceneData {
   trainer?: boolean;
   /** A bout in a fighting pit (2026-12-20): fought in an arena, with a crowd, under this banner (the pit's name). */
   arena?: string;
+  /** Someone fighting beside the player (Chapter 7's researcher). */
+  ally?: Ally;
   /** The opponent's creatures never miss (the rival's, at the Colosseum). */
   sureHits?: boolean;
   /**
@@ -147,7 +150,7 @@ export class BattleScene extends Phaser.Scene {
   }
 
   init(data: BattleSceneData): void {
-    this.battle = startBattle(data.player, data.wild, data.party, data.sureHits ? { ...NO_BOOST, opponentCannotMiss: true } : NO_BOOST, data.foes);
+    this.battle = startBattle(data.player, data.wild, data.party, data.sureHits ? { ...NO_BOOST, opponentCannotMiss: true } : NO_BOOST, data.foes, data.ally);
     this.trainer = !!data.trainer && data.ownerName !== undefined;
     this.onEnd = data.onEnd;
     this.canRecruit = data.canRecruit;
@@ -201,6 +204,12 @@ export class BattleScene extends Phaser.Scene {
       // Creature textures face left; flip the player's to face the opponent.
       player: this.add.image(165, 182, creatureTextureKey(this.battle.player.speciesId)).setScale(6).setFlipX(true),
     };
+    const { ally } = this.battle;
+    if (ally) {
+      // The ally's creature stands beside the player's, hopping: raring to go.
+      const helper = this.add.image(48, 212, creatureTextureKey(ally.creature.speciesId)).setScale(3).setFlipX(true);
+      this.tweens.add({ targets: helper, y: 208, duration: 420, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+    }
     this.hpTexts = {
       wild: this.drawInfoBox(24, 24, 'wild'),
       player: this.drawInfoBox(376, 160, 'player'),
@@ -360,10 +369,16 @@ export class BattleScene extends Phaser.Scene {
         continue;
       }
       const lines = describeEvent(event, view, this.ownerName !== undefined);
-      if (event.kind === 'attack' && event.hit) {
+      if (event.kind === 'revive') {
+        // It comes back onto the field, healed, on the second line.
+        lines.forEach((text, i) => {
+          if (i > 0) health.player = event.healed;
+          messages.push({ text, health: { ...health }, swap: i > 0, wildMax });
+        });
+      } else if ((event.kind === 'attack' || event.kind === 'ally-attack') && event.hit) {
         // Show the damage on the bar at the same time as the "took N damage" line.
         lines.slice(0, -1).forEach((text) => messages.push({ text, health: { ...health }, wildMax }));
-        const target: Side = event.side === 'player' ? 'wild' : 'player';
+        const target: Side = event.kind === 'ally-attack' || event.side === 'player' ? 'wild' : 'player';
         health[target] = Math.max(0, health[target] - event.damage);
         messages.push({ text: lines[lines.length - 1], health: { ...health }, wildMax });
       } else if (event.kind === 'medicine') {
@@ -423,6 +438,7 @@ export class BattleScene extends Phaser.Scene {
   /** Puts the creature now fighting on the field: its picture, name and level. */
   private showActive(): void {
     const { player } = this.battle;
+    this.tweens.killTweensOf(this.sprites.player);
     this.sprites.player.setTexture(creatureTextureKey(player.speciesId)).setAlpha(1).setY(182);
     this.nameTexts.player.setText(getSpecies(player.speciesId).name);
     this.levelTexts.player.setText(`Lv ${player.level}`);

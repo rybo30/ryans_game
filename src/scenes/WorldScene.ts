@@ -10,6 +10,7 @@ import { playPowerEffect } from '../entities/powerEffects';
 import { ensureCharacterTextures, redrawCharacterTextures } from '../entities/character';
 import { NpcSprite } from '../entities/NpcSprite';
 import { Player } from '../entities/Player';
+import { SpeechBubble } from '../entities/SpeechBubble';
 import { WildCreatureSprite } from '../entities/WildCreatureSprite';
 import { healGround, scarsFrom, unrememberedScars, type Scar } from '../world/groundHealing';
 import { rebuildWalls, wallsBroken } from '../world/wallRepair';
@@ -218,10 +219,9 @@ import {
   nextStrikeScene,
   noteChapter5,
 } from '../story/townHall';
-import { withHollows } from '../world/legendHollows';
+import { HOLLOW_LINKS, withHollows } from '../world/legendHollows';
 import { AFTERWARDS, ANSWERS, CAUGHT, GIFT, PATCH_UP, RESEARCHER_JOB, RESEARCHER_MENU_TITLE, WAITING } from '../story/chapter6Lines';
 import {
-  caughtFirst,
   chapter6Line,
   chapter6Objective,
   firstLegendary,
@@ -234,6 +234,21 @@ import {
   researcherOf,
   withResearcher,
 } from '../story/firstLegendary';
+import {
+  allFourCaught,
+  answeredTalk,
+  caughtLegend,
+  chapter7Objective,
+  chatter,
+  companionAlly,
+  hasCompanion,
+  legendsAsleep,
+  sighted,
+  sightingLines,
+  talkDue,
+  type Legend,
+} from '../story/partnership';
+import { PATCHED_UP } from '../story/chapter7Lines';
 import {
   beatSqueezer,
   dumplingLines,
@@ -433,6 +448,8 @@ const STORY_CHECK_MS = 500;
 const TRAINER_SIGHT_TILES = 2;
 /** How near, in tiles, the player comes to the researcher's spot before they make them (just before they'd be on screen). */
 const RESEARCHER_SEEN_TILES = 12;
+/** How near, in tiles, a Legendary is when the researcher points it out. */
+const LEGEND_SEEN_TILES = 5;
 /** How far, in tiles, the player must walk off before a trainer they turned down challenges them again. */
 const TRAINER_FORGET_TILES = 5;
 
@@ -508,9 +525,13 @@ export class WorldScene extends Phaser.Scene {
   private storyCastSprites: NpcSprite[] = [];
   /** True while the story-only characters walk off after their scene (the gang running, the catcher leaving), to vanish once gone. */
   private storyCastLeaving = false;
-  /** Chapter 6's researcher and the sleeping Legendary, while they're out (story/firstLegendary.ts). */
+  /** Chapter 6's researcher at their hollow (story/firstLegendary.ts), and the Legendaries asleep in theirs, by species (story/partnership.ts). */
   private researcher: NpcSprite | null = null;
-  private legendary: { image: Phaser.GameObjects.Image; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider } | null = null;
+  private readonly legends = new Map<string, { image: Phaser.GameObjects.Image; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider }>();
+  /** The researcher walking with the player in Chapter 7, and the tiles the player has crossed that they've still to. */
+  private companion: NpcSprite | null = null;
+  private companionTrail: { x: number; y: number }[] = [];
+  private companionChats = 0;
   /** The player has backed out of the Colosseum fight, and is still at its door. */
   private colosseumBackedDown = false;
   /** The player has lost to the Squeeze, and is still at the juice bar's door. */
@@ -928,6 +949,8 @@ export class WorldScene extends Phaser.Scene {
     this.storyStaging.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
     this.walkRivalOff(Math.min(delta, MAX_FRAME_MS));
     this.walkStoryCastOff(Math.min(delta, MAX_FRAME_MS));
+    this.walkCompanion(Math.min(delta, MAX_FRAME_MS));
+    this.companionHeals();
     this.warnIfPartyDown();
     this.askWhichSeat();
     this.drawObjectiveArrows();
@@ -954,6 +977,7 @@ export class WorldScene extends Phaser.Scene {
     this.leaveTownHall();
     this.watchForTrainers();
     this.watchForResearcher();
+    this.watchForLegends();
     if (this.conversation) return;
 
     const target = this.findInteractionTarget();
@@ -970,7 +994,7 @@ export class WorldScene extends Phaser.Scene {
   /** Moves the player through a cave's mouth or exit (caves.ts): stepping on a link takes them to its other end. */
   private enterOrLeaveCave(): void {
     const here = this.playerTile();
-    const link = [...CAVE_LINKS, ...LEVEL_LINKS, ...MINE_LINKS].find((l) => l.from.x === here.x && l.from.y === here.y);
+    const link = [...CAVE_LINKS, ...LEVEL_LINKS, ...MINE_LINKS, ...HOLLOW_LINKS].find((l) => l.from.x === here.x && l.from.y === here.y);
     if (!link) return;
     const x = (link.to.x + 0.5) * TILE_SIZE;
     const y = (link.to.y + 0.5) * TILE_SIZE;
@@ -1128,7 +1152,8 @@ export class WorldScene extends Phaser.Scene {
       chapter5Objective(this.world, this.story, isInTownHall(this.playerTile())) ??
       chapter6Objective(this.story) ??
       colosseumObjective(this.story) ??
-      juiceObjective(this.world, this.story);
+      juiceObjective(this.world, this.story) ??
+      chapter7Objective(this.story, ({ floor, entrance }) => floor.some((c) => c.x === this.playerTile().x && c.y === this.playerTile().y) && !(entrance.x === this.playerTile().x && entrance.y === this.playerTile().y));
     this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
@@ -1535,17 +1560,26 @@ export class WorldScene extends Phaser.Scene {
   private placeFirstLegendary(): boolean {
     const legend = firstLegendary(this.story);
     if (!legend) return false;
-    const { bed, lookout } = legend.hollow;
-    if (!this.legendary && !isFirstCaught(this.story)) {
+    for (const asleep of legendsAsleep(this.story)) {
+      if (this.legends.has(asleep.speciesId)) continue;
+      const { bed } = asleep.hollow;
       const middle = { x: (bed.x + bed.width / 2) * TILE_SIZE, y: (bed.y + bed.height / 2) * TILE_SIZE };
       // (Drawn a tile low, so it never covers the player standing before it.)
-      const image = this.add.image(middle.x, middle.y + TILE_SIZE, creatureTextureKey(legend.speciesId)).setScale(4).setDepth((bed.y + bed.height) * TILE_SIZE);
+      const image = this.add.image(middle.x, middle.y + TILE_SIZE, creatureTextureKey(asleep.speciesId)).setScale(4).setDepth((bed.y + bed.height) * TILE_SIZE);
       // Asleep: it only breathes.
       this.tweens.add({ targets: image, scaleY: 4.2, duration: 1600, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      if (asleep.element === 'air') this.drawStolenVan((bed.x - 2) * TILE_SIZE, bed.y * TILE_SIZE);
       const zone = this.add.zone(bed.x * TILE_SIZE, bed.y * TILE_SIZE, bed.width * TILE_SIZE, bed.height * TILE_SIZE).setOrigin(0);
       this.physics.add.existing(zone, true);
-      this.legendary = { image, zone, collider: this.physics.add.collider(this.player, zone, () => this.onBumpLegendary()) };
+      this.legends.set(asleep.speciesId, { image, zone, collider: this.physics.add.collider(this.player, zone, () => this.onBumpLegendary(asleep.speciesId)) });
     }
+    // From Chapter 7 the researcher is out with the player, not at the hollow.
+    if (this.story.chapter >= 7) {
+      this.researcher?.destroy();
+      this.researcher = null;
+      return false;
+    }
+    const { lookout } = legend.hollow;
     if (this.researcher) return false;
     const made = researcherOf(this.story);
     if (!made) {
@@ -1570,6 +1604,17 @@ export class WorldScene extends Phaser.Scene {
     return false;
   }
 
+  /** Granny Poppy's delivery van, which Tempestrix stole for its nest. Only a picture. */
+  private drawStolenVan(x: number, y: number): void {
+    const g = this.add.graphics({ x, y }).setDepth(y + 14);
+    g.fillStyle(0xf4f4f4).fillRect(1, 2, 19, 10).fillRect(20, 6, 8, 6); // body and bonnet
+    g.fillStyle(0xe58fb0).fillRect(1, 8, 27, 2); // pink stripe
+    g.fillStyle(0x9fd3ea).fillRect(20, 3, 5, 4); // windscreen
+    g.fillStyle(0xf2994a).fillCircle(9, 5, 2.5); // an orange on the side
+    g.fillStyle(0x222222).fillCircle(7, 12, 2.5).fillCircle(22, 12, 2.5); // wheels
+    g.fillStyle(0x6b4a2f).fillRect(3, 0, 10, 1).fillRect(9, 1, 8, 1); // twigs on the roof
+  }
+
   /** The researcher speaks up as the player comes near: to meet them, and later to patch up hurt creatures. */
   private watchForResearcher(): void {
     if (!this.researcher) return;
@@ -1591,7 +1636,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private researcherSays(lines: readonly string[], choices: ChoiceOption[] = []): void {
-    const npc = this.researcher;
+    const npc = this.companion ?? this.researcher;
     if (!npc) return;
     this.researcherJustSpoke = true;
     npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
@@ -1620,8 +1665,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** Walking into the Legendary wakes it: a battle, won over only with the special food. */
-  private onBumpLegendary(): void {
-    const legend = firstLegendary(this.story);
+  private onBumpLegendary(speciesId: string): void {
+    const legend = legendsAsleep(this.story).find((l) => l.speciesId === speciesId);
     if (!legend || this.inBattle || this.conversation || this.game.loop.time < this.encounterCooldownUntil || this.directionInput.current === null) return;
     if (!hasMetResearcher(this.story)) {
       this.talkToResearcher();
@@ -1636,13 +1681,14 @@ export class WorldScene extends Phaser.Scene {
     this.directionInput.clear();
     this.player.move(null);
     this.ui.setPrompt(null);
-    const opponent = legendaryCreature(legend.speciesId);
+    const opponent = legendaryCreature(legend.speciesId, legend.level);
     const data: BattleSceneData = {
       player: this.playerState.party[index],
       party: this.playerState.party,
       wild: opponent,
       canRecruit: true,
       specialFood: true,
+      ally: companionAlly(this.story, true),
       foods: {},
       medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
       onEnd: (state, _foodsUsed, medicineUsed) => this.endLegendaryBattle(state, opponent.health, medicineUsed),
@@ -1661,16 +1707,23 @@ export class WorldScene extends Phaser.Scene {
     if (caught) {
       const kept = keepLegendary(this.world, state.wild);
       this.world = kept.world;
-      this.story = caughtFirst(this.story);
-      this.legendary?.collider.destroy();
-      this.legendary?.zone.destroy();
-      this.legendary?.image.destroy();
-      this.legendary = null;
+      this.story = caughtLegend(this.story, state.wild.speciesId);
+      const drawn = this.legends.get(state.wild.speciesId);
+      drawn?.collider.destroy();
+      drawn?.zone.destroy();
+      drawn?.image.destroy();
+      this.legends.delete(state.wild.speciesId);
       this.objective = null;
       this.ui.setObjective(null);
       // Told once the researcher has finished, or their words would cover it.
       this.noticeAfterTalk =
-        `${name} is yours, and there is no other in the world.${kept.carried ? '' : ' Your party is full, so it is waiting at the kennel (press C).'} Next: ${rivalName(this.story)} is waiting at the Colosseum.`;
+        `${name} is yours, and there is no other in the world.${kept.carried ? '' : ' Your party is full, so it is waiting at the kennel (press C).'} ${
+          allFourCaught(this.story)
+            ? "All four Legendaries are yours! (That's as far as Chapter 7 goes for now: the Colosseum tournament is the next part to be built.)"
+            : this.story.chapter >= 7
+              ? `${legendsAsleep(this.story).length} more to find.`
+              : `Next: ${rivalName(this.story)} is waiting at the Colosseum.`
+        }`;
     } else if (state.outcome === 'won') {
       this.ui.showNotice(`${name} yawns, lies back down and is asleep again at once. Next time, just offer it the special food.`, 7000);
     } else if (state.outcome === 'lost') {
@@ -1682,7 +1735,89 @@ export class WorldScene extends Phaser.Scene {
     this.researcherJustSpoke = false;
     this.storyCheckedAt = -Infinity;
     this.scene.resume();
-    if (caught) this.researcherSays(CAUGHT);
+    // (In Chapter 7 the two of them talk after each catch: see watchForLegends.)
+    if (caught && this.story.chapter < 7) this.researcherSays(CAUGHT);
+    this.saveNow();
+  }
+
+  // --- Chapter 7: the researcher at the player's side (story/partnership.ts) ---
+
+  /** Puts the researcher walking with the player on this tile, drawing them if they aren't yet (the same sprite is kept: they may be mid-sentence). */
+  private placeCompanion(at: { x: number; y: number }): void {
+    const made = researcherOf(this.story);
+    if (!made) return;
+    ensureCharacterTextures(this, RESEARCHER_ID, made.look);
+    this.companion?.halt();
+    this.companion?.body?.reset((at.x + 0.5) * TILE_SIZE, (at.y + 0.5) * TILE_SIZE);
+    this.companion?.setDepth(this.companion.y);
+    this.companion ??= new NpcSprite(this, {
+      id: RESEARCHER_ID,
+      name: made.name,
+      occupation: RESEARCHER_JOB,
+      home: at,
+      facing: 'down',
+      appearance: made.look,
+      dialogue: { firstMeeting: [], returning: [] },
+    });
+    this.companionTrail = [...(findPath(this.grid, at, this.playerTile()) ?? [this.playerTile()])];
+  }
+
+  /** The researcher follows in the player's footsteps, a tile behind. Left far behind (a cave, a door), they catch up at once. */
+  private walkCompanion(deltaMs: number): void {
+    if (!hasCompanion(this.story)) {
+      this.companion?.destroy();
+      this.companion = null;
+      return;
+    }
+    const here = this.playerTile();
+    if (!this.companion) this.placeCompanion(this.walkFrom(here, 1));
+    const sprite = this.companion;
+    if (!sprite) return;
+    const last = this.companionTrail[this.companionTrail.length - 1] ?? sprite.tile;
+    if (Math.max(Math.abs(last.x - here.x), Math.abs(last.y - here.y)) > 2) {
+      this.placeCompanion(this.walkFrom(here, 1));
+      return;
+    }
+    if (last.x !== here.x || last.y !== here.y) this.companionTrail.push(here);
+    // The last tile of the trail is the player's own: stop short of it.
+    if (!sprite.isWalking && this.companionTrail.length > 1) sprite.walk([this.companionTrail.shift()!]);
+    // At the player's pace, and faster when they've fallen behind.
+    const pace = (Player.SPEED / NpcSprite.SPEED) * (this.companionTrail.length > 2 ? 1.4 : 1.05);
+    sprite.stepAlong(deltaMs * pace, () => false);
+  }
+
+  /** Whenever any of the player's creatures are hurt, outside a battle, the researcher heals them all. */
+  private companionHeals(): void {
+    if (!this.companion || this.inBattle || this.conversation || this.storyStaging.isPlaying || !partyNeedsHealing(this.playerState)) return;
+    const fallen = this.playerState.party.find(isKnockedOut);
+    this.playerState = healParty(this.playerState);
+    new SpeechBubble(this, this.companion, fallen ? PATCHED_UP.fallen.replace('{creature}', getSpecies(fallen.speciesId).name) : PATCHED_UP.hurt, 2500);
+  }
+
+  /** The researcher's word on first seeing a Legendary, and the talk the two of them have after catching one. */
+  private watchForLegends(): void {
+    if (!this.companion || this.conversation || this.inBattle || this.storyStaging.isPlaying) return;
+    const due = talkDue(this.story, this.character);
+    if (due) {
+      this.researcherSays(due.talk.lines, due.talk.answers.map(({ id, label }) => ({ id: `talk:${id}`, label })));
+      return;
+    }
+    const here = this.playerTile();
+    const near = ({ hollow: { bed } }: Legend) => Math.max(Math.abs(bed.x + 1 - here.x), Math.abs(bed.y - here.y)) <= LEGEND_SEEN_TILES;
+    const seen = legendsAsleep(this.story).find((l) => near(l) && sightingLines(this.story, l, this.character));
+    if (!seen) return;
+    const lines = sightingLines(this.story, seen, this.character)!;
+    this.story = sighted(this.story, seen);
+    this.researcherSays(lines);
+  }
+
+  /** The player answered the researcher after a catch. */
+  private onTalkAnswer(answerId: string): void {
+    const due = talkDue(this.story, this.character);
+    const answer = due?.talk.answers.find((a) => a.id === answerId);
+    if (!due || !answer) return;
+    this.story = answeredTalk(this.story, due.index, answer.id);
+    this.researcherSays([answer.reply]);
     this.saveNow();
   }
 
@@ -1774,8 +1909,15 @@ export class WorldScene extends Phaser.Scene {
       this.startSqueezeFight();
       return;
     }
+    // The researcher stays: from here on they walk with the player.
+    const researcher = this.storyCastSprites.find((s) => s.definition.id === RESEARCHER_ID);
+    if (researcher) {
+      this.storyCastSprites = this.storyCastSprites.filter((s) => s !== researcher);
+      this.placeCompanion(researcher.tile);
+      researcher.destroy();
+    }
     this.sendStoryCastOff(buildingById(scene.buildingId).door);
-    this.ui.showNotice('That ends Chapter 6. You know where the other three Legendaries are. (Chapter 7, and catching them, is the next part to be built.)', 14000);
+    this.ui.showNotice(`That ends Chapter 6. Chapter 7: ${researcherOf(this.story)?.name ?? 'The researcher'} is coming with you. They will fight beside you and heal your creatures. Find the other three Legendaries!`, 14000);
   }
 
   /** The next of the Squeeze steps up: a battle once their lines are read (the researcher has healed everyone). */
@@ -1890,6 +2032,7 @@ export class WorldScene extends Phaser.Scene {
       player: this.playerState.party[index],
       party: this.playerState.party,
       wild: opponent,
+      ally: companionAlly(this.story, true),
       canRecruit: !isPartyFull(this.playerState) || playerKennel(this.world) !== null,
       foods: Object.fromEntries(FOOD_IDS.map((f) => [f, countOf(this.world.people[PLAYER_ID].items, f)])),
       medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
@@ -2863,7 +3006,10 @@ export class WorldScene extends Phaser.Scene {
     const point = interactionPoint(this.player.feetCenter, this.player.facing, INTERACT_REACH);
     const near = (npc: NpcSprite) => !npc.isIndoors && rectContains(inflateRect(npc.feetRect, INTERACT_MARGIN), point);
     if (this.researcher && near(this.researcher)) return this.researcher;
-    return this.npcs.find(near) ?? this.trainers.find(({ sprite }) => near(sprite))?.sprite ?? null;
+    const other = this.npcs.find(near) ?? this.trainers.find(({ sprite }) => near(sprite))?.sprite;
+    if (other) return other;
+    // The companion is always close by, so a door comes first.
+    return this.companion && near(this.companion) && !this.buildingAtDoor() ? this.companion : null;
   }
 
   private onInteract(): void {
@@ -2892,6 +3038,10 @@ export class WorldScene extends Phaser.Scene {
       if (highRise) this.openFloorsMenu(highRise, 0);
       else if (this.hasBusiness(door.id)) this.openDoorMenu(door.id);
       else this.openStorefrontMenu(door.id);
+      return;
+    }
+    if (npc === this.companion) {
+      this.researcherSays([chatter(this.story, this.character, this.companionChats++)]);
       return;
     }
     if (npc === this.researcher) {
@@ -3000,6 +3150,7 @@ export class WorldScene extends Phaser.Scene {
       if (choice.id === 'sell' || choice.id === 'keep') this.onStoryChoice(choice.id);
       else if (choice.id.startsWith('side:')) this.onSideChoice(choice.id);
       else if (choice.id.startsWith('meet:')) this.onResearcherAnswer(choice.id.slice('meet:'.length));
+      else if (choice.id.startsWith('talk:')) this.onTalkAnswer(choice.id.slice('talk:'.length));
       return;
     }
     if (kind === 'teach') {
@@ -4357,6 +4508,7 @@ export class WorldScene extends Phaser.Scene {
     this.ui.setPrompt(null);
     const opponent = wild.toCreature();
     const data: BattleSceneData = {
+      ally: companionAlly(this.story, true),
       player: this.playerState.party[index],
       party: this.playerState.party,
       wild: opponent,
@@ -4507,6 +4659,7 @@ export class WorldScene extends Phaser.Scene {
       foes: team,
       trainer: true,
       ownerName: met.trainer.name,
+      ally: companionAlly(this.story, false),
       canRecruit: false,
       foods: {},
       medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
