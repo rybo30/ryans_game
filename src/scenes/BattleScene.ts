@@ -14,12 +14,13 @@ import {
   type BattleState,
   type Side,
 } from '../battle/battle';
-import { isKnockedOut, type Creature } from '../creatures/creature';
+import { isKnockedOut, movesOf, type Creature } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { getMove } from '../creatures/moves';
 import { eatChancePercent, type Food } from '../creatures/recruit';
 import { FOOD_IDS, ITEMS, type FoodId } from '../creatures/items';
 import { creatureTextureKey, TYPE_COLORS } from '../entities/creatureArt';
+import { createHybridGlow } from '../entities/hybridGlow';
 import { KEY_DIRECTIONS } from '../input/DirectionInput';
 import { GAME_FONT } from '../config/font';
 
@@ -56,6 +57,10 @@ export interface BattleSceneData {
   trainer?: boolean;
   /** A bout in a fighting pit (2026-12-20): fought in an arena, with a crowd, under this banner (the pit's name). */
   arena?: string;
+  /** Fought in the Council's chamber (Chapter 9): marble, in the dark. */
+  chamber?: boolean;
+  /** Extra lines said before the player's first creature comes out. */
+  opening?: readonly string[];
   /** Someone fighting beside the player (Chapter 7's researcher). */
   ally?: Ally;
   /** There's no giving up (the rival's attack that ends Chapter 7). */
@@ -80,6 +85,8 @@ interface Message {
   swap?: boolean;
   /** The opponent's next creature comes onto the field with this message. */
   foeSwap?: boolean;
+  /** The opponent's creature's glow blows out with this message. */
+  glowOut?: boolean;
   /** The opponent's creature swells up with juice as this message shows. */
   juiced?: boolean;
   /** The opponent's creature's full health while this message shows (it changes when they send out another). */
@@ -127,6 +134,10 @@ export class BattleScene extends Phaser.Scene {
   /** The pit's name, when the battle is a pit bout: drawn as an arena with a crowd. */
   private arena: string | null = null;
   private juice: BattleSceneData['juice'];
+  private chamber = false;
+  private opening: readonly string[] = [];
+  /** The glow behind a hybrid, while it's lit. */
+  private glow: Phaser.GameObjects.Container | null = null;
   private foods: Partial<Record<FoodId, number>> = {};
   private foodsUsed: FoodId[] = [];
   /** Whether the menu shows the foods (scraps and what the player carries) instead of the moves. */
@@ -144,6 +155,8 @@ export class BattleScene extends Phaser.Scene {
   private hpTexts!: Record<Side, Phaser.GameObjects.Text>;
   private nameTexts!: Record<Side, Phaser.GameObjects.Text>;
   private levelTexts!: Record<Side, Phaser.GameObjects.Text>;
+  /** The little squares showing a creature's type: the second half differs for a hybrid. */
+  private typeChips!: Record<Side, readonly Phaser.GameObjects.Rectangle[]>;
   private messageText!: Phaser.GameObjects.Text;
   private hintText!: Phaser.GameObjects.Text;
   private menu?: Phaser.GameObjects.Container;
@@ -163,6 +176,9 @@ export class BattleScene extends Phaser.Scene {
     this.stake = data.stake ?? 0;
     this.arena = data.arena ?? null;
     this.juice = data.juice;
+    this.chamber = !!data.chamber;
+    this.opening = data.opening ?? [];
+    this.glow = null;
     this.foods = { ...data.foods };
     this.foodsUsed = [];
     this.medicine = data.medicine ?? 0;
@@ -177,7 +193,7 @@ export class BattleScene extends Phaser.Scene {
   /** The moves, food and run; or, in the food menu, scraps, each store food the player still has, and back. */
   private setOptions(): void {
     const foods = FOOD_IDS.filter((f) => (this.foods[f] ?? 0) > 0);
-    const moves = getSpecies(this.battle.player.speciesId).moveIds;
+    const moves = movesOf(this.battle.player);
     const others = this.standingOthers();
     if (this.switchMenu) {
       // After a knockout there's no going back: a creature must be sent out.
@@ -204,10 +220,11 @@ export class BattleScene extends Phaser.Scene {
   create(): void {
     this.drawBackground();
     this.sprites = {
-      wild: this.add.image(470, 130, creatureTextureKey(this.battle.wild.speciesId)).setScale(5),
+      wild: this.add.image(470, this.wildY, creatureTextureKey(this.battle.wild.speciesId)).setScale(5),
       // Creature textures face left; flip the player's to face the opponent.
       player: this.add.image(165, 182, creatureTextureKey(this.battle.player.speciesId)).setScale(6).setFlipX(true),
     };
+    this.lightGlow();
     const { ally } = this.battle;
     if (ally) {
       // The ally's creature stands beside the player's, hopping: raring to go.
@@ -259,6 +276,7 @@ export class BattleScene extends Phaser.Scene {
     this.queue([
       ...opening,
       ...(this.ownerName !== undefined && this.stake > 0 ? [{ text: `${this.stake} coins on it. The loser pays.`, health: start, wildMax }] : []),
+      ...this.opening.map((text) => ({ text, health: start, wildMax })),
       { text: `Go, ${getSpecies(this.battle.player.speciesId).name}!`, health: start, wildMax },
     ]);
 
@@ -381,7 +399,8 @@ export class BattleScene extends Phaser.Scene {
         });
       } else if ((event.kind === 'attack' || event.kind === 'ally-attack') && event.hit) {
         // Show the damage on the bar at the same time as the "took N damage" line.
-        lines.slice(0, -1).forEach((text) => messages.push({ text, health: { ...health }, wildMax }));
+        const gust = event.kind === 'attack' && event.glow === 'out';
+        lines.slice(0, -1).forEach((text, i) => messages.push({ text, health: { ...health }, wildMax, ...(gust && i === 1 ? { glowOut: true } : {}) }));
         const target: Side = event.kind === 'ally-attack' || event.side === 'player' ? 'wild' : 'player';
         health[target] = Math.max(0, health[target] - event.damage);
         messages.push({ text: lines[lines.length - 1], health: { ...health }, wildMax });
@@ -427,7 +446,9 @@ export class BattleScene extends Phaser.Scene {
     if (message.swap) this.showActive();
     if (message.foeSwap) this.showFoe();
     if (message.foeSwap && message.wildMax !== this.battle.wild.level) this.levelTexts.wild.setText(`Lv ${message.wildMax}`);
+    if (message.glowOut) this.blowOutGlow();
     if (message.juiced) this.showJuiced(message.wildMax);
+    if (message.knockout === 'wild') this.blowOutGlow();
     if (message.knockout) {
       this.tweens.add({ targets: this.sprites[message.knockout], alpha: 0, y: '+=12', duration: 400 });
     }
@@ -446,6 +467,35 @@ export class BattleScene extends Phaser.Scene {
     this.sprites.player.setTexture(creatureTextureKey(player.speciesId)).setAlpha(1).setY(182);
     this.nameTexts.player.setText(getSpecies(player.speciesId).name);
     this.levelTexts.player.setText(`Lv ${player.level}`);
+    this.showTypes('player');
+  }
+
+  /** Lights the opponent's glow, if it has one (behind the creature). */
+  private lightGlow(): void {
+    this.glow?.destroy();
+    const { wild } = this.sprites;
+    this.glow = this.battle.wild.glow ? createHybridGlow(this, wild.x, wild.y, wild.displayWidth, this.battle.wild.speciesId) : null;
+    if (this.glow) this.children.moveBelow(this.glow, wild);
+  }
+
+  /** A gust: the glow streams away and is gone. */
+  private blowOutGlow(): void {
+    const { glow } = this;
+    if (!glow) return;
+    this.glow = null;
+    this.cameras.main.shake(250, 0.005);
+    this.tweens.add({ targets: glow, x: glow.x + 160, scaleX: 2.4, scaleY: 0.3, alpha: 0, duration: 600, ease: 'Cubic.out', onComplete: () => glow.destroy() });
+  }
+
+  /** How far down the opponent stands: a little higher in the chamber, so the hybrids' legs show above the player's box. */
+  private get wildY(): number {
+    return this.chamber ? 114 : 130;
+  }
+
+  private showTypes(side: Side): void {
+    const { type, secondType } = getSpecies(this.battle[side].speciesId);
+    this.typeChips[side][0].setFillStyle(TYPE_COLORS[type]);
+    this.typeChips[side][1].setFillStyle(TYPE_COLORS[secondType ?? type]);
   }
 
   /** The juice kicks in: the opponent's creature swells up, green, and its level shoots up. */
@@ -461,9 +511,11 @@ export class BattleScene extends Phaser.Scene {
     const { wild } = this.battle;
     // The last one's knockout fade may still be playing: stop it, or it would fade the newcomer too.
     this.tweens.killTweensOf(this.sprites.wild);
-    this.sprites.wild.setTexture(creatureTextureKey(wild.speciesId)).setAlpha(1).setY(130);
+    this.sprites.wild.setTexture(creatureTextureKey(wild.speciesId)).setAlpha(1).setY(this.wildY);
     this.nameTexts.wild.setText(getSpecies(wild.speciesId).name);
     this.levelTexts.wild.setText(`Lv ${wild.level}`);
+    this.showTypes('wild');
+    this.lightGlow();
   }
 
   private showMenu(): void {
@@ -551,7 +603,8 @@ export class BattleScene extends Phaser.Scene {
     const move = getMove(option);
     const type = move.type[0].toUpperCase() + move.type.slice(1);
     const lines = [`Type: ${type}`, `Accuracy: ${move.accuracyPercent}%`, `Power: ${move.damagePercent}% of attack`];
-    if (move.usableOutsideBattle) lines.push('Can also be used outside battle');
+    if (this.battle.wild.glow) lines.push(move.type === 'air' ? 'A gust: it could blow the glow out!' : 'Its glow will soak most of this up.');
+    else if (move.usableOutsideBattle) lines.push('Can also be used outside battle');
     return lines.join('\n');
   }
 
@@ -564,10 +617,32 @@ export class BattleScene extends Phaser.Scene {
       this.drawArena(this.arena);
       return;
     }
+    if (this.chamber) {
+      this.drawChamber();
+      return;
+    }
     this.add.rectangle(0, 0, 640, PANEL_TOP, 0xbfe3f2).setOrigin(0);
     this.add.rectangle(0, 120, 640, PANEL_TOP - 120, 0x7fbf5a).setOrigin(0);
     this.add.ellipse(470, 170, 200, 40, 0x5a9c4a);
     this.add.ellipse(165, 224, 230, 40, 0x5a9c4a);
+  }
+
+  /** The Council's chamber with the lights down: marble columns, red drapes and a carpet. */
+  private drawChamber(): void {
+    const FLOOR_TOP = 126;
+    this.add.rectangle(0, 0, 640, FLOOR_TOP, 0x1f1c2e).setOrigin(0);
+    for (const x of [30, 160, 290, 420, 550]) {
+      this.add.rectangle(x + 65, 0, 74, 96, 0x4a1526).setOrigin(0.5, 0);
+      for (const fold of [-24, 0, 24]) this.add.rectangle(x + 65 + fold, 0, 5, 96, 0x33101c).setOrigin(0.5, 0);
+      this.add.rectangle(x, 0, 24, FLOOR_TOP, 0x57536b).setOrigin(0.5, 0);
+      this.add.rectangle(x - 6, 0, 4, FLOOR_TOP, 0x6e6a85).setOrigin(0.5, 0);
+      this.add.rectangle(x, FLOOR_TOP - 8, 34, 8, 0x6e6a85).setOrigin(0.5, 0);
+    }
+    this.add.rectangle(0, FLOOR_TOP, 640, PANEL_TOP - FLOOR_TOP, 0x34304a).setOrigin(0);
+    for (let x = -40; x <= 680; x += 80) this.add.line(0, 0, 320 + (x - 320) * 0.6, FLOOR_TOP, x, PANEL_TOP, 0x47425f).setOrigin(0);
+    for (const y of [148, 184]) this.add.rectangle(0, y, 640, 1, 0x47425f).setOrigin(0);
+    this.add.ellipse(470, 154, 210, 36, 0x6b1f33);
+    this.add.ellipse(165, 224, 240, 40, 0x6b1f33);
   }
 
   /**
@@ -626,7 +701,8 @@ export class BattleScene extends Phaser.Scene {
     const creature = this.battle[side];
     const species = getSpecies(creature.speciesId);
     this.add.rectangle(x, y, 240, 58, 0x10141c, 0.9).setOrigin(0).setStrokeStyle(2, 0xe8f5d0);
-    this.add.rectangle(x + 10, y + 12, 8, 8, TYPE_COLORS[species.type]).setOrigin(0);
+    this.typeChips = { ...this.typeChips, [side]: [0, 5].map((dx) => this.add.rectangle(x + 9 + dx, y + 12, 5, 9, 0xffffff).setOrigin(0)) };
+    this.showTypes(side);
     const name = side === 'wild' && this.ownerName === undefined ? `Wild ${species.name}` : species.name;
     this.nameTexts = { ...this.nameTexts, [side]: this.add.text(x + 24, y + 8, name, { fontFamily: FONT, fontSize: '14px', fontStyle: 'bold', color: '#ffffff' }) };
     this.levelTexts = {

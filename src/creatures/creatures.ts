@@ -12,6 +12,8 @@ export interface CreatureSpecies {
   id: string;
   name: string;
   type: ElementType;
+  /** A hybrid's other type (the Council's five): it fights with both, and nothing is strong or weak against it. */
+  secondType?: ElementType;
   /** Ids of the moves this creature knows. See moves.ts. */
   moveIds: readonly string[];
   /** Level a new creature of this kind starts at. Level is also its max health. */
@@ -465,6 +467,25 @@ export const LEGENDARIES: readonly CreatureSpecies[] = [
   },
 ];
 
+/**
+ * The Presidential Council's five hybrids (the user, 2026-12-23): each two
+ * creatures merged, with moves and types from both. Only the story's battle
+ * uses them (story/hybrids.ts), so like the Legendaries they're kept apart
+ * from CREATURES. They come out in this order.
+ */
+export const HYBRIDS: readonly CreatureSpecies[] = [
+  // Aquacrab + Flarebear
+  { id: 'bearnacle', name: 'Bearnacle', type: 'fire', secondType: 'water', moveIds: ['sun-chest-glow', 'hot-claw-swipe', 'pincer-snap', 'brine-bubble'], startingLevel: 50, startingAttack: 50 },
+  // Mosacroc + Stonecamel
+  { id: 'crocamel', name: 'Crocamel', type: 'earth', secondType: 'water', moveIds: ['death-roll', 'tail-lash', 'sand-spit', 'dune-stomp'], startingLevel: 50, startingAttack: 50 },
+  // Dragon + Rhino
+  { id: 'coop', name: 'Coop', type: 'earth', secondType: 'fire', moveIds: ['flamethrower', 'ember-fang', 'horn-charge', 'turf-stomp'], startingLevel: 50, startingAttack: 50 },
+  // Sharky + Rhino
+  { id: 'jaggededge', name: 'JaggedEdge', type: 'water', secondType: 'earth', moveIds: ['bubble-bazooka', 'rip-current', 'horn-charge', 'pebble-barrage'], startingLevel: 50, startingAttack: 50 },
+  // Sharky + Dragon
+  { id: 'tigron', name: 'Tigron', type: 'water', secondType: 'fire', moveIds: ['bubble-bazooka', 'rip-current', 'flamethrower', 'fire-slice'], startingLevel: 50, startingAttack: 50 },
+];
+
 /** Whether a kind of creature is a Legendary: it can't be sold, or turned out of a kennel. */
 export function isLegendary(speciesId: string): boolean {
   return LEGENDARIES.some((c) => c.id === speciesId);
@@ -475,7 +496,7 @@ export const STARTER_IDS: readonly string[] = ['dragon', 'sharky', 'rhino'];
 
 /** Looks up a creature by id. Throws if it doesn't exist, which means a typo in the data. */
 export function getSpecies(id: string): CreatureSpecies {
-  const species = CREATURES.find((c) => c.id === id) ?? LEGENDARIES.find((c) => c.id === id);
+  const species = CREATURES.find((c) => c.id === id) ?? LEGENDARIES.find((c) => c.id === id) ?? HYBRIDS.find((c) => c.id === id);
   if (!species) throw new Error(`Unknown creature: ${id}`);
   return species;
 }

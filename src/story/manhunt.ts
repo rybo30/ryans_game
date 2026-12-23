@@ -1,11 +1,11 @@
 /**
  * Chapter 9, The Toxic Aftermath (docs/STORYLINE.md, decided with the user
- * 2026-12-22). Built so far: the police come for the player, for a nuke
+ * 2026-12-22). The police come for the player, for a nuke
  * they set off or one the Council blames them for. Tuppence gets them away
  * to the edge of the capital, and they sneak or fight their way back across
  * it to the Presidential building, then fight through its three halls to
  * the Council. The Council already knew about the cloud, and sends for its
- * five hybrids. That battle is the next part.
+ * five hybrids. That battle is in hybrids.ts.
  *
  * The officers and guards exist only in the story, apart from the
  * simulation's own police.

@@ -141,9 +141,10 @@ The order is now graphics, then hierarchies and relationships, then the story (t
   - [x] Chapter 8, The Island (details in `docs/STORYLINE.md`).
     - [x] The victory party, following the men in suits, the van, and the submarine and its crew (2026-12-22, `story/submarine.ts`, `world/submarineRoom.ts`). Checked in the running game (headless Edge) with the researcher there and gone.
     - [x] The island: sneaking the prisoners out past the guards, then Baby Nuke or the Presidential Council, the crater and the toxic cloud (2026-12-22, `story/island.ts`, `world/islandMap.ts`). Checked in the running game (headless Edge): both choices, with the researcher there and gone, a lost guard fight, and reloading. Chapter 8 is complete.
-  - [ ] **Chapter 9, The Toxic Aftermath.**
+  - [x] Chapter 9, The Toxic Aftermath (details in `docs/STORYLINE.md`).
     - [x] The police hunt through the capital, the Presidential building and the Council's reveal (2026-12-22, `story/manhunt.ts`, `world/councilRoom.ts`). Checked in the running game (headless Edge) with both of Chapter 8's endings, lost fights inside and out, and reloading.
-    - [ ] Next: the battle with the Council's five hybrids.
+    - [x] The battle with the Council's five hybrids (2026-12-23, `story/hybrids.ts`, `HYBRIDS` in `creatures/creatures.ts`, `glow` in `creatures/creature.ts`, `entities/hybridGlow.ts`): two creatures in one, with a glow only an Air move blows out. Then the Police Chief calls an election. Checked in the running game (headless Edge) with the researcher there and gone: lost partway, reloaded, and won. Chapter 9 is complete.
+  - [ ] Next: Chapter 10, The Election.
 - [x] **The Blue Lagoon as a training ground** (the user, 2026-12-13): a hot spring above the waterfall with 3 fire creatures, boulders on the south beach with 3 earth creatures, 3 air creatures on the grass round the edge, and water creatures everywhere else (20 in all, as before). Each spot's creatures stay on their spot.
 - [x] **Scorched ground grows back** (the user, 2026-12-13): grass, trees, fields, fences and paths burnt by a power heal a few tiles each day and are all back within 7 days. Building rubble stays until repaired.
 - [x] **Repaired buildings show their walls again** (2026-12-13): a business blasted to rubble stands whole once its owner has had it repaired. Homes and empty buildings have no repairs in the simulation yet.

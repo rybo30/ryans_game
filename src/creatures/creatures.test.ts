@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CREATURES, LEGENDARIES, STARTER_IDS, getSpecies } from './creatures';
+import { CREATURES, HYBRIDS, LEGENDARIES, STARTER_IDS, getSpecies } from './creatures';
 import { ELEMENT_TYPES } from './elements';
 import { LEGENDARY_MOVES, MOVES, getMove } from './moves';
 
@@ -29,7 +29,7 @@ describe('move definitions', () => {
 
 describe('creature definitions', () => {
   it('have unique ids', () => {
-    const ids = [...CREATURES, ...LEGENDARIES].map((c) => c.id);
+    const ids = [...CREATURES, ...LEGENDARIES, ...HYBRIDS].map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -37,7 +37,7 @@ describe('creature definitions', () => {
     for (const id of STARTER_IDS) expect(() => getSpecies(id)).not.toThrow();
   });
 
-  for (const species of [...CREATURES, ...LEGENDARIES]) {
+  for (const species of [...CREATURES, ...LEGENDARIES, ...HYBRIDS]) {
     describe(species.id, () => {
       it('knows four different moves that all exist', () => {
         expect(species.moveIds).toHaveLength(4);
@@ -45,8 +45,9 @@ describe('creature definitions', () => {
         for (const id of species.moveIds) expect(() => getMove(id)).not.toThrow();
       });
 
-      it('only knows moves of its own type', () => {
-        for (const id of species.moveIds) expect(getMove(id).type).toBe(species.type);
+      it('only knows moves of its own type, or both of a hybrid\'s', () => {
+        const types = new Set(species.moveIds.map((id) => getMove(id).type));
+        expect(types).toEqual(new Set([species.type, ...(species.secondType ? [species.secondType] : [])]));
       });
 
       it('starts with a positive whole-number level and attack', () => {

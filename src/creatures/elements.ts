@@ -24,6 +24,13 @@ export const STRONG_AGAINST: Readonly<Record<ElementType, readonly ElementType[]
  */
 export const AIR_EVASION_POINTS = 15;
 
+/**
+ * A hybrid's mystical glow (the user, 2026-12-23): while it's lit, attacks
+ * do only this much of their damage. Like a candle, a gust puts it out: the
+ * first Air move that hits.
+ */
+export const GLOW_PERCENT = 25;
+
 /** Damage multiplier, as a percentage, for super effective moves. */
 export const SUPER_EFFECTIVE_PERCENT = 200;
 /** Damage multiplier, as a percentage, for not very effective moves. */

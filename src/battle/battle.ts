@@ -1,6 +1,5 @@
-import { isKnockedOut, movesOf, useMove, type Creature, type MoveOptions } from '../creatures/creature';
+import { effectivenessOn, isKnockedOut, movesOf, useMove, type Creature, type MoveOptions } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
-import { typeEffectivenessPercent } from '../creatures/elements';
 import { getMove } from '../creatures/moves';
 import { ITEMS } from '../creatures/items';
 import { willEat, type Food } from '../creatures/recruit';
@@ -79,6 +78,8 @@ export type BattleEvent =
       damage: number;
       /** 200 = super effective, 50 = not very effective, 100 = normal. */
       effectivenessPercent: number;
+      /** It landed on a hybrid's glow, which soaked most of it up; `out` if it blew the glow out. */
+      glow?: 'lit' | 'out';
     }
   | { kind: 'knockout'; side: Side }
   /** The ally's creature attacked the opponent's. */
@@ -279,12 +280,10 @@ const SUPER_EFFECTIVE_PERCENT = 200;
 
 function attack(attacker: Creature, moveId: string, defender: Creature, side: Side, random: () => number, options: MoveOptions = {}) {
   const result = useMove(attacker, moveId, defender, random, options);
-  const effectivenessPercent = Math.max(
-    typeEffectivenessPercent(getMove(moveId).type, getSpecies(defender.speciesId).type),
-    options.minEffectivenessPercent ?? 0,
-  );
+  const effectivenessPercent = effectivenessOn(getMove(moveId), defender, options.minEffectivenessPercent);
+  const glow = defender.glow && result.hit ? { glow: result.defender.glow ? ('lit' as const) : ('out' as const) } : {};
   const events: BattleEvent[] = [
-    { kind: 'attack', side, moveId, hit: result.hit, damage: result.damage, effectivenessPercent },
+    { kind: 'attack', side, moveId, hit: result.hit, damage: result.damage, effectivenessPercent, ...glow },
   ];
   if (isKnockedOut(result.defender)) events.push({ kind: 'knockout', side: side === 'player' ? 'wild' : 'player' });
   return { defender: result.defender, events };
@@ -305,8 +304,9 @@ export function describeEvent(event: BattleEvent, state: BattleState, owned = fa
       const target = nameOf(event.side === 'player' ? 'wild' : 'player');
       const lines = [`${nameOf(event.side)} used ${getMove(event.moveId).name}!`];
       if (!event.hit) return [...lines, 'It missed!'];
-      if (event.effectivenessPercent > 100) lines.push("It's super effective!");
-      if (event.effectivenessPercent < 100) lines.push("It's not very effective...");
+      if (event.glow) lines.push(event.glow === 'out' ? `WHOOSH! ${target}'s glow blows out like a candle!` : `${target}'s glow soaks most of it up!`);
+      else if (event.effectivenessPercent > 100) lines.push("It's super effective!");
+      else if (event.effectivenessPercent < 100) lines.push("It's not very effective...");
       lines.push(`${target} took ${event.damage} damage.`);
       return lines;
     }

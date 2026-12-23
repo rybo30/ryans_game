@@ -67,6 +67,9 @@ export const COUNCIL_CHAMBER: Cell = inRoom(10, 4);
 export const COUNCIL_SEATS: readonly Cell[] = [inRoom(10, 1), inRoom(8, 1), inRoom(12, 1), inRoom(6, 1), inRoom(14, 1)];
 export const COUNCIL_RIVAL: Cell = inRoom(16, 3);
 
+/** Where the Council's five pets loom, in the order they come out: down both sides of the chamber. */
+export const COUNCIL_PETS: readonly Cell[] = [inRoom(5, 5), inRoom(16, 5), inRoom(3, 3), inRoom(18, 3), inRoom(2, 5)];
+
 /** Whether a tile is inside the building. */
 export function isInCouncil(tile: Cell): boolean {
   const corner = inRoom(0, 0);

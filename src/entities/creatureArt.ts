@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { CREATURES, LEGENDARIES } from '../creatures/creatures';
+import { CREATURES, HYBRIDS, LEGENDARIES } from '../creatures/creatures';
 import type { ElementType } from '../creatures/elements';
 
 /** Creature textures are 16x16, drawn facing left. Scale them up for battles. */
@@ -490,6 +490,60 @@ const DRAWINGS: Readonly<Record<string, Draw>> = {
     g.fillRect(11, 3, 1, 2).fillRect(12, 4, 1, 2).fillRect(11, 11, 1, 2).fillRect(12, 12, 1, 2); // lightning in its wings
     g.fillStyle(0xf2994a).fillTriangle(1, 5, 1, 8, -1, 7).fillRect(5, 11, 1, 3).fillRect(8, 11, 1, 3); // beak and talons
   },
+  // The Council's hybrids (2026-12-23): two creatures in one.
+  bearnacle: (g) => {
+    g.fillStyle(0x7a4a2e).fillRect(4, 6, 10, 7); // bear body
+    g.fillStyle(0x4a2a18).fillRect(5, 13, 3, 3).fillRect(11, 13, 3, 3); // legs
+    g.fillStyle(0xd9533d).fillCircle(10, 6, 5).fillRect(5, 6, 10, 2); // crab shell
+    g.fillStyle(0xf2a03c).fillRect(7, 3, 1, 4).fillRect(10, 2, 1, 5).fillRect(13, 4, 1, 3); // ridges, glowing hot
+    g.fillStyle(0x7a4a2e).fillRect(1, 4, 6, 6).fillRect(2, 2, 2, 2).fillRect(5, 2, 2, 2); // head and ears
+    g.fillStyle(0xd9533d).fillRect(0, 11, 5, 3).fillRect(0, 10, 2, 1).fillRect(3, 10, 2, 1); // claw on a paw
+    g.fillStyle(0xffe14d).fillRect(2, 5, 1, 1).fillRect(5, 5, 1, 1); // eyes
+    g.fillStyle(EYE).fillRect(1, 7, 2, 1); // nose
+    g.fillStyle(0xffffff).fillRect(2, 9, 1, 1).fillRect(4, 9, 1, 1); // teeth
+  },
+  crocamel: (g) => {
+    g.fillStyle(0xa89a7a).fillRect(5, 8, 9, 5); // camel body
+    g.fillCircle(7, 7, 2).fillCircle(12, 7, 2); // humps
+    g.fillStyle(0x2b6e5f).fillTriangle(5, 6, 7, 3, 9, 6).fillTriangle(10, 6, 12, 3, 14, 6); // croc ridges on them
+    g.fillStyle(0xa89a7a).fillRect(4, 4, 2, 6); // neck
+    g.fillStyle(0x2b6e5f).fillRect(0, 3, 6, 2).fillRect(1, 6, 4, 1).fillRect(3, 2, 3, 1); // long jaws, open
+    g.fillTriangle(13, 9, 16, 7, 16, 12); // tail
+    g.fillStyle(0xffffff).fillRect(0, 5, 1, 1).fillRect(2, 5, 1, 1).fillRect(4, 5, 1, 1); // teeth
+    g.fillStyle(0x6e5c49).fillRect(5, 13, 2, 3).fillRect(8, 13, 1, 3).fillRect(12, 13, 2, 3); // legs
+    g.fillStyle(0xffe14d).fillRect(4, 2, 1, 1); // eye
+  },
+  coop: (g) => {
+    g.fillStyle(0xa33a2a).fillTriangle(6, 6, 9, 0, 11, 6).fillTriangle(9, 6, 14, 0, 14, 6); // dragon wings
+    g.fillStyle(0x8f7a63).fillRect(4, 5, 10, 8); // rhino body
+    g.fillStyle(0xd9533d).fillRect(5, 5, 2, 6).fillRect(9, 5, 2, 6).fillRect(13, 8, 3, 2).fillRect(15, 6, 1, 2); // red scales and tail
+    g.fillStyle(0x8f7a63).fillRect(0, 6, 5, 6); // head
+    g.fillStyle(0x5c4a3a).fillRect(4, 13, 3, 3).fillRect(11, 13, 3, 3); // legs
+    g.fillStyle(0xf2ead8).fillTriangle(0, 6, 0, 1, 3, 6).fillTriangle(3, 6, 4, 3, 5, 6); // horns
+    g.fillStyle(0xffe14d).fillRect(2, 7, 1, 1); // eye
+    g.fillStyle(0xff7a1a).fillRect(0, 10, 2, 1).fillRect(6, 12, 6, 1); // fire in its mouth and belly
+  },
+  jaggededge: (g) => {
+    g.fillStyle(0x4f7fa8).fillRect(2, 6, 11, 6).fillRect(0, 7, 2, 4); // shark body
+    g.fillTriangle(12, 9, 16, 3, 16, 14); // tail
+    g.fillStyle(0x6e5c49).fillTriangle(4, 6, 5, 2, 7, 6).fillTriangle(6, 6, 8, 0, 10, 6).fillTriangle(9, 6, 11, 2, 13, 6); // jagged stone back
+    g.fillStyle(0xf2ead8).fillTriangle(0, 7, 0, 1, 3, 7); // rhino horn
+    g.fillStyle(0xe8f2f8).fillRect(1, 10, 10, 2); // belly
+    g.fillStyle(0x6e5c49).fillRect(3, 12, 3, 4).fillRect(9, 12, 3, 4); // rhino legs, sadly
+    g.fillStyle(0xff3b3b).fillRect(3, 7, 1, 1); // eye
+    g.fillStyle(0xffffff).fillTriangle(0, 10, 1, 12, 2, 10).fillTriangle(2, 10, 3, 12, 4, 10).fillTriangle(4, 10, 5, 12, 6, 10); // teeth
+  },
+  tigron: (g) => {
+    g.fillStyle(0xa33a2a).fillTriangle(6, 7, 11, 0, 14, 7).fillTriangle(8, 7, 14, 2, 15, 7); // dragon wings
+    g.fillStyle(0x3f6fd9).fillRect(2, 6, 11, 6).fillRect(0, 6, 3, 5); // shark body
+    g.fillTriangle(12, 9, 16, 4, 16, 14); // tail
+    g.fillStyle(0xff7a1a).fillRect(5, 6, 1, 4).fillRect(8, 6, 1, 4).fillRect(11, 6, 1, 4); // burning stripes
+    g.fillTriangle(15, 4, 16, 1, 16, 5); // flame on the tail
+    g.fillStyle(0xf2c45c).fillRect(3, 11, 8, 2); // belly
+    g.fillStyle(0xa33a2a).fillRect(4, 13, 2, 3).fillRect(9, 13, 2, 3); // claws
+    g.fillStyle(0xf2e35c).fillTriangle(1, 6, 2, 3, 3, 6).fillTriangle(3, 6, 5, 3, 5, 6); // horns
+    g.fillStyle(0xffffff).fillRect(2, 7, 1, 1).fillRect(0, 10, 1, 2).fillRect(2, 10, 1, 2); // eye and teeth
+  },
 };
 
 /** A simple round creature in its type's colour. */
@@ -504,7 +558,7 @@ export const DRAWN_SPECIES: readonly string[] = Object.keys(DRAWINGS);
 
 /** Creates a placeholder texture for every creature in creatures.ts. */
 export function createCreatureTextures(scene: Phaser.Scene): void {
-  for (const species of [...CREATURES, ...LEGENDARIES]) {
+  for (const species of [...CREATURES, ...LEGENDARIES, ...HYBRIDS]) {
     const g = scene.add.graphics();
     const draw = DRAWINGS[species.id];
     if (draw) draw(g);

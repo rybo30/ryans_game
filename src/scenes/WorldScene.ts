@@ -5,7 +5,7 @@ import type { BattleState } from '../battle/battle';
 import { afterDefence, defenderAgainst, seenOff, threatStake, type ThreatAct } from '../simulation/playerFights';
 import { boardCreature, boardedCreatures, fetchCreature, playerKennel, keepLegendary, sendToKennel } from '../simulation/playerKennel';
 import { isKnockedOut, outsideBattleMove } from '../creatures/creature';
-import { getSpecies } from '../creatures/creatures';
+import { getSpecies, HYBRIDS } from '../creatures/creatures';
 import { playPowerEffect } from '../entities/powerEffects';
 import { ensureCharacterTextures, redrawCharacterTextures } from '../entities/character';
 import { NpcSprite } from '../entities/NpcSprite';
@@ -364,7 +364,19 @@ import {
   officersOut,
   playedChapter9Scene,
 } from '../story/manhunt';
-import { COUNCIL_ENTRANCE, COUNCIL_EXIT, COUNCIL_RIVAL, COUNCIL_SEATS, isInChamber, isInCouncil, withCouncilRoom } from '../world/councilRoom';
+import { ENDS_CHAPTER_9, OUT_OF_PLASTERS, PETS_LOST, TRY_AGAIN } from '../story/hybridLines';
+import {
+  foughtHybrids,
+  hybridAlly,
+  hybridObjective,
+  hybridsLeft,
+  isHybridScene,
+  nextHybridScene,
+  playedHybridScene,
+  startsHybridBattle,
+} from '../story/hybrids';
+import { createHybridGlow } from '../entities/hybridGlow';
+import { COUNCIL_ENTRANCE, COUNCIL_EXIT, COUNCIL_PETS, COUNCIL_RIVAL, COUNCIL_SEATS, isInChamber, isInCouncil, withCouncilRoom } from '../world/councilRoom';
 import { ISLAND_MIDDLE, isIslandPatch, islandTiles, JETTY, onIsland, seenFrom, withIsland } from '../world/islandMap';
 import { isAboard, LAGOON_ARRIVAL, SUBMARINE_DOCK, SUBMARINE_ENTRANCE, SUBMARINE_HELM, SUBMARINE_LADDER, SUBMARINE_PASSENGERS, withSubmarine } from '../world/submarineRoom';
 import {
@@ -703,6 +715,8 @@ export class WorldScene extends Phaser.Scene {
   /** The trainer who last challenged the player as they walked past: they don't ask again until the player has walked off. */
   /** Duchess Vane and the hostages at the back of Town Hall, and her Terragator (story/townHallChoice.ts). They stand where they're put. */
   private hallCast: NpcSprite[] = [];
+  /** The Council's hybrids, looming in the chamber: the beaten ones sit there without a glow. */
+  private pets: Phaser.GameObjects.GameObject[] = [];
   private precious: Phaser.GameObjects.Image | null = null;
   /** What keeps the player from walking through the Duchess and her Terragator. */
   private hallCastBarriers: { destroy: () => void }[] = [];
@@ -970,6 +984,15 @@ export class WorldScene extends Phaser.Scene {
           if (scene.beatId === CHAPTER_9_BEATS.wanted) this.getAway();
           else this.afterCouncil();
           this.storyCheckedAt = -Infinity;
+          this.saveNow();
+          return;
+        }
+        if (isHybridScene(scene)) {
+          this.story = playedHybridScene(this.story, scene);
+          this.lookUp(0);
+          this.storyCheckedAt = -Infinity;
+          if (startsHybridBattle(scene)) this.startHybridBattle();
+          else this.afterHybrids();
           this.saveNow();
           return;
         }
@@ -1341,7 +1364,8 @@ export class WorldScene extends Phaser.Scene {
       tournamentObjective(this.story, this.character) ??
       chapter8Objective(this.story, { aboard: isAboard(this.playerTile()), ledAwayAt: this.ledAway[1]?.tile ?? null, van: this.vanTile() }) ??
       islandObjective(this.story, { aboard: isAboard(this.playerTile()), ashore: isIslandPatch(this.playerTile()) }) ??
-      chapter9Objective(this.story, { inside: isInCouncil(this.playerTile()) });
+      chapter9Objective(this.story, { inside: isInCouncil(this.playerTile()) }) ??
+      hybridObjective(this.story, { inside: isInCouncil(this.playerTile()) });
     this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
@@ -1461,6 +1485,12 @@ export class WorldScene extends Phaser.Scene {
       // The Council stands at the very top of the room: look up, to make room for what they say.
       if (chapter9.beatId === CHAPTER_9_BEATS.council) this.lookUp(COUNCIL_LOOK_UP_TILES);
       this.storyStaging.play(chapter9, this.time.now);
+      return;
+    }
+    const pets = nextHybridScene(this.story, this.character, { inChamber: isInChamber(this.playerTile()), hasCreature: this.playerState.party.length > 0 });
+    if (pets && !this.storyCastLeaving && !this.riding) {
+      this.lookUp(COUNCIL_LOOK_UP_TILES);
+      this.storyStaging.play(pets, this.time.now);
       return;
     }
     // Chapter 8: the victory party.
@@ -2868,6 +2898,7 @@ export class WorldScene extends Phaser.Scene {
       this.sightCones = null;
       this.patrols = [];
     } else if (!this.sightCones) this.sendOnPatrol(officersOut(this.story), BEATS_WALKED);
+    this.placePets();
     if (!isCouncilOpen(this.story) || this.hallCast.length > 0) return;
     this.placeHallGuards();
     this.hallCast = COUNCIL.map((c, i) => this.storyPerson(c, COUNCIL_SEATS[i], 'down'));
@@ -2913,11 +2944,94 @@ export class WorldScene extends Phaser.Scene {
     this.ui.showNotice('You step back out into the street.', 2500);
   }
 
-  /** The Council has shown its hand. The police are called off: the Council has something bigger. */
+  /** The Council has shown its hand. The police are called off: the Council has something bigger, and here it comes. */
   private afterCouncil(): void {
-    this.lookUp(0);
+    this.cameras.main.shake(700, 0.008);
     this.placeManhunt();
-    this.ui.showNotice("Behind the wall, five very large things wake up. (That's as far as Chapter 9 goes for now: the battle with the Council is the next part to be built. The doormat takes you back outside.)", 14000);
+  }
+
+  /** The hybrids in the chamber, while the Council is there: glowing until beaten. */
+  private placePets(): void {
+    for (const drawn of this.pets) drawn.destroy();
+    this.pets = [];
+    if (!isCouncilOpen(this.story) || isManhunt(this.story)) return;
+    const left = new Set(hybridsLeft(this.story).map((c) => c.speciesId));
+    HYBRIDS.forEach(({ id }, i) => {
+      const x = (COUNCIL_PETS[i].x + 0.5) * TILE_SIZE;
+      const y = COUNCIL_PETS[i].y * TILE_SIZE;
+      const depth = (COUNCIL_PETS[i].y + 1) * TILE_SIZE;
+      const image = this.add.image(x, y, creatureTextureKey(id)).setScale(2).setDepth(depth).setFlipX(COUNCIL_PETS[i].x < COUNCIL_ENTRANCE.x);
+      this.pets.push(image);
+      if (!left.has(id)) return;
+      this.tweens.add({ targets: image, y: y - 2, duration: 700 + i * 60, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+      this.pets.push(createHybridGlow(this, x, y, 32, id).setDepth(depth - 1));
+    });
+  }
+
+  /** The player against whichever hybrids are left, everyone healed first. */
+  private startHybridBattle(): void {
+    this.playerState = healParty(this.playerState);
+    const { party } = this.playerState;
+    const foes = hybridsLeft(this.story);
+    if (party.length === 0 || foes.length === 0) return;
+    const teamHealth = foes.reduce((sum, c) => sum + c.health, 0);
+    const ally = hybridAlly(this.story);
+    this.inBattle = true;
+    this.directionInput.clear();
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    const data: BattleSceneData = {
+      player: party[0],
+      party,
+      wild: foes[0],
+      foes,
+      trainer: true,
+      ownerName: 'The Council',
+      chamber: true,
+      ally,
+      opening: ally ? [OUT_OF_PLASTERS.replace('{researcher}', ally.name)] : [],
+      canRecruit: false,
+      foods: {},
+      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      onEnd: (state, _foods, medicineUsed) => {
+        for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+        this.playerState = { ...this.playerState, party: [...state.party] };
+        this.learnFromBattle(state.active, state, teamHealth - state.foes.reduce((sum, c) => sum + Math.max(0, c.health), 0));
+        this.playerState = healParty(this.playerState);
+        this.story = foughtHybrids(this.story, state.foes);
+        this.directionInput.clear();
+        this.inBattle = false;
+        this.storyCheckedAt = -Infinity;
+        this.scene.resume();
+        // Beaten, the player is got out to the street; if they won, the last scene follows by itself.
+        if (state.outcome !== 'won') this.draggedOut();
+        else this.placePets();
+        this.saveNow();
+      },
+    };
+    this.scene.pause();
+    this.scene.launch('BattleScene', data);
+  }
+
+  private draggedOut(): void {
+    this.travel(
+      PETS_LOST,
+      () => {
+        if (COUNCIL_BUILDING) this.movePlayerTo(COUNCIL_BUILDING.door);
+        this.player.face('down');
+      },
+      () => this.ui.showNotice(TRY_AGAIN, 9000),
+    );
+  }
+
+  /** The Police Chief leads the Council away, the pets wander off, and Chapter 9 is over. */
+  private afterHybrids(): void {
+    const leaving = [...this.hallCast, ...this.storyCastSprites, ...this.pets];
+    this.hallCast = [];
+    this.storyCastSprites = [];
+    this.pets = [];
+    this.tweens.add({ targets: leaving, alpha: 0, duration: 1200, onComplete: () => leaving.forEach((drawn) => drawn.destroy()) });
+    this.ui.showNotice(ENDS_CHAPTER_9, 14000);
   }
 
   // --- the Blue Lagoon's guardian (story/lagoonGuardian.ts) ---

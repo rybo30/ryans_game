@@ -1,5 +1,5 @@
 import { getSpecies, type CreatureSpecies } from './creatures';
-import { AIR_EVASION_POINTS, typeEffectivenessPercent, type ElementType } from './elements';
+import { AIR_EVASION_POINTS, GLOW_PERCENT, typeEffectivenessPercent, type ElementType } from './elements';
 import { getMove, type MoveDefinition } from './moves';
 
 /**
@@ -26,6 +26,8 @@ export interface Creature {
    * means the usual rules (recruit.ts). Never kept on a creature that joins.
    */
   catchPercent?: number;
+  /** A hybrid's glow is lit (see GLOW_PERCENT). Only the Council's five have one, so it's never saved. */
+  glow?: boolean;
 }
 
 /** A creature knows at most this many moves at once. */
@@ -64,6 +66,20 @@ export function isKnockedOut(creature: Creature): boolean {
   return creature.health <= 0;
 }
 
+/** How much of a move's damage lands on this creature, as a percentage: its glow, or its type. A hybrid has two types, so nothing is strong or weak against it. */
+export function effectivenessOn(move: MoveDefinition, defender: Creature, minEffectivenessPercent = 0): number {
+  if (defender.glow) return GLOW_PERCENT;
+  const { type, secondType } = getSpecies(defender.speciesId);
+  return Math.max(secondType ? 100 : typeEffectivenessPercent(move.type, type), minEffectivenessPercent);
+}
+
+/** The creature after being hit by this move: a gust blows its glow out for good. */
+function glowAfter(move: MoveDefinition, creature: Creature): Creature {
+  if (!creature.glow || move.type !== 'air') return creature;
+  const { glow: _out, ...rest } = creature;
+  return rest;
+}
+
 /**
  * How much damage a move does if it hits: the move's damage percentage of
  * the attacker's attack skill, adjusted for type matchup, rounded up.
@@ -72,8 +88,7 @@ export function isKnockedOut(creature: Creature): boolean {
  * The same move on an Earth creature (super effective, 200%) = 12.
  */
 export function moveDamage(attacker: Creature, move: MoveDefinition, defender: Creature, minEffectivenessPercent = 0): number {
-  const defenderType = getSpecies(defender.speciesId).type;
-  const effectiveness = Math.max(typeEffectivenessPercent(move.type, defenderType), minEffectivenessPercent);
+  const effectiveness = effectivenessOn(move, defender, minEffectivenessPercent);
   // All whole numbers until the single division, so rounding is exact.
   return Math.ceil((attacker.attack * move.damagePercent * effectiveness) / 10_000);
 }
@@ -125,7 +140,7 @@ export function useMove(
   return {
     hit,
     damage,
-    defender: { ...defender, health: Math.max(0, defender.health - damage) },
+    defender: { ...glowAfter(move, defender), health: Math.max(0, defender.health - damage) },
   };
 }
 
