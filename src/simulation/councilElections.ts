@@ -15,6 +15,7 @@
  * from that day. Being on the council is kept in `world.politicians`.
  */
 
+import { adBudget, feelingsAfterAds, paidForAds, type ElectionAds } from './electionAds';
 import { SeededRandom } from './random';
 import { isPlayer, type PersonState } from './people';
 import type { PoliticianState } from './politicsSimulation';
@@ -65,6 +66,8 @@ export interface CouncilElectionResult {
   supervisor: Supervision | null;
   /** Voters the supervising gang fought and beat, who backed the briber. */
   lostFights: number;
+  /** The candidates who paid for adverts, and how much. Missing if none did. */
+  ads?: ElectionAds[];
   /** Gang members who won, and so left their gang. */
   leftGangs: string[];
   /** Police officers who won, and so left the force. */
@@ -93,6 +96,10 @@ export function runCouncilElection(input: {
   officers: Readonly<Record<string, OfficerState>>;
   /** Bribes the player makes to gangs to supervise the vote. NPCs' bids are decided here (electionDecisions.ts). */
   bids?: readonly SeatBid[];
+  /** What the player spends on adverts, by candidate id. NPCs decide theirs here (electionAds.ts). */
+  ads?: Readonly<Record<string, number>>;
+  /** The media company a candidate would use, or null if there's none (then nobody advertises). */
+  mediaFor?: (candidateId: string) => string | null;
   /**
    * Candidates who stand by their own choice (the player, when they put their name on the ballot). The player may stand in
    * any town, not only where they live (the user, 2026-12-22); NPCs stand only where they live.
@@ -136,12 +143,21 @@ export function runCouncilElection(input: {
   const choosers = (input.playerStands ?? []).filter((id) => (electors.includes(id) || isPlayer(id)) && !!people[id] && !incumbents.includes(id) && !nominees.includes(id));
   const candidates = [...incumbents, ...nominees, ...choosers];
 
+  // Adverts: paid for win or lose, by whoever can cover them.
+  const ads: ElectionAds[] = candidates.flatMap((id) => {
+    const coins = isPlayer(id) ? (input.ads?.[id] ?? 0) : adBudget(people[id], people[id].bank);
+    const companyId = coins > 0 && coins <= people[id].bank ? (input.mediaFor?.(id) ?? null) : null;
+    return companyId && markets[companyId] ? [{ candidateId: id, companyId, coins }] : [];
+  });
+  const spentOnAds = (id: string) => ads.find((a) => a.candidateId === id)?.coins ?? 0;
+  const feelings = feelingsAfterAds(input.relationships ?? {}, ads, electors, input.seed);
+
   // Bribes: a gang with members in town supervises the vote if a bribe reaches it. Only bids from candidates who can pay count.
   const townMembers = (gangId: string) => electors.filter((id) => gangs[gangId].memberIds.includes(id));
   const townGangs = Object.keys(gangs).sort().map((id) => ({ id, members: townMembers(id) })).filter((g) => g.members.length > 0);
   const voteGangs = townGangs.map((g) => ({ id: g.id, memberStrengths: strengthsOf(g.members, people) }));
   const bids = [...(input.bids ?? []), ...candidateBids(candidates, people, voteGangs, isPlayer)].filter(
-    (b) => candidates.includes(b.candidateId) && gangs[b.gangId] !== undefined && people[b.candidateId].bank >= b.amount,
+    (b) => candidates.includes(b.candidateId) && gangs[b.gangId] !== undefined && people[b.candidateId].bank - spentOnAds(b.candidateId) >= b.amount,
   );
   const supervision = candidates.length === 0 ? null : pickSupervisor(bids, voteGangs, roll());
 
@@ -162,10 +178,10 @@ export function runCouncilElection(input: {
 
   // Every elector votes: for the candidate they were made to back, or else for the candidate whose platform is closest to their own (platforms.ts).
   const field = candidates.map((id) => ({ id, platform: platformFor(people[id], council), appeal: appealOf(people[id]) }));
-  const ballots = candidates.length === 0 ? [] : electors.map((id) => backed.get(id) ?? ballotFor(people[id], field, roll(), id, input.relationships ?? {}));
+  const ballots = candidates.length === 0 ? [] : electors.map((id) => backed.get(id) ?? ballotFor(people[id], field, roll(), id, feelings));
   const seats = seatsFor(input.buildings);
   const { winners, mayor } = countVotes(ballots, candidates, seats);
-  const base = { townId, day, electors: electors.length, candidates, winners, mayor, supervisor: supervision, lostFights, leftGangs: [] as string[], leftForce: [] as string[] };
+  const base = { townId, day, electors: electors.length, candidates, winners, mayor, supervisor: supervision, lostFights, leftGangs: [] as string[], leftForce: [] as string[], ...(ads.length > 0 ? { ads } : {}) };
 
   // No one elected: the council stays as it was.
   if (winners.length === 0) return { people: { ...people }, politicians: { ...politicians }, markets: { ...markets }, gangs: { ...gangs }, officers: { ...officers }, council, result: { ...base, unseated: [] } };
@@ -184,6 +200,10 @@ export function runCouncilElection(input: {
   const nextMarkets: Record<string, FoodMarketState> = { ...markets };
   const nextGangs: Record<string, GangState> = { ...gangs };
   const nextOfficers: Record<string, OfficerState> = { ...officers };
+  for (const { candidateId, companyId, coins } of ads) {
+    nextPeople[candidateId] = { ...nextPeople[candidateId], bank: nextPeople[candidateId].bank - coins };
+    nextMarkets[companyId] = paidForAds(nextMarkets[companyId], coins);
+  }
   const leftGangs: string[] = [];
   const leftForce: string[] = [];
   // The supervising gang is paid its bid, by the candidate it backed.

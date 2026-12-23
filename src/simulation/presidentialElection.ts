@@ -23,6 +23,7 @@
 import { DECISION_RULES, PRESIDENT_RULES } from '../config/economy';
 import { bidAmount, strengthsOf } from './electionDecisions';
 import { countVotes, electionsOn } from './elections';
+import { feelingsAfterAds, type ElectionAds } from './electionAds';
 import type { CouncilState } from './councilSimulation';
 import type { GangState } from './gangSimulation';
 import { PLAYER_ID, isPlayer, type PersonState } from './people';
@@ -52,6 +53,8 @@ export interface PresidentialCampaign {
   stands: boolean;
   /** What the player offers each gang, by gang id. Paid only to the gangs that back them. */
   bids: Readonly<Record<string, number>>;
+  /** What the player spends on adverts (electionAds.ts), paid win or lose. Missing: nothing. */
+  ads?: number;
 }
 
 export interface PresidentialResult {
@@ -66,6 +69,8 @@ export interface PresidentialResult {
   backings: SeatBid[];
   /** Voters who lost a fight to a gang member, and voted as they were told. */
   lostFights: number;
+  /** The candidates who paid for adverts, and how much. Missing if none did. */
+  ads?: ElectionAds[];
 }
 
 /** The President, or null if there is none (nobody elected yet, or they've since died). */
@@ -132,6 +137,8 @@ export function runPresidentialElection(input: {
   bids: readonly SeatBid[];
   previous: string | null;
   relationships?: Relationships;
+  /** Adverts, already sure of a company to run them. The caller pays the companies. */
+  ads?: readonly ElectionAds[];
   /** Voters somebody has already told how to vote, and whom for. */
   told?: Readonly<Record<string, string>>;
 }): { people: Record<string, PersonState>; gangs: Record<string, GangState>; result: PresidentialResult } {
@@ -140,8 +147,11 @@ export function runPresidentialElection(input: {
   const roll = () => random.next();
   const electors = Object.keys(people).filter((id) => isFree(people[id])).sort();
   const candidates = [...new Set(input.candidates)].filter((id) => isFree(people[id]));
+  const ads = (input.ads ?? []).filter((a) => a.coins > 0 && candidates.includes(a.candidateId) && a.coins <= people[a.candidateId].bank);
+  const spentOnAds = (id: string) => ads.reduce((sum, a) => sum + (a.candidateId === id ? a.coins : 0), 0);
+  const feelings = feelingsAfterAds(input.relationships ?? {}, ads, electors, input.seed);
   const working = (gangId: string) => gangs[gangId].memberIds.filter((id) => isFree(people[id]));
-  const backings = settleBids(input.bids.filter((b) => candidates.includes(b.candidateId) && gangs[b.gangId] && working(b.gangId).length > 0), (id) => people[id].bank);
+  const backings = settleBids(input.bids.filter((b) => candidates.includes(b.candidateId) && gangs[b.gangId] && working(b.gangId).length > 0), (id) => people[id].bank - spentOnAds(id));
 
   // Gang members vote for their paymaster. (A candidate in a gang still votes for themselves.)
   const told = new Map<string, string>(candidates.map((id) => [id, id]));
@@ -168,17 +178,18 @@ export function runPresidentialElection(input: {
   }
 
   const field = candidates.map((id) => ({ id, platform: preferencesOf(people[id]), appeal: appealOf(people[id]) }));
-  const ballots = candidates.length === 0 ? [] : electors.map((id) => told.get(id) ?? ballotFor(people[id], field, roll(), id, input.relationships ?? {}));
+  const ballots = candidates.length === 0 ? [] : electors.map((id) => told.get(id) ?? ballotFor(people[id], field, roll(), id, feelings));
   const { ranked, winners } = countVotes(ballots, candidates, 1);
   const tally = [...ranked, ...candidates.filter((id) => !ranked.some((r) => r.id === id)).map((id) => ({ id, votes: 0 }))];
 
   const nextPeople = { ...people };
   const nextGangs = { ...gangs };
+  for (const { candidateId, coins } of ads) nextPeople[candidateId] = { ...nextPeople[candidateId], bank: nextPeople[candidateId].bank - coins };
   for (const { gangId, candidateId, amount } of backings) {
     nextPeople[candidateId] = { ...nextPeople[candidateId], bank: nextPeople[candidateId].bank - amount };
     nextGangs[gangId] = { ...nextGangs[gangId], bank: nextGangs[gangId].bank + amount };
   }
-  return { people: nextPeople, gangs: nextGangs, result: { day, electors: electors.length, tally, winner: winners[0] ?? null, previous: input.previous, backings, lostFights } };
+  return { people: nextPeople, gangs: nextGangs, result: { day, electors: electors.length, tally, winner: winners[0] ?? null, previous: input.previous, backings, lostFights, ...(ads.length > 0 ? { ads: [...ads] } : {}) } };
 }
 
 // --- the player's campaign ---
@@ -200,10 +211,12 @@ interface CampaignWorld {
 /** Everything the player has offered, added up. */
 export const totalOffered = (plan: PresidentialCampaign | undefined): number => Object.values(plan?.bids ?? {}).reduce((sum, n) => sum + n, 0);
 
+const adsOf = (world: CampaignWorld) => (world.presidentialCampaign?.ads ? { ads: world.presidentialCampaign.ads } : {});
+
 /** Puts the player's name down for President, or takes it off (and every offer with it). */
 export function runForPresident<W extends CampaignWorld>(world: W, stands: boolean): { world: W; problem: PresidentialProblem | null } {
   if (!isFree(world.people[PLAYER_ID])) return { world, problem: 'jailed' };
-  return { world: { ...world, presidentialCampaign: { stands, bids: stands ? (world.presidentialCampaign?.bids ?? {}) : {} } }, problem: null };
+  return { world: { ...world, presidentialCampaign: stands ? { stands, ...adsOf(world), bids: world.presidentialCampaign?.bids ?? {} } : { stands, bids: {} } }, problem: null };
 }
 
 /** Why the player can't offer a gang this much, with all their other offers and `wealth` (their pocket and the bank), or null if they can. */
@@ -211,7 +224,7 @@ export function offerProblem(world: CampaignWorld, gangId: string, amount: numbe
   if (!isFree(world.people[PLAYER_ID])) return 'jailed';
   if (!world.gangs[gangId]) return 'no-such-gang';
   if (!Number.isInteger(amount) || amount < 0) return 'bad-amount';
-  const others = totalOffered(world.presidentialCampaign) - (world.presidentialCampaign?.bids[gangId] ?? 0);
+  const others = (world.presidentialCampaign?.ads ?? 0) + totalOffered(world.presidentialCampaign) - (world.presidentialCampaign?.bids[gangId] ?? 0);
   return amount > 0 && others + amount > wealth ? 'too-poor' : null;
 }
 
@@ -220,7 +233,16 @@ export function offerGang<W extends CampaignWorld>(world: W, gangId: string, amo
   const problem = offerProblem(world, gangId, amount, wealth);
   if (problem) return { world, problem };
   const { [gangId]: _old, ...bids } = world.presidentialCampaign?.bids ?? {};
-  return { world: { ...world, presidentialCampaign: { stands: world.presidentialCampaign?.stands ?? false, bids: amount > 0 ? { ...bids, [gangId]: amount } : bids } }, problem: null };
+  return { world: { ...world, presidentialCampaign: { stands: world.presidentialCampaign?.stands ?? false, ...adsOf(world), bids: amount > 0 ? { ...bids, [gangId]: amount } : bids } }, problem: null };
+}
+
+/** Sets what the player will spend on adverts (0 for none), on top of every offer to a gang. */
+export function setPresidentialAds<W extends CampaignWorld>(world: W, coins: number, wealth: number): { world: W; problem: PresidentialProblem | null } {
+  if (!isFree(world.people[PLAYER_ID])) return { world, problem: 'jailed' };
+  if (!Number.isInteger(coins) || coins < 0) return { world, problem: 'bad-amount' };
+  if (coins > 0 && totalOffered(world.presidentialCampaign) + coins > wealth) return { world, problem: 'too-poor' };
+  const { ads: _old, ...plan } = world.presidentialCampaign ?? { stands: false, bids: {} };
+  return { world: { ...world, presidentialCampaign: { ...plan, ...(coins > 0 ? { ads: coins } : {}) } }, problem: null };
 }
 
 /** The player's plan as the vote takes it. Bribes count only if they stand. */

@@ -147,6 +147,7 @@ import { businessValue } from './politicsSimulation';
 import { electionsOn } from './elections';
 import { electionSeed, runCouncilElection } from './councilElections';
 import { BUSINESS_NAMES, PRESIDENT_TAX_RULES, presidentsTaxes, shareOut, spendWelfare, taxesDue, taxesInForce } from './presidentTaxes';
+import { adBudget, adCompanyFor, ELECTION_AD_RULES, paidForAds, type ElectionAds } from './electionAds';
 import {
   presidentialBids,
   presidentialInput,
@@ -572,6 +573,8 @@ export interface CouncilElectionEvent {
   supervisor: { gangId: string; candidateId: string; amount: number } | null;
   /** Voters the supervising gang fought and beat, who backed the briber. */
   lostFights: number;
+  /** The candidates who paid for adverts, and how much (electionAds.ts). Missing if none did. */
+  ads?: ElectionAds[];
   /** Gang members who won seats, and so left their gangs. */
   leftGangs: string[];
   /** Police officers who won seats, and so left the force. */
@@ -3823,7 +3826,12 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const townId of voting.towns) {
     const plan = campaignInputFor(campaign, playerTownId, townId);
     if (campaign && townId === (campaign.townId ?? playerTownId)) campaign = undefined;
+    // What the player means to spend comes out of the bank first.
+    const planned = plan.bids.reduce((sum, b) => sum + b.amount, 0) + (plan.ads[PLAYER_ID] ?? 0);
+    if (planned > 0 && planned > people[PLAYER_ID].bank) withdrawFor(PLAYER_ID, planned - people[PLAYER_ID].bank);
     const ran = runCouncilElection({
+      ads: plan.ads,
+      mediaFor: (id) => adCompanyFor(id, townId, markets, world.towns),
       playerStands: plan.playerStands,
       bids: plan.bids,
       townId,
@@ -3856,14 +3864,20 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     const plan = presidentialInput(world.presidentialCampaign);
     const candidates = [...new Set([...presidentialNominees(people, councils, previous, seed), ...plan.stands])];
     const bids = [...plan.bids, ...presidentialBids(candidates, people, gangs, (id) => people[id].bank + inTheBank(id))];
-    // Whoever means to bribe gets the money out of the bank first.
+    const ads = candidates.flatMap((id): ElectionAds[] => {
+      const coins = isPlayer(id) ? (world.presidentialCampaign?.ads ?? 0) : adBudget(people[id], people[id].bank + inTheBank(id));
+      const companyId = coins > 0 ? adCompanyFor(id, people[id].townId, markets, world.towns) : null;
+      return companyId ? [{ candidateId: id, companyId, coins }] : [];
+    });
+    // Whoever means to bribe or advertise gets the money out of the bank first.
     for (const id of candidates) {
-      const offered = bids.reduce((sum, b) => sum + (b.candidateId === id ? b.amount : 0), 0);
+      const offered = bids.reduce((sum, b) => sum + (b.candidateId === id ? b.amount : 0), 0) + (ads.find((a) => a.candidateId === id)?.coins ?? 0);
       if (people[id] && offered > people[id].bank) withdrawFor(id, offered - people[id].bank);
     }
-    const ran = runPresidentialElection({ day: world.day, seed, people, gangs, candidates, bids, previous, relationships: world.relationships ?? {} });
+    const ran = runPresidentialElection({ day: world.day, seed, people, gangs, candidates, bids, ads, previous, relationships: world.relationships ?? {} });
     people = ran.people;
     gangs = ran.gangs;
+    for (const { companyId, coins } of ran.result.ads ?? []) markets[companyId] = paidForAds(markets[companyId], coins);
     if (ran.result.winner) president = ran.result.winner === previous && president ? president : { id: ran.result.winner, since: world.day };
     events.push({ type: 'presidential-election', marketId: null, ownerId: null, ...ran.result });
   }
@@ -4140,7 +4154,9 @@ function runBusinesses(
     const here = Object.values(markets).filter((m) => m.kind === 'media' && countyOf(townOfBuilding(m.buildingId)) === county);
     if (here.length > 0) return here.every((m) => averageProfit(m) >= hiringLine() * MEDIA_RULES.competitorAtProfitMultiple);
     const customers = Object.values(people).filter((p) => wantsCleaning(p) && countyOf(p.townId) === county).length;
-    return customers >= MEDIA_RULES.customersToOpen;
+    // An election on the way is business enough: candidates want adverts (electionAds.ts).
+    const voteSoon = Array.from({ length: ELECTION_AD_RULES.opensBeforeVoteDays }, (_, i) => electionsOn(day + i, towns)).some((v) => v.federal || v.towns.some((t) => countyOf(t) === county));
+    return voteSoon || customers >= MEDIA_RULES.customersToOpen;
   };
   /**
    * Which of the new chains' businesses (or a food shop, undefined) an empty storefront opens as (2026-12-10): of the kinds
@@ -5746,6 +5762,11 @@ function describeElectionDay(event: ElectionDayEvent): string {
   return `Election day in ${TOWNS[event.townId]?.name ?? event.townId}: ${count} in town can vote for the mayor and the council.`;
 }
 
+/** " Adverts: Ada Bell 40 coins, Tom Reed 25 coins." Empty if nobody bought any. */
+function describeAds(ads: readonly ElectionAds[] | undefined, nameOf: (npcId: string) => string): string {
+  return ads && ads.length > 0 ? ` Adverts: ${ads.map((a) => `${nameOf(a.candidateId)} ${coins(a.coins)}`).join(', ')}.` : '';
+}
+
 /** Whether a name is how the news says the player. */
 const isYou = (name: string) => name.toLowerCase() === 'you';
 
@@ -5765,7 +5786,8 @@ function describePresidentialElection(event: PresidentialElectionEvent, nameOf: 
   const others = rest.length > 0 ? ` ${rest.map((c) => `${nameOf(c.id)} got ${c.votes}`).join(', ')}.` : ' Nobody else stood.';
   const paid = event.backings.reduce((sum, b) => sum + b.amount, 0);
   const gangs = event.backings.length === 0 ? '' : ` ${event.backings.length === 1 ? '1 gang was' : `${event.backings.length} gangs were`} paid ${coins(paid)} to help out; ${event.lostFights === 1 ? '1 voter' : `${event.lostFights} voters`} lost an argument with them.`;
-  return `${name} ${isYou(name) ? 'are' : 'is'} ${event.winner === event.previous ? 'County President again' : 'the new County President'}, with ${first.votes} ${first.votes === 1 ? 'vote' : 'votes'}.${others}${gangs}`;
+  const adverts = describeAds(event.ads, nameOf);
+  return `${name} ${isYou(name) ? 'are' : 'is'} ${event.winner === event.previous ? 'County President again' : 'the new County President'}, with ${first.votes} ${first.votes === 1 ? 'vote' : 'votes'}.${others}${gangs}${adverts}`;
 }
 
 /** "Ashford's council: Ada Bell is mayor. Councillors: Ada Bell, Tom Reed. Voted out: Sam Lowe." */
@@ -5773,7 +5795,7 @@ function describeCouncilElection(event: CouncilElectionEvent, nameOf: (npcId: st
   const town = TOWNS[event.townId]?.name ?? event.townId;
   if (event.winners.length === 0) return `Nobody was elected to the council in ${town}.`;
   const names = event.winners.map(nameOf).join(', ');
-  const mayor = event.mayor ? `${nameOf(event.mayor)} is mayor of ${town}. ` : '';
+  const mayor = event.mayor ? `${nameOf(event.mayor)} ${isYou(nameOf(event.mayor)) ? 'are' : 'is'} mayor of ${town}. ` : '';
   const ousted = event.unseated.length > 0 ? ` Voted out: ${event.unseated.map(nameOf).join(', ')}.` : '';
   const bought = event.supervisor
     ? ` A gang supervised the vote for ${nameOf(event.supervisor.candidateId)}, paid ${coins(event.supervisor.amount)}; ${event.lostFights === 1 ? '1 voter was' : `${event.lostFights} voters were`} made to back them.`
@@ -5782,8 +5804,9 @@ function describeCouncilElection(event: CouncilElectionEvent, nameOf: (npcId: st
     ...event.leftGangs.map((id) => `${nameOf(id)} left their gang`),
     ...event.leftForce.map((id) => `${nameOf(id)} left the police`),
   ];
+  const adverts = describeAds(event.ads, nameOf);
   const exits = left.length > 0 ? ` ${left.join('; ')}.` : '';
-  return `${mayor}Councillors: ${names}.${ousted}${exits}${bought}`;
+  return `${mayor}Councillors: ${names}.${ousted}${exits}${bought}${adverts}`;
 }
 
 /** e.g. "Marta's shop: Sold out, turned away 3 customers. Price raised to 9 coins. Banked 20 coins." */

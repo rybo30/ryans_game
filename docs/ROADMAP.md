@@ -148,7 +148,7 @@ The order is now graphics, then hierarchies and relationships, then the story (t
     - [x] The presidential election, for good in the simulation (2026-12-23, `simulation/presidentialElection.ts`, `npc/presidentMenu.ts`): every 50 days the whole county votes at once, with bribes to any number of gangs. The player runs from the G menu.
     - [x] The President's special taxes and welfare, and running for President locked until Chapter 10 (2026-12-23, `simulation/presidentTaxes.ts`).
     - [x] The bidding war and the vote against the rival, both endings, and the rival as a real person afterwards (2026-12-23, `story/presidentRace.ts`, `simulation/toxicCloud.ts`).
-    - [ ] Later (the user's idea): a media company paid to make voters like a candidate.
+    - [x] Media companies in every election (the user's idea, 2026-12-23, `simulation/electionAds.ts`): candidates pay for adverts that make voters think they like them more.
 - [x] **The Blue Lagoon as a training ground** (the user, 2026-12-13): a hot spring above the waterfall with 3 fire creatures, boulders on the south beach with 3 earth creatures, 3 air creatures on the grass round the edge, and water creatures everywhere else (20 in all, as before). Each spot's creatures stay on their spot.
 - [x] **Scorched ground grows back** (the user, 2026-12-13): grass, trees, fields, fences and paths burnt by a power heal a few tiles each day and are all back within 7 days. Building rubble stays until repaired.
 - [x] **Repaired buildings show their walls again** (2026-12-13): a business blasted to rubble stands whole once its owner has had it repaired. Homes and empty buildings have no repairs in the simulation yet.

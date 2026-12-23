@@ -48,13 +48,13 @@ describe('the player plans a council campaign', () => {
   });
 
   it('only the plan\'s town\'s vote gets the plan (an older plan with no town: the player\'s own)', () => {
-    const away = { townId: 'crestview', stands: true, bid: null };
-    expect(campaignInputFor(away, 'tin-street', 'crestview')).toEqual({ playerStands: [PLAYER_ID], bids: [] });
-    expect(campaignInputFor(away, 'tin-street', 'tin-street')).toEqual({ playerStands: [], bids: [] });
+    const away = { townId: 'crestview', stands: true, bid: null, ads: 70 };
+    expect(campaignInputFor(away, 'tin-street', 'crestview')).toEqual({ playerStands: [PLAYER_ID], bids: [], ads: { [PLAYER_ID]: 70 } });
+    expect(campaignInputFor(away, 'tin-street', 'tin-street')).toEqual({ playerStands: [], bids: [], ads: {} });
     const plan = { stands: true, bid: { gangId: CREW, amount: 50 } };
-    expect(campaignInputFor(plan, 'tin-street', 'tin-street')).toEqual({ playerStands: [PLAYER_ID], bids: [{ gangId: CREW, candidateId: PLAYER_ID, amount: 50 }] });
-    expect(campaignInputFor(plan, 'tin-street', 'crestview')).toEqual({ playerStands: [], bids: [] });
-    expect(campaignInputFor(undefined, 'tin-street', 'tin-street')).toEqual({ playerStands: [], bids: [] });
+    expect(campaignInputFor(plan, 'tin-street', 'tin-street')).toEqual({ playerStands: [PLAYER_ID], bids: [{ gangId: CREW, candidateId: PLAYER_ID, amount: 50 }], ads: {} });
+    expect(campaignInputFor(plan, 'tin-street', 'crestview')).toEqual({ playerStands: [], bids: [], ads: {} });
+    expect(campaignInputFor(undefined, 'tin-street', 'tin-street')).toEqual({ playerStands: [], bids: [], ads: {} });
   });
 
   it('on the vote, the player is a candidate, and the plan is used up', () => {

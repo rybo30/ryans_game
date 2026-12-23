@@ -88,8 +88,9 @@ import {
   sellBuildingMenu,
   type BuildingChoice,
 } from '../npc/buildingMenu';
-import { bargainReply, bargainsMenu, bribeAmountMenu, bribeGangMenu, campaignMenu, campaignReply, electionChoiceId, readElectionChoice, type ElectionChoice } from '../npc/electionMenu';
+import { advertsMenu, bargainReply, bargainsMenu, bribeAmountMenu, bribeGangMenu, campaignMenu, campaignReply, electionChoiceId, readElectionChoice, type ElectionChoice } from '../npc/electionMenu';
 import {
+  presidentAdvertsMenu,
   presidentGangsMenu,
   presidentialNews,
   presidentMenu,
@@ -101,8 +102,8 @@ import {
   readPresidentChoice,
   type PresidentChoice,
 } from '../npc/presidentMenu';
-import { offerGang, runForPresident } from '../simulation/presidentialElection';
-import { keepSeat, playerSeats, setBribe, setStanding, type CampaignProblem } from '../simulation/playerElection';
+import { offerGang, runForPresident, setPresidentialAds } from '../simulation/presidentialElection';
+import { keepSeat, playerSeats, setAds, setBribe, setStanding, type CampaignProblem } from '../simulation/playerElection';
 import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
 import { withCreatures } from '../simulation/creatureOwnership';
@@ -390,6 +391,8 @@ import {
 } from '../story/hybrids';
 import {
   backerMenu,
+  buyRaceAds,
+  raceAdvertsMenu,
   chapter10Objective,
   CLOUD_TOWNS,
   deskMenu,
@@ -3136,6 +3139,14 @@ export class WorldScene extends Phaser.Scene {
         if (done.result === 'won') return this.openElectionDesk(done.line);
         return show(backerMenu(this.world, this.story, choice.id, done.line));
       }
+      case 'ads-menu':
+        return show(raceAdvertsMenu(this.world, this.story, this.character));
+      case 'ads': {
+        const ran = buyRaceAds(this.world, this.story, this.character, choice.coins);
+        ({ world: this.world, story: this.story } = ran);
+        this.afterPlayerAction();
+        return this.openElectionDesk(ran.line);
+      }
       case 'let-go': {
         const gone = letGo(this.world, this.story, this.character, choice.id);
         this.story = gone.story;
@@ -4794,6 +4805,14 @@ export class WorldScene extends Phaser.Scene {
       case 'drop':
         result = setBribe(this.world, null, 0);
         break;
+      case 'ads-menu': {
+        const menu = advertsMenu(this.world);
+        this.openMenu('council', 'Adverts', menu.line, menu.choices);
+        return;
+      }
+      case 'ads':
+        result = setAds(this.world, choice.coins);
+        break;
       case 'bargains':
         return this.openBargains();
       case 'bargain': {
@@ -4828,6 +4847,7 @@ export class WorldScene extends Phaser.Scene {
     if (choice.kind === 'menu') return show('County President', presidentMenu(this.world, back));
     if (choice.kind === 'gangs') return show('Bribe a gang', presidentGangsMenu(this.world));
     if (choice.kind === 'gang') return show('Bribe a gang', presidentOfferMenu(this.world, choice.gangId));
+    if (choice.kind === 'ads-menu') return show('Adverts', presidentAdvertsMenu(this.world));
     if (choice.kind === 'taxes') return show('Special taxes', presidentTaxesMenu(this.world));
     if (choice.kind === 'tax-kind') return show('Special taxes', presidentTaxMenu(this.world, choice.business));
     if (choice.kind === 'tax') {
@@ -4836,7 +4856,7 @@ export class WorldScene extends Phaser.Scene {
       this.afterPlayerAction();
       return show('Special taxes', presidentTaxesMenu(this.world, set.note));
     }
-    const result = choice.kind === 'run' ? runForPresident(this.world, choice.stands) : offerGang(this.world, choice.gangId, choice.amount, savingsOf(this.world, PLAYER_ID));
+    const result = choice.kind === 'run' ? runForPresident(this.world, choice.stands) : choice.kind === 'ads' ? setPresidentialAds(this.world, choice.coins, savingsOf(this.world, PLAYER_ID)) : offerGang(this.world, choice.gangId, choice.amount, savingsOf(this.world, PLAYER_ID));
     if (result.problem === null) {
       this.world = result.world;
       this.afterPlayerAction();

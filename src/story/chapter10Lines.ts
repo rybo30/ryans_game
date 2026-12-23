@@ -24,6 +24,11 @@ export const OUTBID = '{rival} waves a wad of cash. "{offer} coins!" Going once.
 export const RIVAL_FOLDS = '{rival} turns out {their} pockets, finds a badge, and sulks. {backer} will work for YOU. That cost you {price} coins.';
 export const LET_GO = '{backer} takes {rival}\'s money and goes off to work for {them}.';
 
+/** Adverts at the desk. */
+export const ADVERTS = 'Adverts! People who see them think they like you more than they do. {rival} answers with half of what you spend, for as long as {their} money lasts.';
+export const ADVERTS_BOUGHT = 'Your face is on every wall in the county. {coins} coins well spent.';
+export const RIVAL_ADVERTS = ' {rival} puts up {coins} coins of posters, mostly over yours.';
+
 /** The count, told as the votes come in. `{result}` is the score. */
 export const COUNTING = 'The whole county votes. The Chief counts it twice, because the first time she ate one.';
 

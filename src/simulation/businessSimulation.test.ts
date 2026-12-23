@@ -177,8 +177,8 @@ describe('money and shops across whole worlds', () => {
       const after = states[e.day];
       // (Unless a new business took the same storefront, and so its id, the same day.)
       if (!events.some((o) => o.day === e.day && o.type === 'shop-opened' && o.marketId === e.marketId)) expect(after.markets[e.marketId]).toBeUndefined();
-      // (Unless someone else took them on the same day.)
-      const hiredToday = new Set(events.filter((j) => j.type === 'job' && j.day === e.day && j.change === 'hired').map((j) => (j.type === 'job' ? j.workerId : '')));
+      // (Unless someone else took them on the same day, the council included.)
+      const hiredToday = new Set(events.flatMap((j) => (j.day !== e.day ? [] : j.type === 'job' && j.change === 'hired' ? [j.workerId] : j.type === 'council-job' && j.change === 'hired' ? [j.ownerId] : [])));
       for (const worker of before.markets[e.marketId].workers) {
         // (Or taken on by a port or railroad the same day.)
         const hubStaff = new Set(Object.values(after.shipping ?? {}).flatMap((h) => h.staff.map((w) => w.personId)));

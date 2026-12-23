@@ -6,15 +6,18 @@
 
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { savingsOf } from '../simulation/bankSimulation';
+import { AD_AMOUNTS, reachWords } from '../simulation/electionAds';
 import { PLAYER_ID } from '../simulation/people';
 import { nextPresidentialVote, offerProblem, presidentOf, totalOffered, type PresidentialProblem } from '../simulation/presidentialElection';
 import type { BusinessKind } from '../simulation/foodMarketSimulation';
 import { BUSINESS_NAMES, boomingKinds, PRESIDENT_TAX_RULES, profitsByKind, withTax } from '../simulation/presidentTaxes';
 import type { PresidentialElectionEvent, WorldState } from '../simulation/world';
 import { TOWNS } from '../world/worldMap';
-import { BRIBE_AMOUNTS } from './electionMenu';
+import { advertsLine, BRIBE_AMOUNTS } from './electionMenu';
 
 export type PresidentChoice = { kind: 'menu' } | { kind: 'run'; stands: boolean } | { kind: 'gangs' } | { kind: 'gang'; gangId: string } | { kind: 'offer'; gangId: string; amount: number }
+  | { kind: 'ads-menu' }
+  | { kind: 'ads'; coins: number }
   | { kind: 'taxes' }
   | { kind: 'tax-kind'; business: BusinessKind }
   | { kind: 'tax'; business: BusinessKind; percent: number };
@@ -25,6 +28,8 @@ export function presidentChoiceId(choice: PresidentChoice): string {
     case 'run': return `president:run:${choice.stands ? 'yes' : 'no'}`;
     case 'gangs': return 'president:gangs';
     case 'gang': return `president:gang:${choice.gangId}`;
+    case 'ads-menu': return 'president:adverts';
+    case 'ads': return `president:ads:${choice.coins}`;
     case 'taxes': return 'president:taxes';
     case 'tax-kind': return `president:tax-kind:${choice.business}`;
     case 'tax': return `president:tax:${choice.business}:${choice.percent}`;
@@ -38,6 +43,8 @@ export function readPresidentChoice(id: string): PresidentChoice | null {
   if (head !== 'president') return null;
   if (kind === 'menu') return { kind: 'menu' };
   if (kind === 'run') return { kind: 'run', stands: first === 'yes' };
+  if (kind === 'adverts') return { kind: 'ads-menu' };
+  if (kind === 'ads' && first) return { kind: 'ads', coins: Number(first) };
   if (kind === 'taxes') return { kind: 'taxes' };
   if (kind === 'tax-kind' && first in BUSINESS_NAMES) return { kind: 'tax-kind', business: first as BusinessKind };
   if (kind === 'tax' && first in BUSINESS_NAMES) return { kind: 'tax', business: first as BusinessKind, percent: Number(rest[0]) };
@@ -51,7 +58,7 @@ const PROBLEM_WORDS: Record<PresidentialProblem, string> = {
   jailed: 'You are in jail, so you cannot run or bribe anyone.',
   'no-such-gang': 'That gang is gone.',
   'bad-amount': 'An offer must be a whole number of coins.',
-  'too-poor': 'You cannot afford that on top of your other offers.',
+  'too-poor': 'You cannot afford that on top of the rest of your plan.',
 };
 export const presidentReply = (problem: PresidentialProblem | null): string => (problem === null ? 'Done.' : PROBLEM_WORDS[problem]);
 
@@ -67,16 +74,28 @@ export function presidentMenu(world: WorldState, back: ChoiceOption, note?: stri
   const president = presidentOf(world);
   const office = president === null ? 'There is no County President yet.' : president === PLAYER_ID ? 'You are County President!' : `${nameOf(world, president)} is County President.`;
   const offers = Object.keys(plan?.bids ?? {}).length;
-  const standing = plan?.stands ? `Your name is on the ballot${offers > 0 ? `, with ${totalOffered(plan)} coins offered to ${offers} ${offers === 1 ? 'gang' : 'gangs'}` : ''}.` : 'You are not standing.';
+  const standing = plan?.stands ? `Your name is on the ballot${offers > 0 ? `, with ${totalOffered(plan)} coins offered to ${offers} ${offers === 1 ? 'gang' : 'gangs'}` : ''}${plan.ads ? `${offers > 0 ? ' and' : ', with'} ${plan.ads} coins of adverts` : ''}.` : 'You are not standing.';
   const line = `${note ? `${note} ` : ''}${office} Every town votes on day ${nextPresidentialVote(world.day)}, and the most votes wins. ${standing}`;
   const choices: ChoiceOption[] = plan?.stands
     ? [
         { id: presidentChoiceId({ kind: 'gangs' }), label: 'Offer a gang money to work the vote' },
-        { id: presidentChoiceId({ kind: 'run', stands: false }), label: 'Take my name off the ballot (and take back every offer)' },
+        { id: presidentChoiceId({ kind: 'ads-menu' }), label: plan.ads ? `Change my adverts (${plan.ads} coins)` : 'Pay a media company for adverts' },
+        { id: presidentChoiceId({ kind: 'run', stands: false }), label: 'Take my name off the ballot (and drop every offer and advert)' },
       ]
     : [{ id: presidentChoiceId({ kind: 'run', stands: true }), label: 'Put my name on the ballot' }];
   if (president === PLAYER_ID) choices.unshift({ id: presidentChoiceId({ kind: 'taxes' }), label: 'Set special taxes' });
   return { line, choices: [...choices, back] };
+}
+
+/** How much to spend on adverts across the county. */
+export function presidentAdvertsMenu(world: WorldState): { line: string; choices: ChoiceOption[] } {
+  const voters = Object.values(world.people).filter((p) => p.jailedUntil === null).length;
+  const spare = savingsOf(world, PLAYER_ID) - totalOffered(world.presidentialCampaign);
+  const now = world.presidentialCampaign?.ads ?? 0;
+  const choices: ChoiceOption[] = AD_AMOUNTS.filter((coins) => coins <= spare && coins !== now).map((coins) => ({ id: presidentChoiceId({ kind: 'ads', coins }), label: `${coins} coins (${reachWords(coins, voters)})` }));
+  if (now > 0) choices.push({ id: presidentChoiceId({ kind: 'ads', coins: 0 }), label: 'Drop the adverts' });
+  choices.push({ id: presidentChoiceId({ kind: 'menu' }), label: 'Back' });
+  return { line: advertsLine(world, world.people[PLAYER_ID].townId), choices };
 }
 
 /** The player as President: the taxes in force, and the kinds of business doing well enough to tax. */

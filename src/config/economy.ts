@@ -1013,6 +1013,24 @@ export const CLOUD_RULES = {
   clearsAfterDays: 7,
 } as const;
 
+/** Adverts in elections (the user's design, 2026-12-23; see electionAds.ts). */
+export const ELECTION_AD_RULES = {
+  /** The most voters adverts can ever reach, in percent, however much is spent. */
+  mostReachPercent: 80,
+  /** Coins for each voter that reach half as many as that. */
+  coinsPerVoterForHalf: 5,
+  /** How much warmer a voter who saw them feels about the candidate, in relationship points (which run from -100 to 100). */
+  warmth: 100,
+  /** An NPC candidate buys adverts if they're at least this ambitious (0 to 1) and have at least this much, in coins. */
+  ambition: 0.5,
+  leastWealth: 60,
+  /** ...spending this percentage of what they have, and up to this much more the more ambitious they are. */
+  sharePercent: 5,
+  shareAmbitiousPercent: 15,
+  /** A town with no media company in its county gets one opening when an election is at most this many days off. */
+  opensBeforeVoteDays: 10,
+} as const;
+
 export const DECISION_RULES = {
   /** The chance, in percent, that an ordinary adult with average ambition stands in a town's election. Ambition scales it: runPercent times (0.5 + ambition). */
   runPercent: 5,

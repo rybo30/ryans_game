@@ -7,7 +7,7 @@ import { withPlayer } from '../simulation/playerActions';
 import { changePair, type Relationships } from '../simulation/relationships';
 import { createWorldState, type WorldState } from '../simulation/world';
 import {
-  backerMenu, backers, boughtFor, chapter10Objective, deskMenu, holdElection, isRaceOn, isStoryOver, letGo, nextChapter10Scene, offerBacker, offersOver, playedChapter10Scene, raceChoiceId, readRaceChoice,
+  backerMenu, backers, boughtFor, buyRaceAds, playerAds, raceAdvertsMenu, rivalAds, chapter10Objective, deskMenu, holdElection, isRaceOn, isStoryOver, letGo, nextChapter10Scene, offerBacker, offersOver, playedChapter10Scene, raceChoiceId, readRaceChoice,
   rivalBid, rivalLimit, startRace, voteMenu, wonElection,
 } from './presidentRace';
 import { RIVAL_ID, withRival } from './rockBottom';
@@ -72,7 +72,7 @@ describe('the bidding war', () => {
   it('reads back every choice on the desk', () => {
     const world = worldWith(1000);
     const story = startRace(world, storyFor('gang'));
-    const all = [...deskMenu(world, story).choices, ...backers(world, story).flatMap((b) => backerMenu(world, story, b.id).choices), ...voteMenu(world, story, [{ id: 'crestview', name: 'Crestview' }]).choices];
+    const all = [...deskMenu(world, story).choices, ...raceAdvertsMenu(world, story, me).choices, ...backers(world, story).flatMap((b) => backerMenu(world, story, b.id).choices), ...voteMenu(world, story, [{ id: 'crestview', name: 'Crestview' }]).choices];
     for (const c of all) expect(raceChoiceId(readRaceChoice(c.id)!)).toBe(c.id);
     expect(chapter10Objective(world, story)?.text).toContain('0 of');
   });
@@ -80,7 +80,7 @@ describe('the bidding war', () => {
 
 describe('election night', () => {
   /** Out of 10 elections, how many the player wins. */
-  const wins = (bought: readonly string[], friends = 0, enemies = 0) => {
+  const wins = (bought: readonly string[], friends = 0, enemies = 0, adverts = 0) => {
     let won = 0;
     for (let seed = 1; seed <= 10; seed++) {
       let world = worldWith(5000, seed);
@@ -91,6 +91,7 @@ describe('election night', () => {
       world = { ...world, relationships: feelings };
       let story = startRace(world, storyFor('gang'));
       for (const id of bought) ({ world, story } = buy(world, story, id));
+      if (adverts > 0) ({ world, story } = buyRaceAds(world, story, me, adverts));
       if (wonElection(holdElection(world, story).story)) won++;
     }
     return won;
@@ -101,6 +102,19 @@ describe('election night', () => {
     expect(wins(['wolves', 'claw', 'squeeze'])).toBe(10);
     expect(wins(['wolves', 'claw'])).toBeGreaterThanOrEqual(8);
     expect(wins(['wolves'])).toBeLessThanOrEqual(2);
+  });
+
+  it('can be swung by adverts, which the rival answers and which are paid for on the spot', () => {
+    const world = worldWith(3000);
+    const story = startRace(world, storyFor('gang'));
+    const ran = buyRaceAds(world, story, me, 1000);
+    expect(savingsOf(ran.world, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) - 1000);
+    expect(totalMoney(ran.world)).toBe(totalMoney(world));
+    expect(playerAds(ran.story)).toBe(1000);
+    expect(rivalAds(ran.story)).toBe(300);
+    expect(ran.line).not.toMatch(/[{}]/);
+    expect(buyRaceAds(world, story, me, 9000).story).toBe(story);
+    expect(wins(['wolves'], 0, 0, 2500)).toBeGreaterThan(wins(['wolves']));
   });
 
   it('can be won on friends, and lost on enemies, whatever was bought', () => {

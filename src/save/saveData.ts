@@ -1,3 +1,4 @@
+import type { ElectionAds } from '../simulation/electionAds';
 import { BUSINESS_NAMES, type SpecialTaxes } from '../simulation/presidentTaxes';
 import type { PresidentialCampaign, PresidentState } from '../simulation/presidentialElection';
 import { PLAYER_ID } from '../simulation/people';
@@ -959,6 +960,7 @@ function asWorldState(value: unknown): WorldState {
       ...(plan.townId !== undefined ? { townId: asString(plan.townId, `${what}.townId`) } : {}),
       stands: asBoolean(plan.stands, `${what}.stands`),
       bid: bid === null ? null : { gangId: asString(bid.gangId, `${what}.bid.gangId`), amount: asWholeNumber(bid.amount, `${what}.bid.amount`, 1) },
+      ...(plan.ads === undefined ? {} : { ads: asWholeNumber(plan.ads, `${what}.ads`, 1) }),
     };
   }
   // The President, and the player's plan for the next presidential vote (none in worlds from before 2026-12-23).
@@ -978,7 +980,7 @@ function asWorldState(value: unknown): WorldState {
     const what = 'world.presidentialCampaign';
     const plan = asObject(world.presidentialCampaign, what);
     const bids = Object.entries(asObject(plan.bids, `${what}.bids`)).map(([gangId, amount]) => [gangId, asWholeNumber(amount, `${what}.bids.${gangId}`, 1)] as const);
-    presidentialCampaign = { stands: asBoolean(plan.stands, `${what}.stands`), bids: Object.fromEntries(bids) };
+    presidentialCampaign = { stands: asBoolean(plan.stands, `${what}.stands`), bids: Object.fromEntries(bids), ...(plan.ads === undefined ? {} : { ads: asWholeNumber(plan.ads, `${what}.ads`, 1) }) };
   }
   // The councillor's bargains (none in worlds from before they existed).
   const bargains: Record<string, Bargain> = {};
@@ -1224,6 +1226,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       leftForce: e.leftForce === undefined ? [] : list('leftForce'),
       mayor: e.mayor === null ? null : asString(e.mayor, `${what}.mayor`),
       unseated: list('unseated'),
+      ...adsIn(e.ads, `${what}.ads`),
     };
   }
   if (e.type === 'toxic-cloud') {
@@ -1267,6 +1270,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
         const c = asObject(raw, `${what}.tally[${i}]`);
         return { id: asString(c.id, `${what}.tally[${i}].id`), votes: asWholeNumber(c.votes, `${what}.tally[${i}].votes`, 0) };
       }),
+      ...adsIn(e.ads, `${what}.ads`),
       winner: orNull('winner'),
       previous: orNull('previous'),
       backings: asArray(e.backings, `${what}.backings`).map((raw, i) => supervisorOf(raw, `${what}.backings[${i}]`)),
@@ -1852,6 +1856,17 @@ function asWorker(value: unknown, what: string): Worker {
     wage: asWholeNumber(w.wage, `${what}.wage`, WORK_RULES.minimumWage),
     hiredDay: asWholeNumber(w.hiredDay, `${what}.hiredDay`, 1),
     ...(w.duty === undefined ? {} : { duty: asOneOf(w.duty, ['driver'], `${what}.duty`) as 'driver' }),
+  };
+}
+
+/** The adverts in an election's news (missing when nobody bought any). */
+function adsIn(value: unknown, what: string): { ads?: ElectionAds[] } {
+  if (value === undefined) return {};
+  return {
+    ads: asArray(value, what).map((raw, i) => {
+      const ad = asObject(raw, `${what}[${i}]`);
+      return { candidateId: asString(ad.candidateId, `${what}[${i}].candidateId`), companyId: asString(ad.companyId, `${what}[${i}].companyId`), coins: asWholeNumber(ad.coins, `${what}[${i}].coins`, 1) };
+    }),
   };
 }
 

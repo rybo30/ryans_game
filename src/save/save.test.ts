@@ -269,11 +269,12 @@ describe('parseSave', () => {
     save.world.countyFund = 7;
     save.world.resettling = { crestview: { from: 90, people: 25 } };
     save.world.people.marta.look = { skin: 1, hair: 2, shirt: 3, legs: 4, hat: 'cap' };
-    save.world.presidentialCampaign = { stands: true, bids: { 'tin-street-crew': 100 } };
+    save.world.presidentialCampaign = { stands: true, bids: { 'tin-street-crew': 100 }, ads: 250 };
+    save.world.playerCampaign = { townId: 'tin-street', stands: true, bid: null, ads: 50 };
     save.world.events = [
       { type: 'toxic-cloud', day: 80, marketId: null, ownerId: 'marta', townIds: ['crestview'], dead: 20, survivors: 2, businesses: 9, buildings: 12 },
       { type: 'special-taxes', day: 80, marketId: null, ownerId: 'marta', taxes: [{ kind: 'bank', percent: 20 }], raised: 40, kept: 10 },
-      { type: 'presidential-election', day: 75, marketId: null, ownerId: null, electors: 9, tally: [{ id: 'marta', votes: 9 }], winner: 'marta', previous: null, backings: [{ gangId: 'tin-street-crew', candidateId: 'marta', amount: 50 }], lostFights: 2 },
+      { type: 'presidential-election', day: 75, marketId: null, ownerId: null, electors: 9, tally: [{ id: 'marta', votes: 9 }], winner: 'marta', previous: null, backings: [{ gangId: 'tin-street-crew', candidateId: 'marta', amount: 50 }], lostFights: 2, ads: [{ candidateId: 'marta', companyId: 'm', coins: 40 }] },
     ];
     expect(parseSave(JSON.parse(JSON.stringify(save)))).toEqual({ ok: true, save });
   });

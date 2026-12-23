@@ -17,6 +17,8 @@
  *   has copied the player's policies, so everyone else goes by feelings:
  *   people who like the player vote for them, people who don't vote for the
  *   rival, and strangers split.
+ * - **Adverts** (electionAds.ts): the player buys as many as they like at the
+ *   desk, and the rival answers half of it, up to their usual limit.
  * - **What's paid** is spent around the towns by teatime (or goes to the real
  *   gang's bank), so no money is made or lost.
  *
@@ -25,6 +27,7 @@
 
 import type { MadeCharacter } from '../player/character';
 import { savingsOf } from '../simulation/bankSimulation';
+import { AD_AMOUNTS, adCompanyFor, paidForAds, reachWords, type ElectionAds } from '../simulation/electionAds';
 import { createPerson, PLAYER_ID, type PersonState } from '../simulation/people';
 import { intoPocket, record } from '../simulation/playerActions';
 import { presidentOf, runPresidentialElection, type PresidentialResult } from '../simulation/presidentialElection';
@@ -32,7 +35,7 @@ import { SeededRandom } from '../simulation/random';
 import { toxicCloud } from '../simulation/toxicCloud';
 import type { ToxicCloudEvent, WorldState } from '../simulation/world';
 import { TOWNS } from '../world/worldMap';
-import { AFTER_LOSS, AFTER_WIN, DESK_AGAIN, DESK_FIRST, LET_GO, OUTBID, PITCHES, PLAYER_WINS, RIVAL_BROKE, RIVAL_FOLDS, RIVAL_RICH, RIVAL_WINS } from './chapter10Lines';
+import { ADVERTS, ADVERTS_BOUGHT, AFTER_LOSS, AFTER_WIN, DESK_AGAIN, DESK_FIRST, LET_GO, OUTBID, PITCHES, PLAYER_WINS, RIVAL_ADVERTS, RIVAL_BROKE, RIVAL_FOLDS, RIVAL_RICH, RIVAL_WINS } from './chapter10Lines';
 import { POLICE_CHIEF } from './chapter9Lines';
 import { rivalName, storyWords } from './colosseum';
 import { COUNCIL_BUILDING } from './island';
@@ -52,6 +55,8 @@ export const RACE_RULES = {
   /** What the rival starts at, in percent of their limit, and how much they raise the player by, in percent. */
   opensAtPercent: 40,
   raisePercent: 15,
+  /** The rival's adverts: this percentage of the player's, up to their usual limit for a backer. */
+  rivalAdsPercent: 50,
   /** The share of the county's voters each of the story's backers brings, in percent. */
   storyBackerPercent: 12,
 } as const;
@@ -103,9 +108,9 @@ export function boughtFor(story: StoryState, id: string): { byPlayer: boolean; p
   return note === 'rival' ? { byPlayer: false, paid: 0 } : { byPlayer: true, paid: Number(note) };
 }
 
+const usualLimit = (story: StoryState): number => Math.max(RACE_RULES.leastLimit, (Number(story.choices[WEALTH_KEY] ?? 0) * RACE_RULES.limitPercent) / 100);
 export function rivalLimit(story: StoryState, backer: Backer): number {
-  const usual = Math.max(RACE_RULES.leastLimit, (Number(story.choices[WEALTH_KEY] ?? 0) * RACE_RULES.limitPercent) / 100);
-  return Math.max(1, Math.round((usual * backer.limitTimesPercent) / 100));
+  return Math.max(1, Math.round((usualLimit(story) * backer.limitTimesPercent) / 100));
 }
 /** What the rival is offering for a backer right now. */
 export const rivalBid = (story: StoryState, backer: Backer): number =>
@@ -171,16 +176,49 @@ export function letGo(world: WorldState, story: StoryState, player: MadeCharacte
   return { story: withNote(story, boughtKey(id), 'rival'), line: words(LET_GO, story, player, { backer: backer.name }) };
 }
 
+// --- adverts ---
+
+const ADS_KEY = 'ch10-ads';
+/** What the player has spent on adverts in the race, and what the rival has answered with. */
+export const playerAds = (story: StoryState): number => Number(story.choices[ADS_KEY] ?? 0);
+export const rivalAds = (story: StoryState): number => Math.floor(Math.min(usualLimit(story), (playerAds(story) * RACE_RULES.rivalAdsPercent) / 100));
+const mediaCompany = (world: WorldState) => adCompanyFor(PLAYER_ID, COUNCIL_BUILDING?.townId ?? world.towns[0], world.markets, world.towns);
+
+/** The player buys more adverts, paid on the spot: to a media company, or if none is open, to printers in the capital. */
+export function buyRaceAds(world: WorldState, story: StoryState, player: MadeCharacter, coins: number): { world: WorldState; story: StoryState; line: string } {
+  if (!isRaceOn(story) || !Number.isInteger(coins) || coins < 1) return { world, story, line: "You can't buy that." };
+  if (savingsOf(world, PLAYER_ID) < coins) return { world, story, line: `You can't cover ${coins} coins.` };
+  let cashed: WorldState;
+  try {
+    cashed = intoPocket(world, coins);
+  } catch {
+    return { world, story, line: `The bank hasn't got ${coins} coins to hand over.` };
+  }
+  const me = cashed.people[PLAYER_ID];
+  let next: WorldState = { ...cashed, people: { ...cashed.people, [PLAYER_ID]: { ...me, bank: me.bank - coins } } };
+  const companyId = mediaCompany(next);
+  if (companyId) next = { ...next, markets: { ...next.markets, [companyId]: paidForAds(next.markets[companyId], coins) } };
+  else {
+    const town = COUNCIL_BUILDING?.townId ?? next.towns[0];
+    next = { ...next, spending: { ...next.spending, [town]: (next.spending[town] ?? 0) + coins } };
+  }
+  const bought = withNote(story, ADS_KEY, String(playerAds(story) + coins));
+  const answer = rivalAds(bought) - rivalAds(story);
+  const line = words(ADVERTS_BOUGHT, story, player, { coins }) + (answer > 0 ? words(RIVAL_ADVERTS, story, player, { coins: answer }) : '');
+  return { world: next, story: bought, line };
+}
+
 // --- the desk's menu ---
 
-export type RaceChoice = { kind: 'list' } | { kind: 'backer'; id: string } | { kind: 'offer'; id: string; amount: number } | { kind: 'let-go'; id: string } | { kind: 'ask-vote' } | { kind: 'vote' } | { kind: 'leave' };
+export type RaceChoice = { kind: 'list' } | { kind: 'backer'; id: string } | { kind: 'offer'; id: string; amount: number } | { kind: 'let-go'; id: string } | { kind: 'ads-menu' } | { kind: 'ads'; coins: number } | { kind: 'ask-vote' } | { kind: 'vote' } | { kind: 'leave' };
 
 export const raceChoiceId = (choice: RaceChoice): string =>
-  ['race', choice.kind, ...('amount' in choice ? [String(choice.amount)] : []), ...('id' in choice ? [choice.id] : [])].join(':');
+  ['race', choice.kind, ...('coins' in choice ? [String(choice.coins)] : []), ...('amount' in choice ? [String(choice.amount)] : []), ...('id' in choice ? [choice.id] : [])].join(':');
 export function readRaceChoice(text: string): RaceChoice | null {
   const [head, kind, ...rest] = text.split(':');
   if (head !== 'race') return null;
-  if (kind === 'list' || kind === 'ask-vote' || kind === 'vote' || kind === 'leave') return { kind };
+  if (kind === 'ads' && rest.length === 1) return { kind, coins: Number(rest[0]) };
+  if (kind === 'ads-menu' || kind === 'list' || kind === 'ask-vote' || kind === 'vote' || kind === 'leave') return { kind };
   if ((kind === 'backer' || kind === 'let-go') && rest.length > 0) return { kind, id: rest.join(':') };
   if (kind === 'offer' && rest.length > 1) return { kind, amount: Number(rest[0]), id: rest.slice(1).join(':') };
   return null;
@@ -199,6 +237,7 @@ export function deskMenu(world: WorldState, story: StoryState, note?: string): M
     line: `${line}${mine.length > 0 ? ` (Working for you: ${mine.join(', ')}.)` : ''}`,
     choices: [
       ...open.map((b) => option({ kind: 'backer', id: b.id }, `${b.name}: ${rivalName(story)} offers ${rivalBid(story, b)}${b.priceTimes > 1 ? ' (you pay double)' : ''}`)),
+      option({ kind: 'ads-menu' }, `Buy adverts${playerAds(story) > 0 ? ` (you ${playerAds(story)}, ${rivalName(story)} ${rivalAds(story)})` : ''}`),
       option({ kind: 'ask-vote' }, 'Hold the election'),
       option({ kind: 'leave' }, 'Not yet'),
     ],
@@ -216,6 +255,20 @@ export function backerMenu(world: WorldState, story: StoryState, id: string, not
     choices: [
       ...offers.map((amount) => option({ kind: 'offer', id, amount }, `Offer ${amount} coins${backer.priceTimes > 1 ? ` (costs you ${amount * backer.priceTimes})` : ''}`)),
       option({ kind: 'let-go', id }, `Let ${rivalName(story)} have them`),
+      option({ kind: 'list' }, 'Back'),
+    ],
+  };
+}
+
+/** How much more to spend on adverts. */
+export function raceAdvertsMenu(world: WorldState, story: StoryState, player: MadeCharacter): Menu {
+  const have = savingsOf(world, PLAYER_ID);
+  const voters = Object.values(world.people).filter((p) => p.jailedUntil === null).length;
+  const spent = playerAds(story);
+  return {
+    line: `${storyWords(ADVERTS, story, player)} You have ${have} coins.`,
+    choices: [
+      ...AD_AMOUNTS.filter((coins) => coins <= have).map((coins) => option({ kind: 'ads', coins }, `${coins} ${spent > 0 ? 'more ' : ''}coins (${reachWords(spent + coins, voters)})`)),
       option({ kind: 'list' }, 'Back'),
     ],
   };
@@ -269,6 +322,7 @@ export function holdElection(world: WorldState, story: StoryState): { world: Wor
   const storyBackers = list.filter((b) => !b.gangId);
   storyBackers.forEach((b, i) => voters.slice(i * share, (i + 1) * share).forEach((id) => (told[id] = workingFor(b))));
   const price = (b: Backer) => Math.max(1, boughtFor(story, b.id)?.paid || rivalBid(story, b));
+  const companyId = mediaCompany(world) ?? 'printers';
   const { result: counted } = runPresidentialElection({
     day: world.day,
     seed: Math.floor(random.next() * 0xffffffff),
@@ -279,6 +333,10 @@ export function holdElection(world: WorldState, story: StoryState): { world: Wor
     previous: presidentOf(world),
     relationships: world.relationships ?? {},
     told,
+    ads: [
+      { candidateId: PLAYER_ID, companyId, coins: playerAds(story) },
+      { candidateId: RIVAL_ID, companyId, coins: rivalAds(story) },
+    ] satisfies ElectionAds[],
   });
   const result: PresidentialResult = { ...counted, backings: [...storyBackers.map((b) => ({ gangId: b.id, candidateId: workingFor(b), amount: price(b) })), ...counted.backings] };
   const won = result.winner === PLAYER_ID;

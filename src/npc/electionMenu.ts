@@ -10,8 +10,9 @@
 
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { knownAs, PLAYER_ID } from '../simulation/people';
+import { AD_AMOUNTS, adCompanyFor, reachWords } from '../simulation/electionAds';
 import { ELECTION_RULES, electionsOn } from '../simulation/elections';
-import { bribeProblem, campaignTown, playerSeats, type CampaignProblem } from '../simulation/playerElection';
+import { bribeProblem, campaignFunds, campaignTown, playerSeats, type CampaignProblem } from '../simulation/playerElection';
 import type { BargainRefusal } from '../simulation/playerActions';
 import type { WorldState } from '../simulation/world';
 import { TOWNS } from '../world/worldMap';
@@ -33,6 +34,8 @@ export type ElectionChoice =
   | { kind: 'gang'; gangId: string }
   | { kind: 'amount'; gangId: string; amount: number }
   | { kind: 'drop' }
+  | { kind: 'ads-menu' }
+  | { kind: 'ads'; coins: number }
   | { kind: 'bargains' }
   | { kind: 'bargain'; marketId: string }
   | { kind: 'back' };
@@ -46,6 +49,8 @@ export function electionChoiceId(choice: ElectionChoice): string {
     case 'gang': return `election:gang:${choice.gangId}`;
     case 'amount': return `election:amount:${choice.gangId}:${choice.amount}`;
     case 'drop': return `election:${DROP}`;
+    case 'ads-menu': return 'election:adverts';
+    case 'ads': return `election:ads:${choice.coins}`;
     case 'bargains': return 'election:bargains';
     case 'bargain': return `election:bargain:${choice.marketId}`;
     case 'back': return `election:${BACK}`;
@@ -66,6 +71,8 @@ export function readElectionChoice(id: string): ElectionChoice | null {
     return { kind: 'amount', gangId: parts.slice(2, -1).join(':'), amount };
   }
   if (parts[1] === DROP) return { kind: 'drop' };
+  if (parts[1] === 'adverts') return { kind: 'ads-menu' };
+  if (parts[1] === 'ads' && parts[2]) return { kind: 'ads', coins: Number(parts[2]) };
   if (parts[1] === 'bargains') return { kind: 'bargains' };
   if (parts[1] === 'bargain' && parts[2]) return { kind: 'bargain', marketId: parts.slice(2).join(':') };
   if (parts[1] === BACK) return { kind: 'back' };
@@ -85,7 +92,7 @@ const PROBLEM_WORDS: Record<CampaignProblem, string> = {
   'no-such-gang': 'That gang is gone.',
   'gang-not-in-town': 'That gang has no one in that town to supervise the vote.',
   'bad-amount': 'A bribe must be a whole number of coins.',
-  'too-poor': 'You cannot afford that bribe.',
+  'too-poor': 'You cannot afford that on top of the rest of your plan.',
 };
 
 const BARGAIN_WORDS: Record<BargainRefusal, string> = {
@@ -154,7 +161,7 @@ export function campaignMenu(world: WorldState, note?: string, townHere: string 
   const vote = nextVoteDay(world, planTown);
   const seatWords = seats.length === 1 ? `You hold a council seat in ${townName(seats[0])}. ` : '';
   const planWords = plan
-    ? `${plan.stands ? `You will stand in ${townName(planTown)}` : `You will not stand in ${townName(planTown)}`} ${plan.bid ? `and bribe ${world.gangs[plan.bid.gangId]?.name ?? 'a gang'} with ${plan.bid.amount} coins` : 'and bribe no one'}`
+    ? `${plan.stands ? `You will stand in ${townName(planTown)}` : `You will not stand in ${townName(planTown)}`} ${plan.bid ? `and bribe ${world.gangs[plan.bid.gangId]?.name ?? 'a gang'} with ${plan.bid.amount} coins` : 'and bribe no one'}${plan.ads ? `, with ${plan.ads} coins of adverts` : ''}`
     : 'No plan yet';
   const when = vote === null ? '' : ` The next vote in ${townName(planTown)} is on day ${vote}.`;
   const line = `${note ? `${note} ` : ''}${seatWords}${planWords}.${when} A plan is used at that vote and then cleared. You can stand in any town: open this menu while you're there.`;
@@ -169,6 +176,7 @@ export function campaignMenu(world: WorldState, note?: string, townHere: string 
   }
   choices.push({ id: choiceId({ kind: 'bribe-menu' }), label: `Bribe a gang to supervise the vote in ${townName(planTown)}` });
   if (plan?.bid) choices.push({ id: choiceId({ kind: 'drop' }), label: 'Drop the bribe' });
+  if (plan?.stands) choices.push({ id: choiceId({ kind: 'ads-menu' }), label: plan.ads ? `Change my adverts (${plan.ads} coins)` : 'Pay a media company for adverts' });
   // (Not before the story lets the player run for President.)
   if (canRunForPresident) choices.push(presidentEntry(world));
   choices.push({ id: choiceId({ kind: 'back' }), label: 'Back' });
@@ -196,6 +204,25 @@ export function bribeAmountMenu(world: WorldState, gangId: string): { line: stri
   }));
   choices.push({ id: choiceId({ kind: 'bribe-menu' }), label: 'Back' });
   return { line: `How much to bribe ${gangName}? It is paid only if the gang backs you.`, choices };
+}
+
+/** What adverts do, for the menus: and whether there's anyone to run them. */
+export function advertsLine(world: WorldState, townId: string): string {
+  const companyId = adCompanyFor(PLAYER_ID, townId, world.markets, world.towns);
+  const who = companyId ? '' : ' No media company is open today. If none opens by the vote, you keep your money.';
+  return `Adverts make voters think they like you more than they do. You pay win or lose, and other candidates' adverts work against yours.${who}`;
+}
+
+/** How much to spend on adverts for the town's vote. */
+export function advertsMenu(world: WorldState): { line: string; choices: ChoiceOption[] } {
+  const townId = campaignTown(world);
+  const voters = Object.values(world.people).filter((p) => p.townId === townId).length;
+  const spare = campaignFunds(world) - (world.playerCampaign?.bid?.amount ?? 0);
+  const now = world.playerCampaign?.ads ?? 0;
+  const choices: ChoiceOption[] = AD_AMOUNTS.filter((coins) => coins <= spare && coins !== now).map((coins) => ({ id: choiceId({ kind: 'ads', coins }), label: `${coins} coins (${reachWords(coins, voters)})` }));
+  if (now > 0) choices.push({ id: choiceId({ kind: 'ads', coins: 0 }), label: 'Drop the adverts' });
+  choices.push({ id: choiceId({ kind: 'menu' }), label: 'Back' });
+  return { line: advertsLine(world, townId), choices };
 }
 
 function choiceId(choice: ElectionChoice): string {

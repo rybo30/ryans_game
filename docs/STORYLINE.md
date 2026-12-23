@@ -262,7 +262,7 @@ The rival's connections to the conspiracy become increasingly apparent.
 - **Decided 2026-12-23, after the story:** once this election is over the story is done and the game is simply the simulation, for good. The player can run for President again as often as they like. (So losing is the bad ending, not a wall: this replaces "must win to beat the game".)
 - **Decided 2026-12-23, if the player loses:** the rival, as President, lets the cloud through. It wrecks every building and kills nearly everyone it touches, the player's own property included; a few survive. Most residents don't know it's dangerous, because the new President wants less competition. The rival then buys the ruins cheap (or claims them where the owner is dead, or gets them from the Council), and grows super rich rebuilding.
 - **Decided 2026-12-23:** the rival becomes a real NPC at the end and keeps their wealth.
-- **For later (the user's idea):** paying a media company to make people think they like you before a vote.
+- **Adverts (the user's idea, built 2026-12-23):** the player can also pay for adverts at the desk, so people think they like them more than they do. The rival answers with half as much, up to what they'd pay for a gang. If no media company is open, printers in the capital do it.
 
 - **Decided 2026-12-23:** the player can't run for President before this chapter. The three story gangs come back for hire: the Weir Wolves, Claw & Order (only if the player sided with them) and the Squeeze (who charge the player double).
 - **Decided 2026-12-23:** the President can put special taxes on the kinds of business doing extra well, keeps 25%, and spends the rest on the people. Built the same day.

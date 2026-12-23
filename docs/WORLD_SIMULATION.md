@@ -606,6 +606,16 @@ The user's design: "invest my money somewhere and collect passive income", by bu
 - **Measured** (2 worlds, 60 days, 10 of them taxed): about 9,000 to 11,000 coins raised; people with under 20 coins fell from 76 to 69 and from 86 to 54; 3 to 5% fewer businesses. Few people are out of work, so most of it goes on allowances.
 - **Measured** (2 worlds, 3 elections each): about 880 voters and 3 to 5 candidates; the winner gets 240 to 450 votes. Few gangs last (0 to 2 in most worlds), so buying every one moved fewer than 15 votes.
 
+## Election adverts (2026-12-23, the user's design)
+
+`simulation/electionAds.ts`, settings in `ELECTION_AD_RULES`. In any council or presidential vote, a candidate can pay a media company to make voters think they like them more than they do.
+
+- Each voter sees a candidate's adverts with a chance that rises with the coins spent per voter (5 coins each reaches 40%), and never passes 80%. Someone who saw them votes as if they felt 100 points warmer, for that vote only. Two sides' adverts offset each other.
+- Adverts are paid for win or lose, on the day, to the candidate's own media company or else the nearest open one. With none open anywhere, nobody advertises and nobody pays.
+- NPC candidates who are ambitious (0.5 or more) and have 60 coins spend 5 to 20% of what they have. The player plans theirs from the G menu.
+- A county with no media company gets one opening when a vote there is 10 days off or less, if a storefront is empty.
+- **Measured** (2 worlds, 200 days): about 60% of council votes had adverts, about 110 coins each time, and some media company was open on 80% of days. 10 or 11 companies opened in all.
+
 ## The toxic cloud (2026-12-23, the user's design)
 
 `simulation/toxicCloud.ts`, settings in `CLOUD_RULES`; only the story sets it off. It wrecks every business in the towns named, and kills everyone living there but about 8%, who move to the nearest standing town with no home. One buyer gets the dead's money and property, buys the living's wrecks at half the bargain price, and buys buildings at 20% (from owners) or 10% (from councils) of the council's price. The player is never killed or bought out. No money is made. `world.resettling` then brings one newcomer a day to each town from day 7 until it's as big as it was, each with the usual newborn's 300 coins (counted as printed money).
