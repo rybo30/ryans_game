@@ -1,3 +1,4 @@
+import type { CharacterAppearance } from '../world/appearance';
 import type { Creature } from '../creatures/creature';
 import type { Inventory } from '../creatures/items';
 import type { Kennelled } from './kennelSimulation';
@@ -90,6 +91,8 @@ export interface PersonState {
   pitLosses?: number;
   /** The creature foods, medicine and revives they carry (see creatures/items.ts). Missing means none. */
   items?: Inventory;
+  /** How they look, if somebody made them a look (the story's rival). Missing: worked out from their id (npc/townsfolk.ts). */
+  look?: CharacterAppearance;
   /** Creatures boarded at a kennel, beyond the 6 carried (see kennelSimulation.ts). */
   kennel?: Kennelled;
 }

@@ -29,7 +29,7 @@ export const PETS_LOST =
   "Tuppence drags you out by the ankles. \"I saw it, love! That glow FLICKERED when the door blew open! It wants a good GUST!\" Her flask heals your creatures. Any hybrid you've beaten stays beaten.";
 export const TRY_AGAIN = "The Council will be there when you're ready. An Air creature's move blows a hybrid's glow out, and then anything can hurt it.";
 
-export const ENDS_CHAPTER_9 = "That ends Chapter 9. The Council is out, the cloud is still coming, and it's you against your rival for President. (Chapter 10, the election, is the next part to be built.)";
+export const ENDS_CHAPTER_9 = "That ends Chapter 9. The Council is out, the cloud is still coming, and it's you against your rival for President. Chapter 10: the Police Chief is setting up an election desk right outside.";
 
 /** The Council is beaten, and the Police Chief calls an election: the end of the chapter. */
 export const COUNCIL_BEATEN: readonly Chapter9Line[] = [

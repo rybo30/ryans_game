@@ -12,8 +12,6 @@
 
 /** The storyline's chapters, 1 to 10. */
 export const CHAPTERS = 10;
-/** The chapter from which the player can run for County President (the user's decision, 2026-12-23). */
-export const PRESIDENT_CHAPTER = 10;
 
 export interface StoryState {
   /** The chapter the player is in, 1 to `CHAPTERS`. */

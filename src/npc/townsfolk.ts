@@ -40,6 +40,7 @@ const pick = <T>(items: readonly T[], id: string, salt: string): T => items[hash
 
 /** How someone looks: skin and hair from their id, clothes from their role. */
 export function appearanceFor(id: string, person: PersonState): CharacterAppearance {
+  if (person.look) return person.look;
   const uniform = UNIFORMS[person.role];
   return {
     skin: pick(SKINS, id, 'skin'),

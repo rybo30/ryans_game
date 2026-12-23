@@ -997,6 +997,22 @@ export const PRESIDENT_TAX_RULES = {
   mostAllowance: 10,
 } as const;
 
+/** The toxic cloud and the towns it empties (the user's design, 2026-12-23; see toxicCloud.ts). */
+export const CLOUD_RULES = {
+  /** The share of a town that gets out alive, in percent, and the fewest who do. */
+  survivorPercent: 8,
+  leastSurvivors: 2,
+  /** Frightened owners sell a wrecked business for this fraction of its bargain price (one part in...). */
+  scareDivisor: 2,
+  /** What a ruined building goes for, in percent of the council's usual price: from its owner, and from the council. */
+  ownersPercent: 20,
+  councilPercent: 10,
+  /** The most of their savings the buyer spends on any one thing, in percent. */
+  spendPercent: 50,
+  /** Days until the air is clear and newcomers move in, one a day, until the town is as big as it was. */
+  clearsAfterDays: 7,
+} as const;
+
 export const DECISION_RULES = {
   /** The chance, in percent, that an ordinary adult with average ambition stands in a town's election. Ambition scales it: runPercent times (0.5 + ambition). */
   runPercent: 5,

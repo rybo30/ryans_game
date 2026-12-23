@@ -76,7 +76,7 @@ import {
 } from '../simulation/world';
 import { parseAsciiMap, TILE_COUNT, type TileId } from '../world/tiles';
 import { parseStory, type StoryState } from '../story/storyState';
-import { parseCharacter, type MadeCharacter } from '../player/character';
+import { parseCharacter, parseLook, type MadeCharacter } from '../player/character';
 
 /**
  * The current save format version. Bump it whenever the shape of
@@ -671,6 +671,7 @@ function asWorldState(value: unknown): WorldState {
       ...(person.pitRung === undefined ? {} : { pitRung: asWholeNumber(person.pitRung, `world.people.${id}.pitRung`, 0) }),
       ...(person.pitWins === undefined ? {} : { pitWins: asWholeNumber(person.pitWins, `world.people.${id}.pitWins`, 0) }),
       ...(person.pitLosses === undefined ? {} : { pitLosses: asWholeNumber(person.pitLosses, `world.people.${id}.pitLosses`, 0) }),
+      ...(person.look === undefined ? {} : { look: parseLook(person.look, `world.people.${id}.look`) }),
       ...(person.kennel === undefined
         ? {}
         : {
@@ -1149,6 +1150,16 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(campaigns).length > 0 ? { campaigns } : {}),
     ...(playerCampaign ? { playerCampaign } : {}),
     ...(president ? { president } : {}),
+    ...(world.resettling === undefined
+      ? {}
+      : {
+          resettling: Object.fromEntries(
+            Object.entries(asObject(world.resettling, 'world.resettling')).map(([town, raw]) => {
+              const plan = asObject(raw, `world.resettling.${town}`);
+              return [town, { from: asWholeNumber(plan.from, `world.resettling.${town}.from`, 1), people: asWholeNumber(plan.people, `world.resettling.${town}.people`, 0) }];
+            }),
+          ),
+        }),
     ...(world.countyFund === undefined ? {} : { countyFund: asWholeNumber(world.countyFund, 'world.countyFund', 0) }),
     ...(presidentialCampaign ? { presidentialCampaign } : {}),
     ...(Object.keys(bargains).length > 0 ? { bargains } : {}),
@@ -1213,6 +1224,20 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       leftForce: e.leftForce === undefined ? [] : list('leftForce'),
       mayor: e.mayor === null ? null : asString(e.mayor, `${what}.mayor`),
       unseated: list('unseated'),
+    };
+  }
+  if (e.type === 'toxic-cloud') {
+    const count = (key: string) => asWholeNumber(e[key], `${what}.${key}`, 0);
+    return {
+      type: 'toxic-cloud',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      townIds: asArray(e.townIds, `${what}.townIds`).map((t, i) => asString(t, `${what}.townIds[${i}]`)),
+      dead: count('dead'),
+      survivors: count('survivors'),
+      businesses: count('businesses'),
+      buildings: count('buildings'),
     };
   }
   if (e.type === 'special-taxes') {

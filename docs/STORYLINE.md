@@ -267,7 +267,12 @@ The rival's connections to the conspiracy become increasingly apparent.
 - **Decided 2026-12-23:** the player can't run for President before this chapter. The three story gangs come back for hire: the Weir Wolves, Claw & Order (only if the player sided with them) and the Squeeze (who charge the player double).
 - **Decided 2026-12-23:** the President can put special taxes on the kinds of business doing extra well, keeps 25%, and spends the rest on the people. Built the same day.
 
-*Built 2026-12-23:* the vote itself, as part of the simulation (`src/simulation/presidentialElection.ts`; see `docs/WORLD_SIMULATION.md`). Still to do: the rival as a candidate, gangs worth bribing (test worlds often have one gang or none by the first vote), and both endings.
+*Built 2026-12-23* (`src/story/presidentRace.ts`, lines in `src/story/chapter10Lines.ts`; the vote, taxes and cloud are the simulation's: see `docs/WORLD_SIMULATION.md`). **Claude's choices to fill the gaps:** Police Chief Bobbins runs an election desk outside the Presidential building, with a list of who's for sale. The player and the rival bid for each until one gives up; the rival's limit is about 10% of what the player had when the race began, so it's a fight at any wealth. The Weir Wolves, the Squeeze, and Claw & Order (or, if the player sided with the politicians, the politicians they rescued, who are also for sale) each bring 12% of the county's voters, and the real gangs can be bought too. The rival copies the player's policies, so everyone else votes by whether they like the player. With no backers and no friends the player loses; two of the three usually wins; being widely liked can win it alone. The player calls the vote when they're ready, after a warning about what losing costs.
+
+- **Win:** the cloud blows out to sea, and the rival is sleeping rough in Tin Street with nothing.
+- **Lose:** the cloud goes over Crestview and Millwick. About 8% of the people get out, and every building is wrecked (the player's too, but they still own them). The rival gets the dead's money and property, and buys the rest cheap from its owners and the councils. Ruins are rebuilt over one to four weeks, and newcomers move in after a week, one a day in each town.
+
+Either way the rival is a real person in the world from then on, and the player can run for President again from the G menu.
 
 - Player defeats the Presidential Council.
 - The Police Chief announces an emergency presidential election.

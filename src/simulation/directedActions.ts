@@ -322,9 +322,10 @@ export function takeEverything(world: WorldState, victimId: string, takerIds: re
  * next vote. All they had goes to the heirs in turn (see takeEverything),
  * what they had in the bank to the first of them, so nothing is made or
  * lost and their businesses stay open. Their creatures are set free.
- * With nobody to inherit, nothing happens.
+ * With nobody to inherit, nothing happens. `quietly` leaves each death out
+ * of the news, for a caller that tells it all at once.
  */
-export function buildingFallsOn(world: WorldState, victimIds: readonly string[], heirIds: readonly string[], gang: { id: string; name: string }): WorldState {
+export function buildingFallsOn(world: WorldState, victimIds: readonly string[], heirIds: readonly string[], gang: { id: string; name: string }, quietly = false): WorldState {
   const victims = victimIds.filter((id) => world.people[id]);
   const heirs = heirIds.filter((id) => world.people[id] && !victims.includes(id));
   if (heirs.length === 0) return world;
@@ -374,7 +375,7 @@ export function buildingFallsOn(world: WorldState, victimIds: readonly string[],
         officers: without(next.officers),
         departed: rememberDeparture(next.departed, id, { name: dead.name, day: next.day, townId: dead.townId, fate: 'killed' }),
       },
-      [event],
+      quietly ? [] : [event],
     );
   });
   return next;

@@ -132,6 +132,8 @@ export function runPresidentialElection(input: {
   bids: readonly SeatBid[];
   previous: string | null;
   relationships?: Relationships;
+  /** Voters somebody has already told how to vote, and whom for. */
+  told?: Readonly<Record<string, string>>;
 }): { people: Record<string, PersonState>; gangs: Record<string, GangState>; result: PresidentialResult } {
   const { day, people, gangs } = input;
   const random = new SeededRandom(input.seed >>> 0);
@@ -144,6 +146,7 @@ export function runPresidentialElection(input: {
   // Gang members vote for their paymaster. (A candidate in a gang still votes for themselves.)
   const told = new Map<string, string>(candidates.map((id) => [id, id]));
   for (const { gangId, candidateId } of backings) for (const id of working(gangId)) if (!told.has(id)) told.set(id, candidateId);
+  for (const [id, candidateId] of Object.entries(input.told ?? {})) if (!told.has(id) && candidates.includes(candidateId)) told.set(id, candidateId);
   let lostFights = 0;
   const towns = [...new Set(electors.map((id) => people[id].townId))].sort();
   for (const townId of towns) {

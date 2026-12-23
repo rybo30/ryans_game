@@ -190,18 +190,18 @@ export function parseCharacter(raw: unknown, what: string): MadeCharacter {
   const data = raw as Record<string, unknown>;
   if (typeof data.name !== 'string' || nameProblem(data.name)) throw new Error(`${what}.name is not a usable name`);
   if (!GENDERS.some((g) => g.value === data.gender)) throw new Error(`${what}.gender is not a known gender`);
-  const lookRaw = data.look;
-  if (typeof lookRaw !== 'object' || lookRaw === null || Array.isArray(lookRaw)) throw new Error(`${what}.look is not an object`);
+  return { name: data.name.trim(), gender: data.gender as Gender, look: parseLook(data.look, `${what}.look`) };
+}
+
+/** Reads a made look from a save. */
+export function parseLook(lookRaw: unknown, what: string): CharacterAppearance {
+  if (typeof lookRaw !== 'object' || lookRaw === null || Array.isArray(lookRaw)) throw new Error(`${what} is not an object`);
   const look = lookRaw as Record<string, unknown>;
   const colour = (key: string): number => {
     const value = look[key];
-    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 0xffffff) throw new Error(`${what}.look.${key} is not a colour`);
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > 0xffffff) throw new Error(`${what}.${key} is not a colour`);
     return value;
   };
-  if (look.hat !== undefined && !HAT_STYLES.includes(look.hat as HatStyle)) throw new Error(`${what}.look.hat is not a known hat`);
-  return {
-    name: data.name.trim(),
-    gender: data.gender as Gender,
-    look: { skin: colour('skin'), hair: colour('hair'), shirt: colour('shirt'), legs: colour('legs'), ...(look.hat !== undefined ? { hat: look.hat as HatStyle } : {}) },
-  };
+  if (look.hat !== undefined && !HAT_STYLES.includes(look.hat as HatStyle)) throw new Error(`${what}.hat is not a known hat`);
+  return { skin: colour('skin'), hair: colour('hair'), shirt: colour('shirt'), legs: colour('legs'), ...(look.hat !== undefined ? { hat: look.hat as HatStyle } : {}) };
 }

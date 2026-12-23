@@ -32,7 +32,7 @@ import { partyNeedsHealing,
 } from '../player/playerState';
 import { downloadSave, pickSaveFile } from '../save/backup';
 import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveData';
-import { isDone, markDone, newStory, PRESIDENT_CHAPTER, type StoryState } from '../story/storyState';
+import { isDone, markDone, newStory, type StoryState } from '../story/storyState';
 import { DEFAULT_PLAYER, lookOf, newForm, type MadeCharacter } from '../player/character';
 import {
   archiveGame,
@@ -388,6 +388,29 @@ import {
   playedHybridScene,
   startsHybridBattle,
 } from '../story/hybrids';
+import {
+  backerMenu,
+  chapter10Objective,
+  CLOUD_TOWNS,
+  deskMenu,
+  endingNotice,
+  holdElection,
+  inCloudRuins,
+  isChapter10Scene,
+  isRaceOn,
+  isStoryOver,
+  letCloudThrough,
+  letGo,
+  nextChapter10Scene,
+  offerBacker,
+  playedChapter10Scene,
+  readRaceChoice,
+  rivalSays,
+  startRace,
+  voteMenu,
+  type RaceChoice,
+} from '../story/presidentRace';
+import { CLOUD_OUT_TO_SEA, CLOUD_OVER, COUNTING, DESK_PROMPT } from '../story/chapter10Lines';
 import { createHybridGlow } from '../entities/hybridGlow';
 import { COUNCIL_ENTRANCE, COUNCIL_EXIT, COUNCIL_PETS, COUNCIL_RIVAL, COUNCIL_SEATS, isInChamber, isInCouncil, withCouncilRoom } from '../world/councilRoom';
 import { ISLAND_MIDDLE, isIslandPatch, islandTiles, JETTY, onIsland, seenFrom, withIsland } from '../world/islandMap';
@@ -409,6 +432,8 @@ import {
 import { isAtTownHallBack, isInTownHall, TOWN_HALL_BEAST, TOWN_HALL_BOSS, TOWN_HALL_ENTRANCE, TOWN_HALL_HOSTAGES, TOWN_HALL_EXIT, withTownHall } from '../world/townHallRoom';
 
 /** Every story-only character a scene can draw (the rival aside): Chapter 3's gang, Chapter 4's old catcher, Chapter 5's and 6's gangs and Chapter 7's tournament. */
+/** How far the view pulls back to see the cloud over a town. */
+const CLOUD_ZOOM = 0.55;
 const STORY_CAST = [...WEIR_WOLVES, ...JUICE_GANG, ANNOUNCER, ...TOURNAMENT_FIGHTERS, TUPPENCE, ...CREW, ...COUNCIL, POLICE_CHIEF, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN];
 import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
@@ -792,6 +817,8 @@ export class WorldScene extends Phaser.Scene {
   /** Which page of the creatures panel is showing (see creaturePanel.ts). */
   private creatureView: CreaturePanelView = 'main';
   /** The signs on the buildings, by building id (see refreshBuildingLabels). */
+  /** The Police Chief and her desk, while the race for President is on. */
+  private electionDesk: Phaser.GameObjects.GameObject[] | null = null;
   private buildingLabels = new Map<string, Phaser.GameObjects.Text>();
   /** The roofs and fronts drawn on business buildings, by building id, with what they show (see refreshBuildingArt). */
   private buildingArt = new Map<string, { key: string; graphics: Phaser.GameObjects.Graphics }>();
@@ -998,6 +1025,10 @@ export class WorldScene extends Phaser.Scene {
           else this.afterCouncil();
           this.storyCheckedAt = -Infinity;
           this.saveNow();
+          return;
+        }
+        if (isChapter10Scene(scene)) {
+          this.endStory();
           return;
         }
         if (isHybridScene(scene)) {
@@ -1306,7 +1337,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private bringForStory(ids: readonly string[], door: { x: number; y: number }): void {
     const shown = new Set(this.npcs.map((npc) => npc.definition.id));
-    const missing = ids.filter((id) => this.world.people[id] && !shown.has(id) && !NPCS.some((def) => def.id === id));
+    const missing = ids.filter((id) => id !== RIVAL_ID && this.world.people[id] && !shown.has(id) && !NPCS.some((def) => def.id === id));
     const near = this.walkFrom(door, STORY_APPROACH_TILES);
     if (ids.includes(RIVAL_ID) && !this.hallCast.some((npc) => npc.definition.id === RIVAL_ID)) this.showRival(near);
     if (ids.includes(RESEARCHER_ID)) this.showResearcherInTown(near);
@@ -1378,7 +1409,8 @@ export class WorldScene extends Phaser.Scene {
       chapter8Objective(this.story, { aboard: isAboard(this.playerTile()), ledAwayAt: this.ledAway[1]?.tile ?? null, van: this.vanTile() }) ??
       islandObjective(this.story, { aboard: isAboard(this.playerTile()), ashore: isIslandPatch(this.playerTile()) }) ??
       chapter9Objective(this.story, { inside: isInCouncil(this.playerTile()) }) ??
-      hybridObjective(this.story, { inside: isInCouncil(this.playerTile()) });
+      hybridObjective(this.story, { inside: isInCouncil(this.playerTile()) }) ??
+      chapter10Objective(this.world, this.story);
     this.ui.setObjective(this.objective?.text ?? null);
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
@@ -1504,6 +1536,12 @@ export class WorldScene extends Phaser.Scene {
     if (pets && !this.storyCastLeaving && !this.riding) {
       this.lookUp(COUNCIL_LOOK_UP_TILES);
       this.storyStaging.play(pets, this.time.now);
+      return;
+    }
+    // Chapter 10: the votes are in.
+    const result = nextChapter10Scene(this.story, this.character);
+    if (result && !this.storyCastLeaving && !this.rivalLeaving && isNear(this.player, buildingById(result.buildingId).door)) {
+      this.storyStaging.play(result, this.time.now);
       return;
     }
     // Chapter 8: the victory party.
@@ -2497,6 +2535,7 @@ export class WorldScene extends Phaser.Scene {
     if (van && within(van, 2)) return { prompt: VAN_PROMPT, go: () => this.rideVan() };
     if (isSubmarineUp(this.story) && within(SUBMARINE_DOCK, 1)) return { prompt: HATCH_PROMPT, go: () => this.boardSubmarine() };
     if (isCouncilOpen(this.story) && COUNCIL_BUILDING && within(COUNCIL_BUILDING.door, 1)) return { prompt: COUNCIL_DOOR_PROMPT, go: () => this.enterCouncil() };
+    if (this.electionDesk && within(this.deskTile(), 2)) return { prompt: DESK_PROMPT, go: () => this.openElectionDesk() };
     if (!isIslandOpen(this.story)) return null;
     if (isAboard(here) && within(SUBMARINE_HELM, 2)) return { prompt: HELM_PROMPT, go: () => this.sailToIsland() };
     if (!isIslandPatch(here)) return null;
@@ -2905,6 +2944,7 @@ export class WorldScene extends Phaser.Scene {
 
   /** Puts out the police while they're hunting the player, the Presidential building's guards, and the Council. */
   private placeManhunt(): void {
+    this.placeElectionDesk();
     if (this.story.chapter < 9) return;
     if (!isManhunt(this.story)) {
       for (const drawn of [this.sightCones, ...this.patrols.map((p) => p.sprite)]) drawn?.destroy();
@@ -3045,6 +3085,167 @@ export class WorldScene extends Phaser.Scene {
     this.pets = [];
     this.tweens.add({ targets: leaving, alpha: 0, duration: 1200, onComplete: () => leaving.forEach((drawn) => drawn.destroy()) });
     this.ui.showNotice(ENDS_CHAPTER_9, 14000);
+    this.placeElectionDesk();
+  }
+
+  // --- Chapter 10: the election (story/presidentRace.ts) ---
+
+  private deskTile(): { x: number; y: number } {
+    const door = COUNCIL_BUILDING?.door ?? this.playerTile();
+    const spot = [3, -3, 4, -4, 2, -2].map((dx) => ({ x: door.x + dx, y: door.y + 2 })).find(({ x, y }) => !SOLID_TILES.includes(this.grid[y]?.[x]));
+    return spot ?? this.walkFrom(door, 3);
+  }
+
+  /** The Police Chief's desk outside the Presidential building, while the race is on. */
+  private placeElectionDesk(): void {
+    if (!isRaceOn(this.story)) {
+      for (const drawn of this.electionDesk ?? []) drawn.destroy();
+      this.electionDesk = null;
+      return;
+    }
+    if (this.electionDesk) return;
+    const tile = this.deskTile();
+    const [x, y] = [tile.x * TILE_SIZE, (tile.y + 1) * TILE_SIZE];
+    const desk = this.add.graphics({ x, y }).setDepth(y + 10);
+    desk.fillStyle(0x7a4a2a).fillRect(-6, 0, 28, 3).fillStyle(0x5a3520).fillRect(-5, 3, 26, 6); // the desk
+    desk.fillStyle(0xf4f4f4).fillRect(-3, -2, 6, 3).fillStyle(0xd9a441).fillCircle(9, -1, 2).fillStyle(0x3d6fd9).fillRect(14, -6, 6, 6); // the list, a biscuit and the ballot box
+    this.electionDesk = [this.storyPerson(POLICE_CHIEF, tile, 'down'), desk];
+  }
+
+  private openElectionDesk(note?: string): void {
+    // The first time, the Chief says how it works before the race counts as begun.
+    const menu = deskMenu(this.world, startRace(this.world, this.story), note ?? deskMenu(this.world, this.story).line);
+    this.story = startRace(this.world, this.story);
+    this.storyCheckedAt = -Infinity;
+    this.openMenu('story-choice', POLICE_CHIEF.name, menu.line, menu.choices);
+  }
+
+  private onRaceChoice(choice: RaceChoice): void {
+    const show = (menu: { line: string; choices: ChoiceOption[] }) => this.openMenu('story-choice', POLICE_CHIEF.name, menu.line, menu.choices);
+    switch (choice.kind) {
+      case 'leave':
+        return;
+      case 'list':
+        return this.openElectionDesk();
+      case 'backer':
+        return show(backerMenu(this.world, this.story, choice.id));
+      case 'offer': {
+        const done = offerBacker(this.world, this.story, this.character, choice.id, choice.amount);
+        ({ world: this.world, story: this.story } = done);
+        this.afterPlayerAction();
+        if (done.result === 'won') return this.openElectionDesk(done.line);
+        return show(backerMenu(this.world, this.story, choice.id, done.line));
+      }
+      case 'let-go': {
+        const gone = letGo(this.world, this.story, this.character, choice.id);
+        this.story = gone.story;
+        this.saveNow();
+        return this.openElectionDesk(gone.line);
+      }
+      case 'ask-vote':
+        return show(voteMenu(this.world, this.story, CLOUD_TOWNS.map((id) => ({ id, name: TOWNS[id].name }))));
+      case 'vote':
+        this.travel(
+          COUNTING,
+          () => {
+            ({ world: this.world, story: this.story } = holdElection(this.world, this.story));
+            this.placeElectionDesk();
+            if (COUNCIL_BUILDING) this.movePlayerTo(COUNCIL_BUILDING.door);
+            this.player.face('down');
+            this.afterPlayerAction();
+          },
+          () => (this.storyCheckedAt = -Infinity),
+        );
+    }
+  }
+
+  /** The last scene has played: the cloud goes out to sea or over the towns, the rival is let loose in the world, and the story is over. */
+  private endStory(): void {
+    const { world, story, event } = letCloudThrough(this.world, this.story);
+    this.world = world;
+    this.story = playedChapter10Scene(story);
+    if (event) this.ruinCloudTowns();
+    this.objective = null;
+    this.ui.setObjective(null);
+    // The rival's story self leaves; from now on they're one of the townsfolk.
+    this.rivalSprite?.destroy();
+    this.rivalSprite = null;
+    if (COUNCIL_BUILDING) this.sendStoryCastOff(COUNCIL_BUILDING.door);
+    this.comeAndGo();
+    this.refreshBuildingLabels();
+    this.afterPlayerAction();
+    this.saveNow();
+    this.showCloud(event ? CLOUD_TOWNS : [], () => this.ui.showNotice(endingNotice(this.story, this.character, event), 20000));
+  }
+
+  /** Every building in the cloud's towns comes down. */
+  private ruinCloudTowns(): void {
+    const next = this.grid.map((row) => [...row]);
+    for (const building of CLOUD_TOWNS.flatMap((t) => buildingsInWorld(t, this.world.built ?? {}))) {
+      for (let y = building.y; y < building.y + building.height; y++) {
+        for (let x = building.x; x < building.x + building.width; x++) {
+          if (next[y]?.[x] !== TILE.WALL) continue;
+          next[y][x] = TILE.RUBBLE;
+          this.ground.putTileAt(TILE.RUBBLE, x, y);
+        }
+      }
+    }
+    this.grid = next;
+  }
+
+  /** The cloud passing over each of these towns in turn, seen from above; or, with none, blowing away over the player's head. */
+  private showCloud(townIds: readonly string[], done: () => void): void {
+    const camera = this.cameras.main;
+    const zoom = camera.zoom;
+    const puffs: Phaser.GameObjects.GameObject[] = [];
+    const cloudAt = (at: { x: number; y: number }, drift: number) => {
+      for (let i = 0; i < 60; i++) {
+        const puff = this.add
+          .circle(at.x - drift / 2 + Phaser.Math.Between(-140, 140), at.y + Phaser.Math.Between(-110, 110), Phaser.Math.Between(18, 38), i % 4 === 0 ? 0xb8e04a : i % 3 === 0 ? 0x4f8a2a : 0x7fc241)
+          .setAlpha(0)
+          .setDepth(CONFETTI_DEPTH);
+        puffs.push(puff);
+        this.tweens.add({ targets: puff, x: puff.x + drift, duration: 4200, delay: i * 12 });
+        this.tweens.add({ targets: puff, alpha: 0.55, duration: 1300, yoyo: true, hold: 1000, delay: i * 12 });
+      }
+    };
+    this.riding = true;
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    if (townIds.length === 0) {
+      this.ui.showNotice(CLOUD_OUT_TO_SEA, 4500);
+      cloudAt(this.player, -420);
+    }
+    townIds.forEach((id, i) => {
+      this.time.delayedCall(i * 5200, () => camera.fadeOut(300, 0, 0, 0));
+      this.time.delayedCall(i * 5200 + 350, () => {
+        const homes = buildingsInWorld(id, this.world.built ?? {});
+        const middle = (of: (b: WorldBuilding) => number) => ((Math.min(...homes.map(of)) + Math.max(...homes.map(of))) / 2) * TILE_SIZE;
+        const at = { x: middle((b) => b.door.x), y: middle((b) => b.door.y) };
+        camera.stopFollow();
+        camera.setZoom(zoom * CLOUD_ZOOM);
+        camera.centerOn(at.x, at.y);
+        camera.fadeIn(400, 0, 0, 0);
+        this.ui.showNotice(CLOUD_OVER[Math.min(i, CLOUD_OVER.length - 1)].replace('{town}', TOWNS[id].name), 4300);
+        cloudAt(at, 260);
+        camera.shake(1800, 0.004);
+      });
+    });
+    const over = Math.max(1, townIds.length) * 5200;
+    if (townIds.length > 0) this.time.delayedCall(over, () => camera.fadeOut(400, 0, 0, 0));
+    this.time.delayedCall(over + 450, () => {
+      for (const puff of puffs) {
+        this.tweens.killTweensOf(puff);
+        puff.destroy();
+      }
+      if (townIds.length > 0) {
+        camera.setZoom(zoom);
+        camera.startFollow(this.player, true);
+        camera.fadeIn(600, 0, 0, 0);
+      }
+      this.riding = false;
+      done();
+    });
   }
 
   // --- the Blue Lagoon's guardian (story/lagoonGuardian.ts) ---
@@ -3423,6 +3624,13 @@ export class WorldScene extends Phaser.Scene {
     const hall = heldTownHall(this.story);
     if (hall && townHallState(this.story, this.world.day) === 'ruins') wrecked.add(`${hall.x},${hall.y}`);
     else if (hall) rects.set(`${hall.x},${hall.y}`, hall);
+    // The towns the cloud went over: homes and empty shops come back one by one.
+    for (const building of CLOUD_TOWNS.flatMap((t) => buildingsInWorld(t, this.world.built ?? {}))) {
+      const key = `${building.x},${building.y}`;
+      if (rects.has(key)) continue;
+      rects.set(key, building);
+      if (inCloudRuins(this.story, building, this.world.day)) wrecked.add(key);
+    }
     const whole = [...rects].filter(([key]) => !wrecked.has(key)).map(([, rect]) => rect);
     const done = rebuildWalls(this.grid, whole);
     if (done.rebuilt.length === 0) return;
@@ -3504,7 +3712,7 @@ export class WorldScene extends Phaser.Scene {
         const roof: RoofKind | null = market ? market.kind : building.kind === 'storefront' ? 'empty' : building.kind === 'arena' ? 'arena' : building.kind === 'municipal' ? 'municipal' : null;
         if (!roof) continue;
         seen.add(building.id);
-        const wrecked = !!market?.wrecked || this.wreckedToday.has(building.id) || (building.id === ruinedHall);
+        const wrecked = !!market?.wrecked || this.wreckedToday.has(building.id) || building.id === ruinedHall || (!market && inCloudRuins(this.story, building, this.world.day));
         const rects = (wrecked ? wreckedBuildingArt : buildingArt)(building, isWall, ROOF_COLOURS[roof], roofLook(roof));
         const key = rects.length === 0 ? 'gone' : `${roof}${wrecked ? ':wrecked' : ''}`;
         const previous = this.buildingArt.get(building.id);
@@ -4168,7 +4376,9 @@ export class WorldScene extends Phaser.Scene {
     const homeless = this.world.people[npc.definition.id]?.homeless ?? false;
     const shopId = npc.definition.shopId;
     const shopClosed = shopId !== undefined && !this.world.markets[shopId];
-    const { lines, choices, heals } = conversationFor(npc.definition, npc.npcState, this.playerState, news, { homeless, shopClosed });
+    const said = npc.definition.id === RIVAL_ID ? rivalSays(this.world, this.story, this.character) : null;
+    const definition = said ? { ...npc.definition, dialogue: { firstMeeting: [said], returning: [[said]] } } : npc.definition;
+    const { lines, choices, heals } = conversationFor(definition, npc.npcState, this.playerState, news, { homeless, shopClosed });
     this.conversation = {
       kind: 'talk',
       npc,
@@ -4234,6 +4444,7 @@ export class WorldScene extends Phaser.Scene {
       else if (choice.id.startsWith('side:')) this.onSideChoice(choice.id);
       else if (choice.id.startsWith('meet:')) this.onResearcherAnswer(choice.id.slice('meet:'.length));
       else if (choice.id.startsWith('fate:')) this.onFateChoice(choice.id.slice('fate:'.length));
+      else if (readRaceChoice(choice.id)) this.onRaceChoice(readRaceChoice(choice.id)!);
       else if (choice.id.startsWith('talk:')) this.onTalkAnswer(choice.id.slice('talk:'.length));
       return;
     }
@@ -4535,7 +4746,7 @@ export class WorldScene extends Phaser.Scene {
   /** After the player changes the world: the corner, the townsfolk's clothes, today's gang visits and the save catch up. */
   /** The campaign menu: stand in your town's next vote, or bribe a gang to supervise it. */
   private openCampaignMenu(note?: string): void {
-    const menu = campaignMenu(this.world, note, this.townHere(), this.story.chapter >= PRESIDENT_CHAPTER);
+    const menu = campaignMenu(this.world, note, this.townHere(), isStoryOver(this.story));
     this.openMenu('council', 'Council campaign', menu.line, menu.choices);
   }
 

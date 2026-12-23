@@ -230,6 +230,8 @@ export interface WorldState {
   bargains?: Record<string, Bargain>;
   /** The County President (presidentialElection.ts). Missing until the first presidential election. */
   president?: PresidentState;
+  /** Towns emptied by a disaster (toxicCloud.ts): from which day newcomers move in, one a day, and how many people until it stops. */
+  resettling?: Record<string, { from: number; people: number }>;
   /** Special tax money not yet spent on the people (presidentTaxes.ts). */
   countyFund?: number;
   /** The player's plan for the next presidential election. */
@@ -592,6 +594,20 @@ export interface SpecialTaxesEvent {
   taxes: { kind: BusinessKind; percent: number }[];
   raised: number;
   kept: number;
+}
+
+/** A toxic cloud emptied some towns (see toxicCloud.ts); `ownerId` is who took what was left. */
+export interface ToxicCloudEvent {
+  type: 'toxic-cloud';
+  day: number;
+  marketId: null;
+  ownerId: string;
+  townIds: string[];
+  dead: number;
+  survivors: number;
+  /** The businesses and buildings the buyer came out of it with. */
+  businesses: number;
+  buildings: number;
 }
 
 export interface JobEvent {
@@ -1166,6 +1182,7 @@ export interface GangDisbandedEvent {
 export type WorldEvent =
   | PresidentialElectionEvent
   | SpecialTaxesEvent
+  | ToxicCloudEvent
   | RentSetEvent
   | BornEvent
   | PassedAwayEvent
@@ -3320,6 +3337,22 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
   }
 
+  // A town emptied by a disaster fills up again: a newcomer a day once the air is clear, with a newborn's money like anyone who
+  // comes of age, renting from whoever owns the homes now. A town that's as big as it was (or has no room left) is done.
+  const resettling: NonNullable<WorldState['resettling']> = {};
+  for (const [townId, plan] of Object.entries(world.resettling ?? {})) {
+    const homeId = homeWithRoom(townId, people, built);
+    if (world.day >= plan.from && (!homeId || Object.values(people).filter((p) => p.townId === townId).length >= plan.people)) continue;
+    resettling[townId] = plan;
+    if (world.day < plan.from) continue;
+    const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
+    const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
+    const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', MIGRATION_RULES.newbornMoney, homeId, townId);
+    people[id] = { ...person, arrivedDay: world.day };
+    moneyPrintedToday += MIGRATION_RULES.newbornMoney;
+    events.push({ type: 'came-of-age', day: world.day, marketId: null, ownerId: id, townId });
+  }
+
   // A baby is born now and then, into a home with room, taking turns between the towns that have one.
   if (world.day % MIGRATION_RULES.birthEveryDays === 0) {
     const withRoom = world.towns.filter((t) => homeWithRoom(t, people, built));
@@ -3776,7 +3809,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const id of Object.keys(people).sort()) settleAccount(id);
 
   // (Built and sites are left out when there are none, so they mustn't come over from yesterday.)
-  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, playerCampaign: _playerCampaign, presidentialCampaign: _presidentialCampaign, bargains: _bargains, countyFund: _countyFund, ...yesterday } = world;
+  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, playerCampaign: _playerCampaign, presidentialCampaign: _presidentialCampaign, bargains: _bargains, countyFund: _countyFund, resettling: _resettling, ...yesterday } = world;
   // Election days (elections.ts): the towns that vote today, and the county if its Federal election falls today.
   const voting = electionsOn(world.day, world.towns);
   const electors = (townId: string | null) => Object.values(people).filter((p) => p.jailedUntil === null && (townId === null || p.townId === townId)).length;
@@ -3851,6 +3884,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       ...(campaign ? { playerCampaign: campaign } : {}),
       ...(president ? { president } : {}),
       ...(countyFund > 0 ? { countyFund } : {}),
+      ...(Object.keys(resettling).length > 0 ? { resettling } : {}),
       ...(world.presidentialCampaign && !voting.federal ? { presidentialCampaign: world.presidentialCampaign } : {}),
       ...(Object.keys(bargainsLeft).length > 0 ? { bargains: bargainsLeft } : {}),
       day: world.day + 1,
@@ -5311,6 +5345,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeElectionDay(event);
     case 'council-election':
       return describeCouncilElection(event, nameOf);
+    case 'toxic-cloud':
+      return `A toxic cloud rolled over ${event.townIds.map((t) => TOWNS[t]?.name ?? t).join(' and ')}: ${event.dead} people are dead and ${event.survivors} got out. ${nameOf(event.ownerId)} now ${isYou(nameOf(event.ownerId)) ? 'own' : 'owns'} ${event.businesses} businesses there.`;
     case 'special-taxes':
       return describeSpecialTaxes(event, nameOf);
     case 'presidential-election':
