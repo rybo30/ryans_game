@@ -1,3 +1,4 @@
+import type { PresidentialCampaign, PresidentState } from '../simulation/presidentialElection';
 import { PLAYER_ID } from '../simulation/people';
 import { EXPERIENCE_RULES, experienceToLevel } from '../creatures/experience';
 import { withMoves, type Creature } from '../creatures/creature';
@@ -958,6 +959,19 @@ function asWorldState(value: unknown): WorldState {
       bid: bid === null ? null : { gangId: asString(bid.gangId, `${what}.bid.gangId`), amount: asWholeNumber(bid.amount, `${what}.bid.amount`, 1) },
     };
   }
+  // The President, and the player's plan for the next presidential vote (none in worlds from before 2026-12-23).
+  let president: PresidentState | undefined;
+  if (world.president !== undefined) {
+    const held = asObject(world.president, 'world.president');
+    president = { id: asString(held.id, 'world.president.id'), since: asWholeNumber(held.since, 'world.president.since', 1) };
+  }
+  let presidentialCampaign: PresidentialCampaign | undefined;
+  if (world.presidentialCampaign !== undefined) {
+    const what = 'world.presidentialCampaign';
+    const plan = asObject(world.presidentialCampaign, what);
+    const bids = Object.entries(asObject(plan.bids, `${what}.bids`)).map(([gangId, amount]) => [gangId, asWholeNumber(amount, `${what}.bids.${gangId}`, 1)] as const);
+    presidentialCampaign = { stands: asBoolean(plan.stands, `${what}.stands`), bids: Object.fromEntries(bids) };
+  }
   // The councillor's bargains (none in worlds from before they existed).
   const bargains: Record<string, Bargain> = {};
   for (const [id, raw] of Object.entries(world.bargains === undefined ? {} : asObject(world.bargains, 'world.bargains'))) {
@@ -1127,6 +1141,8 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(loans).length > 0 ? { loans } : {}),
     ...(Object.keys(campaigns).length > 0 ? { campaigns } : {}),
     ...(playerCampaign ? { playerCampaign } : {}),
+    ...(president ? { president } : {}),
+    ...(presidentialCampaign ? { presidentialCampaign } : {}),
     ...(Object.keys(bargains).length > 0 ? { bargains } : {}),
     ...(Object.keys(offers).length > 0 ? { offers } : {}),
     ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}),
@@ -1189,6 +1205,24 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       leftForce: e.leftForce === undefined ? [] : list('leftForce'),
       mayor: e.mayor === null ? null : asString(e.mayor, `${what}.mayor`),
       unseated: list('unseated'),
+    };
+  }
+  if (e.type === 'presidential-election') {
+    const orNull = (key: string) => (e[key] === null ? null : asString(e[key], `${what}.${key}`));
+    return {
+      type: 'presidential-election',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: null,
+      electors: asWholeNumber(e.electors, `${what}.electors`, 0),
+      tally: asArray(e.tally, `${what}.tally`).map((raw, i) => {
+        const c = asObject(raw, `${what}.tally[${i}]`);
+        return { id: asString(c.id, `${what}.tally[${i}].id`), votes: asWholeNumber(c.votes, `${what}.tally[${i}].votes`, 0) };
+      }),
+      winner: orNull('winner'),
+      previous: orNull('previous'),
+      backings: asArray(e.backings, `${what}.backings`).map((raw, i) => supervisorOf(raw, `${what}.backings[${i}]`)),
+      lostFights: asWholeNumber(e.lostFights, `${what}.lostFights`, 0),
     };
   }
   if (e.type === 'election-day') {

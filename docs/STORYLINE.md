@@ -257,8 +257,15 @@ The rival's connections to the conspiracy become increasingly apparent.
 **Second major downfall:** The player realizes that the entire political system is compromised, and their own actions have created an existential threat to civilization: either they pressed the button, or they trusted the authorities with the truth and that is what pressed it.
 
 ### Chapter 10: The Election
-- **Decided 2026-12-22:** once the Council is beaten, the player runs against the rival for President. Every person in the whole county votes for one or the other, and both can bribe any gang. The player must win the election to beat the game.
+- **Decided 2026-12-22:** once the Council is beaten, the player runs against the rival for President. Every person in the whole county votes for one or the other, and both can bribe any gang. The player must win the election to beat the game (changed 2026-12-23, below).
 - **Decided 2026-12-22, what the election is for:** if the player is elected President, they can stop the toxic cloud. If they lose, the rival doesn't stop it: it poisons everyone in the towns in its way, and the region's politicians use it to buy up all their businesses and properties.
+- **Decided 2026-12-23, after the story:** once this election is over the story is done and the game is simply the simulation, for good. The player can run for President again as often as they like. (So losing is the bad ending, not a wall: this replaces "must win to beat the game".)
+- **Decided 2026-12-23, if the player loses:** the rival, as President, lets the cloud through. It wrecks every building and kills nearly everyone it touches, the player's own property included; a few survive. Most residents don't know it's dangerous, because the new President wants less competition. The rival then buys the ruins cheap (or claims them where the owner is dead, or gets them from the Council), and grows super rich rebuilding.
+- **Decided 2026-12-23:** the rival becomes a real NPC at the end and keeps their wealth.
+- **For later (the user's idea):** paying a media company to make people think they like you before a vote.
+
+*Built 2026-12-23:* the vote itself, as part of the simulation (`src/simulation/presidentialElection.ts`; see `docs/WORLD_SIMULATION.md`). Still to do: the rival as a candidate, gangs worth bribing (test worlds often have one gang or none by the first vote), and both endings.
+
 - Player defeats the Presidential Council.
 - The Police Chief announces an emergency presidential election.
 - The player and rival become opposing candidates.

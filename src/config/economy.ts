@@ -964,6 +964,15 @@ export const ELECTION_RULES = {
   buildingsPerSeat: 12,
 } as const;
 
+export const PRESIDENT_RULES = {
+  /** The chance, in percent, that a mayor of average ambition runs for President. Ambition scales it, as for a council. */
+  mayorRunPercent: 40,
+  /** The most mayors who run at once (the President and the player are on top of this). */
+  maxMayors: 3,
+  /** An NPC candidate splits their bribes between as many gangs as can each get at least this much. */
+  smallestShare: 50,
+} as const;
+
 export const DECISION_RULES = {
   /** The chance, in percent, that an ordinary adult with average ambition stands in a town's election. Ambition scales it: runPercent times (0.5 + ambition). */
   runPercent: 5,

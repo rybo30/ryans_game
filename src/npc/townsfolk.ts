@@ -11,6 +11,7 @@
 
 import { isPlayer, type PersonState, type Role } from '../simulation/people';
 import type { WorldState } from '../simulation/world';
+import { presidentOf } from '../simulation/presidentialElection';
 import type { CharacterAppearance } from '../world/appearance';
 import { SOLID_TILES, TILE, type TileId } from '../world/tiles';
 import { buildingById, buildingsIn } from '../world/worldMap';
@@ -50,6 +51,7 @@ export function appearanceFor(id: string, person: PersonState): CharacterAppeara
 
 /** The line under someone's name when you talk to them, e.g. "Shop owner". */
 export function occupationFor(id: string, world: WorldState): string {
+  if (presidentOf(world) === id) return 'County President';
   const person = world.people[id];
   switch (person.role) {
     case 'shop-owner':

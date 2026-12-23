@@ -263,6 +263,16 @@ describe('parseSave', () => {
     expect(parseSave(JSON.parse(JSON.stringify(save)))).toEqual({ ok: true, save });
   });
 
+  it('keeps the President, the player\'s presidential campaign, and the news of the vote', () => {
+    const save = structuredClone(validSave());
+    save.world.president = { id: 'marta', since: 75 };
+    save.world.presidentialCampaign = { stands: true, bids: { 'tin-street-crew': 100 } };
+    save.world.events = [
+      { type: 'presidential-election', day: 75, marketId: null, ownerId: null, electors: 9, tally: [{ id: 'marta', votes: 9 }], winner: 'marta', previous: null, backings: [{ gangId: 'tin-street-crew', candidateId: 'marta', amount: 50 }], lostFights: 2 },
+    ];
+    expect(parseSave(JSON.parse(JSON.stringify(save)))).toEqual({ ok: true, save });
+  });
+
   it('keeps when each kind of business last failed in each town, and refuses a key that is not "<town>|<kind>"', () => {
     const save = structuredClone(validSave());
     save.world.failedLately = { 'tin-street|vet': 40, 'crestview|shop': 12 };

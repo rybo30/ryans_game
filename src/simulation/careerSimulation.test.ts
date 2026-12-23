@@ -1,3 +1,5 @@
+import { VET_RULES } from '../config/economy';
+import { ITEMS } from '../creatures/items';
 import { savingsOf } from './bankSimulation';
 import { describe, expect, it } from 'vitest';
 import { allowanceIn, luxurySpentIn, hasProperty } from './housingForTests';
@@ -375,7 +377,12 @@ describe('careers across whole worlds', () => {
           const change = savingsOf(states[day], id) - savingsOf(before, id);
           // (On the new economy, spending is needs plus a share of everything they have above a cushion.)
           const spends = spendToday(before.people[id], savingsOf(before, id), false, tillPrice(FOOD_INDUSTRY, before.prices?.food));
-          expect(change).toBeGreaterThanOrEqual(-2 * WORK_RULES.livingCost - spends);
+          // (Nor are their creatures' keep: each day a revive for one that's knocked out, or food and medicine for one that isn't,
+          // and the vet's fee if any is hurt. 2026-12-23.)
+          const kept = [...(before.people[id].creatures ?? []), ...(before.people[id].kennel?.creatures ?? [])];
+          const keep = kept.reduce((sum, c) => sum + (c.health <= 0 ? ITEMS.revive.price : ITEMS['fire-food'].price + ITEMS.medicine.price), 0);
+          const vet = kept.some((c) => c.health < c.level) ? VET_RULES.fee : 0;
+          expect(change).toBeGreaterThanOrEqual(-2 * WORK_RULES.livingCost - spends - keep - vet);
         }
         checked += atHome.length;
       }

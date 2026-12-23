@@ -146,6 +146,16 @@ import { BANK_RULES, canLend, createVault, heldByBank, LOAN_RULES, newLoan, savi
 import { businessValue } from './politicsSimulation';
 import { electionsOn } from './elections';
 import { electionSeed, runCouncilElection } from './councilElections';
+import {
+  presidentialBids,
+  presidentialInput,
+  presidentialNominees,
+  presidentOf,
+  runPresidentialElection,
+  type PresidentialCampaign,
+  type PresidentialResult,
+  type PresidentState,
+} from './presidentialElection';
 import { campaignInputFor, playerSeats, type PlayerCampaign } from './playerElection';
 import { passOnCreatures } from './creatureOwnership';
 import { createVet, healedAll, isHurt, needsVet, rested, VET_RULES, VET_STAFF, vetHands } from './vetSimulation';
@@ -217,6 +227,10 @@ export const MAX_EVENTS = 200;
 export interface WorldState {
   /** The councillor's bargains, by business id (2026-12-08). */
   bargains?: Record<string, Bargain>;
+  /** The County President (presidentialElection.ts). Missing until the first presidential election. */
+  president?: PresidentState;
+  /** The player's plan for the next presidential election. */
+  presidentialCampaign?: PresidentialCampaign;
   /** The player's plan for the next council vote in their town: whether they stand, and any bribe (playerElection.ts). */
   playerCampaign?: PlayerCampaign;
   /** The current world day, starting at 1. */
@@ -525,7 +539,7 @@ export interface BuyoutOfferEvent {
 /** What happened to someone's job. `quit` is walking out for a gang; `left` is leaving of one's own accord (the player). */
 export type JobChange = 'hired' | 'fired' | 'fired-by-new-owner' | 'pay-cut' | 'quit' | 'left';
 
-/** An election day (see elections.ts): a town votes for its mayor and council, or the county (townId null) for its President and Federal council. */
+/** An election day (see elections.ts): a town votes for its mayor and council, or the county (townId null) for its President. */
 export interface ElectionDayEvent {
   type: 'election-day';
   day: number;
@@ -557,6 +571,13 @@ export interface CouncilElectionEvent {
   leftGangs: string[];
   /** Police officers who won seats, and so left the force. */
   leftForce: string[];
+}
+
+/** A presidential election (see presidentialElection.ts): everyone who stood with their votes, and who paid which gangs. */
+export interface PresidentialElectionEvent extends PresidentialResult {
+  type: 'presidential-election';
+  marketId: null;
+  ownerId: null;
 }
 
 export interface JobEvent {
@@ -1129,6 +1150,7 @@ export interface GangDisbandedEvent {
 }
 
 export type WorldEvent =
+  | PresidentialElectionEvent
   | RentSetEvent
   | BornEvent
   | PassedAwayEvent
@@ -3699,7 +3721,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const id of Object.keys(people).sort()) settleAccount(id);
 
   // (Built and sites are left out when there are none, so they mustn't come over from yesterday.)
-  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, playerCampaign: _playerCampaign, bargains: _bargains, ...yesterday } = world;
+  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, playerCampaign: _playerCampaign, presidentialCampaign: _presidentialCampaign, bargains: _bargains, ...yesterday } = world;
   // Election days (elections.ts): the towns that vote today, and the county if its Federal election falls today.
   const voting = electionsOn(world.day, world.towns);
   const electors = (townId: string | null) => Object.values(people).filter((p) => p.jailedUntil === null && (townId === null || p.townId === townId)).length;
@@ -3739,6 +3761,26 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     events.push({ type: 'council-election', marketId: null, ownerId: null, ...ran.result });
   }
 
+  // The presidential election: every town votes at once. The new mayors above may be standing in it.
+  let president = world.president;
+  if (voting.federal) {
+    const previous = presidentOf({ president, people });
+    const seed = electionSeed(world.rngSeed, world.day, 'president');
+    const plan = presidentialInput(world.presidentialCampaign);
+    const candidates = [...new Set([...presidentialNominees(people, councils, previous, seed), ...plan.stands])];
+    const bids = [...plan.bids, ...presidentialBids(candidates, people, gangs, (id) => people[id].bank + inTheBank(id))];
+    // Whoever means to bribe gets the money out of the bank first.
+    for (const id of candidates) {
+      const offered = bids.reduce((sum, b) => sum + (b.candidateId === id ? b.amount : 0), 0);
+      if (people[id] && offered > people[id].bank) withdrawFor(id, offered - people[id].bank);
+    }
+    const ran = runPresidentialElection({ day: world.day, seed, people, gangs, candidates, bids, previous, relationships: world.relationships ?? {} });
+    people = ran.people;
+    gangs = ran.gangs;
+    if (ran.result.winner) president = { id: ran.result.winner, since: ran.result.winner === previous && president ? president.since : world.day };
+    events.push({ type: 'presidential-election', marketId: null, ownerId: null, ...ran.result });
+  }
+
   const promoted = promoteOfficers(officers, people, events, world.day);
   officers = promoted.officers;
   events.push(...promoted.events);
@@ -3753,6 +3795,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     world: {
       ...yesterday,
       ...(campaign ? { playerCampaign: campaign } : {}),
+      ...(president ? { president } : {}),
+      ...(world.presidentialCampaign && !voting.federal ? { presidentialCampaign: world.presidentialCampaign } : {}),
       ...(Object.keys(bargainsLeft).length > 0 ? { bargains: bargainsLeft } : {}),
       day: world.day + 1,
       rngSeed: random.seed,
@@ -5212,6 +5256,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeElectionDay(event);
     case 'council-election':
       return describeCouncilElection(event, nameOf);
+    case 'presidential-election':
+      return describePresidentialElection(event, nameOf);
     case 'protection':
       return describeProtection(event, nameOf);
     case 'police-offer':
@@ -5603,8 +5649,19 @@ function describePoliceVisit(event: PoliceVisitEvent, nameOf: (npcId: string) =>
 /** "Election day in Ashford: 42 people in town can vote for the mayor and the council." */
 function describeElectionDay(event: ElectionDayEvent): string {
   const count = `${event.electors} ${event.electors === 1 ? 'person' : 'people'}`;
-  if (event.townId === null) return `Federal election day: ${count} can vote for the County President and the Federal council, from anywhere.`;
+  if (event.townId === null) return `Federal election day: ${count} can vote for the County President, from anywhere.`;
   return `Election day in ${TOWNS[event.townId]?.name ?? event.townId}: ${count} in town can vote for the mayor and the council.`;
+}
+
+/** "Ada Bell is the new County President, with 412 votes. Tom Reed got 301. 3 gangs were paid 450 coins to help out; 21 voters lost an argument with them." */
+function describePresidentialElection(event: PresidentialElectionEvent, nameOf: (npcId: string) => string): string {
+  if (!event.winner) return 'Nobody stood for County President, so nobody won.';
+  const [first, ...rest] = event.tally;
+  const name = nameOf(first.id);
+  const others = rest.length > 0 ? ` ${rest.map((c) => `${nameOf(c.id)} got ${c.votes}`).join(', ')}.` : ' Nobody else stood.';
+  const paid = event.backings.reduce((sum, b) => sum + b.amount, 0);
+  const gangs = event.backings.length === 0 ? '' : ` ${event.backings.length === 1 ? '1 gang was' : `${event.backings.length} gangs were`} paid ${coins(paid)} to help out; ${event.lostFights === 1 ? '1 voter' : `${event.lostFights} voters`} lost an argument with them.`;
+  return `${name} ${name === 'You' ? 'are' : 'is'} ${event.winner === event.previous ? 'County President again' : 'the new County President'}, with ${first.votes} ${first.votes === 1 ? 'vote' : 'votes'}.${others}${gangs}`;
 }
 
 /** "Ashford's council: Ada Bell is mayor. Councillors: Ada Bell, Tom Reed. Voted out: Sam Lowe." */

@@ -88,7 +88,17 @@ import {
   sellBuildingMenu,
   type BuildingChoice,
 } from '../npc/buildingMenu';
-import { bargainReply, bargainsMenu, bribeAmountMenu, bribeGangMenu, campaignMenu, campaignReply, readElectionChoice, type ElectionChoice } from '../npc/electionMenu';
+import { bargainReply, bargainsMenu, bribeAmountMenu, bribeGangMenu, campaignMenu, campaignReply, electionChoiceId, readElectionChoice, type ElectionChoice } from '../npc/electionMenu';
+import {
+  presidentGangsMenu,
+  presidentialNews,
+  presidentMenu,
+  presidentOfferMenu,
+  presidentReply,
+  readPresidentChoice,
+  type PresidentChoice,
+} from '../npc/presidentMenu';
+import { offerGang, runForPresident } from '../simulation/presidentialElection';
 import { keepSeat, playerSeats, setBribe, setStanding, type CampaignProblem } from '../simulation/playerElection';
 import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
@@ -3572,6 +3582,8 @@ export class WorldScene extends Phaser.Scene {
    * was any (say, they were let go), or else how their money went.
    */
   private dayNotice(events: readonly WorldEvent[], savingsBefore: number): string {
+    const elected = events.find((e) => e.type === 'presidential-election');
+    if (elected) return `Day ${this.world.day} begins. ${presidentialNews(this.world, elected)}`;
     const aboutYou = events
       .filter(
         (e) =>
@@ -4241,6 +4253,8 @@ export class WorldScene extends Phaser.Scene {
       this.conversation = null;
       this.ui.hideDialogue();
       if (election) this.onElectionChoice(election);
+      const president = readPresidentChoice(choice.id);
+      if (president) this.onPresidentChoice(president);
       return;
     }
     if (kind === 'media') {
@@ -4591,6 +4605,22 @@ export class WorldScene extends Phaser.Scene {
       this.afterPlayerAction();
     }
     this.openCampaignMenu(campaignReply(result.problem));
+  }
+
+  /** Running for County President (npc/presidentMenu.ts): the ballot, and offers to any gang in the county. */
+  private onPresidentChoice(choice: PresidentChoice): void {
+    const show = (title: string, menu: { line: string; choices: ChoiceOption[] }) => this.openMenu('council', title, menu.line, menu.choices);
+    const back = { id: electionChoiceId({ kind: 'menu' }), label: 'Back' };
+    if (choice.kind === 'menu') return show('County President', presidentMenu(this.world, back));
+    if (choice.kind === 'gangs') return show('Bribe a gang', presidentGangsMenu(this.world));
+    if (choice.kind === 'gang') return show('Bribe a gang', presidentOfferMenu(this.world, choice.gangId));
+    const result = choice.kind === 'run' ? runForPresident(this.world, choice.stands) : offerGang(this.world, choice.gangId, choice.amount, savingsOf(this.world, PLAYER_ID));
+    if (result.problem === null) {
+      this.world = result.world;
+      this.afterPlayerAction();
+    }
+    if (choice.kind === 'offer' && result.problem === null) return show('Bribe a gang', presidentGangsMenu(this.world));
+    show('County President', presidentMenu(this.world, back, presidentReply(result.problem)));
   }
 
   private afterPlayerAction(): void {

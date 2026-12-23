@@ -15,6 +15,7 @@ import { bribeProblem, campaignTown, playerSeats, type CampaignProblem } from '.
 import type { BargainRefusal } from '../simulation/playerActions';
 import type { WorldState } from '../simulation/world';
 import { TOWNS } from '../world/worldMap';
+import { presidentEntry } from './presidentMenu';
 import { BUSINESS_KINDS } from './buildingLabels';
 
 /** The bribe amounts offered, in coins. Only those the player can pay are listed. */
@@ -168,6 +169,7 @@ export function campaignMenu(world: WorldState, note?: string, townHere: string 
   }
   choices.push({ id: choiceId({ kind: 'bribe-menu' }), label: `Bribe a gang to supervise the vote in ${townName(planTown)}` });
   if (plan?.bid) choices.push({ id: choiceId({ kind: 'drop' }), label: 'Drop the bribe' });
+  choices.push(presidentEntry(world));
   choices.push({ id: choiceId({ kind: 'back' }), label: 'Back' });
   return { line, choices };
 }
