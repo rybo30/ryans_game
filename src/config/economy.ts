@@ -973,6 +973,30 @@ export const PRESIDENT_RULES = {
   smallestShare: 50,
 } as const;
 
+/** The County President's special taxes and what they pay for (the user's design, 2026-12-23; see presidentTaxes.ts). */
+export const PRESIDENT_TAX_RULES = {
+  /** A kind of business is doing extra well when it makes at least this percentage of what the average business makes. */
+  boomPercent: 150,
+  /** ...and at least this many coins a day each. */
+  leastProfit: 5,
+  /** The rates a special tax can be set at, in percent of a business's profit. */
+  rates: [10, 20, 30],
+  /** The most kinds an NPC President taxes at once. */
+  mostTaxes: 3,
+  /** At this ruthlessness, an NPC President leaves their own line of business alone. */
+  sparesOwnRuthlessness: 0.5,
+  /** How often an NPC President looks at the taxes again, and the news reports them, in days. */
+  reviewDays: 10,
+  /** The President's own cut of what the taxes raise, in percent. The rest is spent on the people. */
+  presidentPercent: 25,
+  /** What a hungry person gets over the price of a meal, in coins. */
+  overAMeal: 2,
+  /** Work is short when at least this percentage of people have none: welfare then goes to jobs, not an allowance. */
+  joblessPercent: 3,
+  /** The most welfare's daily allowance gives one person, in coins. */
+  mostAllowance: 10,
+} as const;
+
 export const DECISION_RULES = {
   /** The chance, in percent, that an ordinary adult with average ambition stands in a town's election. Ambition scales it: runPercent times (0.5 + ambition). */
   runPercent: 5,

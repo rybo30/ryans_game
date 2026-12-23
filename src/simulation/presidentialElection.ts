@@ -27,6 +27,7 @@ import type { CouncilState } from './councilSimulation';
 import type { GangState } from './gangSimulation';
 import { PLAYER_ID, isPlayer, type PersonState } from './people';
 import { ballotFor, preferencesOf } from './platforms';
+import type { SpecialTaxes } from './presidentTaxes';
 import { SeededRandom } from './random';
 import type { Relationships } from './relationships';
 import { appealOf, fightStrength, pickSupervisor, winsFight, type SeatBid } from './voting';
@@ -39,6 +40,11 @@ type Gangs = Readonly<Record<string, GangState>>;
 export interface PresidentState {
   id: string;
   since: number;
+  /** The special taxes they have set (presidentTaxes.ts). */
+  taxes?: SpecialTaxes;
+  /** What those have raised since they took office, and their own cut of it, in coins. */
+  raised?: number;
+  kept?: number;
 }
 
 /** The player's plan for the next presidential election: used at the vote, then cleared. */

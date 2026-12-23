@@ -1,3 +1,4 @@
+import { BUSINESS_NAMES, type SpecialTaxes } from '../simulation/presidentTaxes';
 import type { PresidentialCampaign, PresidentState } from '../simulation/presidentialElection';
 import { PLAYER_ID } from '../simulation/people';
 import { EXPERIENCE_RULES, experienceToLevel } from '../creatures/experience';
@@ -963,7 +964,13 @@ function asWorldState(value: unknown): WorldState {
   let president: PresidentState | undefined;
   if (world.president !== undefined) {
     const held = asObject(world.president, 'world.president');
-    president = { id: asString(held.id, 'world.president.id'), since: asWholeNumber(held.since, 'world.president.since', 1) };
+    president = {
+      id: asString(held.id, 'world.president.id'),
+      since: asWholeNumber(held.since, 'world.president.since', 1),
+      ...(held.taxes === undefined ? {} : { taxes: specialTaxesOf(held.taxes, 'world.president.taxes') }),
+      ...(held.raised === undefined ? {} : { raised: asWholeNumber(held.raised, 'world.president.raised', 0) }),
+      ...(held.kept === undefined ? {} : { kept: asWholeNumber(held.kept, 'world.president.kept', 0) }),
+    };
   }
   let presidentialCampaign: PresidentialCampaign | undefined;
   if (world.presidentialCampaign !== undefined) {
@@ -1142,6 +1149,7 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(campaigns).length > 0 ? { campaigns } : {}),
     ...(playerCampaign ? { playerCampaign } : {}),
     ...(president ? { president } : {}),
+    ...(world.countyFund === undefined ? {} : { countyFund: asWholeNumber(world.countyFund, 'world.countyFund', 0) }),
     ...(presidentialCampaign ? { presidentialCampaign } : {}),
     ...(Object.keys(bargains).length > 0 ? { bargains } : {}),
     ...(Object.keys(offers).length > 0 ? { offers } : {}),
@@ -1205,6 +1213,21 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       leftForce: e.leftForce === undefined ? [] : list('leftForce'),
       mayor: e.mayor === null ? null : asString(e.mayor, `${what}.mayor`),
       unseated: list('unseated'),
+    };
+  }
+  if (e.type === 'special-taxes') {
+    const taxes = asArray(e.taxes, `${what}.taxes`).map((raw, i) => {
+      const t = asObject(raw, `${what}.taxes[${i}]`);
+      return { kind: taxedKind(t.kind, `${what}.taxes[${i}].kind`), percent: asWholeNumber(t.percent, `${what}.taxes[${i}].percent`, 0) };
+    });
+    return {
+      type: 'special-taxes',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      taxes,
+      raised: asWholeNumber(e.raised, `${what}.raised`, 0),
+      kept: asWholeNumber(e.kept, `${what}.kept`, 0),
     };
   }
   if (e.type === 'presidential-election') {
@@ -1805,6 +1828,16 @@ function asWorker(value: unknown, what: string): Worker {
     hiredDay: asWholeNumber(w.hiredDay, `${what}.hiredDay`, 1),
     ...(w.duty === undefined ? {} : { duty: asOneOf(w.duty, ['driver'], `${what}.duty`) as 'driver' }),
   };
+}
+
+/** A kind of business that can be taxed. */
+function taxedKind(value: unknown, what: string): BusinessKind {
+  return asOneOf(value, Object.keys(BUSINESS_NAMES), what) as BusinessKind;
+}
+
+/** The President's special taxes: a percentage for each kind of business. */
+function specialTaxesOf(value: unknown, what: string): SpecialTaxes {
+  return Object.fromEntries(Object.entries(asObject(value, what)).map(([kind, percent]) => [taxedKind(kind, what), asWholeNumber(percent, `${what}.${kind}`, 1)]));
 }
 
 function asOneOf(value: unknown, allowed: readonly string[], what: string): string {

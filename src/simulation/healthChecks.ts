@@ -27,6 +27,7 @@ export function totalMoney(world: WorldState): number {
     sum(Object.values(world.gangs).map((g) => g.bank)) +
     sum(Object.values(world.spending)) +
     sum(Object.values(world.upkeep ?? {})) +
+    (world.countyFund ?? 0) +
     sum(Object.values(world.councils).map((c) => c.treasury)) +
     sum(Object.values(world.banks).map((b) => b.vault + b.income)) -
     // Debts worked off or written off as bankruptcy: their coins were never there to count (2026-12-08).

@@ -172,6 +172,8 @@ export function runCouncil(
   roll: () => number,
   /** Whether someone owes money to their bank (a closed business's debt): they're taken on first, to work it off (2026-12-08). */
   owesMoney: (personId: string) => boolean = () => false,
+  /** What the County President's welfare gave it for jobs today (presidentTaxes.ts): it can hire on that without a week's wages put by. */
+  jobMoney = 0,
 ): { council: CouncilState; letGo: Worker[]; hired: Worker | null } {
   const income = [...council.income, takenIn].slice(-COUNCIL_RULES.incomeDays);
   const earning = averageIncome({ ...council, income });
@@ -197,7 +199,7 @@ export function runCouncil(
     staff = [...staff, hired];
   }
   const withOneMore = wagesOf(staff) + COUNCIL_RULES.wage;
-  if (!hired && letGo.length === 0 && staff.length < maxStaff && earning >= withOneMore && treasury >= withOneMore * COUNCIL_RULES.reserveDays && seekers.length > 0) {
+  if (!hired && letGo.length === 0 && staff.length < maxStaff && earning >= withOneMore && treasury >= withOneMore * (jobMoney > 0 ? 1 : COUNCIL_RULES.reserveDays) && seekers.length > 0) {
     hired = { personId: seekers[Math.min(seekers.length - 1, Math.floor(roll() * seekers.length))], wage: COUNCIL_RULES.wage, hiredDay: day };
     staff = [...staff, hired];
   }

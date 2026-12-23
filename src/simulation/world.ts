@@ -146,6 +146,7 @@ import { BANK_RULES, canLend, createVault, heldByBank, LOAN_RULES, newLoan, savi
 import { businessValue } from './politicsSimulation';
 import { electionsOn } from './elections';
 import { electionSeed, runCouncilElection } from './councilElections';
+import { BUSINESS_NAMES, PRESIDENT_TAX_RULES, presidentsTaxes, shareOut, spendWelfare, taxesDue, taxesInForce } from './presidentTaxes';
 import {
   presidentialBids,
   presidentialInput,
@@ -229,6 +230,8 @@ export interface WorldState {
   bargains?: Record<string, Bargain>;
   /** The County President (presidentialElection.ts). Missing until the first presidential election. */
   president?: PresidentState;
+  /** Special tax money not yet spent on the people (presidentTaxes.ts). */
+  countyFund?: number;
   /** The player's plan for the next presidential election. */
   presidentialCampaign?: PresidentialCampaign;
   /** The player's plan for the next council vote in their town: whether they stand, and any bribe (playerElection.ts). */
@@ -578,6 +581,17 @@ export interface PresidentialElectionEvent extends PresidentialResult {
   type: 'presidential-election';
   marketId: null;
   ownerId: null;
+}
+
+/** The County President's special taxes (see presidentTaxes.ts): what's taxed, and what it has raised since they took office. */
+export interface SpecialTaxesEvent {
+  type: 'special-taxes';
+  day: number;
+  marketId: null;
+  ownerId: string;
+  taxes: { kind: BusinessKind; percent: number }[];
+  raised: number;
+  kept: number;
 }
 
 export interface JobEvent {
@@ -1151,6 +1165,7 @@ export interface GangDisbandedEvent {
 
 export type WorldEvent =
   | PresidentialElectionEvent
+  | SpecialTaxesEvent
   | RentSetEvent
   | BornEvent
   | PassedAwayEvent
@@ -3565,9 +3580,49 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   }
   const residents = new Map<string, number>();
   for (const p of Object.values(people)) residents.set(p.townId, (residents.get(p.townId) ?? 0) + 1);
+
+  // The County President's special taxes: the owners pay, the President keeps their cut, and the rest goes to the people today.
+  let president = world.president;
+  let countyFund = world.countyFund ?? 0;
+  const jobMoney: Record<string, number> = {};
+  const inOffice = presidentOf({ president, people });
+  if (president && inOffice) {
+    const review = world.day % PRESIDENT_TAX_RULES.reviewDays === 0;
+    const taxes = !isPlayer(inOffice) && review ? presidentsTaxes(inOffice, people[inOffice], markets) : taxesInForce(president.taxes ?? {}, markets);
+    let raised = 0;
+    for (const { ownerId, due } of taxesDue(taxes, markets)) {
+      if (!people[ownerId]) continue;
+      if (people[ownerId].bank < due) withdrawFor(ownerId, due - people[ownerId].bank);
+      const paid = Math.max(0, Math.min(due, people[ownerId].bank));
+      people[ownerId] = { ...people[ownerId], bank: people[ownerId].bank - paid };
+      raised += paid;
+    }
+    const { kept, welfare } = shareOut(raised);
+    people[inOffice] = { ...people[inOffice], bank: people[inOffice].bank + kept };
+    countyFund += welfare;
+    president = { ...president, taxes, raised: (president.raised ?? 0) + raised, kept: (president.kept ?? 0) + kept };
+    if (review && (Object.keys(taxes).length > 0 || raised > 0)) {
+      const list = Object.entries(taxes).map(([kind, percent]) => ({ kind: kind as BusinessKind, percent }));
+      events.push({ type: 'special-taxes', day: world.day, marketId: null, ownerId: inOffice, taxes: list, raised: president.raised!, kept: president.kept! });
+    }
+  }
+  if (countyFund > 0) {
+    // (The player looks after themselves, and nobody whose bank balance is a debt is paid: it would vanish into it.)
+    const savings = Object.fromEntries(Object.keys(people).filter((id) => !isPlayer(id) && !isJailed(people[id]) && people[id].bank >= 0).map((id) => [id, people[id].bank + inTheBank(id)]));
+    const needs = Object.fromEntries(
+      world.towns.map((id) => [id, { jobless: jobless.get(id)?.length ?? 0, openings: councilJobs(residents.get(id) ?? 0) - council(id).staff.filter((w) => stillFree(w.personId)).length }]),
+    );
+    const spent = spendWelfare(countyFund, savings, mealPrice, needs);
+    for (const [id, coins] of Object.entries(spent.payments)) people[id] = { ...people[id], bank: people[id].bank + coins };
+    for (const [townId, coins] of Object.entries(spent.grants)) {
+      payCouncil(townId, coins);
+      jobMoney[townId] = coins;
+    }
+    countyFund = spent.left;
+  }
   for (const townId of world.towns) {
     const maxStaff = councilJobs(residents.get(townId) ?? 0);
-    const ran = runCouncil(council(townId), councilIncome[townId] ?? 0, stillFree, jobless.get(townId) ?? [], maxStaff, world.day, roll, (id) => (people[id]?.bank ?? 0) < 0);
+    const ran = runCouncil(council(townId), councilIncome[townId] ?? 0, stillFree, jobless.get(townId) ?? [], maxStaff, world.day, roll, (id) => (people[id]?.bank ?? 0) < 0, jobMoney[townId] ?? 0);
     councils[townId] = ran.council;
     for (const worker of ran.letGo) {
       people[worker.personId] = { ...people[worker.personId], role: 'unemployed' };
@@ -3721,7 +3776,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   for (const id of Object.keys(people).sort()) settleAccount(id);
 
   // (Built and sites are left out when there are none, so they mustn't come over from yesterday.)
-  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, playerCampaign: _playerCampaign, presidentialCampaign: _presidentialCampaign, bargains: _bargains, ...yesterday } = world;
+  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, playerCampaign: _playerCampaign, presidentialCampaign: _presidentialCampaign, bargains: _bargains, countyFund: _countyFund, ...yesterday } = world;
   // Election days (elections.ts): the towns that vote today, and the county if its Federal election falls today.
   const voting = electionsOn(world.day, world.towns);
   const electors = (townId: string | null) => Object.values(people).filter((p) => p.jailedUntil === null && (townId === null || p.townId === townId)).length;
@@ -3762,7 +3817,6 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   }
 
   // The presidential election: every town votes at once. The new mayors above may be standing in it.
-  let president = world.president;
   if (voting.federal) {
     const previous = presidentOf({ president, people });
     const seed = electionSeed(world.rngSeed, world.day, 'president');
@@ -3777,7 +3831,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     const ran = runPresidentialElection({ day: world.day, seed, people, gangs, candidates, bids, previous, relationships: world.relationships ?? {} });
     people = ran.people;
     gangs = ran.gangs;
-    if (ran.result.winner) president = { id: ran.result.winner, since: ran.result.winner === previous && president ? president.since : world.day };
+    if (ran.result.winner) president = ran.result.winner === previous && president ? president : { id: ran.result.winner, since: world.day };
     events.push({ type: 'presidential-election', marketId: null, ownerId: null, ...ran.result });
   }
 
@@ -3796,6 +3850,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       ...yesterday,
       ...(campaign ? { playerCampaign: campaign } : {}),
       ...(president ? { president } : {}),
+      ...(countyFund > 0 ? { countyFund } : {}),
       ...(world.presidentialCampaign && !voting.federal ? { presidentialCampaign: world.presidentialCampaign } : {}),
       ...(Object.keys(bargainsLeft).length > 0 ? { bargains: bargainsLeft } : {}),
       day: world.day + 1,
@@ -5256,6 +5311,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeElectionDay(event);
     case 'council-election':
       return describeCouncilElection(event, nameOf);
+    case 'special-taxes':
+      return describeSpecialTaxes(event, nameOf);
     case 'presidential-election':
       return describePresidentialElection(event, nameOf);
     case 'protection':
@@ -5653,15 +5710,26 @@ function describeElectionDay(event: ElectionDayEvent): string {
   return `Election day in ${TOWNS[event.townId]?.name ?? event.townId}: ${count} in town can vote for the mayor and the council.`;
 }
 
+/** Whether a name is how the news says the player. */
+const isYou = (name: string) => name.toLowerCase() === 'you';
+
+/** "President Ada Bell is taxing banks (20%) and mines (20%). So far: 400 coins raised, 100 of them kept by the President." */
+function describeSpecialTaxes(event: SpecialTaxesEvent, nameOf: (npcId: string) => string): string {
+  const name = nameOf(event.ownerId);
+  const taxed = event.taxes.map((t) => `${BUSINESS_NAMES[t.kind]} (${t.percent}%)`).join(', ');
+  const start = event.taxes.length === 0 ? 'No special taxes just now' : `${isYou(name) ? 'You are' : `President ${name} is`} taxing the profits of: ${taxed}`;
+  return `${start}. So far: ${coins(event.raised)} raised, ${event.kept} of them kept by the President.`;
+}
+
 /** "Ada Bell is the new County President, with 412 votes. Tom Reed got 301. 3 gangs were paid 450 coins to help out; 21 voters lost an argument with them." */
 function describePresidentialElection(event: PresidentialElectionEvent, nameOf: (npcId: string) => string): string {
   if (!event.winner) return 'Nobody stood for County President, so nobody won.';
   const [first, ...rest] = event.tally;
-  const name = nameOf(first.id);
+  const name = isYou(nameOf(first.id)) ? 'You' : nameOf(first.id);
   const others = rest.length > 0 ? ` ${rest.map((c) => `${nameOf(c.id)} got ${c.votes}`).join(', ')}.` : ' Nobody else stood.';
   const paid = event.backings.reduce((sum, b) => sum + b.amount, 0);
   const gangs = event.backings.length === 0 ? '' : ` ${event.backings.length === 1 ? '1 gang was' : `${event.backings.length} gangs were`} paid ${coins(paid)} to help out; ${event.lostFights === 1 ? '1 voter' : `${event.lostFights} voters`} lost an argument with them.`;
-  return `${name} ${name === 'You' ? 'are' : 'is'} ${event.winner === event.previous ? 'County President again' : 'the new County President'}, with ${first.votes} ${first.votes === 1 ? 'vote' : 'votes'}.${others}${gangs}`;
+  return `${name} ${isYou(name) ? 'are' : 'is'} ${event.winner === event.previous ? 'County President again' : 'the new County President'}, with ${first.votes} ${first.votes === 1 ? 'vote' : 'votes'}.${others}${gangs}`;
 }
 
 /** "Ashford's council: Ada Bell is mayor. Councillors: Ada Bell, Tom Reed. Voted out: Sam Lowe." */

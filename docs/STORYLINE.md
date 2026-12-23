@@ -264,6 +264,9 @@ The rival's connections to the conspiracy become increasingly apparent.
 - **Decided 2026-12-23:** the rival becomes a real NPC at the end and keeps their wealth.
 - **For later (the user's idea):** paying a media company to make people think they like you before a vote.
 
+- **Decided 2026-12-23:** the player can't run for President before this chapter. The three story gangs come back for hire: the Weir Wolves, Claw & Order (only if the player sided with them) and the Squeeze (who charge the player double).
+- **Decided 2026-12-23:** the President can put special taxes on the kinds of business doing extra well, keeps 25%, and spends the rest on the people. Built the same day.
+
 *Built 2026-12-23:* the vote itself, as part of the simulation (`src/simulation/presidentialElection.ts`; see `docs/WORLD_SIMULATION.md`). Still to do: the rival as a candidate, gangs worth bribing (test worlds often have one gang or none by the first vote), and both endings.
 
 - Player defeats the Presidential Council.

@@ -58,6 +58,8 @@ describe('the council campaign menus', () => {
   it('offers standing, and the bribe, and says when the next vote is', () => {
     const menu = campaignMenu(world(5000));
     expect(menu.choices.map((c) => c.label)).toEqual(["Stand in Tin Street's next vote", 'Bribe a gang to supervise the vote in Tin Street', 'Run for County President (vote on day 75)', 'Back']);
+    // Before Chapter 10, the player can't run for President.
+    expect(campaignMenu(world(5000), undefined, null, false).choices.some((c) => c.label.includes('President'))).toBe(false);
     expect(menu.line).toContain('No plan yet');
     expect(menu.line).toContain('day 51');
     expect(nextVoteDay(world(5000), 'tin-street')).toBe(51);

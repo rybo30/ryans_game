@@ -8,11 +8,16 @@ import type { ChoiceOption } from '../dialogue/Conversation';
 import { savingsOf } from '../simulation/bankSimulation';
 import { PLAYER_ID } from '../simulation/people';
 import { nextPresidentialVote, offerProblem, presidentOf, totalOffered, type PresidentialProblem } from '../simulation/presidentialElection';
+import type { BusinessKind } from '../simulation/foodMarketSimulation';
+import { BUSINESS_NAMES, boomingKinds, PRESIDENT_TAX_RULES, profitsByKind, withTax } from '../simulation/presidentTaxes';
 import type { PresidentialElectionEvent, WorldState } from '../simulation/world';
 import { TOWNS } from '../world/worldMap';
 import { BRIBE_AMOUNTS } from './electionMenu';
 
-export type PresidentChoice = { kind: 'menu' } | { kind: 'run'; stands: boolean } | { kind: 'gangs' } | { kind: 'gang'; gangId: string } | { kind: 'offer'; gangId: string; amount: number };
+export type PresidentChoice = { kind: 'menu' } | { kind: 'run'; stands: boolean } | { kind: 'gangs' } | { kind: 'gang'; gangId: string } | { kind: 'offer'; gangId: string; amount: number }
+  | { kind: 'taxes' }
+  | { kind: 'tax-kind'; business: BusinessKind }
+  | { kind: 'tax'; business: BusinessKind; percent: number };
 
 export function presidentChoiceId(choice: PresidentChoice): string {
   switch (choice.kind) {
@@ -20,6 +25,9 @@ export function presidentChoiceId(choice: PresidentChoice): string {
     case 'run': return `president:run:${choice.stands ? 'yes' : 'no'}`;
     case 'gangs': return 'president:gangs';
     case 'gang': return `president:gang:${choice.gangId}`;
+    case 'taxes': return 'president:taxes';
+    case 'tax-kind': return `president:tax-kind:${choice.business}`;
+    case 'tax': return `president:tax:${choice.business}:${choice.percent}`;
     case 'offer': return `president:offer:${choice.amount}:${choice.gangId}`;
   }
 }
@@ -30,6 +38,9 @@ export function readPresidentChoice(id: string): PresidentChoice | null {
   if (head !== 'president') return null;
   if (kind === 'menu') return { kind: 'menu' };
   if (kind === 'run') return { kind: 'run', stands: first === 'yes' };
+  if (kind === 'taxes') return { kind: 'taxes' };
+  if (kind === 'tax-kind' && first in BUSINESS_NAMES) return { kind: 'tax-kind', business: first as BusinessKind };
+  if (kind === 'tax' && first in BUSINESS_NAMES) return { kind: 'tax', business: first as BusinessKind, percent: Number(rest[0]) };
   if (kind === 'gangs') return { kind: 'gangs' };
   if (kind === 'gang' && first) return { kind: 'gang', gangId: [first, ...rest].join(':') };
   if (kind === 'offer' && rest.length > 0) return { kind: 'offer', amount: Number(first), gangId: rest.join(':') };
@@ -44,6 +55,7 @@ const PROBLEM_WORDS: Record<PresidentialProblem, string> = {
 };
 export const presidentReply = (problem: PresidentialProblem | null): string => (problem === null ? 'Done.' : PROBLEM_WORDS[problem]);
 
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const nameOf = (world: WorldState, id: string) => (id === PLAYER_ID ? 'you' : (world.people[id]?.name ?? world.departed[id]?.name ?? 'somebody'));
 
 /** The way in, from the council campaign menu. */
@@ -63,7 +75,42 @@ export function presidentMenu(world: WorldState, back: ChoiceOption, note?: stri
         { id: presidentChoiceId({ kind: 'run', stands: false }), label: 'Take my name off the ballot (and take back every offer)' },
       ]
     : [{ id: presidentChoiceId({ kind: 'run', stands: true }), label: 'Put my name on the ballot' }];
+  if (president === PLAYER_ID) choices.unshift({ id: presidentChoiceId({ kind: 'taxes' }), label: 'Set special taxes' });
   return { line, choices: [...choices, back] };
+}
+
+/** The player as President: the taxes in force, and the kinds of business doing well enough to tax. */
+export function presidentTaxesMenu(world: WorldState, note?: string): { line: string; choices: ChoiceOption[] } {
+  const taxes = world.president?.taxes ?? {};
+  const profits = profitsByKind(world.markets).kinds;
+  const booming = new Set(boomingKinds(world.markets).map((k) => k.kind));
+  const choices: ChoiceOption[] = profits
+    .filter((k) => booming.has(k.kind) || taxes[k.kind])
+    .map((k) => ({
+      id: presidentChoiceId({ kind: 'tax-kind', business: k.kind }),
+      label: `${capital(BUSINESS_NAMES[k.kind])}: about ${Math.round(k.profit)} coins a day each${taxes[k.kind] ? ` (taxed ${taxes[k.kind]}%)` : ''}`,
+    }));
+  const raised = world.president?.raised ?? 0;
+  const sofar = raised > 0 ? ` So far: ${raised} coins raised, ${world.president?.kept ?? 0} of them yours.` : '';
+  const line = `${note ? `${note} ` : ''}${choices.length === 0 ? 'No kind of business is doing well enough to tax.' : `These are doing extra well. You keep ${PRESIDENT_TAX_RULES.presidentPercent}% of what you raise; the rest feeds the hungry, makes jobs, or tops up the poorer half.`}${sofar}`;
+  return { line, choices: [...choices, { id: presidentChoiceId({ kind: 'menu' }), label: 'Back' }] };
+}
+
+/** How hard to tax one kind of business. */
+export function presidentTaxMenu(world: WorldState, business: BusinessKind): { line: string; choices: ChoiceOption[] } {
+  const now = world.president?.taxes?.[business] ?? 0;
+  const choices: ChoiceOption[] = PRESIDENT_TAX_RULES.rates.filter((r) => r !== now).map((percent) => ({ id: presidentChoiceId({ kind: 'tax', business, percent }), label: `${percent}% of their profits` }));
+  if (now > 0) choices.push({ id: presidentChoiceId({ kind: 'tax', business, percent: 0 }), label: 'Take the tax off' });
+  choices.push({ id: presidentChoiceId({ kind: 'taxes' }), label: 'Back' });
+  return { line: `How much should ${BUSINESS_NAMES[business]} pay? The owners pay it on each day's profit, you included. It ends by itself once they're no longer doing well.`, choices };
+}
+
+/** Sets one of the player's special taxes, if they're President and it's allowed. */
+export function setPlayerTax(world: WorldState, business: BusinessKind, percent: number): { world: WorldState; note: string } {
+  const taxes = world.president && presidentOf(world) === PLAYER_ID ? withTax(world.president.taxes ?? {}, business, percent, world.markets) : null;
+  if (!taxes) return { world, note: "You can't tax that." };
+  const name = capital(BUSINESS_NAMES[business]);
+  return { world: { ...world, president: { ...world.president!, taxes } }, note: percent === 0 ? `${name} pay no special tax now.` : `${name} now pay ${percent}% of their profits.` };
 }
 
 /** Every gang in the county: how many members, which towns, and what the player has offered. */

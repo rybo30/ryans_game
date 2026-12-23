@@ -32,7 +32,7 @@ import { partyNeedsHealing,
 } from '../player/playerState';
 import { downloadSave, pickSaveFile } from '../save/backup';
 import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveData';
-import { isDone, markDone, newStory, type StoryState } from '../story/storyState';
+import { isDone, markDone, newStory, PRESIDENT_CHAPTER, type StoryState } from '../story/storyState';
 import { DEFAULT_PLAYER, lookOf, newForm, type MadeCharacter } from '../player/character';
 import {
   archiveGame,
@@ -95,6 +95,9 @@ import {
   presidentMenu,
   presidentOfferMenu,
   presidentReply,
+  presidentTaxesMenu,
+  presidentTaxMenu,
+  setPlayerTax,
   readPresidentChoice,
   type PresidentChoice,
 } from '../npc/presidentMenu';
@@ -4532,7 +4535,7 @@ export class WorldScene extends Phaser.Scene {
   /** After the player changes the world: the corner, the townsfolk's clothes, today's gang visits and the save catch up. */
   /** The campaign menu: stand in your town's next vote, or bribe a gang to supervise it. */
   private openCampaignMenu(note?: string): void {
-    const menu = campaignMenu(this.world, note, this.townHere());
+    const menu = campaignMenu(this.world, note, this.townHere(), this.story.chapter >= PRESIDENT_CHAPTER);
     this.openMenu('council', 'Council campaign', menu.line, menu.choices);
   }
 
@@ -4614,6 +4617,14 @@ export class WorldScene extends Phaser.Scene {
     if (choice.kind === 'menu') return show('County President', presidentMenu(this.world, back));
     if (choice.kind === 'gangs') return show('Bribe a gang', presidentGangsMenu(this.world));
     if (choice.kind === 'gang') return show('Bribe a gang', presidentOfferMenu(this.world, choice.gangId));
+    if (choice.kind === 'taxes') return show('Special taxes', presidentTaxesMenu(this.world));
+    if (choice.kind === 'tax-kind') return show('Special taxes', presidentTaxMenu(this.world, choice.business));
+    if (choice.kind === 'tax') {
+      const set = setPlayerTax(this.world, choice.business, choice.percent);
+      this.world = set.world;
+      this.afterPlayerAction();
+      return show('Special taxes', presidentTaxesMenu(this.world, set.note));
+    }
     const result = choice.kind === 'run' ? runForPresident(this.world, choice.stands) : offerGang(this.world, choice.gangId, choice.amount, savingsOf(this.world, PLAYER_ID));
     if (result.problem === null) {
       this.world = result.world;

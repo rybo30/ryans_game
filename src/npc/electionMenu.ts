@@ -141,7 +141,7 @@ function townName(townId: string): string {
  * roads): they can sign up for its vote. With two seats, the only choices
  * are which one to keep.
  */
-export function campaignMenu(world: WorldState, note?: string, townHere: string | null = null): { line: string; choices: ChoiceOption[] } {
+export function campaignMenu(world: WorldState, note?: string, townHere: string | null = null, canRunForPresident = true): { line: string; choices: ChoiceOption[] } {
   const seats = playerSeats(world);
   if (seats.length > 1) {
     return {
@@ -169,7 +169,8 @@ export function campaignMenu(world: WorldState, note?: string, townHere: string 
   }
   choices.push({ id: choiceId({ kind: 'bribe-menu' }), label: `Bribe a gang to supervise the vote in ${townName(planTown)}` });
   if (plan?.bid) choices.push({ id: choiceId({ kind: 'drop' }), label: 'Drop the bribe' });
-  choices.push(presidentEntry(world));
+  // (Not before the story lets the player run for President.)
+  if (canRunForPresident) choices.push(presidentEntry(world));
   choices.push({ id: choiceId({ kind: 'back' }), label: 'Back' });
   return { line, choices };
 }

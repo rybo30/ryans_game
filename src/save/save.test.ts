@@ -265,9 +265,11 @@ describe('parseSave', () => {
 
   it('keeps the President, the player\'s presidential campaign, and the news of the vote', () => {
     const save = structuredClone(validSave());
-    save.world.president = { id: 'marta', since: 75 };
+    save.world.president = { id: 'marta', since: 75, taxes: { bank: 20 }, raised: 40, kept: 10 };
+    save.world.countyFund = 7;
     save.world.presidentialCampaign = { stands: true, bids: { 'tin-street-crew': 100 } };
     save.world.events = [
+      { type: 'special-taxes', day: 80, marketId: null, ownerId: 'marta', taxes: [{ kind: 'bank', percent: 20 }], raised: 40, kept: 10 },
       { type: 'presidential-election', day: 75, marketId: null, ownerId: null, electors: 9, tally: [{ id: 'marta', votes: 9 }], winner: 'marta', previous: null, backings: [{ gangId: 'tin-street-crew', candidateId: 'marta', amount: 50 }], lostFights: 2 },
     ];
     expect(parseSave(JSON.parse(JSON.stringify(save)))).toEqual({ ok: true, save });

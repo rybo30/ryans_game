@@ -118,12 +118,12 @@ describe('the election in the world', () => {
     expect(presidentOf(after.world)).toBe(event.winner);
     expect(after.world.presidentialCampaign).toBeUndefined();
     expect(describeWorldEvent(event, (id) => id)).toMatch(/County President.*votes/);
-    expect(describeWorldEvent({ ...event, tally: [{ id: PLAYER_ID, votes: 2 }], winner: PLAYER_ID }, () => 'You')).toMatch(/^You are the new County President, with 2 votes/);
+    expect(describeWorldEvent({ ...event, tally: [{ id: PLAYER_ID, votes: 2 }], winner: PLAYER_ID }, () => 'you')).toMatch(/^You are the new County President, with 2 votes/);
     expect(presidentialNews(after.world, event)).toMatch(/County President/);
     // Nothing the next day; the office is still held.
     const next = endDay(after.world);
     expect(next.events.some((e) => e.type === 'presidential-election')).toBe(false);
-    expect(next.world.president).toEqual(after.world.president);
+    expect(next.world.president).toMatchObject({ id: event.winner, since: 75 });
   });
 
   it('keeps the plan until the vote, and leaves the office empty if the President is gone', () => {
