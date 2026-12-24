@@ -12,6 +12,9 @@ const CHOICE_SCREEN_MARGIN = 8;
 const NEWS_WIDTH = 500;
 const NEWS_HEIGHT = 250;
 
+/** How long the lines at the top of the screen take to fade out and back in. */
+const TOP_LINES_FADE_MS = 200;
+
 const BOX_FILL = 0x10141c;
 /** The corner radius of the popup and panel boxes, in game pixels: softer than square. */
 const BOX_RADIUS = 10;
@@ -58,6 +61,9 @@ export class UIScene extends Phaser.Scene {
   private prompt?: Phaser.GameObjects.Text;
   /** The story's current goal, under the day line (story/rockBottom.ts). */
   private objective?: Phaser.GameObjects.Text;
+  /** The lines at the top of the screen (controls, day and coins, goal), with how solid each usually is. */
+  private topLines: { text: Phaser.GameObjects.Text; alpha: number }[] = [];
+  private topLinesHidden = false;
   private dialogueBox?: Phaser.GameObjects.Container;
   private speakerText!: Phaser.GameObjects.Text;
   private subtitleText!: Phaser.GameObjects.Text;
@@ -121,6 +127,9 @@ export class UIScene extends Phaser.Scene {
       })
       .setVisible(false);
 
+    this.topLines = [controls, this.dayText, this.objective].map((text) => ({ text, alpha: text.alpha }));
+    this.topLinesHidden = false;
+
     this.prompt = this.add
       .text(width / 2, height - 24, '', {
         fontFamily: GAME_FONT,
@@ -173,6 +182,16 @@ export class UIScene extends Phaser.Scene {
     this.placeText.setText(text).setVisible(true);
     this.placeTimer?.remove();
     this.placeTimer = this.time.delayedCall(durationMs, () => this.placeText?.setVisible(false));
+  }
+
+  /** Clears the lines at the top of the screen away while people speak, or brings them back. */
+  hideTopLines(hidden: boolean): void {
+    if (hidden === this.topLinesHidden || this.topLines.length === 0) return;
+    this.topLinesHidden = hidden;
+    for (const { text, alpha } of this.topLines) {
+      this.tweens.killTweensOf(text);
+      this.tweens.add({ targets: text, alpha: hidden ? 0 : alpha, duration: TOP_LINES_FADE_MS });
+    }
   }
 
   /** Show the status line in the corner: the day, and how the player is getting on. */

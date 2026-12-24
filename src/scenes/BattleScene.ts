@@ -186,12 +186,14 @@ export class BattleScene extends Phaser.Scene {
     this.foodMenu = false;
     this.switchMenu = false;
     this.mode = 'messages';
+    this.options = [];
     this.selected = 0;
     this.setOptions();
   }
 
   /** The moves, food and run; or, in the food menu, scraps, each store food the player still has, and back. */
   private setOptions(): void {
+    const highlighted = this.options[this.selected];
     const foods = FOOD_IDS.filter((f) => (this.foods[f] ?? 0) > 0);
     const moves = movesOf(this.battle.player);
     const others = this.standingOthers();
@@ -209,7 +211,9 @@ export class BattleScene extends Phaser.Scene {
       const medicine = this.medicine > 0 && this.battle.player.health < this.battle.player.level ? [MEDICINE] : [];
       this.options = [...moves, ...(others.length > 0 ? [SWITCH] : []), FOOD_MENU, ...medicine, RUN];
     }
-    this.selected = Math.min(this.selected, this.options.length - 1);
+    // The cursor stays on the same choice if it's still there (medicine comes and goes, moving the ones below it).
+    const at = this.options.indexOf(highlighted);
+    this.selected = at >= 0 ? at : Math.min(this.selected, this.options.length - 1);
   }
 
   /** The places in the party of the other creatures that are still standing. */
@@ -436,8 +440,9 @@ export class BattleScene extends Phaser.Scene {
       if (mustSwitch(this.battle)) {
         this.switchMenu = true;
         this.selected = 0;
-        this.setOptions();
       }
+      // The turn may have changed what's on offer: medicine shows once the creature is hurt.
+      this.setOptions();
       return this.showMenu();
     }
     this.messageText.setText(message.text);
@@ -584,6 +589,10 @@ export class BattleScene extends Phaser.Scene {
       return this.ownerName !== undefined ? `Back down, and pay up${this.stake > 0 ? ` (${this.stake} coins)` : ''}.` : 'Get away from the battle.';
     }
     if (option === BACK) return 'Back to your moves.';
+    if (option === MEDICINE) {
+      const { player } = this.battle;
+      return `Heal your ${getSpecies(player.speciesId).name} to full health (${player.health}/${player.level} now). You carry ${this.medicine}. It costs your turn: ${this.ownerName !== undefined ? 'their' : 'the wild'} creature attacks.`;
+    }
     if (option === FOOD_MENU) {
       if (!this.canRecruit) return 'Your party is full.';
       if (this.specialFood) return ['It eats only the special food.', 'If it turns you down, just', 'offer it again.'].join('\n');

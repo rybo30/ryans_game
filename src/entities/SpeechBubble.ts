@@ -9,6 +9,15 @@ const BUBBLE_DEPTH = 100_000;
  * that disappears after a while.
  */
 export class SpeechBubble extends Phaser.GameObjects.Container {
+  /** Every bubble up now. */
+  private static readonly showing = new Set<SpeechBubble>();
+
+  /** Whether any bubble in this scene is on screen (one far off, or by someone out of sight, doesn't count). */
+  static isAnyInView(scene: Phaser.Scene): boolean {
+    const view = scene.cameras.main.worldView;
+    return [...SpeechBubble.showing].some((b) => b.scene === scene && Phaser.Geom.Intersects.RectangleToRectangle(view, b.getBounds()));
+  }
+
   private readonly background: Phaser.GameObjects.Graphics;
 
   constructor(
@@ -44,7 +53,11 @@ export class SpeechBubble extends Phaser.GameObjects.Container {
     this.follow();
     // Containers aren't updated by the scene, so follow the speaker each frame ourselves.
     scene.events.on(Phaser.Scenes.Events.UPDATE, this.follow, this);
-    this.once(Phaser.GameObjects.Events.DESTROY, () => scene.events.off(Phaser.Scenes.Events.UPDATE, this.follow, this));
+    SpeechBubble.showing.add(this);
+    this.once(Phaser.GameObjects.Events.DESTROY, () => {
+      SpeechBubble.showing.delete(this);
+      scene.events.off(Phaser.Scenes.Events.UPDATE, this.follow, this);
+    });
     scene.time.delayedCall(durationMs, () => this.destroy());
   }
 

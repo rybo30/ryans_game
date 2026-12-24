@@ -630,6 +630,8 @@ const MANHUNT_TILES = 90;
 const COUNCIL_LOOK_UP_TILES = 3.5;
 /** How often a guest near the player says something. */
 const GUEST_TALKS_MS = 4200;
+/** How long after the last speech bubble the lines at the top come back: longer than the gap between two lines, so they don't flicker. */
+const TOP_LINES_RETURN_MS = 1500;
 /** What the guards see is lit on the ground: above it, below people. */
 const SIGHT_CONE_DEPTH = 0.7;
 /** How far the camera draws back to show the whole island. */
@@ -695,6 +697,8 @@ export class WorldScene extends Phaser.Scene {
   private dailyLife!: DailyLife;
   /** Stages the gangs' visits to shops on the street. */
   private gangVisits!: GangVisits;
+  /** When someone was last speaking on screen (see clearScreenForSpeech). */
+  private lastSpeechAt = -Infinity;
   /** The story's scenes on the street (story/martaOpening.ts). */
   private storyStaging!: StoryStaging;
   /** The small stories that turn up as the player walks about (story/subplots.ts). */
@@ -1233,6 +1237,12 @@ export class WorldScene extends Phaser.Scene {
     });
   }
 
+  /** While anyone speaks on screen (or a story scene plays), the lines at the top make way for them. */
+  private clearScreenForSpeech(): void {
+    if (this.storyStaging.isPlaying || SpeechBubble.isAnyInView(this)) this.lastSpeechAt = this.time.now;
+    this.ui.hideTopLines(this.time.now - this.lastSpeechAt < TOP_LINES_RETURN_MS);
+  }
+
   update(_time: number, delta: number): void {
     // The world clock runs whenever this scene does: not during battles, and
     // not while the browser tab is hidden (Phaser stops the loop then).
@@ -1260,6 +1270,7 @@ export class WorldScene extends Phaser.Scene {
     this.askWhichSeat();
     this.drawObjectiveArrows();
     this.playStory();
+    this.clearScreenForSpeech();
     this.dailyLife.update(
       this.time.now,
       Math.min(delta, MAX_FRAME_MS),
