@@ -327,6 +327,7 @@ The council takes a slice of almost everything: **sales tax** on shop takings, *
 - A gang needs **3 founders** and holds at most **25 members**.
 - **Members live free** in the gang's house, and the gang **shares its takings equally** among them each day, beyond a 100-coin reserve, once the boss has taken their cut.
 - **The boss decides how it runs.** Ambitious bosses squeeze shops harder, ruthless ones punish more refusals, and it takes nerve to skim up to 25% off the top. A new boss can change everything. Press **K** to see who runs what.
+- **Smugglers pay for protection.** Police search about 3 runs in 10: an honest officer takes the goods and hands out a 45-coin fine. Gangs hijack runs nobody protects. So most smugglers give a gang **15, 25 or 35%** of what they sell (heavier-squeezing bosses charge more), and the gang pays the officer 10 coins to find nothing. If you're the boss, your squeeze sets the price, and **K** shows who's paying.
 - Each member can handle **2 shops**. A gang only takes on a recruit if the extra shops would pay their way.
 - A gang goes after **the most profitable shop in its own town that no other gang is squeezing yet**.
 

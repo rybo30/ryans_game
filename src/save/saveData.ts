@@ -830,6 +830,9 @@ function asWorldState(value: unknown): WorldState {
       ),
       rackets,
       ...(gang.recentShare === undefined ? {} : { recentShare: asFiniteNumber(gang.recentShare, `world.gangs.${id}.recentShare`) }),
+      ...(gang.clients === undefined
+        ? {}
+        : { clients: Object.fromEntries(Object.entries(asObject(gang.clients, `world.gangs.${id}.clients`)).map(([who, paid]) => [who, asWholeNumber(paid, `world.gangs.${id}.clients.${who}`, 0)])) }),
       ...(gang.campaign === undefined ? {} : { campaign: asGangCampaign(gang.campaign, `world.gangs.${id}.campaign`) }),
       ...(gang.orders === undefined ? {} : { orders: asOrders(gang.orders, `world.gangs.${id}.orders`) }),
       ...(gang.cutPercent === undefined ? {} : { cutPercent: asFiniteNumber(gang.cutPercent, `world.gangs.${id}.cutPercent`) }),
@@ -1462,6 +1465,24 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       return { personId: asString(pay.personId, `${what}.payments[${i}].personId`), amount: asWholeNumber(pay.amount, `${what}.payments[${i}].amount`, 0) };
     });
     return { type: 'police-pay', day: asWholeNumber(e.day, `${what}.day`, 1), marketId: null, ownerId: null, townId: asTown(e.townId, `${what}.townId`), payments };
+  }
+  if (e.type === 'smuggling') {
+    if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
+    const itemId = asString(e.itemId, `${what}.itemId`);
+    blackMarketItem(itemId); // Throws for an unknown item.
+    return {
+      type: 'smuggling',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      townId: asString(e.townId, `${what}.townId`),
+      itemId,
+      quantity: asWholeNumber(e.quantity, `${what}.quantity`, 1),
+      outcome: asOneOf(e.outcome, ['busted', 'robbed', 'looked-away'], `${what}.outcome`) as 'busted' | 'robbed' | 'looked-away',
+      ...(e.officerId === undefined ? {} : { officerId: asString(e.officerId, `${what}.officerId`) }),
+      ...(e.gangId === undefined ? {} : { gangId: asString(e.gangId, `${what}.gangId`), gangName: asString(e.gangName, `${what}.gangName`) }),
+      coins: asWholeNumber(e.coins, `${what}.coins`, 0),
+    };
   }
   if (e.type === 'gang-vote' || e.type === 'gang-coup') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);

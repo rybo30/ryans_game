@@ -839,6 +839,24 @@ export const BOSS_RULES = {
 } as const;
 
 /**
+ * Smugglers, the police and gangs' protection (see smugglerProtection.ts; the user, 2026-12-24).
+ * It links to: what a store pays a smuggler (BLACK_MARKET_RULES), the fine (JUSTICE_RULES), and the boss's orders:
+ * the squeeze sets the fee, and the refusals how often the gang hijacks runs nobody protects.
+ */
+export const SMUGGLING_RULES = {
+  /** How often the police search a run, in percent. Whether they do anything about it is down to their honesty. */
+  searchPercent: 30,
+  /** What a gang takes of a protected smuggler's sales, in percent. */
+  feePercent: { light: 15, usual: 25, heavy: 35 },
+  /** How often a gang hijacks an unprotected run in its town, in percent. */
+  robPercent: { patient: 5, usual: 12, brutal: 25 },
+  /** What the gang pays an officer to find nothing on a protected run. */
+  bribe: 10,
+  /** How large a likely loss looms, less the smuggler's nerve: the timid count it 1.5 times over, the boldest half. */
+  caution: 1.5,
+} as const;
+
+/**
  * Politics inside a gang: elections, threats for votes and coups (see gangElections.ts; the user, 2026-12-24).
  * It links to: a member's leadership score and the boss's mood (LEADER_RULES), the boss's skim (BOSS_RULES), and
  * relationships (from -100 to 100).

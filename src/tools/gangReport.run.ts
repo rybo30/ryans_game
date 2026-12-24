@@ -57,6 +57,8 @@ it(`watches the gangs of ${seeds} world(s) for ${years} years`, () => {
       for (const e of ended.events) {
         if (e.type === 'gang-formed' || e.type === 'gang-disbanded' || e.type === 'joined-gang' || e.type === 'kicked-out' || e.type === 'left-gang') count(e.type);
         if (e.type === 'gang-vote') count(e.ownerId === e.previousId ? 'gang votes the boss won' : 'gang votes a challenger won');
+        if (e.type === 'smuggling') count(`smuggling runs ${e.outcome}`);
+        if (e.type === 'black-market-sales') count('black market coins', e.price * e.quantity);
         if (e.type === 'gang-vote') count('members leaned on', e.leaned.length);
         if (e.type === 'gang-coup') count(e.won ? 'coups won' : 'coups lost');
         if (e.type === 'killed') count(e.overthrown ? 'bosses killed' : 'other killings');
@@ -67,6 +69,12 @@ it(`watches the gangs of ${seeds} world(s) for ${years} years`, () => {
         if (e.type === 'council-election' && e.lostFights) count('voters beaten', e.lostFights);
         if (e.type === 'council-election' && e.exposed) count('beaten voters who read the paper', e.exposed);
         if (e.type === 'council-election') count(e.supervisor ? 'elections supervised by a gang' : 'elections without a gang');
+      }
+      for (const g of Object.values(ended.world.gangs)) {
+        for (const [id, paid] of Object.entries(g.clients ?? {})) {
+          count('smuggler days protected');
+          count('protection coins from smugglers', Math.max(0, paid - (world.gangs[g.id]?.clients?.[id] ?? 0)));
+        }
       }
       world = ended.world;
       samples++;

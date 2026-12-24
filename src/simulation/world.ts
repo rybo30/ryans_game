@@ -1232,6 +1232,24 @@ export interface GangCoupEvent {
   robbed: number;
 }
 
+/** A smuggler's run was searched by the police or hijacked by a gang (smugglerProtection.ts). */
+export interface SmugglingEvent {
+  type: 'smuggling';
+  day: number;
+  marketId: null;
+  /** The smuggler. */
+  ownerId: string;
+  townId: string;
+  itemId: string;
+  quantity: number;
+  outcome: 'busted' | 'robbed' | 'looked-away';
+  officerId?: string;
+  gangId?: string;
+  gangName?: string;
+  /** The fine paid, or the bribe. */
+  coins: number;
+}
+
 /** A gang where nobody was providing fell apart. */
 export interface GangDisbandedEvent {
   type: 'gang-disbanded';
@@ -1255,6 +1273,7 @@ export type WorldEvent =
   | PolicePayEvent
   | GangLeaderEvent
   | GangVoteEvent
+  | SmugglingEvent
   | GangCoupEvent
   | ThreatEvent
   | ShareBoughtEvent
@@ -2674,8 +2693,17 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     towns: world.towns,
     savingsOf: (id) => people[id].bank + inTheBank(id),
     roll,
+    day: world.day,
+    gangs,
+    gangsIn: (townId) => Object.keys(gangs).filter((g) => gangBase(gangs[g], people) === townId).sort(),
+    officersIn: (townId) => Object.keys(world.officers).filter((o) => people[o]?.townId === townId).sort(),
   });
   Object.assign(people, blackMarket.people);
+  gangs = blackMarket.gangs;
+  for (const [townId, fine] of Object.entries(blackMarket.fines)) payCouncil(townId, fine);
+  for (const { smugglerId, gangId, ...t } of blackMarket.trouble) {
+    events.push({ type: 'smuggling', day: world.day, marketId: null, ownerId: smugglerId, ...t, ...(gangId ? { gangId, gangName: gangs[gangId].name } : {}) });
+  }
   for (const [hubId, fee] of Object.entries(blackMarket.hubFees)) hubFees[hubId] = (hubFees[hubId] ?? 0) + fee;
   for (const [hubId, fee] of Object.entries(blackMarket.ownerFees)) {
     const hub = hubList.find((h) => h.id === hubId);
@@ -4743,6 +4771,11 @@ function investigate(
   return { people, gangs: world.gangs, event, finePaid: sentenced.paid };
 }
 
+/** The town a gang is based in: where its house is, or its first member lives. */
+function gangBase(gang: GangState, people: Readonly<Record<string, PersonState>>): string | null {
+  return gang.homeId ? townOfBuilding(gang.homeId) : (people[gang.memberIds[0]]?.townId ?? null);
+}
+
 /** Makes one record hold exactly what another does. */
 function replaceAll<T>(record: Record<string, T>, by: Readonly<Record<string, T>>): void {
   for (const key of Object.keys(record)) if (!(key in by)) delete record[key];
@@ -5578,6 +5611,8 @@ export function latestEventFor(world: WorldState, npcId: string): WorldEvent | n
  * being repaired.
  */
 export function isNewsworthy(event: WorldEvent): boolean {
+  // Officers paid to find nothing on smugglers are too common, and too quiet, for the daily news: the paper runs them as gossip once a week.
+  if (event.type === 'smuggling' && event.outcome === 'looked-away') return event.day % 7 === 0;
   if (event.type === 'dividend') return false;
   if (event.type === 'business-loan' && event.act === 'paid') return false;
   if (event.type !== 'market-day') return true;
@@ -5751,6 +5786,13 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
           : `${nameOf(event.ownerId)} was promoted to rank ${event.rank} in the ${TOWNS[event.townId]?.name ?? 'town'} police.`;
     case 'police-pay':
       return `The ${TOWNS[event.townId]?.name ?? 'town'} council paid ${event.payments.length} officer${event.payments.length === 1 ? '' : 's'}.`;
+    case 'smuggling': {
+      const load = `${event.quantity} ${blackMarketItem(event.itemId).name}`;
+      const who = capitalise(nameOf(event.ownerId));
+      if (event.outcome === 'robbed') return `${capitalise(event.gangName ?? 'a gang')} relieved ${nameOf(event.ownerId)} of ${load}, and left a leaflet about protection.`;
+      if (event.outcome === 'looked-away') return `${capitalise(nameOf(event.officerId ?? ''))} searched ${nameOf(event.ownerId)}'s very heavy bag, found ${coins(event.coins)} from ${event.gangName}, and wished them a pleasant evening.`;
+      return `${capitalise(nameOf(event.officerId ?? ''))} caught ${nameOf(event.ownerId)} with ${load}. ${who} said it was for a friend.${event.coins > 0 ? ` The fine was ${coins(event.coins)}.` : ''}`;
+    }
     case 'gang-vote': {
       const [first, second] = event.tally;
       const score = `${first.votes} ${first.votes === 1 ? 'vote' : 'votes'} to ${second?.votes ?? 0}`;

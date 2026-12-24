@@ -9,6 +9,7 @@ import { BOSS_RULES, gangLedByPlayer, ordersOf, REFUSAL_ORDERS, SKIM_ORDERS, SQU
 import { nextGangVote } from '../simulation/gangElections';
 import { bossToTopple, coupFoes, coupTown, leanable, playersCoup } from '../simulation/playerGang';
 import { gangOf } from '../simulation/playerActions';
+import { protectionPercent, SMUGGLING_RULES } from '../simulation/smugglerProtection';
 import { LEADER_RULES } from '../simulation/gangLeaders';
 import { cutOf, type GangState } from '../simulation/gangSimulation';
 import { PLAYER_ID, townOfBuilding } from '../simulation/people';
@@ -72,7 +73,9 @@ function gangLines(world: WorldState, gang: GangState): string[] {
     `Money: ${coins(gang.bank)} in the kitty, and lately about ${coins(Math.round(gang.recentShare ?? 0))} a day for each member`,
   ];
   if (gang.memberIds.length > 1) lines.push(`Next vote for boss: ${voteWhen(world, gang)}${gang.campaign?.stands ? '. Your name is down' : ''}`);
-  if (turf.length === 0) return [...lines, 'Turf: none. Nobody is paying them.'];
+  const clients = Object.keys(gang.clients ?? {}).filter((id) => world.people[id]).map((id) => nameOf(world, id)).sort();
+  if (clients.length > 0) lines.push(`Smugglers: protects ${listed(clients)}, for ${protectionPercent(gang)}% of what they sell`);
+  if (turf.length === 0) return [...lines, 'Turf: no businesses pay them.'];
   const shops = turf.map((id) => {
     const { ownerId, kind } = world.markets[id];
     const what = oneOf(BUSINESS_NAMES[kind ?? 'shop']);
@@ -131,8 +134,8 @@ const LABELS: { [K in keyof GangOrders]: Record<GangOrders[K], string> } = {
   skim: { fair: 'Nothing. We split it evenly', taste: `${BOSS_RULES.skimPercent.taste}% for me`, greedy: `${BOSS_RULES.skimPercent.greedy}% for me. Being boss is hard` },
 };
 const QUESTIONS: Record<keyof GangOrders, string> = {
-  squeeze: 'How hard do we squeeze the shops? Squeeze harder and the members earn more, but more owners refuse. The cut moves a little each day.',
-  refusals: "What happens to an owner who won't pay? Punishing them scares them into paying, but a wrecked shop earns us nothing.",
+  squeeze: `How hard do we squeeze the shops? Squeeze harder and the members earn more, but more owners refuse. Smugglers pay ${SMUGGLING_RULES.feePercent.light}, ${SMUGGLING_RULES.feePercent.usual} or ${SMUGGLING_RULES.feePercent.heavy}% for protection, if they think it's worth it.`,
+  refusals: "What happens to an owner who won't pay? Punishing them scares them into paying, but a wrecked shop earns us nothing. The same goes for smugglers with no protection.",
   skim: 'How much do you take before the members share the rest? The less they get, the more of them quit for honest work.',
 };
 const TITLES: Record<keyof GangOrders, string> = { squeeze: 'Squeezing the shops', refusals: 'Owners who refuse', skim: 'My cut off the top' };

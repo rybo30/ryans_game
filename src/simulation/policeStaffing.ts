@@ -135,6 +135,7 @@ export function promoteOfficers(
   const out: Record<string, OfficerState> = { ...officers };
   const news: WorldEvent[] = [];
   for (const e of events) {
+    if (e.type === 'smuggling' && e.outcome === 'looked-away' && e.officerId && out[e.officerId]) out[e.officerId] = { ...out[e.officerId], bribesTaken: (out[e.officerId].bribesTaken ?? 0) + 1 };
     if (e.type !== 'police-visit' || !out[e.officerId]) continue;
     if (e.bribe > 0 && (e.lookedAway || e.gangReaction === 'bribe-accepted')) {
       out[e.officerId] = { ...out[e.officerId], bribesTaken: (out[e.officerId].bribesTaken ?? 0) + 1 };

@@ -52,6 +52,8 @@ export interface GangState {
   cutPercent?: number;
   /** The boss's standing orders (see gangBoss.ts). Missing until a boss has given some. */
   orders?: GangOrders;
+  /** The smugglers paying the gang for protection, and what each has paid it so far (see smugglerProtection.ts). Missing: none. */
+  clients?: Record<string, number>;
   /** The player's campaign for the next vote (see gangElections.ts). Missing: none. */
   campaign?: GangCampaign;
 }

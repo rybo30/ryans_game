@@ -6,7 +6,10 @@
  * These are the rules and the catalogue, as pure functions. The world uses them when goods arrive and sell.
  */
 
-import type { PersonState, Traits } from './people';
+import { isPlayer, type PersonState, type Traits } from './people';
+import { creditCollectors, type GangState } from './gangSimulation';
+import { sentence } from './justiceSimulation';
+import { bestProtector, honestyOf, minderOf, protectionPercent, riskOfRun, robChance, SMUGGLING_RULES, wantsProtection, type SmugglingTrouble } from './smugglerProtection';
 import { allowanceLine, getsAllowance } from './councilSimulation';
 import { hubFor, type ShippingHub } from './shippingSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
@@ -111,6 +114,11 @@ export interface BlackMarketInput {
   /** Each person's savings (their own bank and any they keep in the bank). */
   savingsOf: (personId: string) => number;
   roll: () => number;
+  /** The day, and the gangs and officers of each town, who take an interest in smugglers. Missing: nobody does. */
+  day?: number;
+  gangs?: Readonly<Record<string, GangState>>;
+  gangsIn?: (townId: string) => readonly string[];
+  officersIn?: (townId: string) => readonly string[];
 }
 
 export interface BlackMarketDay {
@@ -126,6 +134,12 @@ export interface BlackMarketDay {
   /** What each store paid smugglers for goods today, by store id. */
   storeCosts: Record<string, number>;
   sales: BlackMarketSale[];
+  /** The gangs, with their fees, bribes and clients. */
+  gangs: Record<string, GangState>;
+  /** Fines for each town's council. */
+  fines: Record<string, number>;
+  /** The runs that were searched or hijacked. */
+  trouble: SmugglingTrouble[];
 }
 
 /**
@@ -138,6 +152,10 @@ export interface BlackMarketDay {
  * 3. **Buying.** Each matching buyer in the store's town may visit it. A visit takes more the more the buyer has saved
  *    (up to `maxBuyerQuantity`), at the item's full price, and the takings go to the store.
  *
+ * On the way in, a run may be searched by the police or hijacked by a gang, unless a gang protects it for a cut of what it
+ * sells for (see smugglerProtection.ts). The player is left out of all of it: nobody spends their coins or sells their
+ * goods for them.
+ *
  * Coins only move between people, stores and hubs, so none are made or lost. `roll` works like Math.random.
  */
 export function runBlackMarket(input: BlackMarketInput): BlackMarketDay {
@@ -149,7 +167,21 @@ export function runBlackMarket(input: BlackMarketInput): BlackMarketDay {
   const storeTakings: Record<string, number> = {};
   const storeCosts: Record<string, number> = {};
   const sales: BlackMarketSale[] = [];
-  const ids = Object.keys(people).sort();
+  const ids = Object.keys(people).filter((id) => !isPlayer(id)).sort();
+  const gangs: Record<string, GangState> = { ...input.gangs };
+  const fines: Record<string, number> = {};
+  const trouble: SmugglingTrouble[] = [];
+  const day = input.day ?? 0;
+  const gangsIn = (townId: string) => (input.gangsIn?.(townId) ?? []).filter((g) => gangs[g] && gangs[g].memberIds.length > 0);
+  const officersIn = (townId: string) => (input.officersIn?.(townId) ?? []).filter((o) => out[o]);
+  const pickOf = <T>(list: readonly T[]): T => list[Math.min(list.length - 1, Math.floor(roll() * list.length))];
+  /** The gang a smuggler is with, as a member (who pays nothing) or a client. */
+  const protectorOf = (id: string): GangState | null => Object.values(gangs).find((g) => g.memberIds.includes(id) || g.clients?.[id] !== undefined) ?? null;
+  const dropClient = (gangId: string, id: string) => {
+    const { [id]: _gone, ...left } = gangs[gangId].clients ?? {};
+    const { clients: _before, ...gang } = gangs[gangId];
+    gangs[gangId] = { ...gang, ...(Object.keys(left).length > 0 ? { clients: left } : {}) };
+  };
   const storeIds = Object.keys(stores).sort();
   const perItem = BLACK_MARKET_RULES.importToHub + BLACK_MARKET_RULES.importToOwner;
 
@@ -168,6 +200,15 @@ export function runBlackMarket(input: BlackMarketInput): BlackMarketDay {
     else next[itemId] = count;
     return next;
   };
+
+  // Protection ends for anyone who has moved away, joined a gang, or given up smuggling with nothing left to sell.
+  for (const gangId of Object.keys(gangs).sort()) {
+    for (const id of Object.keys(gangs[gangId].clients ?? {})) {
+      const p = out[id];
+      const still = p && p.role !== 'gang-member' && gangsIn(p.townId).includes(gangId) && (Object.keys(p.goods ?? {}).length > 0 || canSmuggle({ ...p, bank: savingsOf(id) }, lineOf(p.townId)));
+      if (!still) dropClient(gangId, id);
+    }
+  }
 
   // 1. Imports.
   for (const id of ids) {
@@ -188,6 +229,47 @@ export function runBlackMarket(input: BlackMarketInput): BlackMarketDay {
     out[id] = { ...p, bank: p.bank - cost, goods: addGoods(p.goods, item.id, count) };
     hubFees[hub.id] = (hubFees[hub.id] ?? 0) + count * BLACK_MARKET_RULES.importToHub;
     ownerFees[hub.id] = (ownerFees[hub.id] ?? 0) + count * BLACK_MARKET_RULES.importToOwner;
+
+    // Do they want protection for this one?
+    const local = gangsIn(p.townId).map((g) => gangs[g]);
+    const police = officersIn(p.townId);
+    if (p.role !== 'gang-member') {
+      const now = protectorOf(id);
+      const offer = bestProtector(local);
+      const value = (count * item.price * BLACK_MARKET_RULES.storeBuyPercent) / 100;
+      const deal = offer && wantsProtection(out[id], value, riskOfRun(local, police.map((o) => out[o])), protectionPercent(offer)) ? offer : null;
+      if (now && now.id !== deal?.id) dropClient(now.id, id);
+      if (deal && now?.id !== deal.id) gangs[deal.id] = { ...gangs[deal.id], clients: { ...gangs[deal.id].clients, [id]: 0 } };
+    }
+    const protector = protectorOf(id);
+    const lose = () => (out[id] = { ...out[id], goods: addGoods(out[id].goods, item.id, -count) });
+    const run = { smugglerId: id, townId: p.townId, itemId: item.id, quantity: count };
+
+    // A gang hijacks it, unless another protects it.
+    const robber = !protector && local.length > 0 ? pickOf(local) : null;
+    const thief = robber && roll() < robChance(robber) ? minderOf(robber, out) : null;
+    if (robber && thief) {
+      lose();
+      out[thief] = { ...out[thief], goods: addGoods(out[thief].goods, item.id, count) };
+      gangs[robber.id] = creditCollectors(gangs[robber.id], [thief], day);
+      trouble.push({ ...run, outcome: 'robbed', gangId: robber.id, coins: 0 });
+      continue;
+    }
+    // The police search it. A protected smuggler's gang pays them off, if its kitty can.
+    if (police.length === 0 || roll() * 100 >= SMUGGLING_RULES.searchPercent) continue;
+    const officerId = pickOf(police);
+    if (officerId === id) continue;
+    if (protector && gangs[protector.id].bank >= SMUGGLING_RULES.bribe) {
+      gangs[protector.id] = { ...gangs[protector.id], bank: gangs[protector.id].bank - SMUGGLING_RULES.bribe };
+      out[officerId] = { ...out[officerId], bank: out[officerId].bank + SMUGGLING_RULES.bribe };
+      trouble.push({ ...run, outcome: 'looked-away', officerId, gangId: protector.id, coins: SMUGGLING_RULES.bribe });
+    } else if (roll() < honestyOf(out[officerId])) {
+      lose();
+      const fined = sentence(out[id]);
+      out[id] = fined.person;
+      fines[p.townId] = (fines[p.townId] ?? 0) + fined.paid;
+      trouble.push({ ...run, outcome: 'busted', officerId, coins: fined.paid });
+    }
   }
 
   // 2. Restocking: each store buys up to its target from a smuggler in its town who holds the goods.
@@ -202,7 +284,15 @@ export function runBlackMarket(input: BlackMarketInput): BlackMarketDay {
       const quantity = Math.min(need, out[seller].goods![item.id]!);
       const price = Math.floor((item.price * BLACK_MARKET_RULES.storeBuyPercent) / 100);
       const paid = quantity * price;
-      out[seller] = { ...out[seller], bank: out[seller].bank + paid, goods: addGoods(out[seller].goods, item.id, -quantity) };
+      // A protected smuggler's gang takes its cut, and one of its members has earned their keep.
+      const protector = out[seller].role === 'gang-member' ? null : protectorOf(seller);
+      const fee = protector ? Math.floor((paid * protectionPercent(protector)) / 100) : 0;
+      if (protector && fee > 0) {
+        const minder = minderOf(protector, out);
+        const credited = creditCollectors(gangs[protector.id], minder ? [minder] : [], day);
+        gangs[protector.id] = { ...credited, bank: credited.bank + fee, clients: { ...credited.clients, [seller]: (credited.clients?.[seller] ?? 0) + fee } };
+      }
+      out[seller] = { ...out[seller], bank: out[seller].bank + paid - fee, goods: addGoods(out[seller].goods, item.id, -quantity) };
       stores[storeId] = { ...store, goods: addGoods(store.goods, item.id, quantity) };
       storeCosts[storeId] = (storeCosts[storeId] ?? 0) + paid;
     }
@@ -229,5 +319,5 @@ export function runBlackMarket(input: BlackMarketInput): BlackMarketDay {
       }
     }
   }
-  return { people: out, stores, hubFees, ownerFees, storeTakings, storeCosts, sales };
+  return { people: out, stores, hubFees, ownerFees, storeTakings, storeCosts, sales, gangs, fines, trouble };
 }
