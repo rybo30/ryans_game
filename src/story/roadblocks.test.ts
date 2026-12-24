@@ -6,9 +6,8 @@ import { parseAsciiMap, SOLID_TILES, TILE, type TileId } from '../world/tiles';
 import { gateOf, inTown, PLAYER_SPAWN, TOWNS, WORLD_MAP } from '../world/worldMap';
 import { caughtGuardian, guardianStands } from './lagoonGuardian';
 import { blast } from '../world/destruction';
-import { closedTownRoadblocks, edgesHold, laterTownRoadblocks, onTownEdge, OPEN_TOWNS, roadblocksStanding, shutGates, type Roadblock } from './roadblocks';
-import { ROCK_BOTTOM_BEATS } from './rockBottom';
-import { markDone, newStory, type StoryState } from './storyState';
+import { closedTownRoadblocks, edgesHold, laterTownRoadblocks, onTownEdge, OPEN_TOWNS, roadblocksStanding, shutGates, TOWN_OPENS_IN, type Roadblock } from './roadblocks';
+import { newStory, type StoryState } from './storyState';
 
 const GRID = parseAsciiMap(WORLD_MAP);
 const CLOSED = closedTownRoadblocks(GRID);
@@ -103,9 +102,11 @@ describe('one town at a time (the user, 2026-12-23)', () => {
     expect(townsReached(1, 'tin-street', 'tin-street')).toEqual(['tin-street']);
   });
 
-  it('Chapter 2: the road to Crestview opens (not Millwick), and once inside there is no way out', () => {
-    expect(townsReached(2, 'tin-street', 'tin-street').sort()).toEqual(['crestview', 'tin-street']);
-    expect(townsReached(2, 'crestview', 'crestview')).toEqual(['crestview']);
+  it('Chapter 2: the road between Tin Street and Crestview is open both ways, and Millwick is still closed', () => {
+    for (const town of ['tin-street', 'crestview']) {
+      expect(shutGates(inChapter(2), town)).toEqual([]);
+      expect(townsReached(2, town, town).sort()).toEqual(['crestview', 'tin-street']);
+    }
   });
 
   it('Chapter 3: Millwick opens, and once inside only the road back to Crestview is open, to train', () => {
@@ -121,15 +122,24 @@ describe('one town at a time (the user, 2026-12-23)', () => {
   });
 
   it('shuts gates only behind a player inside the town, stopping them on the way out only', () => {
-    expect(shutGates(inChapter(2), null)).toEqual([]);
-    expect(shutGates(inChapter(2), 'tin-street')).toEqual([]);
-    for (const b of shutGates(inChapter(2), 'crestview')) expect(b.keeps).toBe('in');
+    expect(shutGates(inChapter(3), null)).toEqual([]);
+    expect(shutGates(inChapter(3), 'crestview')).toEqual([]);
+    const shut = shutGates(inChapter(3), 'millwick');
+    expect(shut.length).toBeGreaterThan(0);
+    for (const b of shut) expect(b.keeps).toBe('in');
   });
 
-  it('the officers change their tune in Crestview after the first pit win', () => {
-    const won = markDone(inChapter(2), ROCK_BOTTOM_BEATS.firstWin);
-    expect(shutGates(won, 'crestview')[0].says).toContain('complaint');
-    expect(shutGates(inChapter(2), 'crestview')[0].says).not.toContain('complaint');
+  it('a way between two towns, once open, is open in every later chapter (the user, 2026-12-24)', () => {
+    for (const from of OPEN_TOWNS) {
+      let before: string[] = [];
+      for (const chapter of [1, 2, 3, 4, 5]) {
+        // (A town the player can't have reached yet doesn't count.)
+        if (chapter < (TOWN_OPENS_IN[from] ?? 1)) continue;
+        const now = townsReached(chapter, from, from);
+        expect(now, `${from}, chapter ${chapter}`).toEqual(expect.arrayContaining(before));
+        before = now;
+      }
+    }
   });
 
   it("can't be got round by blasting the trees round the town", () => {

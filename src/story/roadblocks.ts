@@ -10,12 +10,12 @@
  * - **One town at a time** (the user, 2026-12-23). Crestview opens when
  *   Chapter 1 ends and Millwick when Chapter 2 does (`TOWN_OPENS_IN`);
  *   before then their gates are closed like any other town's.
- * - **No leaving early.** The town a chapter happens in shuts its own gates
- *   once the player is inside (`shutGates`): Tin Street in Chapter 1,
- *   Crestview in Chapter 2. Once lifted, a roadblock between the three open
- *   towns never comes back: in Chapters 3 and 4 the player goes freely
- *   between them (to train, and to stand for election in any of them), and
- *   only Millwick's roads onward are shut.
+ * - **No leaving early.** Tin Street's gates are shut in Chapter 1, and
+ *   Millwick's roads onward in Chapters 3 and 4 (`shutGates`).
+ * - **A road once open stays open** (the user, 2026-12-24). No roadblock
+ *   between the three open towns ever comes back: from Chapter 2 the player
+ *   goes freely between Tin Street and Crestview, and from Chapter 3
+ *   Millwick too. Nothing shuts behind them when they reach a town.
  * - **No blasting out.** While any of this stands, creatures' powers can't
  *   break the trees round a town (`edgesHold`), or the player could walk
  *   out beside the barrier.
@@ -35,8 +35,7 @@ import { MINE_LINKS } from '../world/mine';
 import { SOLID_TILES, type TileId } from '../world/tiles';
 import { inTown, TOWNS } from '../world/worldMap';
 import { isMapOpen } from './lagoonGuardian';
-import { ROCK_BOTTOM_BEATS } from './rockBottom';
-import { isDone, type StoryState } from './storyState';
+import type { StoryState } from './storyState';
 
 /** The towns open until Chapter 4 ends. */
 export const OPEN_TOWNS: readonly string[] = ['tin-street', 'crestview', 'millwick'];
@@ -69,10 +68,8 @@ export function gateTiles(townId: string, gate: Gate): Cell[] {
 
 const CLOSED_LINE = "Road's closed. Council orders. No, I can't tell you why. Yes, it's a lovely day for it.";
 const TIN_STREET_LINE = "Nobody leaves Tin Street today. You've got savings and there's an empty shop. The Council calls that an opportunity.";
-const CRESTVIEW_LINE = "Road's shut. You came to Crestview with nothing, and nobody leaves until somebody's made something out of it.";
 const MILLWICK_GANG_LINE = "Road's closed while there's a gang about. You can go back to Crestview if you must. Nobody ever wants to.";
 const MILLWICK_LINE = "Only people who matter go past Millwick. Win a council seat and own three places, and I'll lift the barrier myself. And salute.";
-const BETRAYAL_LINE = 'Nobody leaves Crestview right now. Some local business owners have made a complaint. Wait here, please.';
 
 /**
  * The roadblocks that keep the player to the open towns: the gate of every
@@ -173,8 +170,6 @@ function shutTown(story: StoryState): { townId: string; says: string; openSides:
   switch (story.chapter) {
     case 1:
       return { townId: 'tin-street', says: TIN_STREET_LINE, openSides: [] };
-    case 2:
-      return { townId: 'crestview', says: isDone(story, ROCK_BOTTOM_BEATS.firstWin) ? BETRAYAL_LINE : CRESTVIEW_LINE, openSides: [] };
     case 3:
       return { townId: 'millwick', says: MILLWICK_GANG_LINE, openSides: ['west'] };
     case 4:

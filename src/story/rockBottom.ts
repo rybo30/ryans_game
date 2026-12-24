@@ -305,8 +305,8 @@ export function betrayers(world: WorldState, story: StoryState): string[] {
 /**
  * The betrayal, once the player has met the rival and walked away from the
  * pit's door (not `nearPit`), while still in Crestview (the user, 2026-12-22:
- * the player never waits a day for it, and the roads out of Crestview are
- * closed all chapter; see roadblocks.ts): the rival turns up with the
+ * the player never waits a day for it; if they've left town, it waits until
+ * they're back): the rival turns up with the
  * owners, at the building nearest the player (`nearestBuilding`). Null while waiting.
  */
 export function nextBetrayalScene(
