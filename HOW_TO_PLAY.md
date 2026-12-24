@@ -32,6 +32,14 @@ Talk to **Marta Quill**, who runs the corner shop. She found some eggs in the em
 - People pay their living costs, get paid, and settle their businesses at the end of each day.
 - The world keeps going while you do other things, but it pauses while the game is closed.
 
+### Things that happen around you
+As you walk about, you'll come across people in the middle of something: a row outside a tavern, a catcher out of his depth, two gangs squaring up. A **blue arrow** points the way to one nearby (yellow arrows are the main story).
+
+- Nothing pauses. Listen in, walk on by, or get close and press **Space** to **step in** and choose what to do.
+- What you do counts: owners remember who helped them, and trouble raises your notoriety.
+- Your creature's power (**Q**) ends any of them early. Everyone it catches limps away, and anything it wrecks is on you, as usual.
+- Leave them alone and they sort it out themselves.
+
 ### Saving
 The game saves itself in your browser. From the **Esc** menu you can export a backup file, import one, or start a new game. Clearing your browser's data for the site erases your save, so export a backup now and then.
 

@@ -314,3 +314,17 @@ The underlying world simulation, NPC relationships, economic systems, creature m
 Multiplayer worlds can generate their own political conflicts, rivalries, criminal organizations, businesses, and world events.
 
 The single-player campaign is an authored story built on top of the same underlying systems, not a prerequisite for experiencing the game.
+
+## Subplots (the user's design, 2026-12-24)
+
+Small pre-written stories that turn up on the map wherever the player's situation fits one. The player can step in or walk on by; nothing pauses, and a subplot left alone finishes by itself. They run alongside the main story (once Marta's opening is over) and make way for its scenes. A blue arrow marks one nearby; the main story's arrows are yellow.
+
+- **The deck** is `src/story/subplotDeck.ts`: each subplot's setting, cast, lines, choices and endings. **The rules** are `src/story/subplots.ts`; `src/scenes/SubplotStage.ts` acts them out.
+- **When:** the first about 45 seconds into a session, then 90 seconds after the last one ended, while the player is walking and nothing else is going on. Set up just out of sight within 30 steps, ahead of the player if possible, and never within 10 tiles of the main goal. Everyone gets a turn before any comes back, and the same one waits 4 days.
+- **What it does to the world:** coins only change hands (a real owner pays from their savings), owners' feelings toward the player change, notoriety rises, and small gifts are creature items, not money. Foes match the player's best creature.
+- **Any outside-battle power** that reaches the cast ends it: they limp away (+5 notoriety), on top of the usual wrecking and paying up.
+
+The first three (the user's ideas):
+1. **Last orders** (outside a tavern, or a corner shop where the town has none): Barnaby Slosh punches the owner, who is a real person in the world. Stand up for them, back Barnaby, or calm them down.
+2. **The one that got away** (in a reserve): Colin Mapp fails to catch a wild creature. Help him, catch it yourself, or steal his bag.
+3. **Turf war** (a town's street): the Mothballs and the Disruptors, made up for this, not gangs in the simulation. Calm them, take a side, or fight all six.

@@ -158,6 +158,8 @@ The order is now graphics, then hierarchies and relationships, then the story (t
 - [x] **The Blue Lagoon's guardian** (the user, 2026-12-20): a giant level 75 Sharky fills the Lagoon's way out to Stonegate (all 3 open tiles, found from the map), so the early story can't be skipped through the reserve; the Lagoon stays open from Tin Street. Walking into it starts a real battle; it eats food only 1 time in 100, whatever the food or its health (`catchPercent` on the creature). Caught, it joins at level 75 and the way opens; beaten, it stays. A later chapter will send it off with `openLagoon` (no chapter does yet). `story/lagoonGuardian.ts`. Checked in the running game (headless Edge): blocks the gap, battle at level 75, and the caught ending opens the way.
 - [x] **Wild creatures are seen only up close** (the user, 2026-12-13): within 6 tiles of the player they fade in; farther off they keep roaming, unseen.
 - [x] The city's five boroughs, and building where it's needed (2026-12-23): homes, shops and room to grow in each borough; bigger towns build several at once; shops can become builder firms. Births now rise with the population, and newborns get an average share of the money, not 300 coins, which holds wages up (see ECONOMY_ENGINE.md).
+- [x] Saves with room for long games (2026-12-24): IndexedDB instead of localStorage (see TECHNICAL_ARCHITECTURE.md).
+- [~] **Subplots** (the user, 2026-12-24; see STORYLINE.md): small stories met on the map, with a blue arrow. The first three are built, to try out before writing more.
 - **Let it run (Phase H).** Generate the full-size world, run it, watch it, tune it.
 - **Multiplayer and hosting (Phase I).** A server, shared worlds, backups, permissions.
 

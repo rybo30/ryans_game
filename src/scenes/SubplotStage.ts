@@ -1,0 +1,468 @@
+import * as Phaser from 'phaser';
+import { ensureCharacterTextures } from '../entities/character';
+import { creatureTextureKey } from '../entities/creatureArt';
+import { NpcSprite } from '../entities/NpcSprite';
+import { SpeechBubble } from '../entities/SpeechBubble';
+import { CREATURES, getSpecies } from '../creatures/creatures';
+import type { Creature } from '../creatures/creature';
+import { findPath } from '../npc/dailyLife';
+import type { WorldState } from '../simulation/world';
+import { pickSubplot, SUBPLOT_RULES, tavernsIn, type Ending, type Exit, type Fight, type Option, type Setting, type Subplot } from '../story/subplots';
+import type { StoryState } from '../story/storyState';
+import { directionToward, type Direction } from '../world/direction';
+import { RESERVES } from '../world/reserves';
+import { SOLID_TILES, TILE, TILE_SIZE, type TileId } from '../world/tiles';
+import { wildStats, WILD_LEVELS } from '../world/wildCreatures';
+import { buildingById, RESERVE_LAYOUT } from '../world/worldMap';
+
+type Tile = { x: number; y: number };
+type Grid = readonly (readonly TileId[])[];
+
+/** How long each line stays up. */
+const LINE_MS = 2700;
+/** How often to look for somewhere to put a subplot on. */
+const LOOK_EVERY_MS = 1000;
+/** How near, in tiles, the player must be to someone in it to step in. */
+const STEP_IN_TILES = 2;
+/** A subplot nobody comes to see packs up after this long, or once the player is this far off (in tiles). */
+const WAIT_MS = 75_000;
+const LOST_INTEREST_TILES = 45;
+/** Off screen by at least this many tiles when it's set up. */
+const OUT_OF_SIGHT_TILES = 2;
+/** How far they go before they're gone, in steps, and the longest they take about it. */
+const LEAVE_STEPS = 12;
+const LEAVE_MS = 9000;
+const PACE: Readonly<Record<Exit, number>> = { walk: 1, limp: 0.45, run: 2.5, vanish: 1 };
+
+interface Actor {
+  key: string;
+  body: NpcSprite | Phaser.GameObjects.Image;
+  /** A real person in the world, who goes back to their day afterwards. */
+  real: boolean;
+  exit: Exit;
+}
+
+interface Running {
+  subplot: Subplot;
+  center: Tile;
+  actors: Actor[];
+  ownerId: string | null;
+  /** The wild creature, if there's one in it. */
+  wild: Creature | null;
+  stage: 'waiting' | 'talking' | 'fighting' | 'ending' | 'leaving';
+  since: number;
+  line: number;
+  ending: Ending | null;
+  /** The player has chosen, or said it's none of their business. */
+  settled: boolean;
+}
+
+/** What the subplots need from the world scene. */
+export interface SubplotHooks {
+  grid: () => Grid;
+  world: () => WorldState;
+  story: () => StoryState;
+  playerTile: () => Tile;
+  facing: () => Direction;
+  townHere: () => string | null;
+  /** Whether a subplot may start now: the player is out walking, and the main story has nothing going on. */
+  isQuiet: () => boolean;
+  /** Whether the player is in a menu or conversation (everyone waits for them). */
+  isBusy: () => boolean;
+  /** Where the main story wants the player to go. */
+  goals: () => readonly Tile[];
+  /** Draws a townsperson who isn't drawn yet; null if they're taken up with something else. */
+  bring: (personId: string, near: Tile) => NpcSprite | null;
+  /** Remembers how it ended, and does what it does to the world. */
+  onEnding: (subplot: Subplot, ending: Ending, ownerId: string | null, fill: (text: string) => string) => void;
+}
+
+/** Whether a tile can be stood on. */
+function isOpen(grid: Grid, t: Tile): boolean {
+  const tile = grid[t.y]?.[t.x];
+  return tile !== undefined && !SOLID_TILES.includes(tile);
+}
+
+/** Every tile within `most` steps of one, nearest first. */
+export function tilesWithin(grid: Grid, from: Tile, most: number): Tile[] {
+  const found: Tile[] = [from];
+  const seen = new Set([`${from.x},${from.y}`]);
+  let ring = [from];
+  for (let step = 0; step < most && ring.length > 0; step++) {
+    const next: Tile[] = [];
+    for (const cell of ring) {
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const tile = { x: cell.x + dx, y: cell.y + dy };
+        const key = `${tile.x},${tile.y}`;
+        if (seen.has(key) || !isOpen(grid, tile)) continue;
+        seen.add(key);
+        next.push(tile);
+      }
+    }
+    found.push(...next);
+    ring = next;
+  }
+  return found;
+}
+
+/**
+ * Puts subplots on the map as the player walks about (story/subplots.ts, 2026-12-24): one at a time, set up just out of
+ * sight, the way the player is heading if there's room. The cast talk in speech bubbles while everything carries on.
+ */
+export class SubplotStage {
+  private running: Running | null = null;
+  private nextAt: number;
+  private lookedAt = 0;
+
+  constructor(
+    private readonly phaser: Phaser.Scene,
+    private readonly deck: readonly Subplot[],
+    private readonly hooks: SubplotHooks,
+  ) {
+    this.nextAt = phaser.time.now + SUBPLOT_RULES.firstAfterMs;
+  }
+
+  /** Whether a townsperson is taking part (so daily life leaves them alone). */
+  isInvolved(npc: NpcSprite): boolean {
+    return this.running?.actors.some((a) => a.body === npc) ?? false;
+  }
+
+  /** Where the arrow points, in pixels, while there's something for the player to come and see. */
+  get arrowAt(): { x: number; y: number } | null {
+    const r = this.running;
+    if (!r || r.settled || (r.stage !== 'waiting' && r.stage !== 'talking') || this.isInView(r.center, -1)) return null;
+    return { x: (r.center.x + 0.5) * TILE_SIZE, y: Math.min(...r.actors.map((a) => a.body.y)) - 14 };
+  }
+
+  /** Whether people are talking where the player can see (so the goal makes way for their speech). */
+  get isSpeaking(): boolean {
+    const r = this.running;
+    return !!r && (r.stage === 'talking' || r.stage === 'ending') && this.isInView(r.center, 0);
+  }
+
+  /** Whether the player is close enough to step in, and there's still something to step into. */
+  get canStepIn(): boolean {
+    const r = this.running;
+    if (!r || r.settled || r.stage !== 'talking') return false;
+    const here = this.hooks.playerTile();
+    return r.actors.some((a) => {
+      const at = tileOf(a.body);
+      return Math.max(Math.abs(at.x - here.x), Math.abs(at.y - here.y)) <= STEP_IN_TILES;
+    });
+  }
+
+  /** What to ask the player as they step in. */
+  question(hasFighter: boolean): { line: string; options: { id: string; label: string }[] } | null {
+    const r = this.running;
+    if (!r) return null;
+    const options = r.subplot.options.filter((o) => hasFighter || !o.needsFighter).map((o) => ({ id: o.id, label: this.fill(o.label) }));
+    return { line: this.fill(r.subplot.ask), options };
+  }
+
+  /** The player has chosen. Returns the fight to have, if it's come to that. */
+  choose(optionId: string): { fight: Fight; wild: Creature | null; against: string | undefined } | null {
+    const r = this.running;
+    const option: Option | undefined = r?.subplot.options.find((o) => o.id === optionId);
+    if (!r || r.stage !== 'talking') return null;
+    r.settled = true;
+    if (!option) return null;
+    const step = option.then(Math.random());
+    if ('ending' in step) {
+      this.end(step.ending);
+      return null;
+    }
+    r.stage = 'fighting';
+    return { fight: step.fight, wild: r.wild, against: step.fight.against && this.fill(step.fight.against) };
+  }
+
+  /** How a fight went. */
+  afterFight(fight: Fight, outcome: 'won' | 'caught' | 'lost'): void {
+    if (this.running?.stage !== 'fighting') return;
+    this.end(outcome === 'won' ? fight.won : outcome === 'caught' ? (fight.caught ?? fight.won) : fight.lost);
+  }
+
+  /** The player's creature has used its power: if it caught anyone here, it's over, and they limp away. */
+  blast(center: Tile, radius: number): void {
+    const r = this.running;
+    if (!r || (r.stage !== 'waiting' && r.stage !== 'talking')) return;
+    const hurt = r.actors.filter((a) => {
+      const at = tileOf(a.body);
+      return Math.hypot(at.x - center.x, at.y - center.y) <= radius;
+    });
+    if (hurt.length === 0) return;
+    r.settled = true;
+    for (const actor of hurt) {
+      flash(this.phaser, actor.body);
+      new SpeechBubble(this.phaser, actor.body, this.fill(r.subplot.blasted[actor.key] ?? 'Ow!'), LINE_MS);
+    }
+    const exits = Object.fromEntries(r.actors.map((a) => [a.key, a.key === 'wild' ? 'run' : hurt.includes(a) ? 'limp' : 'run'] as const));
+    const owner = hurt.some((a) => a.key === 'owner');
+    this.end({ id: 'blasted', lines: [], exits, effects: { notoriety: 5, ...(owner ? { ownerLikes: -20 } : {}) } });
+  }
+
+  /** Ends it at once, with nothing said (the main story needs the street). */
+  cancel(): void {
+    if (!this.running) return;
+    for (const actor of this.running.actors) if (!actor.real) actor.body.destroy();
+    this.finish();
+  }
+
+  update(now: number, deltaMs: number): void {
+    const r = this.running;
+    if (!r) {
+      if (now < this.nextAt || now - this.lookedAt < LOOK_EVERY_MS || !this.hooks.isQuiet()) return;
+      this.lookedAt = now;
+      this.lookForOne();
+      return;
+    }
+    // Someone real has died or left town in the middle of it.
+    if (r.actors.some((a) => !a.body.active && r.stage !== 'leaving')) {
+      this.cancel();
+      return;
+    }
+    if (r.stage === 'fighting') return;
+    if (this.hooks.isBusy() && r.stage !== 'leaving') {
+      r.since += deltaMs;
+      return;
+    }
+    if (r.stage === 'waiting') {
+      const here = this.hooks.playerTile();
+      if (this.isInView(r.center, -1)) {
+        r.stage = 'talking';
+        r.since = now;
+      } else if (now - r.since > WAIT_MS || Math.hypot(here.x - r.center.x, here.y - r.center.y) > LOST_INTEREST_TILES) this.cancel();
+      return;
+    }
+    if (r.stage === 'talking' || r.stage === 'ending') {
+      if (now - r.since >= r.line * LINE_MS) this.nextLine();
+      return;
+    }
+    this.walkOff(deltaMs, now);
+  }
+
+  // --- putting one on ---
+
+  /** Tries to put on a subplot that fits where the player is. */
+  private lookForOne(): void {
+    const near = tilesWithin(this.hooks.grid(), this.hooks.playerTile(), SUBPLOT_RULES.mostSteps);
+    const places = new Map<Setting, { center: Tile; ownerId: string | null }>();
+    for (const setting of new Set(this.deck.map((s) => s.setting))) {
+      const place = this.placeFor(setting, near);
+      if (place) places.set(setting, place);
+    }
+    const subplot = pickSubplot(this.deck.filter((s) => places.has(s.setting)), this.hooks.story(), this.hooks.world().day, Math.random());
+    if (subplot) this.start(subplot, places.get(subplot.setting)!);
+  }
+
+  /** Starts a particular subplot near the player now, if it fits. (Also handy from the browser console in development.) */
+  startById(id: string): boolean {
+    const subplot = this.deck.find((s) => s.id === id);
+    if (!subplot || this.running) return false;
+    const place = this.placeFor(subplot.setting, tilesWithin(this.hooks.grid(), this.hooks.playerTile(), SUBPLOT_RULES.mostSteps));
+    return !!place && this.start(subplot, place);
+  }
+
+  /** Somewhere within reach but out of sight for a subplot to happen: ahead of the player if possible. Null if nowhere will do. */
+  private placeFor(setting: Setting, near: readonly Tile[]): { center: Tile; ownerId: string | null } | null {
+    const goals = this.hooks.goals();
+    const fits = (t: Tile) => !this.isInView(t, OUT_OF_SIGHT_TILES) && goals.every((g) => Math.hypot(g.x - t.x, g.y - t.y) > SUBPLOT_RULES.clearOfGoalTiles);
+    const town = this.hooks.townHere();
+    if (setting === 'tavern') {
+      if (!town) return null;
+      const reachable = new Set(near.map((t) => `${t.x},${t.y}`));
+      const found = tavernsIn(this.hooks.world(), town)
+        .map((t) => ({ ownerId: t.ownerId, door: buildingById(t.buildingId).door }))
+        // The scene plays in front of the door (people stand below it).
+        .map(({ ownerId, door }) => ({ ownerId, center: { x: door.x, y: door.y + 1 } }))
+        .filter(({ center }) => reachable.has(`${center.x},${center.y}`) && fits(center));
+      const nearest = this.ahead(found.map((f) => f.center));
+      return nearest ? found.find((f) => f.center === nearest)! : null;
+    }
+    const grid = this.hooks.grid();
+    const roomy = (t: Tile) => [-3, -2, -1, 0, 1, 2, 3].every((dx) => isOpen(grid, { x: t.x + dx, y: t.y }));
+    const right = setting === 'street' ? (t: Tile) => grid[t.y][t.x] === TILE.PATH : (t: Tile) => reserveAt(t) !== null && grid[t.y][t.x] !== TILE.SHALLOW;
+    if (setting === 'street' ? !town : town || !reserveAt(this.hooks.playerTile())) return null;
+    const center = this.ahead(near.filter((t) => right(t) && fits(t) && roomy(t)));
+    return center && { center, ownerId: null };
+  }
+
+  /** The nearest of some tiles in the direction the player is facing, or else the nearest at all. */
+  private ahead(tiles: readonly Tile[]): Tile | null {
+    const here = this.hooks.playerTile();
+    const facing = this.hooks.facing();
+    const [dx, dy] = facing === 'left' ? [-1, 0] : facing === 'right' ? [1, 0] : facing === 'up' ? [0, -1] : [0, 1];
+    const distance = (t: Tile) => Math.hypot(t.x - here.x, t.y - here.y);
+    const nearest = (list: readonly Tile[]) => list.reduce<Tile | null>((best, t) => (!best || distance(t) < distance(best) ? t : best), null);
+    return nearest(tiles.filter((t) => (t.x - here.x) * dx + (t.y - here.y) * dy > distance(t) * 0.7)) ?? nearest(tiles);
+  }
+
+  /** Whether a tile is on screen, give or take a margin (in tiles; negative means well inside it). */
+  private isInView(t: Tile, margin: number): boolean {
+    const { left, right, top, bottom } = this.phaser.cameras.main.worldView;
+    const m = margin * TILE_SIZE;
+    const x = (t.x + 0.5) * TILE_SIZE;
+    const y = (t.y + 0.5) * TILE_SIZE;
+    return x > left - m && x < right + m && y > top - m && y < bottom + m;
+  }
+
+  private start(subplot: Subplot, { center, ownerId }: { center: Tile; ownerId: string | null }): boolean {
+    const grid = this.hooks.grid();
+    const open = tilesWithin(grid, center, 6);
+    const taken = new Set<string>();
+    /** The free tile nearest where someone is meant to stand. */
+    const spotFor = (at: Tile): Tile => {
+      const want = { x: center.x + at.x, y: center.y + at.y };
+      const free = open.filter((t) => !taken.has(`${t.x},${t.y}`));
+      const spot = free.reduce((best, t) => (Math.hypot(t.x - want.x, t.y - want.y) < Math.hypot(best.x - want.x, best.y - want.y) ? t : best), free[0] ?? center);
+      taken.add(`${spot.x},${spot.y}`);
+      return spot;
+    };
+    // The one real person first: without them there's no scene.
+    const owner = ownerId ? this.hooks.bring(ownerId, center) : null;
+    if (ownerId && !owner) return false;
+    const actors: Actor[] = [];
+    let wild: Creature | null = null;
+    for (const member of subplot.cast) {
+      const spot = spotFor(member.at);
+      const pixels = { x: (spot.x + 0.5) * TILE_SIZE, y: (spot.y + 0.5) * TILE_SIZE };
+      if (member.kind === 'owner') {
+        if (!owner) return false;
+        if (owner.isIndoors) owner.comeOutdoors();
+        owner.halt();
+        // Everyone is out of sight, so they can simply be there. If they happen to be on screen, they walk over instead.
+        const route = this.isInView(owner.tile, 0) ? findPath(grid, owner.tile, spot) : null;
+        if (route) owner.walk(route);
+        else (owner.body as Phaser.Physics.Arcade.Body).reset(pixels.x, pixels.y);
+        actors.push({ key: member.key, body: owner, real: true, exit: 'walk' });
+      } else if (member.kind === 'creature') {
+        wild = wildFor(center);
+        const image = this.phaser.add.image(pixels.x, pixels.y, creatureTextureKey(wild.speciesId)).setDepth(pixels.y);
+        this.phaser.tweens.add({ targets: image, y: pixels.y - 2, duration: 450, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
+        actors.push({ key: member.key, body: image, real: false, exit: 'walk' });
+      } else {
+        const id = `subplot-${subplot.id}-${member.key}`;
+        ensureCharacterTextures(this.phaser, id, member.appearance);
+        const facing = directionToward(spot, center.x === spot.x && center.y === spot.y ? { x: spot.x, y: spot.y + 1 } : center);
+        const sprite = new NpcSprite(this.phaser, { id, name: member.name, occupation: member.occupation, home: spot, facing, appearance: member.appearance, dialogue: { firstMeeting: [], returning: [] } });
+        actors.push({ key: member.key, body: sprite, real: false, exit: 'walk' });
+      }
+    }
+    this.running = { subplot, center, actors, ownerId, wild, stage: 'waiting', since: this.phaser.time.now, line: 0, ending: null, settled: false };
+    return true;
+  }
+
+  // --- acting it out ---
+
+  /** A line with the names filled in. */
+  private fill(text: string): string {
+    const r = this.running;
+    const owner = r?.ownerId ? this.hooks.world().people[r.ownerId]?.name.split(' ')[0] : undefined;
+    const inTavern = Object.values(this.hooks.world().markets).some((m) => m.ownerId === r?.ownerId && m.kind === 'tavern');
+    return text.replaceAll('{owner}', owner ?? 'the owner').replaceAll('{PLACE}', inTavern ? 'TAVERN' : 'SHOP').replaceAll('{creature}', r?.wild ? getSpecies(r.wild.speciesId).name : 'creature');
+  }
+
+  /** Says the next line; after the last, it ends, or everyone leaves. */
+  private nextLine(): void {
+    const r = this.running!;
+    const line = (r.ending?.lines ?? r.subplot.lines)[r.line];
+    r.line++;
+    if (!line) {
+      if (r.stage === 'talking') this.end(r.subplot.ignored);
+      else this.sendOff();
+      return;
+    }
+    const speaker = r.actors.find((a) => a.key === line.who);
+    if (!speaker) return;
+    new SpeechBubble(this.phaser, speaker.body, this.fill(line.text), LINE_MS - 200);
+    for (const other of r.actors) if (other !== speaker && other.body instanceof NpcSprite && !other.body.isWalking) other.body.face(directionToward(other.body.feetCenter, speaker.body));
+    const hit = line.punches ? r.actors.find((a) => a.key === line.punches) : undefined;
+    if (hit) {
+      if (speaker.body instanceof NpcSprite) speaker.body.face(directionToward(speaker.body.feetCenter, hit.body));
+      flash(this.phaser, hit.body);
+      this.phaser.cameras.main.shake(120, 0.004);
+    }
+  }
+
+  private end(ending: Ending): void {
+    const r = this.running!;
+    r.ending = ending;
+    r.stage = 'ending';
+    r.settled = true;
+    // Let whoever is mid-sentence finish.
+    r.since = this.phaser.time.now + (r.line > 0 && ending.id === 'ignored' ? 0 : 300);
+    r.line = 0;
+    this.hooks.onEnding(r.subplot, ending, r.ownerId, (text) => this.fill(text));
+  }
+
+  /** Everyone goes their own way, the owner back to their day. */
+  private sendOff(): void {
+    const r = this.running!;
+    r.stage = 'leaving';
+    r.since = this.phaser.time.now;
+    const grid = this.hooks.grid();
+    const reach = tilesWithin(grid, r.center, LEAVE_STEPS);
+    const actors = r.actors.filter((a) => !a.real);
+    for (const a of r.actors) if (a.real && a.body instanceof NpcSprite) a.body.faceIdle();
+    r.actors = actors;
+    for (const actor of actors) {
+      actor.exit = r.ending?.exits?.[actor.key] ?? 'walk';
+      if (!(actor.body instanceof NpcSprite)) {
+        const image = actor.body;
+        this.phaser.tweens.killTweensOf(image);
+        this.phaser.tweens.add({ targets: image, x: image.x + (actor.exit === 'run' ? 70 : 0), alpha: 0, duration: actor.exit === 'run' ? 900 : 400, onComplete: () => image.destroy() });
+        continue;
+      }
+      if (actor.exit === 'vanish') continue;
+      // Away from the middle, on the side they're already standing.
+      const side = Math.sign(actor.body.x / TILE_SIZE - 0.5 - r.center.x) || 1;
+      const away = reach.filter((t) => Math.sign(t.x - r.center.x) === side);
+      const goal = away[away.length - 1] ?? reach[reach.length - 1];
+      const route = findPath(grid, actor.body.tile, goal);
+      if (route) actor.body.walk(route);
+    }
+  }
+
+  private walkOff(deltaMs: number, now: number): void {
+    const r = this.running!;
+    for (const actor of r.actors) {
+      const { body, exit } = actor;
+      if (!(body instanceof NpcSprite) || !body.active) continue;
+      body.stepAlong(deltaMs * PACE[exit], () => false);
+      if (exit === 'limp') body.setAngle(Math.sin(now / 160) * 9);
+      if ((!body.isWalking || now - r.since > LEAVE_MS) && !this.phaser.tweens.isTweening(body)) {
+        this.phaser.tweens.add({ targets: body, alpha: 0, duration: 500, onComplete: () => body.destroy() });
+      }
+    }
+    if (r.actors.every((a) => !a.body.active)) this.finish();
+  }
+
+  private finish(): void {
+    this.running = null;
+    this.nextAt = this.phaser.time.now + SUBPLOT_RULES.gapMs;
+  }
+}
+
+function tileOf(body: { x: number; y: number }): Tile {
+  return { x: Math.floor(body.x / TILE_SIZE), y: Math.floor(body.y / TILE_SIZE) };
+}
+
+/** Someone goes red for a moment. */
+function flash(scene: Phaser.Scene, body: NpcSprite | Phaser.GameObjects.Image): void {
+  body.setTint(0xff6666);
+  scene.time.delayedCall(350, () => body.active && body.clearTint());
+}
+
+/** The reserve a tile is in, or null. */
+function reserveAt(t: Tile): string | null {
+  // (The coasts are laid out with the reserves, but nothing wild lives there.)
+  return RESERVE_LAYOUT.find((p) => RESERVES.some((r) => r.id === p.id) && t.x >= p.at.x && t.x < p.at.x + p.rows[0].length && t.y >= p.at.y && t.y < p.at.y + p.rows.length)?.id ?? null;
+}
+
+/** A wild creature of a kind that lives in the reserve around a tile. */
+function wildFor(at: Tile): Creature {
+  const element = RESERVES.find((r) => r.id === reserveAt(at))?.element ?? 'all';
+  const kinds = CREATURES.filter((c) => element === 'all' || c.type === element);
+  const species = kinds[Math.floor(Math.random() * kinds.length)];
+  const { level, attack } = wildStats({ level: WILD_LEVELS, attack: 'level' });
+  return { speciesId: species.id, level, attack, health: level };
+}

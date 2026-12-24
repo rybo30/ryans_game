@@ -10,6 +10,8 @@
  * person in it could take, so the world runs the same with or without it.
  */
 
+import { parseSubplots, type SubplotMemory } from './subplots';
+
 /** The storyline's chapters, 1 to 10. */
 export const CHAPTERS = 10;
 
@@ -20,6 +22,8 @@ export interface StoryState {
   done: string[];
   /** What the player chose at each turning point, by its id, e.g. `{ island: 'report-to-council' }`. */
   choices: Record<string, string>;
+  /** The subplots seen, by id (subplots.ts). Missing: none yet. */
+  subplots?: Record<string, SubplotMemory>;
 }
 
 /** The story at the start of a new game. */
@@ -71,5 +75,5 @@ export function parseStory(raw: unknown): StoryState {
     if (typeof option !== 'string') throw new Error(`story.choices.${id} is not a string`);
     choices[id] = option;
   }
-  return { chapter, done: [...done], choices };
+  return { chapter, done: [...done], choices, ...(data.subplots === undefined ? {} : { subplots: parseSubplots(data.subplots) }) };
 }

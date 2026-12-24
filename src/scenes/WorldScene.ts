@@ -4,7 +4,7 @@ import { Conversation, type ChoiceOption } from '../dialogue/Conversation';
 import type { BattleState } from '../battle/battle';
 import { afterDefence, defenderAgainst, seenOff, threatStake, type ThreatAct } from '../simulation/playerFights';
 import { boardCreature, boardedCreatures, fetchCreature, playerKennel, keepLegendary, sendToKennel } from '../simulation/playerKennel';
-import { isKnockedOut, outsideBattleMove } from '../creatures/creature';
+import { isKnockedOut, outsideBattleMove, type Creature } from '../creatures/creature';
 import { getSpecies, HYBRIDS } from '../creatures/creatures';
 import { playPowerEffect } from '../entities/powerEffects';
 import { ensureCharacterTextures, redrawCharacterTextures } from '../entities/character';
@@ -35,6 +35,9 @@ import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveD
 import { isDone, markDone, newStory, type StoryState } from '../story/storyState';
 import { DEFAULT_PLAYER, lookOf, newForm, type MadeCharacter } from '../player/character';
 import { gameStore, type GameStore } from '../save/gameStore';
+import { SUBPLOTS } from '../story/subplotDeck';
+import { applyEffects, foesFor, rememberSubplot, type Fight } from '../story/subplots';
+import { SubplotStage } from './SubplotStage';
 import { deleteSave, loadGame, savedGameLabel, saveGame } from '../save/storage';
 import { savingsOf } from '../simulation/bankSimulation';
 import { isPlayer, knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
@@ -428,7 +431,7 @@ import { isAtTownHallBack, isInTownHall, TOWN_HALL_BEAST, TOWN_HALL_BOSS, TOWN_H
 /** How far the view pulls back to see the cloud over a town. */
 const CLOUD_ZOOM = 0.55;
 const STORY_CAST = [...WEIR_WOLVES, ...JUICE_GANG, ANNOUNCER, ...TOURNAMENT_FIGHTERS, TUPPENCE, ...CREW, ...COUNCIL, POLICE_CHIEF, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN];
-import { applyEffect, nextOpeningScene, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
+import { applyEffect, nextOpeningScene, OPENING_BEATS, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
 import {
   applyBetrayal,
@@ -624,6 +627,10 @@ const CONFETTI_DEPTH = 90_000;
 
 const CANCEL = 'cancel';
 
+/** The arrows to the main story's goal, and to a subplot nearby. */
+const OBJECTIVE_ARROW_COLOR = 0xf2e35c;
+const SUBPLOT_ARROW_COLOR = 0x5fc8ff;
+
 /** While playing, the game also saves this often, so walking around isn't lost. */
 const AUTOSAVE_INTERVAL_MS = 5000;
 
@@ -678,6 +685,8 @@ export class WorldScene extends Phaser.Scene {
   private gangVisits!: GangVisits;
   /** The story's scenes on the street (story/martaOpening.ts). */
   private storyStaging!: StoryStaging;
+  /** The small stories that turn up as the player walks about (story/subplots.ts). */
+  private subplots!: SubplotStage;
   /** When the story last looked for a scene to play (scene time), so it looks a couple of times a second, not every frame. */
   private storyCheckedAt = 0;
   /** The road trainers still waiting by the road (story/roadTrainers.ts). Story characters: not people in the world. */
@@ -921,7 +930,7 @@ export class WorldScene extends Phaser.Scene {
       sprites: () => this.npcs,
       grid: () => this.grid,
       staysPut: (npc) => authored.has(npc.definition.id),
-      isTalking: (npc) => this.conversation?.npc === npc || this.storyStaging?.isBusy(npc),
+      isTalking: (npc) => this.conversation?.npc === npc || this.storyStaging?.isBusy(npc) || this.subplots?.isInvolved(npc),
       isBlocked: (tile) => tile.x === Math.floor(this.player.x / TILE_SIZE) && tile.y === Math.floor(this.player.y / TILE_SIZE),
       bring: (ids, door) => this.bringToVisit(ids, door),
       onStart: (script) => {
@@ -1103,6 +1112,7 @@ export class WorldScene extends Phaser.Scene {
     camera.setZoom(ZOOM);
     camera.startFollow(this.player, true);
 
+    this.setUpSubplots();
     this.setUpInput();
     this.setUpAutosave();
     this.scene.launch('UIScene');
@@ -1222,6 +1232,9 @@ export class WorldScene extends Phaser.Scene {
     }
     this.gangVisits.update(this.time.now, Math.min(delta, MAX_FRAME_MS), this.world.msIntoDay / DAY_LENGTH_MS);
     this.storyStaging.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
+    // The main story comes first: a subplot makes way for its scenes.
+    if (this.storyStaging.isPlaying) this.subplots.cancel();
+    this.subplots.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
     this.walkRivalOff(Math.min(delta, MAX_FRAME_MS));
     this.walkStoryCastOff(Math.min(delta, MAX_FRAME_MS));
     this.walkCompanion(Math.min(delta, MAX_FRAME_MS));
@@ -1236,7 +1249,7 @@ export class WorldScene extends Phaser.Scene {
     this.dailyLife.update(
       this.time.now,
       Math.min(delta, MAX_FRAME_MS),
-      (npc) => this.conversation?.npc === npc || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.panicking === npc,
+      (npc) => this.conversation?.npc === npc || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc) || this.panicking === npc,
       (tile) => tile.x === playerTile.x && tile.y === playerTile.y,
     );
 
@@ -1261,6 +1274,10 @@ export class WorldScene extends Phaser.Scene {
     this.watchForLegends();
     if (this.conversation) return;
 
+    if (this.subplots.canStepIn) {
+      this.ui.setPrompt('Space  Step in');
+      return;
+    }
     const target = this.findInteractionTarget();
     const door = target ? null : this.buildingAtDoor();
     const plot = target || door ? null : this.plotHere();
@@ -1313,7 +1330,7 @@ export class WorldScene extends Phaser.Scene {
       if (npc.active) npc.comeOutdoors();
     }
     for (const npc of [...this.npcs]) {
-      if (authored.has(npc.definition.id) || this.conversation?.npc === npc || this.gangVisits?.isBusy(npc) || this.storyStaging?.isBusy(npc)) continue;
+      if (authored.has(npc.definition.id) || this.conversation?.npc === npc || this.gangVisits?.isBusy(npc) || this.storyStaging?.isBusy(npc) || this.subplots?.isInvolved(npc)) continue;
       if (tooFarToDraw(here, npc.tile)) this.stopDrawing(npc);
     }
     const last = this.lastShownFrom;
@@ -1441,7 +1458,7 @@ export class WorldScene extends Phaser.Scene {
       chapter9Objective(this.story, { inside: isInCouncil(this.playerTile()) }) ??
       hybridObjective(this.story, { inside: isInCouncil(this.playerTile()) }) ??
       chapter10Objective(this.world, this.story);
-    this.ui.setObjective(this.objective?.text ?? null);
+    this.ui.setObjective(this.subplots.isSpeaking ? null : (this.objective?.text ?? null));
     const shop = this.world.markets[OPENING_CAST.shopId];
     const next = nextOpeningScene(this.world, this.story, {
       hasCreature: (this.world.people[PLAYER_ID].creatures?.length ?? 0) > 0,
@@ -3553,10 +3570,11 @@ export class WorldScene extends Phaser.Scene {
   private drawObjectiveArrows(): void {
     const g = this.objectiveArrows;
     g.clear();
-    if (!this.objective || this.inBattle) return;
-    const view = this.cameras.main.worldView;
-    const bob = Math.sin(this.time.now / 180) * 2;
-    for (const target of this.objective.targets) {
+    if (this.inBattle) return;
+    // A subplot has its own arrow, in blue (2026-12-24).
+    const subplot = this.subplots.arrowAt;
+    if (subplot) this.drawArrowTo(g, subplot, SUBPLOT_ARROW_COLOR);
+    for (const target of this.objective?.targets ?? []) {
       let at: { x: number; y: number };
       if ('tile' in target) at = { x: (target.tile.x + 0.5) * TILE_SIZE, y: target.tile.y * TILE_SIZE };
       else {
@@ -3564,32 +3582,39 @@ export class WorldScene extends Phaser.Scene {
         const door = buildingById(target.buildingId).door;
         at = sprite ? { x: sprite.x, y: sprite.y - 14 } : { x: (door.x + 0.5) * TILE_SIZE, y: door.y * TILE_SIZE - 4 };
       }
-      const inset = 10;
-      // (The controls, day and goal lines cover the top of the screen, so arrows stay below them.)
-      const top = view.top + OBJECTIVE_TOP_CLEAR / this.cameras.main.zoom;
-      if (at.x > view.left + inset && at.x < view.right - inset && at.y > top + inset && at.y < view.bottom - inset) {
-        // Over the target: an arrow pointing down at it.
-        this.drawArrow(g, at.x, at.y - 6 + bob, Math.PI / 2);
-        continue;
-      }
-      // Out of view: at the edge of the screen, pointing toward it from the middle.
-      const cx = view.centerX;
-      const cy = (top + view.bottom) / 2;
-      const angle = Math.atan2(at.y - cy, at.x - cx);
-      const halfW = view.width / 2 - inset;
-      const halfH = (view.bottom - top) / 2 - inset;
-      const scale = Math.min(halfW / Math.abs(Math.cos(angle) || 1e-6), halfH / Math.abs(Math.sin(angle) || 1e-6));
-      this.drawArrow(g, cx + Math.cos(angle) * (scale + bob), cy + Math.sin(angle) * (scale + bob), angle);
+      this.drawArrowTo(g, at, OBJECTIVE_ARROW_COLOR);
     }
   }
 
-  /** A yellow arrowhead with a dark edge, its tip at (x, y), pointing along `angle`. */
-  private drawArrow(g: Phaser.GameObjects.Graphics, x: number, y: number, angle: number): void {
+  /** The arrow to one place: over it if it's in view, otherwise at the edge of the screen, pointing the way. */
+  private drawArrowTo(g: Phaser.GameObjects.Graphics, at: { x: number; y: number }, color: number): void {
+    const view = this.cameras.main.worldView;
+    const bob = Math.sin(this.time.now / 180) * 2;
+    const inset = 10;
+    // (The controls, day and goal lines cover the top of the screen, so arrows stay below them.)
+    const top = view.top + OBJECTIVE_TOP_CLEAR / this.cameras.main.zoom;
+    if (at.x > view.left + inset && at.x < view.right - inset && at.y > top + inset && at.y < view.bottom - inset) {
+      // Over the target: an arrow pointing down at it.
+      this.drawArrow(g, at.x, at.y - 6 + bob, Math.PI / 2, color);
+      return;
+    }
+    // Out of view: at the edge of the screen, pointing toward it from the middle.
+    const cx = view.centerX;
+    const cy = (top + view.bottom) / 2;
+    const angle = Math.atan2(at.y - cy, at.x - cx);
+    const halfW = view.width / 2 - inset;
+    const halfH = (view.bottom - top) / 2 - inset;
+    const scale = Math.min(halfW / Math.abs(Math.cos(angle) || 1e-6), halfH / Math.abs(Math.sin(angle) || 1e-6));
+    this.drawArrow(g, cx + Math.cos(angle) * (scale + bob), cy + Math.sin(angle) * (scale + bob), angle, color);
+  }
+
+  /** An arrowhead with a dark edge, its tip at (x, y), pointing along `angle`. */
+  private drawArrow(g: Phaser.GameObjects.Graphics, x: number, y: number, angle: number, color: number): void {
     const len = 11;
     const half = 4;
     const back = { x: x - Math.cos(angle) * len, y: y - Math.sin(angle) * len };
     const side = { x: -Math.sin(angle) * half, y: Math.cos(angle) * half };
-    g.fillStyle(0xf2e35c, 1);
+    g.fillStyle(color, 1);
     g.lineStyle(1.5, 0x10141c, 1);
     g.beginPath();
     g.moveTo(x, y);
@@ -4379,6 +4404,10 @@ export class WorldScene extends Phaser.Scene {
       this.advanceConversation();
       return;
     }
+    if (this.subplots.canStepIn) {
+      this.stepIntoSubplot();
+      return;
+    }
     const npc = this.findInteractionTarget();
     if (!npc && this.atTownHallDoor()) {
       this.enterTownHall();
@@ -4522,6 +4551,7 @@ export class WorldScene extends Phaser.Scene {
       else if (choice.id.startsWith('fate:')) this.onFateChoice(choice.id.slice('fate:'.length));
       else if (readRaceChoice(choice.id)) this.onRaceChoice(readRaceChoice(choice.id)!);
       else if (choice.id.startsWith('talk:')) this.onTalkAnswer(choice.id.slice('talk:'.length));
+      else if (choice.id.startsWith('subplot:')) this.onSubplotChoice(choice.id.slice('subplot:'.length));
       return;
     }
     if (kind === 'teach') {
@@ -5150,6 +5180,7 @@ export class WorldScene extends Phaser.Scene {
         this.afterPlayerAction();
       }
     }
+    this.subplots.blast(center, blastRadius(creature));
     this.saveNow();
     if (count > 0) this.panicNearby(blastRadius(creature));
   }
@@ -5996,6 +6027,112 @@ export class WorldScene extends Phaser.Scene {
       }
     }
     this.playerState = updatePartyCreature(this.playerState, index, fighter);
+  }
+
+  // --- subplots (story/subplots.ts) ---
+
+  private setUpSubplots(): void {
+    this.subplots = new SubplotStage(this, SUBPLOTS, {
+      grid: () => this.grid,
+      world: () => this.world,
+      story: () => this.story,
+      playerTile: () => this.playerTile(),
+      facing: () => this.player.facing,
+      townHere: () => this.townHere(),
+      isQuiet: () =>
+        // Once Marta's opening is over, and never in the middle of something the main story is doing.
+        (this.story.chapter > 1 || isDone(this.story, OPENING_BEATS.sold)) &&
+        this.playerState.party.length > 0 &&
+        this.directionInput.current !== null &&
+        !this.conversation &&
+        !this.inBattle &&
+        !this.naming &&
+        !this.panicking &&
+        !this.riding &&
+        !this.rivalMenuOpen &&
+        !this.storyStaging.isPlaying &&
+        this.storyCastSprites.length === 0 &&
+        this.patrols.length === 0 &&
+        this.ledAway.length === 0,
+      isBusy: () => !!this.conversation || !!this.naming || !!this.panicking || !!this.ui.openPopup || this.ui.isNewsOpen,
+      goals: () => (this.objective?.targets ?? []).map((t) => ('tile' in t ? t.tile : buildingById(t.buildingId).door)),
+      bring: (id, near) => {
+        // (Marta and the other hand-written characters belong to the main story.)
+        if (NPCS.some((def) => def.id === id)) return null;
+        const drawn = () => this.npcs.find((npc) => npc.definition.id === id);
+        if (!drawn()) this.draw([id], () => near);
+        const npc = drawn();
+        return npc && !this.gangVisits.isBusy(npc) && !this.storyStaging.isBusy(npc) ? npc : null;
+      },
+      onEnding: (subplot, ending, ownerId, fill) => {
+        this.story = rememberSubplot(this.story, subplot.id, this.world.day, ending.id);
+        const { world, paid } = applyEffects(this.world, ending.effects ?? {}, ownerId);
+        this.world = world;
+        if (ending.notice && !(ending.effects?.ownerPays && paid === 0)) this.ui.showNotice(fill(ending.notice).replaceAll('{paid}', String(paid)), 6000);
+        this.refreshStatus();
+        this.saveNow();
+      },
+    });
+  }
+
+  /** The player steps into the subplot in front of them. */
+  private stepIntoSubplot(): void {
+    const asked = this.subplots.question(this.playerState.party.some((c) => !isKnockedOut(c)));
+    if (!asked) return;
+    const choices = [...asked.options.map((o) => ({ id: `subplot:${o.id}`, label: o.label })), { id: 'subplot:leave', label: 'Leave them to it' }];
+    this.openMenu('story-choice', 'Step in?', asked.line, choices);
+  }
+
+  private onSubplotChoice(id: string): void {
+    const next = this.subplots.choose(id);
+    if (next) this.startSubplotFight(next.fight, next.wild, next.against);
+  }
+
+  private startSubplotFight(fight: Fight, wild: Creature | null, against: string | undefined): void {
+    const lead = this.playerState.party.findIndex((c) => !isKnockedOut(c));
+    const team = fight.foes ? foesFor(fight.foes, this.playerState.party) : wild ? [wild] : [];
+    if (lead < 0 || team.length === 0) {
+      this.subplots.afterFight(fight, 'lost');
+      return;
+    }
+    const teamHealth = team.reduce((sum, c) => sum + c.health, 0);
+    const canCatch = !!fight.canCatch && (!isPartyFull(this.playerState) || playerKennel(this.world) !== null);
+    this.inBattle = true;
+    this.directionInput.clear();
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    const data: BattleSceneData = {
+      ally: companionAlly(this.story, !fight.foes),
+      player: this.playerState.party[lead],
+      party: this.playerState.party,
+      wild: team[0],
+      ...(fight.foes ? { foes: team, trainer: true, ownerName: against } : {}),
+      canRecruit: canCatch,
+      foods: canCatch ? Object.fromEntries(FOOD_IDS.map((f) => [f, countOf(this.world.people[PLAYER_ID].items, f)])) : {},
+      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      onEnd: (state, foodsUsed, medicineUsed) => {
+        for (const food of foodsUsed) this.world = usedItem(this.world, food);
+        for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+        this.playerState = { ...this.playerState, party: [...state.party] };
+        this.learnFromBattle(state.active, state, teamHealth - state.foes.reduce((sum, c) => sum + Math.max(0, c.health), 0));
+        const caught = state.outcome === 'recruited';
+        if (caught) {
+          if (!isPartyFull(this.playerState)) this.playerState = addToParty(this.playerState, state.wild);
+          else {
+            this.world = sendToKennel(this.world, state.wild) ?? this.world;
+            this.ui.showNotice(`Your party is full, so the ${getSpecies(state.wild.speciesId).name} went to the kennel.`, 5000);
+          }
+        }
+        this.directionInput.clear();
+        this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
+        this.inBattle = false;
+        this.scene.resume();
+        this.subplots.afterFight(fight, caught ? 'caught' : state.outcome === 'won' ? 'won' : 'lost');
+        this.saveNow();
+      },
+    };
+    this.scene.pause();
+    this.scene.launch('BattleScene', data);
   }
 
   // --- the road trainers (story/roadTrainers.ts) ---
