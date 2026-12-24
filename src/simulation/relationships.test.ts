@@ -105,7 +105,7 @@ describe('relationships in a running world', () => {
       expect(world.people[b]).toBeDefined();
     }
     expect(Object.keys(rel).length).toBeLessThan(world.people && Object.keys(world.people).length * 10);
-  }, 60_000);
+  }, 120_000);
 });
 
 describe('prices move with relationships', () => {

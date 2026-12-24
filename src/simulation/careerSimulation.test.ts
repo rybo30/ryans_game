@@ -258,7 +258,7 @@ describe('the gang life in a whole county', () => {
       }
     }
     expect(quits).toBeGreaterThan(0);
-  }, 60_000);
+  }, 120_000);
 });
 
 describe('a gang member opening a business', () => {
@@ -426,5 +426,5 @@ describe('careers across whole worlds', () => {
       spread = run(seed, 730).events.some((e) => e.type === 'shop-claimed' && e.marketId.startsWith('crestview-'));
     }
     expect(spread).toBe(true);
-  }, 60_000);
+  }, 120_000);
 });

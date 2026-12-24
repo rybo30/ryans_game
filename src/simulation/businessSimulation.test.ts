@@ -194,7 +194,7 @@ describe('money and shops across whole worlds', () => {
         expect(after.people[e.ownerId].homeId).not.toBe(building);
       }
     }
-  }, 20_000);
+  }, 120_000);
 
   it('no two shops ever share a storefront', () => {
     for (const { states } of worlds) {

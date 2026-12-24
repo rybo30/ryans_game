@@ -5,6 +5,7 @@ import { CharacterScene } from './scenes/CharacterScene';
 import { UIScene } from './scenes/UIScene';
 import { WorldScene } from './scenes/WorldScene';
 import { loadGameFont } from './config/font';
+import { areSavesUnreachable, openGameStore } from './save/gameStore';
 
 // Low internal resolution scaled up with crisp pixels, for a retro handheld feel.
 const config: Phaser.Types.Core.GameConfig = {
@@ -27,8 +28,16 @@ const config: Phaser.Types.Core.GameConfig = {
   scene: [BootScene, CharacterScene, WorldScene, UIScene, BattleScene],
 };
 
-// The game starts once its font is ready, so text never flashes in a fallback font.
-void loadGameFont().then(() => {
+// The game starts once its saves are open and its font is ready, so text never flashes in a fallback font.
+void Promise.all([loadGameFont(), openGameStore()]).then(() => {
+  // Rather than start a new game over a player who has one, say what's wrong.
+  if (areSavesUnreachable()) {
+    const message = document.createElement('p');
+    message.textContent = "Your browser couldn't open your saved games just now. Close any other tabs with the game in them and reload the page.";
+    message.style.cssText = 'color:#fff;font:18px sans-serif;max-width:32em;margin:20vh auto;padding:0 1em;text-align:center';
+    document.getElementById('game')?.replaceChildren(message);
+    return;
+  }
   const game = new Phaser.Game(config);
   // In development, expose the game for debugging from the browser console
   // and for automated checks. Not included in production builds.

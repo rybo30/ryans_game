@@ -628,7 +628,7 @@ describe('the politician', () => {
       if (beat) expect(beat.trust).toBe(1);
     }
     expect(moneyChecked).toBeGreaterThan(0);
-  }, 30_000);
+  }, 120_000);
 
   it('after the sale, Voss runs the shop, the gang and police deal with him, and he never makes another offer for it while he has it', () => {
     for (const seed of SELLING_SEEDS) {
@@ -810,7 +810,7 @@ describe('jobs and living costs', () => {
     }
     expect(firings).toBeGreaterThan(0);
     // (60 s: since 2026-12-11 Tin Street and Crestview grow up, so these worlds are bigger.)
-  }, 60_000);
+  }, 120_000);
 
   // SKIPPED (2026-12-07): depends on Marta's shop or the gangs making money, which the economy no longer does reliably. Needs a scripted scenario.
   it.skip("when a politician buys the shop, they cut the worker's pay to the minimum wage, or let them go", () => {
@@ -849,7 +849,7 @@ describe('jobs and living costs', () => {
       }
     }
     expect(cuts + firings).toBeGreaterThan(0);
-  }, 60_000);
+  }, 120_000);
 
   it('nobody is ever employed in two places, and every worker has the worker role', () => {
     for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {

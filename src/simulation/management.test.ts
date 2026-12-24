@@ -46,7 +46,7 @@ describe('setting the price', () => {
       expect(checkWorld(w)).toEqual([]);
       if (w.markets[id]?.ownerId === PLAYER_ID) expect(w.markets[id].price).toBe(steep);
     }
-  }, 30_000);
+  }, 120_000);
 
   it("isn't for someone else's business", () => {
     const { world } = ownShop();

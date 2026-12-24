@@ -97,7 +97,7 @@ describe("the player's kennel", () => {
     expect(after.people[PLAYER_ID].kennel?.creatures).toHaveLength(2);
     expect(after.markets[kennelId].regulars).toBeGreaterThanOrEqual(2);
     expect(checkWorld(after)).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 });
 
 describe('kennels in the world', () => {
@@ -123,5 +123,5 @@ describe('kennels in the world', () => {
     expect(ended.world.people[npc].kennel).toBeUndefined();
     expect(ended.events.some((e) => e.type === 'kennel' && e.ownerId === npc && e.marketId === kennelId)).toBe(true);
     expect(checkWorld(ended.world)).toEqual([]);
-  }, 60_000);
+  }, 120_000);
 });

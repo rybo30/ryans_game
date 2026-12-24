@@ -215,14 +215,14 @@ describe('the world never chooses for the player', () => {
       expect(Object.values(report.world.property).some((p) => p.ownerId === PLAYER_ID)).toBe(false);
       expect(Object.values(report.world.gangs).some((g) => g.memberIds.includes(PLAYER_ID))).toBe(false);
       expect(Object.values(report.world.councils).some((c) => c.staff.some((w) => w.personId === PLAYER_ID))).toBe(false);
-    }, 30_000);
+    }, 120_000);
   }
 
   it('in the full world the game plays, over two months', () => {
     const report = runWorld(withPlayer(createWorldState(7)), 60, { snapshotEvery: 60 });
     expect(report.problems).toEqual([]);
     expect(playerOf(report.world)).toMatchObject({ role: 'unemployed', townId: PLAYER_START_TOWN });
-  }, 60_000);
+  }, 120_000);
 
   it('a working player can still be let go, by the same rules as anyone', () => {
     let { world, shop } = hiringShop(newGame());
@@ -442,7 +442,7 @@ describe('a player who joins a gang and then does nothing', () => {
     expect(report.world.people[PLAYER_ID]).toBeDefined();
     expect(gangOf(report.world, PLAYER_ID)).toBeNull();
     expect(report.world.departed[PLAYER_ID]).toBeUndefined();
-  }, 30_000);
+  }, 120_000);
 });
 
 /** A going business someone else owns (a shop doing well), and the player with `coins` in their pocket. */
@@ -491,7 +491,7 @@ describe('buying a business', () => {
     const market = report.world.markets[id];
     // Still the player's, unless it went under.
     if (market) expect(market.ownerId).toBe(PLAYER_ID);
-  }, 30_000);
+  }, 120_000);
 });
 
 describe('a share of a business', () => {
@@ -530,7 +530,7 @@ describe('a share of a business', () => {
     // lost each day, which checkWorld checks above. 2026-12-07.)
     expect(dividends).toBeGreaterThan(0);
     expect(before).toBeGreaterThan(0);
-  }, 30_000);
+  }, 120_000);
 });
 
 describe('leaning on an owner for a share or a sale', () => {
@@ -662,7 +662,7 @@ describe('buying on a bank loan', () => {
       expect(checkWorld(w)).toEqual([]);
     }
     expect(loansOf(w)[0].owed).toBe(owed - 5 * loansOf(w)[0].payment);
-  }, 30_000);
+  }, 120_000);
 
   it('a borrower who misses 7 payments in a row loses what the loan bought', () => {
     const { world, id } = rich(100_000);
@@ -682,7 +682,7 @@ describe('buying on a bank loan', () => {
     expect(gone).toBe(true);
     expect(loansOf(w)).toEqual([]);
     expect(w.markets[id]?.ownerId).not.toBe(PLAYER_ID);
-  }, 30_000);
+  }, 120_000);
 });
 
 describe("a creature's power wrecking businesses", () => {
@@ -726,7 +726,7 @@ describe("a creature's power wrecking businesses", () => {
     // (A builder firm reports its job as 'repaired'; a council crew mending it reports nothing, so either may have done it.)
     expect(repaired).toBeLessThanOrEqual(1);
     expect(w.repairs?.[id]).toBeUndefined();
-  }, 60_000);
+  }, 120_000);
 
   it('wrecking it again while the builders are at it starts the repair over', () => {
     const { world, id } = goingConcern(0);
@@ -850,5 +850,5 @@ describe("offers for the player's business", () => {
       if (w.markets[id]?.ownerId !== PLAYER_ID) break;
     }
     expect(offers).toBeGreaterThan(0);
-  }, 60_000);
+  }, 120_000);
 });

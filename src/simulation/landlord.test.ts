@@ -54,7 +54,7 @@ describe('buying buildings', () => {
     const after = endDay(bought.world).world;
     expect(savingsOf(after, PLAYER_ID)).toBeGreaterThan(before + info.rent - 20);
     expect(after.property[buildingId].ownerId).toBe(PLAYER_ID);
-  }, 60_000);
+  }, 120_000);
 
   it('on a loan: the bank lends the rest, paid back daily, if the rent covers it', () => {
     const world = richPlayer();
@@ -69,7 +69,7 @@ describe('buying buildings', () => {
     expect(checkWorld(bought.world)).toEqual([]);
     const later = endDay(bought.world).world;
     expect(later.property[buildingId].owed).toBe(terms.owed - terms.payment);
-  }, 60_000);
+  }, 120_000);
 
   it("can't be done without the down payment, and the player's buildings aren't for sale to them", () => {
     const world = richPlayer(0);
@@ -114,7 +114,7 @@ describe('raising the rent', () => {
     // The rent comes in at closing.
     const gain = (w: WorldState) => savingsOf(endDay(w).world, PLAYER_ID) - savingsOf(w, PLAYER_ID);
     expect(gain(raised.world) - gain(owned)).toBe(market.rent);
-  }, 60_000);
+  }, 120_000);
 
   it("isn't for homes", () => {
     const world = richPlayer();

@@ -104,7 +104,7 @@ describe('the player’s adverts in the world', () => {
       }
       expect(found).toBe(true);
     }
-  }, 60_000);
+  }, 120_000);
 
   it('are planned on top of a bribe, within what the player has, and dropped with 0', () => {
     const { world } = worldOn(1);

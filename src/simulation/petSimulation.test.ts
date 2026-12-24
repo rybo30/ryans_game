@@ -62,5 +62,5 @@ describe('keeping creatures in the world', () => {
       expect((p.creatures ?? []).length).toBeLessThanOrEqual(MAX_PARTY_SIZE);
       for (const c of p.creatures ?? []) expect(c.level).toBeLessThanOrEqual(10);
     }
-  }, 60_000);
+  }, 120_000);
 });

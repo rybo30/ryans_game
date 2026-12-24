@@ -150,6 +150,9 @@ export function deleteSave(store: KeyValueStore): void {
 export const SAVED_GAME_INDEX_KEY = 'ryans-game/saved-games';
 const SAVED_GAME_PREFIX = 'ryans-game/saved-game/';
 
+/** The key a saved game's contents are kept under. */
+export const savedGameKey = (id: string): string => SAVED_GAME_PREFIX + id;
+
 export interface SavedGameInfo {
   id: string;
   label: string;
@@ -160,6 +163,13 @@ export interface SavedGameInfo {
 export function savedGameLabel(save: SaveData): string {
   const when = `Day ${save.world.day}, ${new Date(save.savedAt).toLocaleString()}`;
   return save.character ? `${save.character.name} · ${when}` : when;
+}
+
+/** Names a new saved game, with an id nothing in `taken` has. */
+export function newSavedGame(save: SaveData, taken: ReadonlySet<string>): SavedGameInfo {
+  let id = String(Date.now());
+  while (taken.has(id)) id = `${id}-`;
+  return { id, label: savedGameLabel(save), savedAt: save.savedAt };
 }
 
 function readIndex(store: KeyValueStore): SavedGameInfo[] {
@@ -182,9 +192,8 @@ export function listSavedGames(store: KeyValueStore): SavedGameInfo[] {
  */
 export function archiveGame(store: KeyValueStore, save: SaveData): SavedGameInfo | null {
   const index = readIndex(store);
-  let id = String(Date.now());
-  while (index.some((g) => g.id === id)) id = `${id}-`;
-  const info: SavedGameInfo = { id, label: savedGameLabel(save), savedAt: save.savedAt };
+  const info = newSavedGame(save, new Set(index.map((g) => g.id)));
+  const { id } = info;
   try {
     store.setItem(SAVED_GAME_PREFIX + id, JSON.stringify(save));
     store.setItem(SAVED_GAME_INDEX_KEY, JSON.stringify([info, ...index]));

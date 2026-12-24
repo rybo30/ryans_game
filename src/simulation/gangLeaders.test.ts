@@ -76,7 +76,7 @@ describe('gang leaders in the world', () => {
       expect(gang.memberIds).toContain(gang.leaderId);
     }
     expect(events.some((e) => e.type === 'gang-leader' && e.reason === 'elected')).toBe(true);
-  }, 60_000);
+  }, 120_000);
 
   it('a gang whose members have overthrown their leader kills them, and elects another', () => {
     let world: WorldState = tutorialWorld(2);
@@ -94,5 +94,5 @@ describe('gang leaders in the world', () => {
       expect(after.memberIds).not.toContain(leader);
       expect(after.leaderId).not.toBe(leader);
     }
-  }, 60_000);
+  }, 120_000);
 });

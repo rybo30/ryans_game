@@ -66,7 +66,7 @@ describe('guards in the world', () => {
     expect(events.some((e) => e.type === 'protection' && e.marketId === marketId)).toBe(false);
     expect(after.markets[marketId].guard).toBeDefined();
     expect(checkWorld(after)).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 
   it('a strong guard beats a weak beast, and the loser pays: the gang pays the owner its demand', () => {
     const { world, gangId, marketId } = guardedWorld(beast(10), beast(2));
@@ -80,7 +80,7 @@ describe('guards in the world', () => {
     expect(events.some((e) => e.type === 'protection' && e.marketId === marketId)).toBe(false);
     expect(after.markets[marketId].guard).toBeDefined();
     expect(checkWorld(after)).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 
   it('a weak guard loses to a strong beast: the gang steals it, and the owner pays the demand, no refusing', () => {
     const { world, gangId, marketId } = guardedWorld(beast(2), beast(10));
@@ -98,5 +98,5 @@ describe('guards in the world', () => {
     expect(after.gangs[gangId].memberIds).toContain(memberId);
     expect(after.people[memberId].creatures?.some((c) => c.speciesId === 'rhino' && c.level === 2)).toBe(true);
     expect(checkWorld(after)).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 });

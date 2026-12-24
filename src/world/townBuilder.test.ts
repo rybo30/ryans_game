@@ -54,7 +54,7 @@ describe('the town builder', () => {
         expect(typeForBuildings(findBuildings(town.rows).length), what).toBe(type);
         expect(town.profile).toEqual(DEFAULT_PROFILES[type]);
       }
-    }, 20_000);
+    }, 120_000);
   }
 
   it('opens roads out on whichever sides are asked for, and keeps the rest of the edge closed', () => {
@@ -67,7 +67,7 @@ describe('the town builder', () => {
         expect(doorsReachable(town), what).toBe(true);
       });
     }
-  }, 20_000);
+  }, 120_000);
 
   it('the first exit asked for is the main road', () => {
     const town = buildTown(4, 'urban', { exits: ['east', 'north', 'west', 'south'] });

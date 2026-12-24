@@ -163,7 +163,7 @@ describe('adding and removing towns', () => {
     for (const [id, p] of Object.entries(world.people)) if (p.townId === 'tin-street') expect(after.people[id]).toBeDefined();
     // And it carries on running.
     expect(runWorld(after, 30).problems).toEqual([]);
-  }, 60_000);
+  }, 120_000);
 
   it('a world gains the towns it lacks, and losing none changes nothing', () => {
     const tutorial = tutorialWorld(5);

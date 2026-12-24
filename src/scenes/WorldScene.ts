@@ -34,18 +34,8 @@ import { downloadSave, pickSaveFile } from '../save/backup';
 import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveData';
 import { isDone, markDone, newStory, type StoryState } from '../story/storyState';
 import { DEFAULT_PLAYER, lookOf, newForm, type MadeCharacter } from '../player/character';
-import {
-  archiveGame,
-  browserStore,
-  deleteSave,
-  deleteSavedGame,
-  listSavedGames,
-  savedGameLabel,
-  loadGame,
-  readSavedGame,
-  saveGame,
-  type KeyValueStore,
-} from '../save/storage';
+import { gameStore, type GameStore } from '../save/gameStore';
+import { deleteSave, loadGame, savedGameLabel, saveGame } from '../save/storage';
 import { savingsOf } from '../simulation/bankSimulation';
 import { isPlayer, knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
 import {
@@ -845,17 +835,20 @@ export class WorldScene extends Phaser.Scene {
   /** The colour family the world map is showing alone (null: all of them). */
   private mapFamily: MapFamily | null = null;
   /** Where the game is saved; null if the browser blocks storage. */
-  private store: KeyValueStore | null = null;
+  private store: GameStore | null = null;
   /** Set while starting over or importing, so the old game isn't saved again on the way out. */
   private savingDisabled = false;
   private warnedSaveFailed = false;
+  /** Set while a saved game is being kept, loaded or deleted, so a second choice can't cut across it. */
+  private storageBusy = false;
 
   constructor() {
     super('WorldScene');
   }
 
   create(data?: { character?: MadeCharacter }): void {
-    this.store = browserStore();
+    this.store = gameStore();
+    if (this.store) this.store.onWriteFailed = () => this.warnSaveFailed();
     const loaded = this.store ? loadGame(this.store) : null;
     const save = loaded?.status === 'loaded' ? loaded.save : null;
     // An unreadable save is kept in storage, so nothing is saved over it until the player starts a new game (2026-12-09).
@@ -1161,9 +1154,43 @@ export class WorldScene extends Phaser.Scene {
   /** Saves the game now. Called after anything important, and every few seconds. */
   private saveNow(): void {
     if (!this.store || this.savingDisabled) return;
-    if (!saveGame(this.store, this.buildSave()) && !this.warnedSaveFailed) {
-      this.warnedSaveFailed = true;
-      this.ui.showNotice("The game couldn't be saved. Your browser's storage may be full.", 6000);
+    if (!saveGame(this.store, this.buildSave())) this.warnSaveFailed();
+  }
+
+  /** Says once that saving isn't working. */
+  private warnSaveFailed(): void {
+    if (this.warnedSaveFailed || this.savingDisabled) return;
+    this.warnedSaveFailed = true;
+    this.ui.showNotice("The game couldn't be saved. Your browser's storage may be full.", 6000);
+  }
+
+  /**
+   * Puts something else in the current game's place (a saved game, a backup, or nothing for a new game) and reloads the
+   * page to play it. Autosaving stops first, so the game being left can't be written back over it. False, with this game
+   * carrying on and saving as before, if the browser wouldn't store it.
+   */
+  private async replaceGame(put: (store: GameStore) => boolean): Promise<boolean> {
+    if (!this.store) return false;
+    const wasDisabled = this.savingDisabled;
+    this.savingDisabled = true;
+    await this.store.flush();
+    if (put(this.store) && (await this.store.flush())) {
+      window.location.reload();
+      return true;
+    }
+    this.savingDisabled = wasDisabled;
+    this.saveNow();
+    return false;
+  }
+
+  /** Runs a job on the saved games, unless one is already running. */
+  private async withStorage(job: (store: GameStore) => Promise<void>): Promise<void> {
+    if (!this.store || this.storageBusy) return;
+    this.storageBusy = true;
+    try {
+      await job(this.store);
+    } finally {
+      this.storageBusy = false;
     }
   }
 
@@ -5728,8 +5755,10 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** The saved games as a menu, to load one or to delete one. */
-  private openSavedGamesMenu(action: 'load' | 'delete'): void {
-    const saved = this.store ? listSavedGames(this.store) : [];
+  private async openSavedGamesMenu(action: 'load' | 'delete'): Promise<void> {
+    const saved = this.store ? await this.store.listCopies().catch(() => []) : [];
+    // Reading the list takes a moment; leave the player be if they've started something else in it.
+    if (this.conversation || this.inBattle) return;
     const line =
       saved.length > 0
         ? action === 'load'
@@ -5743,53 +5772,63 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** Keeps a copy of the game being played, without changing it. */
-  private keepCopy(): void {
-    if (!this.store) return;
-    const info = archiveGame(this.store, this.buildSave());
+  private async keepCopy(store: GameStore): Promise<void> {
+    const info = await store.keepCopy(this.buildSave());
     this.ui.showNotice(info ? `Kept a copy: ${info.label}.` : "The copy couldn't be kept. Your browser's storage may be full.", 5000);
   }
 
   /** Keeps the game being played, then starts the chosen saved game from where it was kept. */
-  private loadSavedGame(id: string): void {
-    if (!this.store) return;
-    const picked = readSavedGame(this.store, id);
+  private async loadSavedGame(store: GameStore, id: string): Promise<void> {
+    const picked = await store.readCopy(id);
     if (picked.status !== 'loaded') {
       this.ui.showNotice("That saved game couldn't be loaded.", 5000);
       return;
     }
     // Loading must never lose progress, so the current game is kept before it is replaced.
-    if (!archiveGame(this.store, this.buildSave())) {
+    if (!(await store.keepCopy(this.buildSave()))) {
       this.ui.showNotice("The game you're playing couldn't be kept, so nothing was loaded. Your browser's storage may be full.", 6000);
       return;
     }
-    if (!saveGame(this.store, picked.save)) {
+    if (!(await this.replaceGame((s) => saveGame(s, picked.save)))) {
       this.ui.showNotice("The saved game couldn't be loaded because the browser won't store it.", 6000);
+    }
+  }
+
+  /** Keeps the current game, so starting over never loses it, then starts a new one. */
+  private async startNewGame(store: GameStore): Promise<void> {
+    if (!(await store.keepCopy(this.buildSave()))) {
+      this.ui.showNotice("The current game couldn't be kept, so no new game was started. Your browser's storage may be full.", 6000);
       return;
     }
-    this.savingDisabled = true;
-    window.location.reload();
+    const started = await this.replaceGame((s) => {
+      deleteSave(s);
+      return true;
+    });
+    if (!started) this.ui.showNotice("A new game couldn't be started because the browser won't store it.", 6000);
   }
 
   private onMenuChoice(id: string): void {
     if (id.startsWith('load:')) {
-      this.loadSavedGame(id.slice('load:'.length));
+      void this.withStorage((store) => this.loadSavedGame(store, id.slice('load:'.length)));
       return;
     }
     if (id.startsWith('delete:')) {
-      if (this.store) deleteSavedGame(this.store, id.slice('delete:'.length));
-      this.ui.showNotice('Deleted.', 3000);
-      this.openSavedGamesMenu('delete');
+      void this.withStorage(async (store) => {
+        const deleted = await store.deleteCopy(id.slice('delete:'.length));
+        this.ui.showNotice(deleted ? 'Deleted.' : "That saved game couldn't be deleted.", 3000);
+        await this.openSavedGamesMenu('delete');
+      });
       return;
     }
     switch (id) {
       case 'save-copy':
-        this.keepCopy();
+        void this.withStorage((store) => this.keepCopy(store));
         break;
       case 'load-menu':
-        this.openSavedGamesMenu('load');
+        void this.openSavedGamesMenu('load');
         break;
       case 'delete-menu':
-        this.openSavedGamesMenu('delete');
+        void this.openSavedGamesMenu('delete');
         break;
       case 'game-menu':
       case 'current-game':
@@ -5808,17 +5847,11 @@ export class WorldScene extends Phaser.Scene {
           { id: 'confirm-new-game', label: 'Yes, start over' },
         ]);
         break;
-      case 'confirm-new-game': {
-        // The current game is kept first, so starting over never loses it.
-        if (this.store && !archiveGame(this.store, this.buildSave())) {
-          this.ui.showNotice("The current game couldn't be kept, so no new game was started. Your browser's storage may be full.", 6000);
-          break;
-        }
-        this.savingDisabled = true;
-        if (this.store) deleteSave(this.store);
-        window.location.reload();
+      case 'confirm-new-game':
+        // (With storage blocked there's nothing to keep or clear: reloading is a new game.)
+        if (!this.store) window.location.reload();
+        else void this.withStorage((store) => this.startNewGame(store));
         break;
-      }
     }
   }
 
@@ -5838,12 +5871,9 @@ export class WorldScene extends Phaser.Scene {
       this.ui.showNotice(`That backup can't be loaded: ${result.error}`, 6000);
       return;
     }
-    if (!this.store || !saveGame(this.store, result.save)) {
+    if (!(await this.replaceGame((s) => saveGame(s, result.save)))) {
       this.ui.showNotice("The backup couldn't be loaded because the browser won't store it.", 6000);
-      return;
     }
-    this.savingDisabled = true;
-    window.location.reload();
   }
 
   /**

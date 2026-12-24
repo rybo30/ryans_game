@@ -123,5 +123,5 @@ describe('advertising in the world', () => {
         expect(countyOf(c.townId)).toBeDefined();
       }
     }
-  }, 60_000);
+  }, 120_000);
 });

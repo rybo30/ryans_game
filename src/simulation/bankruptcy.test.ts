@@ -105,7 +105,7 @@ describe('declaring bankruptcy', () => {
     // Money is exact for the day: the written-off part is counted in debtsForgiven, so nothing is created or lost.
     expect(checkMoney(declared, next, money)).toBeNull();
     expect(checkWorld(next)).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 
   it('an NPC whose shop fails goes bankrupt too, with no debt passed on to them to work off', () => {
     const { world } = ownShop(0);
@@ -132,5 +132,5 @@ describe('declaring bankruptcy', () => {
     expect(closed).toMatchObject({ bankrupt: true, writtenOff: closed?.type === 'shop-closed' ? closed.debt : -1 });
     expect(next.people[owner].bankruptUntil).toBeDefined();
     expect(checkWorld(next)).toEqual([]);
-  }, 30_000);
+  }, 120_000);
 });

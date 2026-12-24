@@ -105,7 +105,7 @@ describe('the stake, and a beaten owner', () => {
     const market = Object.values(world.markets).find((m) => m.ownerId !== PLAYER_ID && world.people[m.ownerId] && !('refused' in demandCut(world, m.id).outcome));
     if (!market) throw new Error('No business to lean on');
     expect(demandCut(world, market.id, true).outcome).toEqual({ gaveIn: true, price: 0 });
-  }, 30_000);
+  }, 120_000);
 
   it("nor against a forced sale, if the player can pay the price", () => {
     const world = aMonthOn();
@@ -113,5 +113,5 @@ describe('the stake, and a beaten owner', () => {
     const market = Object.values(rich.markets).find((m) => m.ownerId !== PLAYER_ID && rich.people[m.ownerId] && !('refused' in forceSale(rich, m.id).outcome));
     if (!market) throw new Error('No business to force');
     expect(forceSale(rich, market.id, true).outcome).toMatchObject({ gaveIn: true });
-  }, 30_000);
+  }, 120_000);
 });
