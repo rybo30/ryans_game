@@ -857,6 +857,62 @@ export const SMUGGLING_RULES = {
 } as const;
 
 /**
+ * Gang wars and alliances (see gangWars.ts; the user, 2026-12-24). Rare, and only over money.
+ * It links to: what a gang shares out a day (recentShare), its members' creatures, buyouts of wrecked businesses
+ * (POLITICS_RULES), and repairs (which stay at the builders' usual pace).
+ */
+export const WAR_RULES = {
+  /** No war starts before this day: a new player's story comes first. */
+  notBeforeDay: 60,
+  /** Bosses think about it this often, in days, with about this chance (in percent; more with nerve) when their members get less than this a day. */
+  lookEveryDays: 7,
+  lookChancePercent: 25,
+  hungryBelowShare: 10,
+  /** The fewest members a gang attacks with. */
+  leastMembers: 2,
+  /** How many nearby towns a gang looks for a target in, and how many it could draw allies from. */
+  reachTowns: 3,
+  allyTowns: 6,
+  /** After a war, a gang stays out of others for this long. */
+  peaceDays: 60,
+  /** From the declaration to the first night's fighting. */
+  warningDays: 4,
+  /** The first side to win this many nights wins the war. */
+  nightsToWin: 3,
+  /** What a member is worth in a fight, in creature levels. */
+  memberStrength: 8,
+  /** Turf is valued at this many days of what its gang brings in, and fighting at this much a member. */
+  prizeDays: 60,
+  costPerMember: 40,
+  /** A boss attacks only with at least this chance of winning. */
+  leastChance: 0.55,
+  /** Allies: the most a side can have, the share of the turf each gets, the share offered by a side that's losing, and the odds at which a side stops asking. */
+  mostAllies: 2,
+  sharePercent: 25,
+  desperateSharePercent: 40,
+  comfortableChance: 0.75,
+  /** A boss won't help someone they feel this badly about. */
+  wontHelpBelow: -30,
+  /** Buying an attacker off costs this share of what the turf is worth, and at least this. A nervous boss pays when their chances are below this. */
+  tributePercent: 15,
+  leastTribute: 50,
+  payOffBelowChance: 0.35,
+  /** Each night wrecks this share of the town's businesses, at least and at most this many. */
+  wreckPercentANight: 15,
+  leastWrecksANight: 2,
+  mostWrecksANight: 8,
+  /** Who bids for the ruins once politicians have passed: this ambitious, this many of the richest. */
+  developerAmbition: 0.6,
+  developersBidding: 3,
+  /** The player: the most creatures they face, how much a win strengthens their side that night, and what it does to their name. */
+  mostFoes: 4,
+  playerBoost: 1.5,
+  fightNotoriety: 5,
+  /** What the attackers want to leave an owner's businesses alone, in percent of what repairing them would cost. */
+  sparePercent: 50,
+} as const;
+
+/**
  * Politics inside a gang: elections, threats for votes and coups (see gangElections.ts; the user, 2026-12-24).
  * It links to: a member's leadership score and the boss's mood (LEADER_RULES), the boss's skim (BOSS_RULES), and
  * relationships (from -100 to 100).

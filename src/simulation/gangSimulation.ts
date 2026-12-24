@@ -54,6 +54,8 @@ export interface GangState {
   orders?: GangOrders;
   /** The smugglers paying the gang for protection, and what each has paid it so far (see smugglerProtection.ts). Missing: none. */
   clients?: Record<string, number>;
+  /** The last day of its last war (see gangWars.ts): it stays out of others for a while. Missing: never. */
+  lastWarDay?: number;
   /** The player's campaign for the next vote (see gangElections.ts). Missing: none. */
   campaign?: GangCampaign;
 }

@@ -164,8 +164,8 @@ The order is now graphics, then hierarchies and relationships, then the story (t
   - [x] Step 1: bosses who decide how their gang runs, and the gang page (K).
   - [x] Step 2: gang elections the player can stand in, threatening members for votes, and coups (O from the gang page).
   - [x] Step 3: police search smugglers, gangs hijack them, and smugglers pay a gang to stop both.
-  - [ ] Step 4: gang wars. Rare, and only over money. The player's property can be destroyed too, but only after days of warning: they can pay, fight or sell up. They devastate the town, the loser loses its turf (smugglers and shops), and politicians and developers buy up the ruins. Repairs stay at 2 days: builders being booked up does the rest.
-  - [ ] Step 5: alliances. Gangs from different towns or boroughs join up to kick another gang out.
+  - [x] Step 4: gang wars. Rare, and only over money. The player's property can be destroyed too, but only after days of warning: they can pay, fight or sell up. They devastate the town, the loser loses its turf (smugglers and shops), and politicians and developers buy up the ruins. Repairs stay at 2 days: builders being booked up does the rest.
+  - [x] Step 5: alliances, built with the wars. Gangs from different towns join up for a share of the turf, and a losing side can beg for help.
   - [ ] Step 6: joke goods. Silly made-up products gangs make for free and sell for 1 coin: one for people with low ambition, one for people with high nerve.
 - **Let it run (Phase H).** Generate the full-size world, run it, watch it, tune it.
 - **Multiplayer and hosting (Phase I).** A server, shared worlds, backups, permissions.

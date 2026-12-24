@@ -154,6 +154,16 @@ export function checkWorld(world: WorldState): string[] {
     if (!Number.isInteger(site.pricePerLoad) || site.pricePerLoad <= 0) problem(`${id} costs ${site.pricePerLoad} a load`);
   }
 
+  // Gang wars: between two gangs that are here, each in one at a time.
+  const fighting = new Set<string>();
+  for (const [id, war] of Object.entries(world.wars ?? {})) {
+    for (const g of [war.attackerId, war.defenderId, ...war.allies.attack.map((a) => a.gangId), ...war.allies.defend.map((a) => a.gangId)]) {
+      if (fighting.has(g)) problem(`${g} is in the war ${id} and another, or on both its sides`);
+      fighting.add(g);
+    }
+    if (!inWorld.has(war.townId)) problem(`${id} is fought in ${war.townId}, which isn't in the world`);
+  }
+
   // People.
   for (const [id, p] of Object.entries(world.people)) {
     if (!ROLES.includes(p.role)) problem(`${id} has an unknown role "${p.role}"`);

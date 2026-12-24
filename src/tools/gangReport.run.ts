@@ -7,7 +7,7 @@
 import { it } from 'vitest';
 import { checkMoney, checkWorld } from '../simulation/healthChecks';
 import { townOfBuilding } from '../simulation/people';
-import { createWorldState, endDay, type WorldState } from '../simulation/world';
+import { createWorldState, describeWorldEvent, endDay, type WorldState } from '../simulation/world';
 import { cutOf } from '../simulation/gangSimulation';
 import { averageProfit } from '../simulation/workSimulation';
 import { TOWNS } from '../world/worldMap';
@@ -47,6 +47,7 @@ it(`watches the gangs of ${seeds} world(s) for ${years} years`, () => {
     const counts: Record<string, number> = {};
     const count = (key: string, n = 1) => (counts[key] = (counts[key] ?? 0) + n);
     const problems: string[] = [];
+    const wars: string[] = [];
     let samples = 0;
     let townsWithGang = 0;
     for (let day = 1; day <= years * 365; day++) {
@@ -57,6 +58,12 @@ it(`watches the gangs of ${seeds} world(s) for ${years} years`, () => {
       for (const e of ended.events) {
         if (e.type === 'gang-formed' || e.type === 'gang-disbanded' || e.type === 'joined-gang' || e.type === 'kicked-out' || e.type === 'left-gang') count(e.type);
         if (e.type === 'gang-vote') count(e.ownerId === e.previousId ? 'gang votes the boss won' : 'gang votes a challenger won');
+        if (e.type === 'gang-war') {
+          count(`war ${e.act}${e.act === 'won' ? ` by the ${e.side}ers` : ''}`);
+          count('war wrecks', e.wrecked?.length ?? 0);
+          wars.push(`  day ${e.day}: ${describeWorldEvent(e, (id) => world.people[id]?.name ?? id)}`);
+        }
+        if (e.type === 'buyout-offer' && e.accepted) count('wrecks and bargains bought');
         if (e.type === 'smuggling') count(`smuggling runs ${e.outcome}`);
         if (e.type === 'black-market-sales') count('black market coins', e.price * e.quantity);
         if (e.type === 'gang-vote') count('members leaned on', e.leaned.length);
@@ -94,6 +101,7 @@ it(`watches the gangs of ${seeds} world(s) for ${years} years`, () => {
       samples = 0;
       townsWithGang = 0;
     }
+    console.log(wars.length ? `Gang wars:${'\n'}${wars.join('\n')}` : 'No gang wars.');
     console.log(problems.length ? `PROBLEMS: ${problems.slice(0, 20).join('\n')}` : 'No problems found.');
   }
 });

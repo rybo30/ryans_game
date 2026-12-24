@@ -358,6 +358,12 @@ Every **3 days**, two members walk to each shop the gang squeezes. You can watch
 - **Be the boss.** Found a gang and you lead it. Join one and you can win its vote or stage a coup (below). A boss sets how hard the gang squeezes, what happens to owners who refuse, and their own cut.
 - **Win the vote.** Each gang votes for its boss every **50 days**, and the same night if it loses one. Press **K**, then **O**, and stand. Members vote for who they like, who's strong, and a boss who has made them money, so creatures, savings and friends all help. You can also **lean on** members: the nervous vote as they're told, the fearless laugh and vote against you, and all of them like you less.
 - **Or stage a coup.** The menu shows who'd stand with you and who'd stand with the boss. You battle the boss's best creature, plus those of any loyal members your own backers can't keep busy. **Win** and the gang is yours. **Lose** and they take every coin you're carrying and throw you out, so put your money in the bank first.
+- **Gang wars.** From day 60, a gang that's short of money may go after a richer one nearby, if the prize is worth it. You get **4 days' warning**. Then they fight every night, and each night wrecks businesses in the town. The first to win 3 nights wins. Politicians and rich locals buy the ruins cheap.
+  - **The loser is finished.** Their boss is killed, their shops and smugglers change hands, and the other members are forced to join the winners and give up all their money (half to the winning boss, half to the crew). If you were the losing boss, you're robbed of what you're carrying and thrown out.
+  - **Alliances.** Gangs from nearby towns join in for 25% of the turf. A side that's losing can offer 40%.
+  - **If you're a boss** (**K**, then **O**, then War): start a war, ask for help, join somebody else's, or pay an attacker to go away before it starts.
+  - **If you're in a gang at war,** go to the town and fight once a day. Win, and your side is stronger that night.
+  - **If you own a business in the way,** you can pay to be left alone, go there and fight them off, or sell up (**B**, then **S**).
 - **Then keep the job.** Members turn on a boss when the gang shrinks or earns less, and hate a big skim. You can be voted out (you stay in the gang) or overthrown (robbed and thrown out). NPC bosses aren't let off so lightly.
 - In a gang, **half of whatever you take goes into the gang's kitty**, and that counts as providing.
 - Joining costs **20 notoriety**, and notoriety **doesn't fade** while you're a member.

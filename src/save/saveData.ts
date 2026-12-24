@@ -18,6 +18,8 @@ import { createFoodMarket, createMartasMarket, CROPS, type BusinessKind, type Cr
 import { DEFAULT_POLICIES, isPolicyValue, type CouncilPolicies, type CouncilState } from '../simulation/councilSimulation';
 import { REFUSAL_ORDERS, SKIM_ORDERS, SQUEEZE_ORDERS, type GangOrders } from '../simulation/gangBoss';
 import type { GangCampaign } from '../simulation/gangElections';
+import type { GangWar, WarSide } from '../simulation/gangWars';
+import type { GangWarEvent } from '../simulation/world';
 import type { PropertyState } from '../simulation/propertySimulation';
 import type { BankVault } from '../simulation/bankSimulation';
 import type { BuildingKind } from '../world/buildings';
@@ -673,6 +675,68 @@ function asGround(value: unknown): [number, number, number, number][] {
   });
 }
 
+const WAR_SIDES = ['attack', 'defend'] as const;
+const asSide = (value: unknown, what: string): WarSide => asOneOf(value, [...WAR_SIDES], what) as WarSide;
+function asScore(value: unknown, what: string): Record<WarSide, number> {
+  const score = asObject(value, what);
+  return { attack: asWholeNumber(score.attack, `${what}.attack`, 0), defend: asWholeNumber(score.defend, `${what}.defend`, 0) };
+}
+
+/** A gang war, declared or being fought. */
+function asWar(id: string, value: unknown, what: string): GangWar {
+  const war = asObject(value, what);
+  const allies = asObject(war.allies, `${what}.allies`);
+  const alliesOn = (side: WarSide) =>
+    asArray(allies[side], `${what}.allies.${side}`).map((raw, i) => {
+      const ally = asObject(raw, `${what}.allies.${side}[${i}]`);
+      return { gangId: asString(ally.gangId, `${what}.allies.${side}[${i}].gangId`), percent: asWholeNumber(ally.percent, `${what}.allies.${side}[${i}].percent`, 0) };
+    });
+  return {
+    id,
+    attackerId: asString(war.attackerId, `${what}.attackerId`),
+    defenderId: asString(war.defenderId, `${what}.defenderId`),
+    townId: asString(war.townId, `${what}.townId`),
+    declaredDay: asWholeNumber(war.declaredDay, `${what}.declaredDay`, 0),
+    startsDay: asWholeNumber(war.startsDay, `${what}.startsDay`, 0),
+    allies: { attack: alliesOn('attack'), defend: alliesOn('defend') },
+    score: asScore(war.score, `${what}.score`),
+    begged: asArray(war.begged, `${what}.begged`).map((s, i) => asSide(s, `${what}.begged[${i}]`)),
+    ...(war.spared === undefined ? {} : { spared: asBoolean(war.spared, `${what}.spared`) }),
+    ...(war.playerFought === undefined ? {} : { playerFought: asWholeNumber(war.playerFought, `${what}.playerFought`, 0) }),
+    ...(war.playerWon === undefined ? {} : { playerWon: asSide(war.playerWon, `${what}.playerWon`) }),
+  };
+}
+
+/** War news. */
+function asWarEvent(e: Record<string, unknown>, what: string): GangWarEvent {
+  const text = (key: string) => (e[key] === undefined ? {} : { [key]: asString(e[key], `${what}.${key}`) });
+  const count = (key: string) => (e[key] === undefined ? {} : { [key]: asWholeNumber(e[key], `${what}.${key}`, 0) });
+  return {
+    type: 'gang-war',
+    day: asWholeNumber(e.day, `${what}.day`, 1),
+    marketId: null,
+    act: asOneOf(e.act, ['declared', 'joined', 'paid-off', 'night', 'won', 'called-off'], `${what}.act`) as GangWarEvent['act'],
+    ownerId: e.ownerId === null ? null : asString(e.ownerId, `${what}.ownerId`),
+    townId: asString(e.townId, `${what}.townId`),
+    attackerId: asString(e.attackerId, `${what}.attackerId`),
+    attackerName: asString(e.attackerName, `${what}.attackerName`),
+    defenderId: asString(e.defenderId, `${what}.defenderId`),
+    defenderName: asString(e.defenderName, `${what}.defenderName`),
+    ...count('startsDay'),
+    ...(e.side === undefined ? {} : { side: asSide(e.side, `${what}.side`) }),
+    ...text('allyId'),
+    ...text('allyName'),
+    ...count('percent'),
+    ...text('payerId'),
+    ...count('coins'),
+    ...(e.score === undefined ? {} : { score: asScore(e.score, `${what}.score`) }),
+    ...(e.wrecked === undefined ? {} : { wrecked: asStringList(e.wrecked, `${what}.wrecked`) }),
+    ...text('loserBossId'),
+    ...count('joined'),
+    ...count('turf'),
+  };
+}
+
 /** The player's campaign to run their gang. */
 function asGangCampaign(value: unknown, what: string): GangCampaign {
   const campaign = asObject(value, what);
@@ -830,6 +894,7 @@ function asWorldState(value: unknown): WorldState {
       ),
       rackets,
       ...(gang.recentShare === undefined ? {} : { recentShare: asFiniteNumber(gang.recentShare, `world.gangs.${id}.recentShare`) }),
+      ...(gang.lastWarDay === undefined ? {} : { lastWarDay: asWholeNumber(gang.lastWarDay, `world.gangs.${id}.lastWarDay`, 0) }),
       ...(gang.clients === undefined
         ? {}
         : { clients: Object.fromEntries(Object.entries(asObject(gang.clients, `world.gangs.${id}.clients`)).map(([who, paid]) => [who, asWholeNumber(paid, `world.gangs.${id}.clients.${who}`, 0)])) }),
@@ -1216,6 +1281,7 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(campaigns).length > 0 ? { campaigns } : {}),
     ...(playerCampaign ? { playerCampaign } : {}),
     ...(president ? { president } : {}),
+    ...(world.wars === undefined ? {} : { wars: Object.fromEntries(Object.entries(asObject(world.wars, 'world.wars')).map(([id, war]) => [id, asWar(id, war, `world.wars.${id}`)])) }),
     ...(world.resettling === undefined
       ? {}
       : {
@@ -1466,6 +1532,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     });
     return { type: 'police-pay', day: asWholeNumber(e.day, `${what}.day`, 1), marketId: null, ownerId: null, townId: asTown(e.townId, `${what}.townId`), payments };
   }
+  if (e.type === 'gang-war') return asWarEvent(e, what);
   if (e.type === 'smuggling') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
     const itemId = asString(e.itemId, `${what}.itemId`);

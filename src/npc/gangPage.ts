@@ -14,6 +14,7 @@ import { LEADER_RULES } from '../simulation/gangLeaders';
 import { cutOf, type GangState } from '../simulation/gangSimulation';
 import { PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { BUSINESS_NAMES } from '../simulation/presidentTaxes';
+import { readWarChoice, warConcerns, warLines, warMenu, type WarChoice } from './warMenu';
 import { loveScale, scoreBetween } from '../simulation/relationships';
 import type { WorldState } from '../simulation/world';
 import { TOWNS } from '../world/worldMap';
@@ -93,19 +94,20 @@ export function gangPage(world: WorldState, townHere: string | null): StatsPanel
   const rank = (g: GangState) => (g === mine ? 0 : townHere !== null && gangTown(world, g) === townHere ? 1 : 2);
   const sorted = [...gangs].sort((a, b) => rank(a) - rank(b) || b.memberIds.length - a.memberIds.length || a.name.localeCompare(b.name));
   const members = gangs.reduce((n, g) => n + g.memberIds.length, 0);
-  const you = mine === null ? "You aren't in a gang." : mine.leaderId === PLAYER_ID ? `You are the boss of ${mine.name}. Press O to give orders.` : `You run with ${mine.name}. Press O for gang politics.`;
+  const you = mine === null ? `You aren't in a gang.${warConcerns(world) ? ' But a war threatens what you own. Press O.' : ''}` : mine.leaderId === PLAYER_ID ? `You are the boss of ${mine.name}. Press O to give orders.` : `You run with ${mine.name}. Press O for gang politics.`;
   return {
     summary: [`${gangs.length} ${gangs.length === 1 ? 'gang' : 'gangs'} in the county, with ${members} ${members === 1 ? 'member' : 'members'}. ${you}`],
-    sections: sorted.map((g) => {
+    sections: [...(warLines(world).length > 0 ? [{ title: 'Gang wars', lines: warLines(world) }] : []), ...sorted.map((g) => {
       const town = gangTown(world, g);
       return { title: `${capital(g.name)}${town ? ` of ${TOWNS[town]?.name ?? town}` : ''}${g === mine ? ' (your gang)' : ''}`, lines: gangLines(world, g) };
-    }),
+    })],
   };
 }
 
 // --- the boss's orders ---
 
 export type OrdersChoice =
+  | { kind: 'war'; choice: WarChoice }
   | { kind: 'stand'; stands: boolean }
   | { kind: 'lean-menu' }
   | { kind: 'lean'; memberId: string }
@@ -120,6 +122,10 @@ export function readOrdersChoice(id: string): OrdersChoice | null {
   const [head, order, value] = id.split(':');
   if (head !== 'orders') return null;
   if (order === 'menu') return { kind: 'menu' };
+  if (order === 'war') {
+    const choice = readWarChoice(id.split(':').slice(2));
+    return choice && { kind: 'war', choice };
+  }
   if (order === 'stand') return { kind: 'stand', stands: value === 'yes' };
   if (order === 'lean') return value === undefined ? { kind: 'lean-menu' } : { kind: 'lean', memberId: id.slice('orders:lean:'.length) };
   if (order === 'coup') return { kind: value === 'go' ? 'coup' : 'coup-ask' };
@@ -155,10 +161,13 @@ const nerveWords = (nerve: number) => (nerve < 1 / 3 ? 'looks nervous' : nerve >
 
 const leanEntry = (world: WorldState): ChoiceOption[] => (leanable(world).length > 0 ? [{ id: 'orders:lean', label: 'Lean on a member for their vote' }] : []);
 
+const warEntry = (world: WorldState): ChoiceOption[] => (warConcerns(world) ? [{ id: 'orders:war', label: 'War' }] : []);
+
 /** What the player can do in their gang: a boss's orders, or a member's politics. Null if they aren't in one. */
 export function gangMenu(world: WorldState, note?: string): Menu | null {
   const gang = gangOf(world, PLAYER_ID);
-  if (!gang) return null;
+  // (Someone in no gang can still own something in the way of a war.)
+  if (!gang) return warConcerns(world) ? warMenu(world, note) : null;
   if (gang.leaderId === PLAYER_ID) return ordersMenu(world, { kind: 'menu' }, note);
   const stands = gang.campaign?.stands ?? false;
   const boss = bossToTopple(world);
@@ -168,6 +177,7 @@ export function gangMenu(world: WorldState, note?: string): Menu | null {
       { id: `orders:stand:${stands ? 'no' : 'yes'}`, label: stands ? 'Take my name off the ballot' : 'Stand for boss' },
       ...leanEntry(world),
       ...(boss ? [{ id: 'orders:coup', label: 'Stage a coup' }] : []),
+      ...warEntry(world),
       DONE,
     ],
   };
@@ -216,7 +226,7 @@ export function ordersMenu(world: WorldState, choice: { kind: 'menu' } | { kind:
   if (choice.kind === 'menu') {
     return {
       line: `${note ? `${note} ` : ''}What are ${gang.name}'s orders, boss?`,
-      choices: [...ORDER_KEYS.map((order) => ({ id: `orders:${order}`, label: `${TITLES[order]}: ${now(order)}` })), ...leanEntry(world), DONE],
+      choices: [...ORDER_KEYS.map((order) => ({ id: `orders:${order}`, label: `${TITLES[order]}: ${now(order)}` })), ...leanEntry(world), ...warEntry(world), DONE],
     };
   }
   const { order } = choice;

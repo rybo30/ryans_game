@@ -106,6 +106,7 @@ import { routeToShops, spendToday, wantsAt } from './spending';
 import { runShippingHub, startingHubs, type ShippingHub } from './shippingSimulation';
 import { blackMarketItem, runBlackMarket } from './blackMarket';
 import { payAimedAt, underOrders } from './gangBoss';
+import { runWars, type GangWar, type WarSide } from './gangWars';
 import { buildingFallsOn } from './directedActions';
 import { coupSucceeds, holdGangVote, nextGangVote, plotterTonight, politicsRoll, throwOut, type GangScene } from './gangElections';
 import { BUILDING_INDUSTRY, FOOD_INDUSTRY, GANG_RULES, LUXURY_INDUSTRY, SPENDING_RULES, STOREFRONT_INDUSTRIES, type IndustryRule } from '../config/economy';
@@ -240,6 +241,8 @@ export interface WorldState {
   president?: PresidentState;
   /** Towns emptied by a disaster (toxicCloud.ts): from which day newcomers move in, one a day, and how many people until it stops. */
   resettling?: Record<string, { from: number; people: number }>;
+  /** The gang wars declared or being fought, by id (see gangWars.ts). Missing: none. */
+  wars?: Record<string, GangWar>;
   /** Special tax money not yet spent on the people (presidentTaxes.ts). */
   countyFund?: number;
   /** The player's plan for the next presidential election. */
@@ -1232,6 +1235,42 @@ export interface GangCoupEvent {
   robbed: number;
 }
 
+/** News of a gang war (gangWars.ts). */
+export interface GangWarEvent {
+  type: 'gang-war';
+  day: number;
+  marketId: null;
+  act: 'declared' | 'joined' | 'paid-off' | 'night' | 'won' | 'called-off';
+  /** The attackers' boss, if they have one. */
+  ownerId: string | null;
+  /** Where it's fought. */
+  townId: string;
+  attackerId: string;
+  attackerName: string;
+  defenderId: string;
+  defenderName: string;
+  /** Declared: the first night of fighting. */
+  startsDay?: number;
+  /** Joined: the side joined; night and won: the side that won. */
+  side?: WarSide;
+  /** Joined: the gang, and its share of the turf in percent. */
+  allyId?: string;
+  allyName?: string;
+  percent?: number;
+  /** Paid off: who paid. */
+  payerId?: string;
+  /** Paid off: the price. Won: what the losing members gave up. */
+  coins?: number;
+  /** Nights won so far. */
+  score?: Record<WarSide, number>;
+  /** The businesses wrecked that night. */
+  wrecked?: string[];
+  /** Won: the losing boss, how many members were forced to join the winners, and the businesses whose protection changed hands. */
+  loserBossId?: string;
+  joined?: number;
+  turf?: number;
+}
+
 /** A smuggler's run was searched by the police or hijacked by a gang (smugglerProtection.ts). */
 export interface SmugglingEvent {
   type: 'smuggling';
@@ -1274,6 +1313,7 @@ export type WorldEvent =
   | GangLeaderEvent
   | GangVoteEvent
   | SmugglingEvent
+  | GangWarEvent
   | GangCoupEvent
   | ThreatEvent
   | ShareBoughtEvent
@@ -1482,6 +1522,14 @@ export function handOverBusiness(
  * moves on.
  */
 export function endDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]; money: MoneyFlows; food: FoodFlows } {
+  const ended = playOutDay(dawn);
+  // Gang wars are fought once everything else is done, on the world as the day left it (gangWars.ts).
+  const night = runWars(ended.world);
+  return night.events.length === 0 && night.world === ended.world ? ended : { ...ended, world: night.world, events: [...ended.events, ...night.events] };
+}
+
+/** Everything in a day but the gang wars. */
+function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]; money: MoneyFlows; food: FoodFlows } {
   // Repairs get a day further on before anything else happens: the council
   // crews' (from before builder firms did them), and businesses whose
   // builders laid the last load yesterday open again.
@@ -2695,7 +2743,11 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     roll,
     day: world.day,
     gangs,
-    gangsIn: (townId) => Object.keys(gangs).filter((g) => gangBase(gangs[g], people) === townId).sort(),
+    // (A gang works a town it's based in, or, after a war, one where it has taken turf.)
+    gangsIn: (townId) =>
+      Object.keys(gangs)
+        .filter((g) => gangBase(gangs[g], people) === townId || Object.keys(gangs[g].rackets).some((m) => world.markets[m] && townOfBuilding(world.markets[m].buildingId) === townId))
+        .sort(),
     officersIn: (townId) => Object.keys(world.officers).filter((o) => people[o]?.townId === townId).sort(),
   });
   Object.assign(people, blackMarket.people);
@@ -5326,6 +5378,7 @@ export function councillorBargains(
 }
 
 function worstNewsToday(todaysEvents: readonly WorldEvent[], market: FoodMarketState): BadNews | null {
+  if (todaysEvents.some((e) => e.type === 'gang-war' && e.wrecked?.includes(market.id))) return 'wrecked';
   const here = todaysEvents.filter((e) => e.marketId === market.id);
   if (here.some((e) => e.type === 'protection' && e.punishment === 'wrecked')) return 'wrecked';
   if (here.some((e) => e.type === 'police-visit' && e.lookedAway)) return 'betrayed';
@@ -5786,6 +5839,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
           : `${nameOf(event.ownerId)} was promoted to rank ${event.rank} in the ${TOWNS[event.townId]?.name ?? 'town'} police.`;
     case 'police-pay':
       return `The ${TOWNS[event.townId]?.name ?? 'town'} council paid ${event.payments.length} officer${event.payments.length === 1 ? '' : 's'}.`;
+    case 'gang-war':
+      return describeWar(event, nameOf);
     case 'smuggling': {
       const load = `${event.quantity} ${blackMarketItem(event.itemId).name}`;
       const who = capitalise(nameOf(event.ownerId));
@@ -6044,6 +6099,34 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
 }
 
 /** e.g. "After the robbery, Councillor Voss offered to buy Marta's shop for 320 coins. Marta refused." */
+function describeWar(event: GangWarEvent, nameOf: (npcId: string) => string): string {
+  const town = TOWNS[event.townId]?.name ?? event.townId;
+  const attacker = capitalise(event.attackerName);
+  const winner = event.side === 'defend' ? event.defenderName : event.attackerName;
+  const loser = event.side === 'defend' ? event.attackerName : event.defenderName;
+  switch (event.act) {
+    case 'declared':
+      return `WAR: ${event.attackerName} are coming for ${event.defenderName} in ${town} on day ${event.startsDay ?? '?'}. Shopkeepers are advised to pay, fight, or sell up.`;
+    case 'joined':
+      return `${capitalise(event.allyName ?? 'a gang')} joined ${winner} in the war for ${town}, out of friendship and ${event.percent ?? 0}% of the turf.`;
+    case 'paid-off':
+      return `The war for ${town} is off: ${nameOf(event.payerId ?? '')} paid ${event.attackerName} ${coins(event.coins ?? 0)}, and everyone remembered they were friends.`;
+    case 'called-off':
+      return `The war for ${town} is off: there's nobody left to have it with.`;
+    case 'night': {
+      const n = event.wrecked?.length ?? 0;
+      const score = event.score ?? { attack: 0, defend: 0 };
+      const ruins = n > 0 ? ` ${n} ${n === 1 ? 'business' : 'businesses'} lay in ruins by morning. Politicians expressed their deepest sympathy, and an interest.` : '';
+      return `War in ${town}, night ${score.attack + score.defend}: ${winner} beat ${loser} (${Math.max(score.attack, score.defend)}-${Math.min(score.attack, score.defend)}).${ruins}`;
+    }
+    case 'won': {
+      const boss = event.loserBossId ? (isPlayer(event.loserBossId) ? ' You were robbed and thrown out.' : ` ${nameOf(event.loserBossId)} won't be needing a pension.`) : '';
+      const crew = event.joined ? ` ${event.joined} of the losers now work for the winners, having kindly donated ${coins(event.coins ?? 0)}.` : '';
+      return `${event.side === 'defend' ? capitalise(event.defenderName) : attacker} won the war for ${town}. ${capitalise(loser)} are no more.${boss}${crew}`;
+    }
+  }
+}
+
 function describeBuyoutOffer(event: BuyoutOfferEvent, nameOf: (npcId: string) => string): string {
   const who = nameOf(event.ownerId);
   const after: Record<BadNews, string> = {

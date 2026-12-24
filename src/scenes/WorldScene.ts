@@ -170,6 +170,8 @@ import { townPanel } from '../npc/mapTownList';
 import { townStatsPanel } from '../npc/townStatsPanel';
 import { coupMenu, gangMenu, gangPage, leanMenu, leanReply, ordersMenu, readOrdersChoice, type OrdersChoice } from '../npc/gangPage';
 import { bossToTopple, coupFoes, endCoup, leanOn, standInGang } from '../simulation/playerGang';
+import { cantFight, helpMenu, joinMenu, targetsMenu, warConcerns, warFightNews, warMenu, type WarChoice } from '../npc/warMenu';
+import { askForHelp, buyOff, concernsPlayer, endWarFight, payToBeSpared, playerDeclares, playerJoins, playersWar, warFoes } from '../simulation/playerWar';
 import { gangLedByPlayer, giveOrders } from '../simulation/gangBoss';
 import { gangOf } from '../simulation/playerActions';
 import type { Defender } from '../simulation/playerFights';
@@ -3904,6 +3906,7 @@ export class WorldScene extends Phaser.Scene {
           (e.type === 'kicked-out' && e.ownerId === PLAYER_ID) ||
           (e.type === 'gang-coup' && (e.ownerId === PLAYER_ID || e.bossId === PLAYER_ID)) ||
           (e.type === 'gang-vote' && e.tally.some((t) => t.id === PLAYER_ID)) ||
+          (e.type === 'gang-war' && concernsPlayer(this.world, e)) ||
           (e.type === 'gang-disbanded' && e.memberIds.includes(PLAYER_ID)) ||
           (e.type === 'business-loan' && e.ownerId === PLAYER_ID && e.act !== 'paid') ||
           // A tenant closed in a building the player owns: it stands empty now.
@@ -3913,6 +3916,11 @@ export class WorldScene extends Phaser.Scene {
     if (aboutYou?.type === 'shop-closed' && aboutYou.buildingId !== undefined) {
       const empty = emptyLabelOf(buildingById(aboutYou.buildingId).kind).toLowerCase();
       return `Day ${this.world.day} begins. ${this.describeEvent(aboutYou)} Your ${empty} is empty now (B, then Your buildings).`;
+    }
+    if (aboutYou?.type === 'gang-war') {
+      const lost = (aboutYou.wrecked ?? []).filter((id) => this.world.markets[id]?.ownerId === PLAYER_ID).length;
+      const yours = lost > 0 ? ` ${lost === 1 ? 'One of them was' : `${lost} of them were`} yours.` : '';
+      return `Day ${this.world.day} begins. ${this.describeEvent(aboutYou)}${yours}${warConcerns(this.world) ? ' (K, then O.)' : ''}`;
     }
     if (aboutYou) return `Day ${this.world.day} begins. ${this.describeEvent(aboutYou)}`;
     const savings = savingsOf(this.world, PLAYER_ID);
@@ -4386,7 +4394,7 @@ export class WorldScene extends Phaser.Scene {
   /** Every gang in the county, the player's own first (npc/gangPage.ts). */
   private showGangs(): void {
     const { summary, sections } = gangPage(this.world, this.townHere());
-    this.ui.showGangs(summary, sections, `${gangLedByPlayer(this.world.gangs) ? 'O give orders  ·  ' : gangOf(this.world, PLAYER_ID) ? 'O gang politics  ·  ' : ''}K close  ·  ↑↓ scroll`);
+    this.ui.showGangs(summary, sections, `${gangLedByPlayer(this.world.gangs) ? 'O give orders  ·  ' : gangOf(this.world, PLAYER_ID) ? 'O gang politics  ·  ' : warConcerns(this.world) ? 'O the war  ·  ' : ''}K close  ·  ↑↓ scroll`);
   }
 
   /** The player in their gang: a boss's orders, a member's politics (npc/gangPage.ts). */
@@ -4418,6 +4426,8 @@ export class WorldScene extends Phaser.Scene {
         return show(coupMenu(this.world, this.townHere(), this.playerState.party.some((c) => !isKnockedOut(c))));
       case 'coup':
         return this.startCoup();
+      case 'war':
+        return this.onWarChoice(choice.choice);
     }
   }
 
@@ -4429,6 +4439,12 @@ export class WorldScene extends Phaser.Scene {
     const lead = this.playerState.party.findIndex((c) => !isKnockedOut(c));
     if (foes.length === 0) return this.afterCoup(true);
     if (lead < 0) return;
+    this.fightGang(foes, this.world.people[coup.bossId].name, (won, after) => this.afterCoup(won, foes, after));
+  }
+
+  /** A battle against gang members' creatures, one after another. `done` hears who won, and how the foes were left. */
+  private fightGang(foes: readonly Defender[], ownerName: string, done: (won: boolean, after: readonly Creature[]) => void): void {
+    const lead = this.playerState.party.findIndex((c) => !isKnockedOut(c));
     const team = foes.map((f) => f.creature);
     const teamHealth = team.reduce((sum, c) => sum + c.health, 0);
     this.inBattle = true;
@@ -4442,7 +4458,7 @@ export class WorldScene extends Phaser.Scene {
       wild: team[0],
       foes: team,
       trainer: true,
-      ownerName: this.world.people[coup.bossId].name,
+      ownerName,
       canRecruit: false,
       foods: {},
       medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
@@ -4454,11 +4470,75 @@ export class WorldScene extends Phaser.Scene {
         this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
         this.inBattle = false;
         this.scene.resume();
-        this.afterCoup(state.outcome === 'won', foes, state.foes);
+        done(state.outcome === 'won', state.foes);
       },
     };
     this.scene.pause();
     this.scene.launch('BattleScene', data);
+  }
+
+  /** The player in a gang war (npc/warMenu.ts, simulation/playerWar.ts). */
+  private onWarChoice(choice: WarChoice): void {
+    const show = (menu: { line: string; choices: ChoiceOption[] }) => this.openMenu('orders', 'War', menu.line, menu.choices);
+    const change = (world: WorldState, note: string) => {
+      this.world = world;
+      this.afterPlayerAction();
+      show(warMenu(this.world, note));
+    };
+    const news = (events: readonly WorldEvent[]) => events.map((e) => this.describeEvent(e)).join(' ');
+    switch (choice.act) {
+      case 'menu':
+        return show(warMenu(this.world));
+      case 'targets':
+        return show(targetsMenu(this.world));
+      case 'help':
+        return show(helpMenu(this.world));
+      case 'join':
+        return show(joinMenu(this.world));
+      case 'attack': {
+        const declared = playerDeclares(this.world, choice.id);
+        return change(declared.world, news(declared.events));
+      }
+      case 'ask': {
+        const asked = askForHelp(this.world, choice.id);
+        return change(asked.world, asked.event ? news([asked.event]) : 'They wished you the very best of luck.');
+      }
+      case 'join-side': {
+        const joined = playerJoins(this.world, choice.id, choice.side);
+        return change(joined.world, news([joined.event]));
+      }
+      case 'buy-off': {
+        const paid = buyOff(this.world);
+        return change(paid.world, news([paid.event]));
+      }
+      case 'pay': {
+        const spared = payToBeSpared(this.world, choice.id);
+        return change(spared.world, `They took the ${spared.paid} coins and painted a little cross on your doors.`);
+      }
+      case 'fight':
+        return this.fightInWar(choice.id);
+    }
+  }
+
+  private fightInWar(warId: string): void {
+    const war = this.world.wars?.[warId];
+    if (!war) return;
+    const refusal = cantFight(this.world, war, this.townHere(), this.playerState.party.some((c) => !isKnockedOut(c)));
+    if (refusal) {
+      const menu = warMenu(this.world, refusal);
+      return this.openMenu('orders', 'War', menu.line, menu.choices);
+    }
+    const foes = warFoes(this.world, war);
+    const finish = (won: boolean, after: readonly Creature[]) => {
+      const inIt = playersWar(this.world)?.war.id === warId;
+      const news = warFightNews(this.world, war, won, inIt);
+      this.world = endWarFight(this.world, warId, won, foes, after);
+      this.afterPlayerAction();
+      this.ui.showNotice(news, 8000);
+    };
+    if (foes.length === 0) return finish(true, []);
+    const first = foes[0];
+    this.fightGang(foes, first.kind === 'carried' ? this.world.people[first.personId].name : 'The gang', finish);
   }
 
   private afterCoup(won: boolean, foes: readonly Defender[] = [], after: readonly Creature[] = []): void {
@@ -6549,7 +6629,7 @@ export class WorldScene extends Phaser.Scene {
           return;
         }
         if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : popup === 'stats' ? STATS_KEYS : popup === 'gangs' ? GANG_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
-        else if (popup === 'gangs' && ORDER_KEYS.has(event.code) && !event.repeat && gangOf(this.world, PLAYER_ID)) {
+        else if (popup === 'gangs' && ORDER_KEYS.has(event.code) && !event.repeat && (gangOf(this.world, PLAYER_ID) || warConcerns(this.world))) {
           this.ui.hidePopup();
           this.onOrdersChoice({ kind: 'menu' });
         }

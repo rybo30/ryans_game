@@ -223,7 +223,8 @@ describe('the gang life in a whole county', () => {
       }
     }
     const holders = (w: WorldState) => new Set([...Object.values(w.markets).map((m) => m.ownerId), ...Object.values(w.property).map((p) => p.ownerId)]);
-    for (const killed of events.filter((e) => e.type === 'killed')) expect(holders(states[killed.day - 1]).has(killed.ownerId)).toBe(false);
+    // (A boss overthrown or toppled may own things: they go to the next boss.)
+    for (const killed of events.filter((e) => e.type === 'killed').filter((e) => !e.overthrown)) expect(holders(states[killed.day - 1]).has(killed.ownerId)).toBe(false);
     // (Anyone may buy property. Gang members rarely do now that bad names keep them out of work, so this checks the purchase happens at all.)
     expect(events.some((e) => e.type === 'property-bought')).toBe(true);
   });
@@ -345,13 +346,16 @@ describe('careers across whole worlds', () => {
   });
 
   it('a gang only takes on a shop when it has the hands for it, and no shop has two gangs', () => {
-    for (const { states } of worlds) {
+    for (const { states, events } of worlds) {
+      const warsWon = new Set(events.filter((e) => e.type === 'gang-war' && e.act === 'won').map((e) => e.day));
       for (let day = 1; day < states.length; day++) {
         const claimed = Object.values(states[day].gangs).flatMap((g) => Object.keys(g.rackets));
         expect(new Set(claimed).size).toBe(claimed.length);
         for (const gang of Object.values(states[day].gangs)) {
           const before = states[day - 1].gangs[gang.id];
           if (before && Object.keys(gang.rackets).length <= Object.keys(before.rackets).length) continue;
+          // (Turf won in a war comes all at once, whatever the winners' numbers.)
+          if (warsWon.has(day)) continue;
           // (A gang that later loses members to the cells keeps its turf. A claim made the day someone joins counts that joiner, even if someone else left that day.)
           const joinedToday = gang.memberIds.filter((m) => !before?.memberIds.includes(m)).length;
           const members = (before?.memberIds.length ?? 0) + joinedToday;
