@@ -1,6 +1,7 @@
 import type { FoodMarketState } from './foodMarketSimulation';
 import { HOMES, isPlayer, TIN_STREET_CREW_MEMBERS, type PersonState } from './people';
 import { pickByScore, pickWeighted } from './random';
+import { punishPercent, type GangOrders } from './gangBoss';
 import { CAREER_RULES, GANG_DECISION_RULES, GANG_RULES } from '../config/economy';
 export { GANG_RULES };
 
@@ -46,6 +47,8 @@ export interface GangState {
   recentShare?: number;
   /** The gang's cut: the percentage of a business's earnings it demands (missing means `startingCutPercent`). It moves daily. */
   cutPercent?: number;
+  /** The boss's standing orders (see gangBoss.ts). Missing until a boss has given some. */
+  orders?: GangOrders;
 }
 
 export interface RacketState {
@@ -198,13 +201,15 @@ export function scoreGangResponse(
   outcome: OwnerResponse,
   racket: RacketState,
   recentIncome: number,
+  /** How keen the boss is on punishing, in percent of the usual. */
+  punishKeenness = 100,
 ): Record<GangResponse, number> {
   const burden = demandBurden(racket.demand, recentIncome);
   if (outcome === 'pay') {
     return { raise: GANG_DECISION_RULES.raiseWeight * Math.max(0, 1 - burden), keep: GANG_DECISION_RULES.keepBase + GANG_DECISION_RULES.keepBurdenWeight * burden, lower: 0, punish: 0 };
   }
   const canLower = racket.demand > GANG_RULES.minDemand;
-  return { raise: 0, keep: 0, lower: canLower ? GANG_DECISION_RULES.lowerWeight * burden : 0, punish: GANG_DECISION_RULES.punishBase + racket.strikes };
+  return { raise: 0, keep: 0, lower: canLower ? GANG_DECISION_RULES.lowerWeight * burden : 0, punish: ((GANG_DECISION_RULES.punishBase + racket.strikes) * punishKeenness) / 100 };
 }
 
 /** What a punishment does, getting worse with each refusal in a row. */
@@ -315,7 +320,7 @@ export function collect(
   const canBear = bearable(recentIncome, ownerSavings);
   const ownerMoney = ownerBank + Math.max(0, market.cash);
   const outcome = ownerChoice ?? pickByScore(scoreOwnerResponse(racket, ownerMoney, canBear), random) ?? 'refuse';
-  const response = pickByScore(scoreGangResponse(outcome, racket, canBear), random) ?? 'keep';
+  const response = pickByScore(scoreGangResponse(outcome, racket, canBear, punishPercent(gang)), random) ?? 'keep';
 
   let nextGang = gang;
   let nextMarket = market;

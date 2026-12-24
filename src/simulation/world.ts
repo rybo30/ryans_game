@@ -105,6 +105,7 @@ import {
 import { routeToShops, spendToday, wantsAt } from './spending';
 import { runShippingHub, startingHubs, type ShippingHub } from './shippingSimulation';
 import { blackMarketItem, runBlackMarket } from './blackMarket';
+import { payAimedAt, underOrders } from './gangBoss';
 import { BUILDING_INDUSTRY, FOOD_INDUSTRY, GANG_RULES, LUXURY_INDUSTRY, SPENDING_RULES, STOREFRONT_INDUSTRIES, type IndustryRule } from '../config/economy';
 
 /** Days of rent and wages a food-chain business keeps in its till; the owner takes the rest each day. */
@@ -4838,10 +4839,11 @@ function runCareers(
   for (const gangId of Object.keys(gangs).sort()) {
     const shared = shareTakings(gangs[gangId]);
     // The gang bids for members (the user, 2026-12-10): its cut moves toward what beats the living wage.
-    gangs[gangId] = { ...shared.gang, cutPercent: nextCut(shared.gang, livingWageIn(baseOf(shared.gang))) };
+    gangs[gangId] = { ...shared.gang, cutPercent: nextCut(shared.gang, payAimedAt(shared.gang, livingWageIn(baseOf(shared.gang)))) };
     if (shared.each === 0) continue;
     for (const memberId of shared.gang.memberIds) {
-      people[memberId] = { ...people[memberId], bank: people[memberId].bank + shared.each };
+      const extra = memberId === shared.gang.leaderId ? shared.skimmed : 0;
+      people[memberId] = { ...people[memberId], bank: people[memberId].bank + shared.each + extra };
     }
   }
 
@@ -5043,6 +5045,8 @@ function runCareers(
       });
     }
   }
+  // Whoever is boss by tonight sets how the gang runs tomorrow (gangBoss.ts).
+  for (const gangId of Object.keys(gangs)) gangs[gangId] = underOrders(gangs[gangId], people);
   return { people, gangs, events, leaving, quit };
 }
 

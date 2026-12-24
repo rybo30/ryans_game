@@ -160,6 +160,11 @@ The order is now graphics, then hierarchies and relationships, then the story (t
 - [x] The city's five boroughs, and building where it's needed (2026-12-23): homes, shops and room to grow in each borough; bigger towns build several at once; shops can become builder firms. Births now rise with the population, and newborns get an average share of the money, not 300 coins, which holds wages up (see ECONOMY_ENGINE.md).
 - [x] Saves with room for long games (2026-12-24): IndexedDB instead of localStorage (see TECHNICAL_ARCHITECTURE.md).
 - [~] **Subplots** (the user, 2026-12-24; see STORYLINE.md): small stories met on the map, with a blue arrow. The first three are built, to try out before writing more.
+- **Gang politics** (the user, 2026-12-24). Like real politics, and the player can do all of it:
+  - [x] Step 1: bosses who decide how their gang runs, and the gang page (K).
+  - [ ] Step 2: gang elections the player can stand in, threatening members for votes, and coups.
+  - [ ] Step 3: smugglers pay a gang to keep the police and other gangs off them. (Police have to bust smugglers first: today they don't.)
+  - [ ] Step 4: gang wars. Rare, and only over money. They devastate the town, the loser loses its turf (smugglers and shops), and politicians and developers buy up the ruins. Repairs stay at 2 days: builders being booked up does the rest.
 - **Let it run (Phase H).** Generate the full-size world, run it, watch it, tune it.
 - **Multiplayer and hosting (Phase I).** A server, shared worlds, backups, permissions.
 

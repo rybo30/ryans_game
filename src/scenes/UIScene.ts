@@ -72,9 +72,9 @@ export class UIScene extends Phaser.Scene {
   private newsPanel?: Phaser.GameObjects.Container;
   private textEntry?: Phaser.GameObjects.Container;
   /** A popup over the game (the world map, or the player's businesses), and which. */
-  private popup?: { kind: 'map' | 'portfolio' | 'creatures' | 'stats'; container: Phaser.GameObjects.Container };
+  private popup?: { kind: 'map' | 'portfolio' | 'creatures' | 'stats' | 'gangs'; container: Phaser.GameObjects.Container };
   /** The businesses or creatures panel's lines, and the first one shown (it scrolls when it's longer than the screen). */
-  private sheet?: { kind: 'portfolio' | 'creatures' | 'stats'; title: string; footer: string; rows: SheetRow[]; start: number; more: boolean };
+  private sheet?: { kind: 'portfolio' | 'creatures' | 'stats' | 'gangs'; title: string; footer: string; rows: SheetRow[]; start: number; more: boolean };
 
   constructor() {
     super('UIScene');
@@ -90,7 +90,7 @@ export class UIScene extends Phaser.Scene {
 
     // Two lines, so the controls fit the 640px-wide screen with a margin at each edge.
     const controls = this.add
-      .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · M map\nB businesses · C creatures · G council · T town stats · Esc menu', {
+      .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · M map\nB businesses · C creatures · G council · K gangs · T town stats · Esc menu', {
         fontFamily: GAME_FONT,
         fontSize: '12px',
         color: '#ffffff',
@@ -180,7 +180,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   /** Which popup is open, if any. */
-  get openPopup(): 'map' | 'portfolio' | 'creatures' | 'stats' | null {
+  get openPopup(): 'map' | 'portfolio' | 'creatures' | 'stats' | 'gangs' | null {
     return this.popup?.kind ?? null;
   }
 
@@ -331,6 +331,11 @@ export class UIScene extends Phaser.Scene {
     this.showSheet('stats', 'Town statistics', 'T close  ·  ↑↓ scroll', summary, sections);
   }
 
+  /** The gangs (K): each one's boss, members, money and turf. `footer` says whether there are orders to give. */
+  showGangs(summary: readonly string[], sections: readonly { title: string; lines: readonly string[] }[], footer: string): void {
+    this.showSheet('gangs', 'Gangs', footer, summary, sections);
+  }
+
   /** The player's creatures: the party, the vet and store if there are any here, and what they carry. */
   showCreatures(summary: readonly string[], sections: readonly { title: string; lines: readonly string[] }[], footer: string): void {
     this.showSheet('creatures', 'Your creatures', footer, summary, sections);
@@ -343,7 +348,7 @@ export class UIScene extends Phaser.Scene {
    * its place.
    */
   private showSheet(
-    kind: 'portfolio' | 'creatures' | 'stats',
+    kind: 'portfolio' | 'creatures' | 'stats' | 'gangs',
     title: string,
     footer: string,
     summary: readonly string[],

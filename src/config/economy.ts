@@ -818,6 +818,23 @@ export const LEADER_RULES = {
 } as const;
 
 /**
+ * A gang boss's orders (see gangBoss.ts; the user, 2026-12-24). An NPC boss's traits pick each one: ambition the squeeze,
+ * ruthlessness the refusals, nerve the skim.
+ * It links to: a gang's cut (nextCut), punishments (scoreGangResponse) and the members' share (shareTakings).
+ */
+export const BOSS_RULES = {
+  /** A trait below this picks the gentlest order, and above `highTrait` the harshest. */
+  lowTrait: 1 / 3,
+  highTrait: 2 / 3,
+  /** What a gang aims to pay its members, in percent of the wage it has to beat. Its cut moves to match. */
+  payPercent: { light: 85, usual: 100, heavy: 120 },
+  /** How keen it is to punish a refusal, in percent of the usual. */
+  punishPercent: { patient: 50, usual: 100, brutal: 200 },
+  /** What the boss takes of each share-out before the members split the rest, in percent. */
+  skimPercent: { fair: 0, taste: 10, greedy: 25 },
+} as const;
+
+/**
  * Guards: a shop can hire a guard beast to stop gang collectors.
  * It links to: an owner's savings (affordTimes) and the gang's own pressure.
  */

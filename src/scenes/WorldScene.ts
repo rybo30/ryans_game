@@ -168,6 +168,8 @@ import { RESERVES } from '../world/reserves';
 import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, signWithFloors, MAP_FAMILIES, mapLegend, type MapFamily } from '../npc/buildingLabels';
 import { townPanel } from '../npc/mapTownList';
 import { townStatsPanel } from '../npc/townStatsPanel';
+import { gangPage, ordersMenu, readOrdersChoice, type OrdersChoice } from '../npc/gangPage';
+import { gangLedByPlayer, giveOrders } from '../simulation/gangBoss';
 import { allTownStats } from '../simulation/townStats';
 import { buildingArt, ROOF_COLOURS, roofLook, wreckedBuildingArt, type RoofKind } from '../entities/buildingArt';
 import { blast, blastRadius } from '../world/destruction';
@@ -503,6 +505,9 @@ const MAP_KEYS = new Set(['KeyM']);
 const PORTFOLIO_KEYS = new Set(['KeyB']);
 /** The town statistics (T). */
 const STATS_KEYS = new Set(['KeyT']);
+/** The gangs (K), and in that panel, a boss's orders (O). */
+const GANG_KEYS = new Set(['KeyK']);
+const ORDER_KEYS = new Set(['KeyO']);
 /** In the businesses panel: put something up for sale. */
 const SELL_KEYS = new Set(['KeyS']);
 /** In the businesses panel: run one of them (price, wages, staff). */
@@ -645,7 +650,7 @@ const NEARBY_MOVE_TILES = 6;
  * "start a new game?" confirmation.
  */
 interface ConversationState {
-  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop' | 'media' | 'council' | 'items' | 'teach' | 'story-choice';
+  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop' | 'media' | 'council' | 'orders' | 'items' | 'teach' | 'story-choice';
   /** The NPC being talked to; null for menus. */
   npc: NpcSprite | null;
   speaker: string;
@@ -4373,6 +4378,22 @@ export class WorldScene extends Phaser.Scene {
     this.ui.showStats(summary, sections);
   }
 
+  /** Every gang in the county, the player's own first (npc/gangPage.ts). */
+  private showGangs(): void {
+    const { summary, sections } = gangPage(this.world, this.townHere());
+    this.ui.showGangs(summary, sections, `${gangLedByPlayer(this.world.gangs) ? 'O give orders  ·  ' : ''}K close  ·  ↑↓ scroll`);
+  }
+
+  /** The player, as boss, looks at their gang's orders or changes one. */
+  private onOrdersChoice(choice: OrdersChoice): void {
+    if (choice.kind === 'give') {
+      this.world = giveOrders(this.world, choice.change);
+      this.afterPlayerAction();
+    }
+    const menu = choice.kind === 'give' ? ordersMenu(this.world, { kind: 'menu' }, 'Done.') : ordersMenu(this.world, choice);
+    if (menu) this.openMenu('orders', 'Your gang', menu.line, menu.choices);
+  }
+
   private toggleNews(): void {
     if (this.ui.isNewsOpen) {
       this.ui.hideNews();
@@ -4575,6 +4596,13 @@ export class WorldScene extends Phaser.Scene {
       if (election) this.onElectionChoice(election);
       const president = readPresidentChoice(choice.id);
       if (president) this.onPresidentChoice(president);
+      return;
+    }
+    if (kind === 'orders') {
+      const orders = readOrdersChoice(choice.id);
+      this.conversation = null;
+      this.ui.hideDialogue();
+      if (orders) this.onOrdersChoice(orders);
       return;
     }
     if (kind === 'media') {
@@ -6446,7 +6474,11 @@ export class WorldScene extends Phaser.Scene {
           this.ui.scrollSheet(SCROLL_KEYS[event.code]);
           return;
         }
-        if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : popup === 'stats' ? STATS_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
+        if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : popup === 'stats' ? STATS_KEYS : popup === 'gangs' ? GANG_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
+        else if (popup === 'gangs' && ORDER_KEYS.has(event.code) && !event.repeat && gangLedByPlayer(this.world.gangs)) {
+          this.ui.hidePopup();
+          this.onOrdersChoice({ kind: 'menu' });
+        }
         else if (popup === 'creatures' && !event.repeat) this.onCreatureKey(event.code);
         else if (popup === 'map' && event.code === 'KeyF' && !event.repeat) this.cycleMapFamily();
         else if (popup === 'portfolio' && SELL_KEYS.has(event.code) && !event.repeat) {
@@ -6467,7 +6499,7 @@ export class WorldScene extends Phaser.Scene {
         }
         return;
       }
-      if ((MAP_KEYS.has(event.code) || PORTFOLIO_KEYS.has(event.code) || CREATURE_KEYS.has(event.code) || STATS_KEYS.has(event.code)) && !this.conversation && !this.ui.isNewsOpen && !this.panicking) {
+      if ((MAP_KEYS.has(event.code) || PORTFOLIO_KEYS.has(event.code) || CREATURE_KEYS.has(event.code) || STATS_KEYS.has(event.code) || GANG_KEYS.has(event.code)) && !this.conversation && !this.ui.isNewsOpen && !this.panicking) {
         if (event.repeat) return;
         this.player.move(null);
         this.ui.setPrompt(null);
@@ -6480,6 +6512,7 @@ export class WorldScene extends Phaser.Scene {
           this.showCreatures();
         }
         else if (STATS_KEYS.has(event.code)) this.showStats();
+        else if (GANG_KEYS.has(event.code)) this.showGangs();
         else this.showPortfolio();
         return;
       }

@@ -16,6 +16,7 @@ import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
 import { DIRECTIONS, type Direction } from '../world/direction';
 import { createFoodMarket, createMartasMarket, CROPS, type BusinessKind, type Crop, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
 import { DEFAULT_POLICIES, isPolicyValue, type CouncilPolicies, type CouncilState } from '../simulation/councilSimulation';
+import { REFUSAL_ORDERS, SKIM_ORDERS, SQUEEZE_ORDERS, type GangOrders } from '../simulation/gangBoss';
 import type { PropertyState } from '../simulation/propertySimulation';
 import type { BankVault } from '../simulation/bankSimulation';
 import type { BuildingKind } from '../world/buildings';
@@ -671,6 +672,16 @@ function asGround(value: unknown): [number, number, number, number][] {
   });
 }
 
+/** A gang boss's standing orders. */
+function asOrders(value: unknown, what: string): GangOrders {
+  const orders = asObject(value, what);
+  return {
+    squeeze: asOneOf(orders.squeeze, SQUEEZE_ORDERS, `${what}.squeeze`) as GangOrders['squeeze'],
+    refusals: asOneOf(orders.refusals, REFUSAL_ORDERS, `${what}.refusals`) as GangOrders['refusals'],
+    skim: asOneOf(orders.skim, SKIM_ORDERS, `${what}.skim`) as GangOrders['skim'],
+  };
+}
+
 function asWorldState(value: unknown): WorldState {
   const world = asObject(value, 'world');
   const rngSeed = asWholeNumber(world.rngSeed, 'world.rngSeed', 0);
@@ -811,6 +822,7 @@ function asWorldState(value: unknown): WorldState {
       ),
       rackets,
       ...(gang.recentShare === undefined ? {} : { recentShare: asFiniteNumber(gang.recentShare, `world.gangs.${id}.recentShare`) }),
+      ...(gang.orders === undefined ? {} : { orders: asOrders(gang.orders, `world.gangs.${id}.orders`) }),
       ...(gang.cutPercent === undefined ? {} : { cutPercent: asFiniteNumber(gang.cutPercent, `world.gangs.${id}.cutPercent`) }),
       // Missing in older saves: no leader yet, and a neutral mood.
       ...(gang.leaderId === undefined ? {} : { leaderId: gang.leaderId === null ? null : asString(gang.leaderId, `world.gangs.${id}.leaderId`) }),

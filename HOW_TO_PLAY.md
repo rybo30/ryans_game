@@ -68,6 +68,7 @@ The game saves itself in your browser. From the **Esc** menu you can export a ba
 | ↳ **F** | The town's fighting pit: **E** to fight (any day); on fight night, number keys to bet and **+ / -** to change your stake |
 | **U** | Your items, including black-market goods |
 | **Q** | Use a creature's power outside battle |
+| **K** | The gangs: each one's boss, members, money, turf and mood. If you're a boss, press **O** there to give orders |
 | **G** | Your council campaign: stand in the next election of the town you're in, or bribe a gang to supervise the vote |
 | **N** | The town news |
 | **T** | Town statistics for every town |
@@ -324,7 +325,8 @@ The council takes a slice of almost everything: **sales tax** on shop takings, *
 - **No gang in town? Someone may start one.** If a town's businesses do well and nobody is squeezing them, a tempted worker reckons up what a crew could make and talks round like-minded workers. So most towns end up with a gang, and richer towns with bigger ones.
 - **Members quit too.** If the gang's share is worse than honest pay, the honest and timid leave first.
 - A gang needs **3 founders** and holds at most **25 members**.
-- **Members live free** in the gang's house, and the gang **shares its takings equally** among them each day, beyond a 100-coin reserve.
+- **Members live free** in the gang's house, and the gang **shares its takings equally** among them each day, beyond a 100-coin reserve, once the boss has taken their cut.
+- **The boss decides how it runs.** Ambitious bosses squeeze shops harder, ruthless ones punish more refusals, and it takes nerve to skim up to 25% off the top. A new boss can change everything. Press **K** to see who runs what.
 - Each member can handle **2 shops**. A gang only takes on a recruit if the extra shops would pay their way.
 - A gang goes after **the most profitable shop in its own town that no other gang is squeezing yet**.
 
@@ -352,6 +354,7 @@ Every **3 days**, two members walk to each shop the gang squeezes. You can watch
 ### You and gangs
 - **Mob up** with someone to: **join** their gang (if you're in none), **recruit** them into yours, or **found** a new gang together and name it.
 - You **can't** mob up while you own a business or hold a council seat. Officers, councillors and business owners won't join you either: they have too much to lose. Only the hard or the desperate say yes.
+- **Be the boss.** Found a gang and you lead it. Join one and you take over if you're its strongest member (creatures, money and businesses) when the job comes free. A boss sets how hard the gang squeezes, what happens to owners who refuse, and their own cut.
 - In a gang, **half of whatever you take goes into the gang's kitty**, and that counts as providing.
 - Joining costs **20 notoriety**, and notoriety **doesn't fade** while you're a member.
 - You're never killed for slacking, but after 30 days without providing you're thrown out.

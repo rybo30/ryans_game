@@ -10,6 +10,7 @@
  * docs/ROADMAP_HISTORY.md.)
  */
 
+import { skimPercent } from './gangBoss';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { expectedTake, GANG_RULES, newRacket, type GangState } from './gangSimulation';
 import { addNotoriety, isHireable, isJailed, JUSTICE_RULES } from './justiceSimulation';
@@ -276,15 +277,20 @@ export function claimShop(gang: GangState, marketId: string, day: number): GangS
 // --- sharing out ---
 
 /**
- * Shares out what the gang has beyond its reserve, equally among its
- * members, in whole coins. Returns what each member gets (0 if there isn't
- * enough to go round) and the gang afterwards.
+ * Shares out what the gang has beyond its reserve, in whole coins: the
+ * boss takes their cut off the top (see gangBoss.ts), and the rest is split
+ * equally among the members, the boss included. Returns what each member
+ * gets (0 if there isn't enough to go round), what the boss takes on top,
+ * and the gang afterwards.
  */
-export function shareTakings(gang: GangState): { gang: GangState; each: number } {
+export function shareTakings(gang: GangState): { gang: GangState; each: number; skimmed: number } {
   const members = gang.memberIds.length;
-  if (members === 0) return { gang, each: 0 };
-  const each = Math.floor(Math.max(0, gang.bank - CAREER_RULES.reserve) / members);
-  return { gang: { ...gang, bank: gang.bank - each * members, recentShare: followShare(gang, each) }, each };
+  if (members === 0) return { gang, each: 0, skimmed: 0 };
+  const pot = Math.max(0, gang.bank - CAREER_RULES.reserve);
+  const cut = Math.floor((pot * skimPercent(gang)) / 100);
+  const each = Math.floor((pot - cut) / members);
+  const skimmed = each > 0 ? cut : 0;
+  return { gang: { ...gang, bank: gang.bank - each * members - skimmed, recentShare: followShare(gang, each) }, each, skimmed };
 }
 
 /** A gang's running average share after a day's share-out of `each`; it starts from what its demands would pay each member. */

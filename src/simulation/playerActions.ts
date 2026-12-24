@@ -531,7 +531,8 @@ export function foundGang(world: WorldState, personId: string, name: string): { 
     events.push(...left.events);
   }
   const founders = [PLAYER_ID, personId].map((id) => ({ id, person: next.people[id] }));
-  const gang = formGang(fullGangName(name), founders, world.day);
+  // It was the player's idea, so they're its first boss (2026-12-24).
+  const gang = { ...formGang(fullGangName(name), founders, world.day), leaderId: PLAYER_ID };
   const people = { ...next.people };
   for (const id of gang.memberIds) people[id] = joinGang({ ...gang, memberIds: [] }, people[id], id, world.day).person;
   const formed: WorldEvent = { type: 'gang-formed', day: world.day, marketId: null, ownerId: gang.memberIds[0], gangId: gang.id, gangName: gang.name, memberIds: gang.memberIds };
