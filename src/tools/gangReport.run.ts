@@ -78,6 +78,8 @@ it(`watches the gangs of ${seeds} world(s) for ${years} years`, () => {
         if (e.type === 'council-election') count(e.supervisor ? 'elections supervised by a gang' : 'elections without a gang');
       }
       for (const g of Object.values(ended.world.gangs)) {
+        count('Cherry-Leaves coins', g.goodsSold?.['cherry-leaves'] ?? 0);
+        count('Zoom-Dust coins', g.goodsSold?.['zoom-dust'] ?? 0);
         for (const [id, paid] of Object.entries(g.clients ?? {})) {
           count('smuggler days protected');
           count('protection coins from smugglers', Math.max(0, paid - (world.gangs[g.id]?.clients?.[id] ?? 0)));

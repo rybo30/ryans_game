@@ -2,6 +2,7 @@ import type { FoodMarketState } from './foodMarketSimulation';
 import { HOMES, isPlayer, TIN_STREET_CREW_MEMBERS, type PersonState } from './people';
 import { pickByScore, pickWeighted } from './random';
 import { punishPercent, type GangOrders } from './gangBoss';
+import type { GoodsSold } from './jokeGoods';
 import type { GangCampaign } from './gangElections';
 import { CAREER_RULES, GANG_DECISION_RULES, GANG_RULES } from '../config/economy';
 export { GANG_RULES };
@@ -54,6 +55,8 @@ export interface GangState {
   orders?: GangOrders;
   /** The smugglers paying the gang for protection, and what each has paid it so far (see smugglerProtection.ts). Missing: none. */
   clients?: Record<string, number>;
+  /** What it sold of its joke goods last evening, in coins (see jokeGoods.ts). Missing: nothing. */
+  goodsSold?: GoodsSold;
   /** The last day of its last war (see gangWars.ts): it stays out of others for a while. Missing: never. */
   lastWarDay?: number;
   /** The player's campaign for the next vote (see gangElections.ts). Missing: none. */

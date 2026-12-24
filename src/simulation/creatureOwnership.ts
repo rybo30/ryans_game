@@ -27,8 +27,8 @@ export function withCreatures(world: WorldState, personId: string, creatures: re
 /**
  * A dead gang member's creatures go to another member of the gang: the
  * first of the others who isn't the player, or the player if they're the
- * only one left, as far as their party has room (any more run off into the
- * wild). Returns the people with the creatures moved, and who got them
+ * only one left, as far as they have room for them (any more run off into
+ * the wild). Returns the people with the creatures moved, and who got them
  * (null if nobody did).
  */
 export function passOnCreatures(
@@ -42,7 +42,7 @@ export function passOnCreatures(
   if (creatures.length === 0 || heirId === null) return { people, heirId: null };
   const heir = people[heirId];
   const had = heir.creatures ?? [];
-  const room = isPlayer(heirId) ? Math.max(0, MAX_PARTY_SIZE - had.length) : creatures.length;
+  const room = Math.max(0, MAX_PARTY_SIZE - had.length);
   if (room === 0) return { people, heirId: null };
   return { people: { ...people, [heirId]: { ...heir, creatures: [...had, ...creatures.slice(0, room)] } }, heirId };
 }

@@ -857,6 +857,21 @@ export const SMUGGLING_RULES = {
 } as const;
 
 /**
+ * Cherry-Leaves and Zoom-Dust, the gangs' joke goods (see jokeGoods.ts; the user, 2026-12-24).
+ * It links to: gang kitties and so members' shares (CAREER_RULES), and what people have left to spend elsewhere.
+ */
+export const JOKE_GOODS_RULES = {
+  /** People with less ambition than this buy Cherry-Leaves, and people with more nerve than this buy Zoom-Dust. */
+  ambitionBelow: 0.2,
+  nerveAbove: 0.8,
+  /** A customer spends 1 coin a day, and 1 more for every this many coins they have saved, up to the most (the user's limit). */
+  savingsPerExtraCoin: 1000,
+  mostADay: 25,
+  /** Nobody spends what would leave them with less than this in their pocket. */
+  keepForFood: 10,
+} as const;
+
+/**
  * Gang wars and alliances (see gangWars.ts; the user, 2026-12-24). Rare, and only over money.
  * It links to: what a gang shares out a day (recentShare), its members' creatures, buyouts of wrecked businesses
  * (POLITICS_RULES), and repairs (which stay at the builders' usual pace).

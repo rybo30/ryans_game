@@ -18,6 +18,7 @@ import { createFoodMarket, createMartasMarket, CROPS, type BusinessKind, type Cr
 import { DEFAULT_POLICIES, isPolicyValue, type CouncilPolicies, type CouncilState } from '../simulation/councilSimulation';
 import { REFUSAL_ORDERS, SKIM_ORDERS, SQUEEZE_ORDERS, type GangOrders } from '../simulation/gangBoss';
 import type { GangCampaign } from '../simulation/gangElections';
+import type { GoodsSold } from '../simulation/jokeGoods';
 import type { GangWar, WarSide } from '../simulation/gangWars';
 import type { GangWarEvent } from '../simulation/world';
 import type { PropertyState } from '../simulation/propertySimulation';
@@ -675,6 +676,12 @@ function asGround(value: unknown): [number, number, number, number][] {
   });
 }
 
+/** Joke goods sold in an evening, in coins. */
+function asGoodsSold(value: unknown, what: string): GoodsSold {
+  const sold = asObject(value, what);
+  return { 'cherry-leaves': asWholeNumber(sold['cherry-leaves'], `${what}.cherry-leaves`, 0), 'zoom-dust': asWholeNumber(sold['zoom-dust'], `${what}.zoom-dust`, 0) };
+}
+
 const WAR_SIDES = ['attack', 'defend'] as const;
 const asSide = (value: unknown, what: string): WarSide => asOneOf(value, [...WAR_SIDES], what) as WarSide;
 function asScore(value: unknown, what: string): Record<WarSide, number> {
@@ -894,6 +901,7 @@ function asWorldState(value: unknown): WorldState {
       ),
       rackets,
       ...(gang.recentShare === undefined ? {} : { recentShare: asFiniteNumber(gang.recentShare, `world.gangs.${id}.recentShare`) }),
+      ...(gang.goodsSold === undefined ? {} : { goodsSold: asGoodsSold(gang.goodsSold, `world.gangs.${id}.goodsSold`) }),
       ...(gang.lastWarDay === undefined ? {} : { lastWarDay: asWholeNumber(gang.lastWarDay, `world.gangs.${id}.lastWarDay`, 0) }),
       ...(gang.clients === undefined
         ? {}
@@ -1533,6 +1541,17 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     return { type: 'police-pay', day: asWholeNumber(e.day, `${what}.day`, 1), marketId: null, ownerId: null, townId: asTown(e.townId, `${what}.townId`), payments };
   }
   if (e.type === 'gang-war') return asWarEvent(e, what);
+  if (e.type === 'joke-goods') {
+    return {
+      type: 'joke-goods',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: e.ownerId === null ? null : asString(e.ownerId, `${what}.ownerId`),
+      gangId: asString(e.gangId, `${what}.gangId`),
+      gangName: asString(e.gangName, `${what}.gangName`),
+      sold: asGoodsSold(e.sold, `${what}.sold`),
+    };
+  }
   if (e.type === 'smuggling') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
     const itemId = asString(e.itemId, `${what}.itemId`);

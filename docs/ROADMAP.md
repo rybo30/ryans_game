@@ -166,7 +166,7 @@ The order is now graphics, then hierarchies and relationships, then the story (t
   - [x] Step 3: police search smugglers, gangs hijack them, and smugglers pay a gang to stop both.
   - [x] Step 4: gang wars. Rare, and only over money. The player's property can be destroyed too, but only after days of warning: they can pay, fight or sell up. They devastate the town, the loser loses its turf (smugglers and shops), and politicians and developers buy up the ruins. Repairs stay at 2 days: builders being booked up does the rest.
   - [x] Step 5: alliances, built with the wars. Gangs from different towns join up for a share of the turf, and a losing side can beg for help.
-  - [ ] Step 6: joke goods. Silly made-up products gangs make for free and sell for 1 coin: one for people with low ambition, one for people with high nerve.
+  - [x] Step 6: joke goods. Cherry-Leaves for people with low ambition and Zoom-Dust for people with high nerve, made for free and sold for 1 coin a day (up to 25 for the rich).
 - **Let it run (Phase H).** Generate the full-size world, run it, watch it, tune it.
 - **Multiplayer and hosting (Phase I).** A server, shared worlds, backups, permissions.
 

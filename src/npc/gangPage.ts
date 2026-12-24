@@ -76,6 +76,7 @@ function gangLines(world: WorldState, gang: GangState): string[] {
   if (gang.memberIds.length > 1) lines.push(`Next vote for boss: ${voteWhen(world, gang)}${gang.campaign?.stands ? '. Your name is down' : ''}`);
   const clients = Object.keys(gang.clients ?? {}).filter((id) => world.people[id]).map((id) => nameOf(world, id)).sort();
   if (clients.length > 0) lines.push(`Smugglers: protects ${listed(clients)}, for ${protectionPercent(gang)}% of what they sell`);
+  if (gang.goodsSold) lines.push(`Sold last night: ${coins(gang.goodsSold['cherry-leaves'])} of Cherry-Leaves and ${coins(gang.goodsSold['zoom-dust'])} of Zoom-Dust`);
   if (turf.length === 0) return [...lines, 'Turf: no businesses pay them.'];
   const shops = turf.map((id) => {
     const { ownerId, kind } = world.markets[id];

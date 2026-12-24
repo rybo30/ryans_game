@@ -170,6 +170,7 @@ import { townPanel } from '../npc/mapTownList';
 import { townStatsPanel } from '../npc/townStatsPanel';
 import { coupMenu, gangMenu, gangPage, leanMenu, leanReply, ordersMenu, readOrdersChoice, type OrdersChoice } from '../npc/gangPage';
 import { bossToTopple, coupFoes, endCoup, leanOn, standInGang } from '../simulation/playerGang';
+import { goodsLine } from '../simulation/jokeGoods';
 import { cantFight, helpMenu, joinMenu, targetsMenu, warConcerns, warFightNews, warMenu, type WarChoice } from '../npc/warMenu';
 import { askForHelp, buyOff, concernsPlayer, endWarFight, payToBeSpared, playerDeclares, playerJoins, playersWar, warFoes } from '../simulation/playerWar';
 import { gangLedByPlayer, giveOrders } from '../simulation/gangBoss';
@@ -4658,7 +4659,12 @@ export class WorldScene extends Phaser.Scene {
     const shopClosed = shopId !== undefined && !this.world.markets[shopId];
     const said = npc.definition.id === RIVAL_ID ? rivalSays(this.world, this.story, this.character) : null;
     const definition = said ? { ...npc.definition, dialogue: { firstMeeting: [said], returning: [[said]] } } : npc.definition;
-    const { lines, choices, heals } = conversationFor(definition, npc.npcState, this.playerState, news, { homeless, shopClosed });
+    const { lines: usual, choices, heals } = conversationFor(definition, npc.npcState, this.playerState, news, { homeless, shopClosed });
+    // (Hand-written people keep to their own lines.)
+    const { people, gangs, markets, day } = this.world;
+    const id = npc.definition.id;
+    const buzz = people[id] && id !== RIVAL_ID && !NPCS.some((def) => def.id === id) ? goodsLine(id, people[id], gangs, people, markets, day) : null;
+    const lines = buzz ? [...usual, buzz] : usual;
     this.conversation = {
       kind: 'talk',
       npc,

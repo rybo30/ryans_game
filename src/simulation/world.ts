@@ -105,6 +105,7 @@ import {
 import { routeToShops, spendToday, wantsAt } from './spending';
 import { runShippingHub, startingHubs, type ShippingHub } from './shippingSimulation';
 import { blackMarketItem, runBlackMarket } from './blackMarket';
+import { sellJokeGoods, worksIn, type GoodsSold } from './jokeGoods';
 import { payAimedAt, underOrders } from './gangBoss';
 import { runWars, type GangWar, type WarSide } from './gangWars';
 import { buildingFallsOn } from './directedActions';
@@ -1235,6 +1236,19 @@ export interface GangCoupEvent {
   robbed: number;
 }
 
+/** What a gang sold of its joke goods in an evening, reported once a week (jokeGoods.ts). */
+export interface JokeGoodsEvent {
+  type: 'joke-goods';
+  day: number;
+  marketId: null;
+  /** The gang's boss, if it has one. */
+  ownerId: string | null;
+  gangId: string;
+  gangName: string;
+  /** In coins. */
+  sold: GoodsSold;
+}
+
 /** News of a gang war (gangWars.ts). */
 export interface GangWarEvent {
   type: 'gang-war';
@@ -1314,6 +1328,7 @@ export type WorldEvent =
   | GangVoteEvent
   | SmugglingEvent
   | GangWarEvent
+  | JokeGoodsEvent
   | GangCoupEvent
   | ThreatEvent
   | ShareBoughtEvent
@@ -2733,6 +2748,8 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       .map((m) => [m.id, m] as const),
   );
   const storeTown = Object.fromEntries(Object.values(blackMarketStores).map((m) => [m.id, townOfBuilding(m.buildingId)] as const));
+  // (A gang works a town it's based in, or, after a war, one where it has taken turf.)
+  const gangsIn = (townId: string) => Object.keys(gangs).filter((g) => worksIn(gangs[g], townId, people, world.markets)).sort();
   const blackMarket = runBlackMarket({
     people,
     stores: blackMarketStores,
@@ -2743,16 +2760,22 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     roll,
     day: world.day,
     gangs,
-    // (A gang works a town it's based in, or, after a war, one where it has taken turf.)
-    gangsIn: (townId) =>
-      Object.keys(gangs)
-        .filter((g) => gangBase(gangs[g], people) === townId || Object.keys(gangs[g].rackets).some((m) => world.markets[m] && townOfBuilding(world.markets[m].buildingId) === townId))
-        .sort(),
+    gangsIn,
     officersIn: (townId) => Object.keys(world.officers).filter((o) => people[o]?.townId === townId).sort(),
   });
   Object.assign(people, blackMarket.people);
   gangs = blackMarket.gangs;
   for (const [townId, fine] of Object.entries(blackMarket.fines)) payCouncil(townId, fine);
+
+  // The gangs' joke goods (see jokeGoods.ts): their customers pay up, and the coins go into the kitties to be shared out.
+  const goods = sellJokeGoods(people, gangs, gangsIn, (id) => people[id].bank + inTheBank(id));
+  Object.assign(people, goods.people);
+  gangs = goods.gangs;
+  if (world.day % 7 === 0) {
+    for (const gang of Object.values(gangs)) {
+      if (gang.goodsSold) events.push({ type: 'joke-goods', day: world.day, marketId: null, ownerId: gang.leaderId ?? null, gangId: gang.id, gangName: gang.name, sold: gang.goodsSold });
+    }
+  }
   for (const { smugglerId, gangId, ...t } of blackMarket.trouble) {
     events.push({ type: 'smuggling', day: world.day, marketId: null, ownerId: smugglerId, ...t, ...(gangId ? { gangId, gangName: gangs[gangId].name } : {}) });
   }
@@ -4823,11 +4846,6 @@ function investigate(
   return { people, gangs: world.gangs, event, finePaid: sentenced.paid };
 }
 
-/** The town a gang is based in: where its house is, or its first member lives. */
-function gangBase(gang: GangState, people: Readonly<Record<string, PersonState>>): string | null {
-  return gang.homeId ? townOfBuilding(gang.homeId) : (people[gang.memberIds[0]]?.townId ?? null);
-}
-
 /** Makes one record hold exactly what another does. */
 function replaceAll<T>(record: Record<string, T>, by: Readonly<Record<string, T>>): void {
   for (const key of Object.keys(record)) if (!(key in by)) delete record[key];
@@ -5839,6 +5857,13 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
           : `${nameOf(event.ownerId)} was promoted to rank ${event.rank} in the ${TOWNS[event.townId]?.name ?? 'town'} police.`;
     case 'police-pay':
       return `The ${TOWNS[event.townId]?.name ?? 'town'} council paid ${event.payments.length} officer${event.payments.length === 1 ? '' : 's'}.`;
+    case 'joke-goods': {
+      const { 'cherry-leaves': leaves, 'zoom-dust': dust } = event.sold;
+      const gang = capitalise(event.gangName);
+      if (dust === 0) return `${gang} sold ${coins(leaves)} of Cherry-Leaves in an evening. Several people have postponed Thursday.`;
+      if (leaves === 0) return `${gang} sold ${coins(dust)} of Zoom-Dust in an evening. The town square has been swept nine times.`;
+      return `${gang} sold ${coins(leaves)} of Cherry-Leaves and ${coins(dust)} of Zoom-Dust in an evening. Half the town is lying down and the other half is lapping them.`;
+    }
     case 'gang-war':
       return describeWar(event, nameOf);
     case 'smuggling': {

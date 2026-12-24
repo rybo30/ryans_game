@@ -50,9 +50,10 @@ describe('the pack across whole worlds', () => {
   }
   const worlds = Array.from({ length: 8 }, (_, i) => run(i + 1, 365));
   // (2026-12-07: idle members are kicked out, not killed; only an overthrown leader is killed, and that is rare.)
-  const kickedOut = worlds.flatMap(({ states, events }) =>
-    events.filter((e): e is KickedOutEvent => e.type === 'kicked-out' && e.ownerId !== null).map((e) => ({ e, states })),
-  );
+  const kickedOutIn = ({ states, events }: (typeof worlds)[number]) => events.filter((e): e is KickedOutEvent => e.type === 'kicked-out' && e.ownerId !== null).map((e) => ({ e, states }));
+  const kickedOut = worlds.flatMap(kickedOutIn);
+  // (It's rare in worlds this small, more so since gangs have joke goods to live on: look further until it has happened.)
+  for (let seed = worlds.length + 1; kickedOut.length === 0 && seed <= 60; seed++) kickedOut.push(...kickedOutIn(run(seed, 365)));
 
   it('kicks out members who stop providing: they go back to ordinary life and leave the gang records', () => {
     expect(kickedOut.length).toBeGreaterThan(0);

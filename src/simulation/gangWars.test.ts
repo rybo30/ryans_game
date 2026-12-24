@@ -7,6 +7,7 @@ import { cantFight, helpMenu, targetsMenu, warMenu } from '../npc/warMenu';
 import { parseSave, SAVE_VERSION } from '../save/saveData';
 import { WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { savingsOf } from './bankSimulation';
+import { passOnCreatures } from './creatureOwnership';
 import type { GangState } from './gangSimulation';
 import { declareWar, endWar, gangStrength, nightChance, payOff, possibleAllies, prizeOf, runWars, sideChance, WAR_RULES, warChance, warsOf, withWar, wouldJoin, type GangWar } from './gangWars';
 import { checkWorld, totalMoney } from './healthChecks';
@@ -125,7 +126,8 @@ describe('a war', () => {
     }
     expect(acts.filter((a) => a === 'night').length).toBeGreaterThanOrEqual(WAR_RULES.nightsToWin);
     expect(acts).toContain('won');
-    expect(world.wars).toBeUndefined();
+    // (Another gang may have started its own by now.)
+    expect(world.wars?.['red-vs-blue']).toBeUndefined();
   });
 
   it('is called off if a gang falls apart, or the attacker is paid', () => {
@@ -275,5 +277,14 @@ describe('the menus, the news and the save', () => {
     expect(result.save.world.wars).toEqual(full.wars);
     expect(result.save.world.gangs.red.lastWarDay).toBe(7);
     expect(result.save.world.events.slice(-events.length)).toEqual(events);
+  });
+});
+
+describe('a dead member\'s creatures', () => {
+  it('go to an heir only as far as they can carry 6, player or not', () => {
+    const six = Array.from({ length: 6 }, () => createCreature(getSpecies('rhino')));
+    const [dead, heir] = ids.red;
+    const people = { ...base.people, [dead]: { ...base.people[dead], creatures: six }, [heir]: { ...base.people[heir], creatures: six.slice(0, 4) } };
+    expect(passOnCreatures(people, people[dead], [heir]).people[heir].creatures).toHaveLength(6);
   });
 });
