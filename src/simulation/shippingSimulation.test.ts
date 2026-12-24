@@ -54,10 +54,11 @@ describe('a hub day', () => {
 
   it('lets the newest go while today’s fees cannot pay the wages, and the owner keeps the rest', () => {
     const staff = [worker('a'), worker('b'), worker('c')];
-    const ran = runShippingHub(hub({ staff, income: [20, 20, 20] }), 20, noStill, [], 5, roll);
+    const fees = 2 * wage - 1; // Enough for one of them, not two.
+    const ran = runShippingHub(hub({ staff, income: [fees, fees, fees] }), fees, noStill, [], 5, roll);
     expect(ran.letGo.map((w) => w.personId)).toEqual(['c', 'b']);
     expect(ran.wages).toBe(wage);
-    expect(ran.profit).toBe(20 - wage);
+    expect(ran.profit).toBe(fees - wage);
   });
 
   it('lets someone go when recent fees have fallen short of the wages', () => {

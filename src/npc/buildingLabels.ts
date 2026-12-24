@@ -55,6 +55,14 @@ export const FAMILY_OF: Readonly<Record<BusinessKind, MapFamily>> = {
   clothing: 'shops',
   tavern: 'shops',
   barber: 'shops',
+  sawmill: 'supply',
+  joinery: 'supply',
+  papermill: 'supply',
+  press: 'supply',
+  roaster: 'supply',
+  furniture: 'shops',
+  newsstand: 'shops',
+  cafe: 'shops',
 };
 
 const EMPTY: BuildingKindInfo = { sign: 'EMPTY', name: 'empty storefront' };
@@ -86,6 +94,14 @@ export const BUSINESS_KINDS: Readonly<Record<BusinessKind, BuildingKindInfo>> = 
   brewery: { sign: 'BREWERY', name: 'brewery' },
   tavern: { sign: 'TAVERN', name: 'tavern' },
   barber: { sign: 'BARBER', name: 'barber' },
+  sawmill: { sign: 'SAWMILL', name: 'sawmill' },
+  joinery: { sign: 'JOINERY', name: 'joinery' },
+  furniture: { sign: 'FURNITURE', name: 'furniture store' },
+  papermill: { sign: 'PAPER', name: 'paper mill' },
+  press: { sign: 'PRESS', name: 'printing press' },
+  newsstand: { sign: 'NEWS', name: 'newsstand' },
+  roaster: { sign: 'ROASTER', name: 'coffee roaster' },
+  cafe: { sign: 'CAFE', name: 'café' },
 };
 
 /**

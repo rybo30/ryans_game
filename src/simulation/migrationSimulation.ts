@@ -5,9 +5,10 @@
  * their choices when they rethink their life; see careerSimulation.ts),
  * taking what they have with them. When a business wants to hire and
  * nobody in town can take the job, word gets around and someone jobless
- * from a nearby town may move over for it. And every so often someone in
+ * and without a home from a nearby town may move over for it (people with
+ * a home travel to work: businesses hire from their whole county). And every so often someone in
  * each county comes of age, with nothing to their name. So the population
- * follows the jobs, and the world never settles into one fixed state.
+ * gathers where there's life, and the world never settles into one fixed state.
  */
 
 import type { PersonState } from './people';
@@ -17,22 +18,23 @@ import { runLength } from './trucking';
 export const MIGRATION_RULES = {
   /** The chance, in percent, that someone from a nearby town moves over on a day when a town has work nobody can take. */
   arrivalChancePercent: 40,
-  /** Every this many days, someone in each county comes of age. 10, the user's choice (it was 20), so the population grows. */
-  comingOfAgeEveryDays: 10,
   /**
-   * Coins printed for each newborn, and for each young person coming of age, and put straight into their wallet (the
-   * user, 2026-12-10: "each newborn is given 300 coins the day they are born"). So money per person holds as the
-   * population grows; the economy calculator (src/economy) showed a growing world falls apart without it.
-   * Counted in WorldState.moneyPrinted.
+   * For every 1,000 people, how many come of age in a county each day, and how many babies are born in the world (the user,
+   * 2026-12-23: "births should rise with the population just like real families do"). It was one every 10 days and one
+   * every 5 whatever the population; these start about 1.5 times as often.
    */
-  newbornMoney: 300,
-  /** Every this many days, a baby is born into a home with room, in a town that has one (2026-12-06: one every 5 days, the user's choice). */
-  birthEveryDays: 5,
+  comeOfAgePerThousandADay: 0.185,
+  bornPerThousandADay: 0.37,
   /** Most people who share a home. A newcomer finds a room in a home with space, or sleeps rough. */
   peoplePerHome: 3,
   /** How many people who are gone (killed) are remembered (by name, for the news). */
   departedRemembered: 100,
 } as const;
+
+/** How many newcomers a day brings to this many people at a rate per 1,000 (`roll` settles the part-person). */
+export function newcomersToday(people: number, perThousand: number, roll: number): number {
+  return Math.floor((people * perThousand) / 1000 + roll);
+}
 
 /** Someone who has left town, remembered so old news can still name them. */
 export interface DepartedPerson {
@@ -63,6 +65,35 @@ export function homeWithRoom(townId: string, people: Readonly<Record<string, Per
   return homes[0]?.id ?? null;
 }
 
+/** The share of a town's beds that are taken, in percent (100 if it has no homes). A home with more people than beds counts as full. */
+export function bedsTakenPercent(townId: string, people: Readonly<Record<string, PersonState>>, built: Readonly<Record<string, unknown>> = {}): number {
+  const room = new Map(buildingsInWorld(townId, built).filter((b) => b.kind === 'home').map((b) => [b.id, MIGRATION_RULES.peoplePerHome as number]));
+  if (room.size === 0) return 100;
+  const beds = room.size * MIGRATION_RULES.peoplePerHome;
+  let taken = 0;
+  for (const { homeId } of Object.values(people)) {
+    const left = homeId ? (room.get(homeId) ?? 0) : 0;
+    if (left <= 0) continue;
+    room.set(homeId!, left - 1);
+    taken += 1;
+  }
+  return (100 * taken) / beds;
+}
+
+/**
+ * The town a newcomer (a baby, or someone coming of age) belongs to: one with room, drawn by how many people live in each,
+ * so big towns have more children than small ones (2026-12-23; towns used to take turns). A town with nobody counts as one.
+ * Null if every home is full.
+ */
+export function townOfNewcomer(towns: readonly string[], people: Readonly<Record<string, PersonState>>, built: Readonly<Record<string, unknown>>, roll: number): string | null {
+  const living = new Map<string, number>();
+  for (const p of Object.values(people)) living.set(p.townId, (living.get(p.townId) ?? 0) + 1);
+  const open = towns.filter((t) => homeWithRoom(t, people, built) !== null).map((t) => ({ t, weight: Math.max(1, living.get(t) ?? 0) }));
+  let left = roll * open.reduce((sum, o) => sum + o.weight, 0);
+  for (const { t, weight } of open) if ((left -= weight) < 0) return t;
+  return open.at(-1)?.t ?? null;
+}
+
 /** Remembers someone leaving, forgetting the oldest leavers beyond the limit. */
 export function rememberDeparture(
   departed: Readonly<Record<string, DepartedPerson>>,
@@ -75,21 +106,22 @@ export function rememberDeparture(
 
 /**
  * Where someone moving out of `fromTown` goes, or null if no other town
- * has a room: a town where businesses wanted workers today if there is
- * one, then the nearest by road.
+ * has a room: the liveliest first (2026-12-23), by `kindsIn`, how many
+ * different kinds of business each has; then the nearest by road. (Not where the
+ * jobs are: businesses hire from their whole county, so nobody has to move for one.)
  */
 export function townToMoveTo(
   fromTown: string,
   towns: readonly string[],
-  needingWorkers: ReadonlySet<string>,
+  kindsIn: ReadonlyMap<string, number>,
   people: Readonly<Record<string, PersonState>>,
   /** Buildings put up on plots (homes among them). */
   built: Readonly<Record<string, unknown>> = {},
 ): { townId: string; homeId: string } | null {
   const choices = towns
     .filter((t) => t !== fromTown)
-    .map((t) => ({ t, needs: needingWorkers.has(t) ? 0 : 1, far: runLength(fromTown, t) }))
-    .sort((a, b) => a.needs - b.needs || a.far - b.far || a.t.localeCompare(b.t));
+    .map((t) => ({ t, kinds: kindsIn.get(t) ?? 0, far: runLength(fromTown, t) }))
+    .sort((a, b) => b.kinds - a.kinds || a.far - b.far || a.t.localeCompare(b.t));
   for (const { t } of choices) {
     const homeId = homeWithRoom(t, people, built);
     if (homeId) return { townId: t, homeId };

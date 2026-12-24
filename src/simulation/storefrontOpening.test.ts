@@ -48,7 +48,7 @@ describe('the menu of kinds at an empty storefront', () => {
   });
 
   it('names every business the player opens by its kind, so the run and sell lists show it right', () => {
-    const names: Record<string, string> = { shop: 'shop', luxury: 'luxury store', media: 'media company', vet: 'vet', creatureStore: 'creature store', breeder: 'breeder', kennel: 'kennel', pit: 'fighting pit', builder: 'builder' };
+    const names: Record<string, string> = { shop: 'shop', luxury: 'luxury store', media: 'media company', vet: 'vet', creatureStore: 'creature store', breeder: 'breeder', kennel: 'kennel', pit: 'fighting pit', builder: 'builder', mill: 'mill', workshop: 'workshop', clothing: 'clothing store', brewery: 'brewery', tavern: 'tavern', barber: 'barber', sawmill: 'sawmill', joinery: 'joinery', furniture: 'furniture store', papermill: 'paper mill', press: 'printing press', newsstand: 'newsstand', roaster: 'coffee roaster', cafe: 'café' };
     for (const kind of OPENABLE_KINDS) {
       const world = richPlayer();
       const id = emptyStorefront(world, 'suburban');

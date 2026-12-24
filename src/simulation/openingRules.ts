@@ -24,12 +24,30 @@ import { BANKRUPTCY_RULES } from './bankruptcy';
 import { townOf } from './trucking';
 import type { BusinessKind, FoodMarketState } from './foodMarketSimulation';
 import { industryOf } from './industrySimulation';
-import { chainOf } from './chainEngine';
+import { chainOf, tillPrice } from './chainEngine';
+import { wantsAt } from './spending';
+import { STOREFRONT_INDUSTRIES, type ChainLinkRule } from '../config/economy';
 
 /** The kinds that are links in a supply chain. */
-export type ChainKind = 'farm' | 'distributor' | 'depot' | 'shop' | 'mine' | 'factory' | 'luxury' | 'builder' | 'mill' | 'workshop' | 'clothing' | 'brewery' | 'tavern' | 'barber';
+export type ChainKind = ChainLinkRule['kind'];
 
-const CHAIN_KINDS: readonly string[] = ['farm', 'distributor', 'depot', 'shop', 'mine', 'factory', 'luxury', 'builder', 'mill', 'workshop', 'clothing', 'brewery', 'tavern', 'barber'];
+/** The kinds of the storefront industries (clothing, taverns, coffee...), suppliers before the tills. Their farms aren't in storefronts. */
+export const STOREFRONT_CHAIN_KINDS: readonly ChainKind[] = [
+  ...STOREFRONT_INDUSTRIES.flatMap((i) => i.links.slice(0, -1).map((l) => l.kind)).filter((k) => k !== 'farm'),
+  ...STOREFRONT_INDUSTRIES.map((i) => i.links[i.links.length - 1].kind),
+];
+
+/** The storefront industry a kind of business belongs to, with its place in the chain, or undefined. */
+export function storefrontIndustryOf(kind: string) {
+  if (kind === 'farm') return undefined;
+  for (const industry of STOREFRONT_INDUSTRIES) {
+    const at = industry.links.findIndex((l) => l.kind === kind);
+    if (at >= 0) return { industry, at, link: industry.links[at] };
+  }
+  return undefined;
+}
+
+const CHAIN_KINDS: readonly string[] = ['farm', 'distributor', 'depot', 'shop', 'mine', 'factory', 'luxury', 'builder', ...STOREFRONT_CHAIN_KINDS];
 
 export function isChainKind(kind: string): kind is ChainKind {
   return CHAIN_KINDS.includes(kind);
@@ -95,25 +113,19 @@ export function supplyNeed(kind: string, townId: string, markets: Markets, mater
         area: 'town',
         working: all.filter((m) => (m.kind === 'depot' && sameTown(townId)(m)) || (m.kind === 'distributor' && county(m))),
       };
-    // Clothing: cotton farm → mill → workshop → clothing store; taverns: grain farm → brewery → tavern (2026-12-10).
-    case 'mill':
-      return { kind: 'farm', area: 'county', working: all.filter((m) => m.kind === 'farm' && m.crop === 'cotton' && county(m)) };
-    case 'workshop':
-      return { kind: 'mill', area: 'county', working: all.filter((m) => m.kind === 'mill' && county(m)) };
-    case 'clothing':
-      return { kind: 'workshop', area: 'county', working: all.filter((m) => m.kind === 'workshop' && county(m)) };
-    case 'brewery':
-      return { kind: 'farm', area: 'county', working: all.filter((m) => m.kind === 'farm' && m.crop === 'grain' && county(m)) };
-    case 'tavern':
-      return { kind: 'brewery', area: 'county', working: all.filter((m) => m.kind === 'brewery' && county(m)) };
     case 'factory': {
       const made = industryOf(townId);
       return { kind: 'mine', material: made, area: 'county', working: all.filter((m) => m.kind === 'mine' && m.material === made && county(m)) };
     }
     case 'luxury':
       return { kind: 'factory', material, area: 'county', working: all.filter((m) => m.kind === 'factory' && m.material === material && county(m)) };
-    default:
-      return null;
+    default: {
+      // Clothing, taverns, coffee and the rest: the link below, straight from the industry's data (a farm must grow its crop).
+      const place = storefrontIndustryOf(kind);
+      if (!place || place.at === 0) return null;
+      const below = place.industry.links[place.at - 1].kind;
+      return { kind: below, area: 'county', working: all.filter((m) => m.kind === below && (below !== 'farm' || m.crop === place.industry.crop) && county(m)) };
+    }
   }
 }
 
@@ -130,7 +142,7 @@ export function supplyReady(kind: string, townId: string, markets: Markets, mate
  */
 export function roomFor(kind: string, townId: string, markets: Markets, material?: Material): boolean {
   if (!isChainKind(kind)) return true;
-  const byTown = kind === 'shop' || kind === 'depot' || kind === 'luxury' || kind === 'clothing' || kind === 'tavern' || kind === 'barber';
+  const byTown = kind === 'shop' || kind === 'depot' || kind === 'luxury' || storefrontIndustryOf(kind)?.link.area === 'town';
   const inArea = byTown ? sameTown(townId) : sameCounty(townId);
   const made = kind === 'mine' || kind === 'factory' ? industryOf(townId) : kind === 'luxury' ? material : undefined;
   const rivals = Object.values(markets).filter((m) => m.kind === kind && inArea(m) && (made === undefined || m.material === made));
@@ -151,6 +163,46 @@ function busyEnough(rivals: readonly FoodMarketState[]): boolean {
   return handled / (rivals.length + 1) >= BUSY_WORKERS_TO_SHARE * link.itemsPerWorker;
 }
 
+/**
+ * Whether a town has more food shops than its customers keep busy (2026-12-23): sharing the work, none would have more than
+ * its owner and a worker to keep.
+ */
+export function tooManyShops(townId: string, markets: Markets): boolean {
+  const shops = Object.values(markets).filter((m) => m.kind === 'shop' && townOf(m) === townId);
+  if (shops.length < 2) return false;
+  const handled = shops.reduce((sum, m) => sum + (m.handled ?? 0), 0);
+  return handled / shops.length < BUSY_WORKERS_TO_SHARE * chainOf(shops[0])!.link.itemsPerWorker;
+}
+
+/**
+ * Whether a town's own people would spend enough to keep one more till of `kind` busy (2026-12-23): `savings` is what each of
+ * them has. A town's first of a kind needs enough customers to keep its owner busy; any more, split between them all, enough for each
+ * owner and a worker.
+ */
+export function customersFor(kind: ChainKind, townId: string, savings: readonly number[], markets: Markets, prices: Readonly<Record<string, number>> = {}): boolean {
+  const place = storefrontIndustryOf(kind);
+  if (!place || place.link.area !== 'town') return false;
+  const price = tillPrice(place.industry, prices[place.industry.id]);
+  const items = savings.reduce((sum, s) => sum + wantsAt(place.industry.id, s), 0) / price;
+  const here = Object.values(markets).filter((m) => m.kind === kind && townOf(m) === townId).length;
+  return items / (here + 1) >= (here === 0 ? 1 : BUSY_WORKERS_TO_SHARE) * place.link.itemsPerWorker;
+}
+
+/** The tills (cafés, taverns, barbers...) a town's own people would keep busy and that could open there today. */
+export function missingTills(townId: string, savings: readonly number[], markets: Markets, prices?: Readonly<Record<string, number>>): ChainKind[] {
+  return STOREFRONT_CHAIN_KINDS.filter((kind) => customersFor(kind, townId, savings, markets, prices) && canOpenHere(kind, townId, markets));
+}
+
+/**
+ * What a struggling food shop could become (2026-12-23), in a town with too many: any of `missingTills`, or a supplier (a
+ * roaster, a sawmill...) the county has room for. Empty if the town's shops are busy enough.
+ */
+export function tradesToChangeTo(townId: string, savings: readonly number[], markets: Markets, prices?: Readonly<Record<string, number>>): ChainKind[] {
+  if (!tooManyShops(townId, markets)) return [];
+  const suppliers = STOREFRONT_CHAIN_KINDS.filter((kind) => storefrontIndustryOf(kind)!.link.area === 'county' && canOpenHere(kind, townId, markets));
+  return [...suppliers, ...missingTills(townId, savings, markets, prices)];
+}
+
 /** How many people's work (the owner's and workers') each business would need to keep before another opens beside it. */
 export const BUSY_WORKERS_TO_SHARE = 2;
 
@@ -160,7 +212,7 @@ export function canOpenHere(kind: string, townId: string, markets: Markets, mate
 }
 
 /** The links others buy from: farms, warehouses, depots, mines and factories. */
-const SUPPLIER_KINDS: readonly string[] = ['farm', 'distributor', 'depot', 'mine', 'factory', 'mill', 'workshop', 'brewery'];
+const SUPPLIER_KINDS: readonly string[] = ['farm', 'distributor', 'depot', 'mine', 'factory', ...STOREFRONT_INDUSTRIES.flatMap((i) => i.links.slice(0, -1).map((l) => l.kind))];
 
 /**
  * Whether this business is the last supplier of its kind in its area (2026-12-10): a depot, the last in its town; a farm

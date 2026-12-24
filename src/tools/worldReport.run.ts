@@ -16,6 +16,8 @@ import { FOOD_LINKS, type LinkFlow, type LinkSnapshot } from '../simulation/food
 /** Settings from the environment (Node's `process.env`; this file only ever runs under Node). */
 const env = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const seeds = Number(env.WORLD_SEEDS ?? 10);
+/** The first world's seed, so several worlds can run side by side in a process each. */
+const firstSeed = Number(env.WORLD_FIRST_SEED ?? 1);
 const years = Number(env.WORLD_YEARS ?? 5);
 /** `WORLD_STORY=none` runs fully generated worlds, without the Tin Street tutorial's cast. */
 const withStory = env.WORLD_STORY !== 'none';
@@ -24,7 +26,7 @@ const guaranteed = env.WORLD_GUARANTEE === '1';
 
 it(`runs ${seeds} worlds for ${years} years`, () => {
   const reports = Array.from({ length: seeds }, (_, i) =>
-    runWorld(createWorldState(i + 1, { ...(withStory ? {} : { story: null }), guaranteed }), years * 365),
+    runWorld(createWorldState(firstSeed + i, { ...(withStory ? {} : { story: null }), guaranteed }), years * 365),
   );
   const average = (pick: (s: WorldSnapshot) => number, at: number) =>
     reports.reduce((sum, r) => sum + pick(r.snapshots[at]), 0) / reports.length;

@@ -465,7 +465,7 @@ import {
 import type { RivalMenuData } from './CharacterScene';
 import { chapter1Objective } from '../story/chapter1Goals';
 import { asCaught, caughtGuardian, GUARDIAN, guardianCreature, guardianStands, guardianTiles, isMapOpen } from '../story/lagoonGuardian';
-import { closedTownRoadblocks, roadblocksStanding, type Roadblock } from '../story/roadblocks';
+import { closedTownRoadblocks, edgesHold, laterTownRoadblocks, onTownEdge, roadblocksStanding, type Roadblock } from '../story/roadblocks';
 import type { Side } from '../world/gates';
 import { creatureTextureKey } from '../entities/creatureArt';
 import { beatTrainer, spotsBeside, teamOf, TRAINER_ROADS, trainersOnRoad, type RoadTrainer } from '../story/roadTrainers';
@@ -745,10 +745,10 @@ export class WorldScene extends Phaser.Scene {
   private researcherJustSpoke = false;
   /** The Blue Lagoon's guardian while it blocks the way to Stonegate (story/lagoonGuardian.ts): its picture and the wall it makes. */
   private guardian: { image: Phaser.GameObjects.Image; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider } | null = null;
-  /** The closed towns' roadblocks (story/roadblocks.ts), worked out from the map once. */
+  /** The roadblocks that keep the player out of towns (story/roadblocks.ts), worked out from the map (again after a blast changes it). */
   private closedRoadblocks: Roadblock[] = [];
   /** The roadblocks drawn now, by id: their picture and the one-way wall they make. */
-  private readonly roadblocks = new Map<string, { picture: Phaser.GameObjects.Graphics; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider }>();
+  private readonly roadblocks = new Map<string, { block: Roadblock; picture: Phaser.GameObjects.Graphics; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider }>();
   /** True while the rival's naming menu is open (the world pauses only from the next frame, so the story mustn't start the scene again meanwhile). */
   private rivalMenuOpen = false;
   /** The business Voss is offering for while the player decides (Chapter 1's end). */
@@ -955,7 +955,7 @@ export class WorldScene extends Phaser.Scene {
     this.placeHallCast();
     this.placeChapter8();
     this.placeGuardian();
-    this.closedRoadblocks = closedTownRoadblocks(this.grid);
+    this.findClosedRoads();
     this.syncRoadblocks();
     this.objectiveArrows = this.add.graphics().setDepth(OBJECTIVE_ARROW_DEPTH);
     this.storyStaging = new StoryStaging(this, {
@@ -3355,9 +3355,14 @@ export class WorldScene extends Phaser.Scene {
 
   // --- police roadblocks (story/roadblocks.ts) ---
 
+  /** Works out which gates keep the player out, from the map as it is now. */
+  private findClosedRoads(): void {
+    this.closedRoadblocks = [...closedTownRoadblocks(this.grid), ...laterTownRoadblocks(this.grid)];
+  }
+
   /** Draws the roadblocks the story has standing now, and takes down any it doesn't. */
   private syncRoadblocks(): void {
-    const standing = roadblocksStanding(this.story, this.closedRoadblocks);
+    const standing = roadblocksStanding(this.story, this.closedRoadblocks, this.townHere());
     const wanted = new Set(standing.map((b) => b.id));
     for (const [id, drawn] of this.roadblocks) {
       if (wanted.has(id)) continue;
@@ -3366,7 +3371,32 @@ export class WorldScene extends Phaser.Scene {
       drawn.picture.destroy();
       this.roadblocks.delete(id);
     }
-    for (const block of standing) if (!this.roadblocks.has(block.id)) this.placeRoadblock(block);
+    for (const block of standing) {
+      const drawn = this.roadblocks.get(block.id);
+      // (The same barrier can have something new to say as the story moves on.)
+      if (drawn) drawn.block = block;
+      // A gate shuts behind the player only once they're clear of it, or they could walk back out through the barrier.
+      else if (block.keeps === 'out' || this.playerIsThrough(block)) this.placeRoadblock(block);
+    }
+  }
+
+  /** Whether the player's feet are right through a roadblock's gate, on the town's side (just leaning on its edge counts). */
+  private playerIsThrough(block: Roadblock): boolean {
+    const body = this.player.body as Phaser.Physics.Arcade.Body;
+    body.updateFromGameObject();
+    const slack = 0.5;
+    const xs = block.tiles.map((t) => t.x);
+    const ys = block.tiles.map((t) => t.y);
+    switch (block.side) {
+      case 'north':
+        return body.y >= (Math.max(...ys) + 1) * TILE_SIZE - slack;
+      case 'south':
+        return body.bottom <= Math.min(...ys) * TILE_SIZE + slack;
+      case 'west':
+        return body.x >= (Math.max(...xs) + 1) * TILE_SIZE - slack;
+      case 'east':
+        return body.right <= Math.min(...xs) * TILE_SIZE + slack;
+    }
   }
 
   /**
@@ -3402,13 +3432,14 @@ export class WorldScene extends Phaser.Scene {
     body.checkCollision.down = face === 'down';
     body.checkCollision.left = face === 'left';
     body.checkCollision.right = face === 'right';
-    const collider = this.physics.add.collider(this.player, zone, () => this.onBumpRoadblock(block));
-    this.roadblocks.set(block.id, { picture, zone, collider });
+    const collider = this.physics.add.collider(this.player, zone, () => this.onBumpRoadblock(block.id));
+    this.roadblocks.set(block.id, { block, picture, zone, collider });
   }
 
   /** Walking into a roadblock: the officer says why not (now and then, not every frame). */
-  private onBumpRoadblock(block: Roadblock): void {
-    if (this.conversation || this.game.loop.time < this.encounterCooldownUntil || this.directionInput.current === null) return;
+  private onBumpRoadblock(id: string): void {
+    const block = this.roadblocks.get(id)?.block;
+    if (!block || this.conversation || this.game.loop.time < this.encounterCooldownUntil || this.directionInput.current === null) return;
     this.warn(`A police roadblock. "${block.says}"`);
   }
 
@@ -3906,7 +3937,14 @@ export class WorldScene extends Phaser.Scene {
       name: TOWNS[piece.id].name,
       inside: here.x >= piece.at.x && here.x < piece.at.x + piece.rows[0].length && here.y >= piece.at.y && here.y < piece.at.y + piece.rows.length,
     }));
-    const where = towns.find((t) => t.inside)?.name;
+    const town = towns.find((t) => t.inside);
+    // In the city, the borough too.
+    const corner = WORLD_LAYOUT.find((piece) => piece.id === town?.id)?.at ?? { x: 0, y: 0 };
+    const borough = TOWNS[town?.id ?? '']?.boroughs?.find((b) => {
+      const [x, y] = [here.x - corner.x - b.x, here.y - corner.y - b.y];
+      return x >= 0 && x < b.width && y >= 0 && y < b.height;
+    });
+    const where = town && borough ? `${borough.name}, ${town.name}` : town?.name;
     // The town picked on the map (arrow keys move it); the player's own town to begin with.
     const holdings = Object.values(this.world.markets)
       .filter((m) => m.ownerId === PLAYER_ID || m.partners?.[PLAYER_ID])
@@ -5047,8 +5085,10 @@ export class WorldScene extends Phaser.Scene {
 
     const feet = this.player.feetCenter;
     const center = { x: Math.floor(feet.x / TILE_SIZE), y: Math.floor(feet.y / TILE_SIZE) };
-    const result = blast(this.grid, center, creature);
+    // (While the story has roads closed, the trees round a town hold: no blasting a way out beside a roadblock.)
+    const result = blast(this.grid, center, creature, edgesHold(this.story) ? onTownEdge : undefined);
     this.grid = result.grid;
+    if (result.changes.length > 0) this.findClosedRoads();
     this.scars = [...this.scars, ...scarsFrom(result.changes, this.world.day)];
     // Each element has its own look (fire, flood, quake, tornado); the destroyed tiles show as the animation reaches them.
     playPowerEffect(this, move.type, {
@@ -6150,7 +6190,7 @@ export class WorldScene extends Phaser.Scene {
     else if (scene.beatId === CHAPTER_3_BEATS.gangFlees) this.sendStoryCastOff(door);
     else if (scene.beatId === CHAPTER_3_BEATS.doubleCross) {
       this.sendRivalOff(door);
-      this.ui.showNotice('That ends Chapter 3. Chapter 4: you are on your own now. Win a council seat in Tin Street, Crestview or Millwick and own 3 businesses or buildings, and the roadblocks come down.', 10000);
+      this.ui.showNotice('That ends Chapter 3. Chapter 4: you are on your own now. Win a council seat in Tin Street, Crestview or Millwick and own 3 businesses or buildings, and every roadblock in the county comes down.', 10000);
     }
   }
 

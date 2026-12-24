@@ -37,11 +37,12 @@ describe('spending in the new economy', () => {
 
 describe('sharing wants between industries (the user, 2026-12-10)', () => {
   it('food takes 40%, jewellery and clothing 20% each, taverns and barbers 10%', () => {
-    expect(wantsShare('luxury')).toBe(20);
-    expect(wantsShare('clothing')).toBe(20);
+    expect(wantsShare('luxury')).toBe(15);
+    expect(wantsShare('clothing')).toBe(15);
     expect(wantsShare('tavern')).toBe(10);
     expect(wantsShare('barber')).toBe(10);
-    expect(wantsShare('food')).toBe(40);
-    expect(wantsAt('luxury', 1100)).toBe((wantsToday(1100) * 20) / 100);
+    expect(wantsShare('food')).toBe(30);
+    expect(wantsShare('furniture') + wantsShare('news') + wantsShare('coffee')).toBe(20);
+    expect(wantsAt('luxury', 1100)).toBe((wantsToday(1100) * 15) / 100);
   });
 });

@@ -138,7 +138,7 @@ export function chapter2Objective(world: WorldState, story: StoryState): Objecti
   // (Chapter 2 begins in Tin Street, the day it all goes wrong: first, the road north.)
   if (story.choices[REACHED_CRESTVIEW] === undefined) {
     return {
-      text: "Goal: you've lost everything. Head north up the road to Crestview. Trainers on the road pay if you beat them.",
+      text: "Goal: you've lost everything. Head north up the road to Crestview. Trainers on the road pay if you beat them. Train first: there's no leaving Crestview for a while.",
       targets: [{ tile: gateOf(CHAPTER_2_TOWN, 'south') }],
     };
   }
@@ -306,7 +306,7 @@ export function betrayers(world: WorldState, story: StoryState): string[] {
  * The betrayal, once the player has met the rival and walked away from the
  * pit's door (not `nearPit`), while still in Crestview (the user, 2026-12-22:
  * the player never waits a day for it, and the roads out of Crestview are
- * closed until it's done; see roadblocks.ts): the rival turns up with the
+ * closed all chapter; see roadblocks.ts): the rival turns up with the
  * owners, at the building nearest the player (`nearestBuilding`). Null while waiting.
  */
 export function nextBetrayalScene(

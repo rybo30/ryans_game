@@ -11,6 +11,7 @@
  * Like directedActions.ts, this is done when a caller says so.
  */
 
+import { replaceLostLeaders } from './gangLeaders';
 import { CLOUD_RULES } from '../config/economy';
 import { buildingsInWorld } from '../world/worldMap';
 import { buildingFallsOn } from './directedActions';
@@ -70,9 +71,13 @@ export function toxicCloud(world: WorldState, townIds: readonly string[], buyerI
     for (const w of councils[t].staff) if (people[w.personId]?.role === 'worker') people[w.personId] = { ...people[w.personId], role: 'unemployed' };
     councils[t] = { ...councils[t], staff: [] };
   }
-  // A gang that slept there sleeps rough.
-  const gangs = Object.fromEntries(Object.entries(next.gangs).map(([id, g]) => [id, g.homeId && inCloud(g.homeId) ? { ...g, homeId: null } : g]));
-  next = { ...next, people, markets, councils, gangs, ...(next.repairs ? { repairs } : {}) };
+  // A gang the cloud wiped out is no more, and its kitty is the buyer's, like everything else the dead had. One that slept
+  // there sleeps rough.
+  const wipedOut = Object.values(next.gangs).filter((g) => g.memberIds.length === 0);
+  if (people[buyerId]) people[buyerId] = { ...people[buyerId], bank: people[buyerId].bank + wipedOut.reduce((sum, g) => sum + g.bank, 0) };
+  const gangs = Object.fromEntries(Object.entries(next.gangs).filter(([, g]) => g.memberIds.length > 0 || !people[buyerId]).map(([id, g]) => [id, g.homeId && inCloud(g.homeId) ? { ...g, homeId: null } : g]));
+  // (One that lost its leader has a new one, from those who got out.)
+  next = { ...next, people, markets, councils, gangs: replaceLostLeaders(gangs, people, markets), ...(next.repairs ? { repairs } : {}) };
 
   // The living sell their wrecks for next to nothing. The buyer keeps some money back for the builders.
   let bought = 0;

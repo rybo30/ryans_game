@@ -11,6 +11,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "world": "vitest run --config vitest.world.config.ts --silent=false --reporter=dot worldReport",
+    "gangs": "vitest run --config vitest.world.config.ts --silent=false --reporter=dot gangReport",
     "towns": "vitest run --config vitest.world.config.ts --silent=false --reporter=dot townPreview",
     "board": "vitest run --config vitest.world.config.ts --silent=false --reporter=dot boardPreview",
     "economy": "vitest run --config vitest.world.config.ts --silent=false --reporter=dot economyReport"

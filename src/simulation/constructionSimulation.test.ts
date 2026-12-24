@@ -3,6 +3,7 @@ import { BUILDING_TEMPLATES } from '../world/templates/buildingTemplates';
 import { buildingById, buildingsInWorld, floorUnits, plotsIn, readFloorsSiteId, readPlotBuildingId, readStreetId, streetId, TOWNS } from '../world/worldMap';
 import {
   BUILD_RULES,
+  buildingDemand,
   buildingWorth,
   createBuilder,
   crewPace,
@@ -11,6 +12,7 @@ import {
   leastBusy,
   repairDone,
   repairLoads,
+  sitesAtOnce,
   buildersWanted,
   loadsFor,
   storefrontRent,
@@ -149,7 +151,9 @@ describe('construction in a running world', () => {
         expect(laid).toBeGreaterThanOrEqual(0);
         if (laid === 0 || !before.builderId) continue;
         const builder = states[day - 1].markets[before.builderId];
-        if (builder) expect(laid).toBeLessThanOrEqual(crewPace(builder));
+        // (A wrecked firm whose repairs were finished yesterday is mended at dawn, and lays bricks today.)
+        const mended = builder?.wrecked && states[day].markets[before.builderId] && !states[day].markets[before.builderId].wrecked;
+        if (builder) expect(laid).toBeLessThanOrEqual(crewPace(mended ? { ...builder, wrecked: false } : builder));
       }
     }
   });
@@ -177,8 +181,9 @@ describe('construction in a running world', () => {
     expect(of('building-started').some((e) => e.landSellerId)).toBe(true);
   });
 
-    it('builder firms open, take on builders, and lay loads', () => {
-    expect(of('shop-opened').some((e) => e.marketId.includes('-builder-'))).toBe(true);
+  it('builder firms open, take on builders, and lay loads', () => {
+    // (In an empty storefront, or a food shop that changed trade, 2026-12-23.)
+    expect([...of('shop-opened'), ...of('changed-trade')].some((e) => e.marketId.includes('-builder-'))).toBe(true);
     expect(of('job').some((e) => e.change === 'hired' && e.marketId.includes('-builder-'))).toBe(true);
     // (A brickworks may close later in the year, so look at every day, not only the last.)
     expect(states.some((st) => Object.values(st.markets).some((m) => m.kind === 'factory' && m.material === 'stone'))).toBe(true);
@@ -193,5 +198,39 @@ describe('construction in a running world', () => {
     const lived = homes.some((id) => Object.values(world.people).some((p) => p.homeId === id));
     const traded = fronts.some((id) => Object.values(world.markets).some((m) => m.buildingId === id));
     expect(lived || traded).toBe(true);
+  });
+});
+
+describe('building to a town\'s size (2026-12-23)', () => {
+  const world = createWorldState(1);
+  const city = world.towns.find((t) => TOWNS[t].type === 'urban')!;
+  const village = world.towns.find((t) => TOWNS[t].type === 'rural' && buildingsInWorld(t, {}).filter((b) => b.kind === 'home').length === 3)!;
+  const homesOf = (t: string) => buildingsInWorld(t, {}).filter((b) => b.kind === 'home');
+  /** A town with this many people in each home, but `empty` beds free in its first homes. */
+  const lived = (t: string, empty: number) => {
+    const someone = Object.values(world.people)[0];
+    const beds = homesOf(t).flatMap((h) => [h.id, h.id, h.id]).slice(empty);
+    return Object.fromEntries(beds.map((homeId, i) => [`p${i}`, { ...someone, homeId, townId: t }]));
+  };
+  const wanted = (t: string, empty: number) => buildingDemand(t, 'home', lived(t, empty), {}, {}, 100).wanted;
+
+  it('a city wants homes with a few beds still free, but not with many; a village waits for its last bed', () => {
+    expect(wanted(city, 0)).toBe(true);
+    expect(wanted(city, 10)).toBe(true);
+    expect(wanted(city, Math.ceil(homesOf(city).length * 3 * 0.2))).toBe(false);
+    expect(wanted(village, 0)).toBe(true);
+    expect(wanted(village, 1)).toBe(false);
+  });
+
+  it('overcrowded homes do not hide the empty ones', () => {
+    const someone = Object.values(world.people)[0];
+    const packed = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`p${i}`, { ...someone, homeId: homesOf(village)[0].id, townId: village }]));
+    expect(buildingDemand(village, 'home', packed, {}, {}, 100).wanted).toBe(false);
+  });
+
+  it('a village builds one at a time, a city several', () => {
+    expect(sitesAtOnce(0)).toBe(1);
+    expect(sitesAtOnce(homesOf(village).length)).toBe(1);
+    expect(sitesAtOnce(homesOf(city).length)).toBeGreaterThan(1);
   });
 });

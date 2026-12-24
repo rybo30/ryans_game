@@ -7,10 +7,18 @@
  *   reserve, or a cave) from them leads to has a roadblock in its gate,
  *   which keeps the player out. They can buy, build and stand for election
  *   in the open towns.
- * - **Crestview, after the pit.** From the player's first pit win in
- *   Crestview until the rival's betrayal, Crestview's own gates are
- *   blocked, keeping the player in: the betrayal happens in Crestview, and
- *   it must be seen.
+ * - **One town at a time** (the user, 2026-12-23). Crestview opens when
+ *   Chapter 1 ends and Millwick when Chapter 2 does (`TOWN_OPENS_IN`);
+ *   before then their gates are closed like any other town's.
+ * - **No leaving early.** The town a chapter happens in shuts its own gates
+ *   once the player is inside (`shutGates`): Tin Street in Chapter 1,
+ *   Crestview in Chapter 2. Once lifted, a roadblock between the three open
+ *   towns never comes back: in Chapters 3 and 4 the player goes freely
+ *   between them (to train, and to stand for election in any of them), and
+ *   only Millwick's roads onward are shut.
+ * - **No blasting out.** While any of this stands, creatures' powers can't
+ *   break the trees round a town (`edgesHold`), or the player could walk
+ *   out beside the barrier.
  * - **The whole map.** When Chapter 4 ends, every roadblock comes down and
  *   the Lagoon's level 75 guardian leaves too (see lagoonGuardian.ts).
  *
@@ -33,8 +41,8 @@ import { isDone, type StoryState } from './storyState';
 /** The towns open until Chapter 4 ends. */
 export const OPEN_TOWNS: readonly string[] = ['tin-street', 'crestview', 'millwick'];
 
-/** The town kept closed to the player until the betrayal, after their first pit win there. */
-const BETRAYAL_TOWN = 'crestview';
+/** The open towns the player hasn't been let into from the start, and the chapter that lets them in. */
+export const TOWN_OPENS_IN: Readonly<Record<string, number>> = { crestview: 2, millwick: 3 };
 
 type Cell = { x: number; y: number };
 
@@ -49,6 +57,8 @@ export interface Roadblock {
   keeps: 'out' | 'in';
   /** What the officer says when the player walks into it. */
   says: string;
+  /** The chapter it comes down in, if that's before the whole map opens. */
+  opensIn?: number;
 }
 
 /** The two tiles of a town's gate, in world tiles. */
@@ -58,6 +68,10 @@ export function gateTiles(townId: string, gate: Gate): Cell[] {
 }
 
 const CLOSED_LINE = "Road's closed. Council orders. No, I can't tell you why. Yes, it's a lovely day for it.";
+const TIN_STREET_LINE = "Nobody leaves Tin Street today. You've got savings and there's an empty shop. The Council calls that an opportunity.";
+const CRESTVIEW_LINE = "Road's shut. You came to Crestview with nothing, and nobody leaves until somebody's made something out of it.";
+const MILLWICK_GANG_LINE = "Road's closed while there's a gang about. You can go back to Crestview if you must. Nobody ever wants to.";
+const MILLWICK_LINE = "Only people who matter go past Millwick. Win a council seat and own three places, and I'll lift the barrier myself. And salute.";
 const BETRAYAL_LINE = 'Nobody leaves Crestview right now. Some local business owners have made a complaint. Wait here, please.';
 
 /**
@@ -137,24 +151,79 @@ export function closedTownRoadblocks(grid: readonly (readonly TileId[])[], openT
   return blocks;
 }
 
-/** Crestview's gates, keeping the player in until the betrayal. */
-export function betrayalRoadblocks(): Roadblock[] {
-  return (TOWNS[BETRAYAL_TOWN]?.gates ?? []).map((gate) => ({
-    id: `${BETRAYAL_TOWN}:${gate.side}:in`,
-    townId: BETRAYAL_TOWN,
-    side: gate.side,
-    tiles: gateTiles(BETRAYAL_TOWN, gate),
-    keeps: 'in' as const,
-    says: BETRAYAL_LINE,
-  }));
+/**
+ * The roadblocks that keep the player out of Crestview and Millwick until
+ * the chapter that opens each: the gates that can be walked to from the
+ * towns already open. (Only those gates: anyone already past one, in an
+ * older save, can still walk back through the town.) Like
+ * `closedTownRoadblocks`, work it out once.
+ */
+export function laterTownRoadblocks(grid: readonly (readonly TileId[])[]): Roadblock[] {
+  return Object.entries(TOWN_OPENS_IN).flatMap(([townId, opensIn]) => {
+    const openBefore = OPEN_TOWNS.filter((id) => (TOWN_OPENS_IN[id] ?? 1) < opensIn);
+    return closedTownRoadblocks(grid, openBefore)
+      .filter((block) => block.townId === townId)
+      .map((block) => ({ ...block, opensIn }));
+  });
 }
 
-/** Whether Crestview is shut in: after the player's first pit win there, until the betrayal. */
-export function crestviewShut(story: StoryState): boolean {
-  return story.chapter === 2 && isDone(story, ROCK_BOTTOM_BEATS.firstWin) && !isDone(story, ROCK_BOTTOM_BEATS.betrayal);
+/** The town the story keeps the player in now, which of its gates stay open, and what its officers say. Null once the map is open. */
+function shutTown(story: StoryState): { townId: string; says: string; openSides: readonly Side[] } | null {
+  if (isMapOpen(story)) return null;
+  switch (story.chapter) {
+    case 1:
+      return { townId: 'tin-street', says: TIN_STREET_LINE, openSides: [] };
+    case 2:
+      return { townId: 'crestview', says: isDone(story, ROCK_BOTTOM_BEATS.firstWin) ? BETRAYAL_LINE : CRESTVIEW_LINE, openSides: [] };
+    case 3:
+      return { townId: 'millwick', says: MILLWICK_GANG_LINE, openSides: ['west'] };
+    case 4:
+      return { townId: 'millwick', says: MILLWICK_LINE, openSides: ['west'] };
+    default:
+      return null;
+  }
 }
 
-/** The roadblocks standing now, given the closed towns' roadblocks (`closedTownRoadblocks`, worked out once). */
-export function roadblocksStanding(story: StoryState, closedTowns: readonly Roadblock[]): Roadblock[] {
-  return [...(isMapOpen(story) ? [] : closedTowns), ...(crestviewShut(story) ? betrayalRoadblocks() : [])];
+/** The gates shut to keep the player in the chapter's town, while they're inside it (`townHere`: the town they're in, or null). */
+export function shutGates(story: StoryState, townHere: string | null): Roadblock[] {
+  const shut = shutTown(story);
+  if (!shut || shut.townId !== townHere) return [];
+  return TOWNS[shut.townId].gates
+    .filter((gate) => !shut.openSides.includes(gate.side))
+    .map((gate) => ({
+      id: `${shut.townId}:${gate.side}:in`,
+      townId: shut.townId,
+      side: gate.side,
+      tiles: gateTiles(shut.townId, gate),
+      keeps: 'in' as const,
+      says: shut.says,
+    }));
+}
+
+/**
+ * The roadblocks standing now: `closed` are the ones that keep the player
+ * out of towns (`closedTownRoadblocks` and `laterTownRoadblocks`, worked
+ * out once), and the gates shut behind them join those while they're in
+ * the chapter's town.
+ */
+export function roadblocksStanding(story: StoryState, closed: readonly Roadblock[], townHere: string | null = null): Roadblock[] {
+  if (isMapOpen(story)) return [];
+  return [...closed.filter((b) => b.opensIn === undefined || story.chapter < b.opensIn), ...shutGates(story, townHere)];
+}
+
+/** Whether the trees round every town stand up to creatures' powers: while the story still has roads closed. */
+export function edgesHold(story: StoryState): boolean {
+  return !isMapOpen(story);
+}
+
+/** Whether a world tile is in the outer edge of a town (its ring of trees and gates). */
+export function onTownEdge(tile: Cell): boolean {
+  return Object.keys(TOWNS).some((id) => {
+    const corner = inTown(id, 0, 0);
+    const x = tile.x - corner.x;
+    const y = tile.y - corner.y;
+    const width = TOWNS[id].rows[0].length;
+    const height = TOWNS[id].rows.length;
+    return x >= 0 && y >= 0 && x < width && y < height && (x === 0 || y === 0 || x === width - 1 || y === height - 1);
+  });
 }

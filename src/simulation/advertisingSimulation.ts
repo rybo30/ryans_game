@@ -88,7 +88,8 @@ export function buyCampaigns(
     pay: (ownerId: string, companyId: string, cost: number) => boolean;
   },
 ): { campaigns: Record<string, AdCampaign>; purchases: CampaignPurchase[] } {
-  const running = runningCampaigns(campaigns, day);
+  // (A shop that has closed takes its campaign with it.)
+  const running = Object.fromEntries(Object.entries(runningCampaigns(campaigns, day)).filter(([id]) => markets[id]?.kind === 'shop'));
   const bought: Record<string, AdCampaign> = { ...running };
   const purchases: CampaignPurchase[] = [];
   const shops = Object.values(markets).filter((m) => m.kind === 'shop' && !m.wrecked);

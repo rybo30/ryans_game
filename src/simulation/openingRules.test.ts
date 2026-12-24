@@ -15,7 +15,7 @@ const county = countyOf(town);
 const inCounty = (kind: string) => all.find((m) => m.kind === kind && countyOf(townOf(m)) === county)!;
 const depot = all.find((m) => m.kind === 'depot' && townOf(m) === town)!;
 const warehouse = inCounty('distributor');
-const farm = inCounty('farm');
+const farm = all.find((m) => m.kind === 'farm' && !m.crop && countyOf(townOf(m)) === county)!; // (One growing food.)
 
 const losing = (m: FoodMarketState): FoodMarketState => ({ ...m, profitHistory: Array(30).fill(-1) });
 const earning = (m: FoodMarketState): FoodMarketState => ({ ...m, profitHistory: Array(30).fill(5) });

@@ -14,10 +14,11 @@ The simulation is the game. A world of towns and people runs by itself and never
 
 ### The economy rebuild: progress
 
-- [x] Spending: needs (a meal) plus wants, 3% of savings above a cushion of 100, split food 40%, jewellery 20%, clothing 20%, taverns 10%, barbers 10%.
+- [x] Spending: needs (a meal) plus wants, 3% of savings above a cushion of 100, split food 30%, jewellery 15%, clothing 15%, taverns 10%, barbers 10%, furniture 8%, coffee 7%, newspapers 5%.
 - [x] Food on the chain engine: farm → warehouse → depot → shop. Prices and wages move, with no stock or trucks (commit 7798b00).
 - [x] Luxury (mine → factory → jewellery store) and building (quarry → brickworks → builder) on the engine. Builders are never held up for bricks.
 - [x] New industries from the calculator: clothing (cotton farm → mill → workshop → clothing store), taverns (grain farm → brewery → tavern) and barbers (a haircut costs at most 5).
+- [x] Furniture, newspapers and coffee (2026-12-23): coffee gets more work done, and papers expose rigged votes. See ECONOMY_ENGINE.md.
 - [x] A living wage: no chain business pays less than a meal, a room at the town's rent, and 2 coins. Wages have no cap. Owners do the first worker's share of the work themselves, and a business opens next to others only if each would stay busy.
 - [x] Gangs bid for members like employers: no cap on their cut, which aims just above the living wage, so they prey on the lowest earners (commit 3e0fc8a).
 - [x] Housing on the engine: 30% of rent goes to the county's builders as upkeep. Owners pay only that share. Rent still follows how full homes are (commit a571c14).
@@ -45,7 +46,7 @@ The simulation is the game. A world of towns and people runs by itself and never
 - Gangs as packs: they squeeze businesses, kill members who don't bring money in, run businesses as fronts, and lure underpaid workers.
 
 **The economy** (on the chain engine since 2026-12-10, see above)
-- Food: farms → warehouses → depots → shops. Luxuries: mines (gold, silver, gems) → factories → jewellery stores. Building: quarries → brickworks → builder firms. Clothing, taverns and barbers. Housing pays builders for upkeep.
+- Food: farms → warehouses → depots → shops. Luxuries: mines (gold, silver, gems) → factories → jewellery stores. Building: quarries → brickworks → builder firms. Clothing, taverns, barbers, furniture, newspapers and coffee. Housing pays builders for upkeep.
 - Developers put up homes and shops on empty plots, and lay new streets when a town fills.
 - Private banks (15% interest, nothing paid on savings, repossession after 7 missed payments), a property market, mortgages, landlords, and the rich buying going businesses.
 - Councils: sales tax, public jobs, an allowance for the poor.
@@ -156,6 +157,7 @@ The order is now graphics, then hierarchies and relationships, then the story (t
 - [x] **Creature businesses at their doors, and the pit's arena** (the user, 2026-12-20: there was no way to use them by walking up): Space at a vet, creature store, breeder, kennel or pit now offers its service first ("Heal your creatures", "Shop for creature food and medicine", "Buy a creature" / "Sell a creature", "Board or fetch creatures", "Enter the pit"), opening the same page of the creatures panel (C) as its key does. Pit bouts are fought in an arena: tiers of cheering spectators, lamps, a barrier with the pit's banner ("Knuckles' Pit") and a sandy floor with a chalk ring, with their own opening lines. Checked in the running game (headless Edge).
 - [x] **The Blue Lagoon's guardian** (the user, 2026-12-20): a giant level 75 Sharky fills the Lagoon's way out to Stonegate (all 3 open tiles, found from the map), so the early story can't be skipped through the reserve; the Lagoon stays open from Tin Street. Walking into it starts a real battle; it eats food only 1 time in 100, whatever the food or its health (`catchPercent` on the creature). Caught, it joins at level 75 and the way opens; beaten, it stays. A later chapter will send it off with `openLagoon` (no chapter does yet). `story/lagoonGuardian.ts`. Checked in the running game (headless Edge): blocks the gap, battle at level 75, and the caught ending opens the way.
 - [x] **Wild creatures are seen only up close** (the user, 2026-12-13): within 6 tiles of the player they fade in; farther off they keep roaming, unseen.
+- [x] The city's five boroughs, and building where it's needed (2026-12-23): homes, shops and room to grow in each borough; bigger towns build several at once; shops can become builder firms. Births now rise with the population, and newborns get an average share of the money, not 300 coins, which holds wages up (see ECONOMY_ENGINE.md).
 - **Let it run (Phase H).** Generate the full-size world, run it, watch it, tune it.
 - **Multiplayer and hosting (Phase I).** A server, shared worlds, backups, permissions.
 

@@ -14,8 +14,9 @@ function runDays(world: WorldState, days: number): WorldState {
 
 /** The tutorial world on the day before Tin Street votes (day 51), with the player able to pay. */
 function beforeVote(): WorldState {
-  // (Seed 4: the Crew is still about by day 50; since Tin Street's empty shops it breaks up in some worlds, 2026-12-13.)
-  const world = runDays(withPlayer(tutorialWorld(4)), 50);
+  // (The first world where the Crew is still about by day 50: it breaks up in some, 2026-12-13.)
+  let world = runDays(withPlayer(tutorialWorld(1)), 50);
+  for (let seed = 2; !world.gangs[CREW] && seed <= 20; seed++) world = runDays(withPlayer(tutorialWorld(seed)), 50);
   return { ...world, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], bank: 10_000 } } };
 }
 

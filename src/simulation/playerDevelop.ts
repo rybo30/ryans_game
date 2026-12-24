@@ -23,6 +23,7 @@ import { buildingsInWorld, countyOf, growthStreetsOf, inTown, plotBuildingId, pl
 import { airRightsPrice, buildingDemand, crewPace, floorLoads, HIGH_RISE_RULES, loadPriceOn, loadsFor, templateFor, workWaiting } from './constructionSimulation';
 import { rentLevels } from './propertySimulation';
 import { savingsOf } from './bankSimulation';
+import { missingTills } from './openingRules';
 import { intoPocket, payFromSavings, record } from './playerActions';
 import { PLAYER_ID, townOfBuilding } from './people';
 import type { BuildingStartedEvent, WorldState } from './world';
@@ -86,7 +87,8 @@ export function developPlan(world: WorldState, target: DevelopTarget): { plan: D
   const built = world.built ?? {};
   const rents = rentLevels(world.towns, world.people, world.markets, world.gangs, built);
   const perLoad = loadPriceOn(world.prices, rents);
-  const demand = (townId: string, use: PlotBuildingUse) => buildingDemand(townId, use, world.people, world.markets, built, rents.get(townId) ?? 100);
+  const savingsIn = (townId: string) => Object.keys(world.people).filter((id) => world.people[id].townId === townId).map((id) => savingsOf(world, id));
+  const demand = (townId: string, use: PlotBuildingUse) => buildingDemand(townId, use, world.people, world.markets, built, rents.get(townId) ?? 100, use === 'shop' && missingTills(townId, savingsIn(townId), world.markets, world.prices).length > 0);
 
   if (target.kind === 'plot') {
     const { townId, plotIndex, use } = target;

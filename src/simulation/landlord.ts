@@ -25,6 +25,8 @@
 import { buildingById, buildingsInWorld, countyOf } from '../world/worldMap';
 import { canLend, loanTerms, LOAN_RULES, newLoan, savingsOf } from './bankSimulation';
 import { usualRent } from './foodMarketSimulation';
+import { businessWord } from './farmSimulation';
+import { storefrontIndustryOf } from './openingRules';
 import { openingBasePrice } from './businessSimulation';
 import { isPlayer, PLAYER_ID, townOfBuilding } from './people';
 import { intoPocket, lenderFor, playerOf } from './playerActions';
@@ -213,6 +215,7 @@ export function buyBuilding(world: WorldState, buildingId: string, downPercent: 
 /** What kind of building it is, in a word or two ("home", "shop", "farm"...). */
 export function buildingWord(world: WorldState, buildingId: string): string {
   const business = Object.values(world.markets).find((m) => m.buildingId === buildingId);
+  if (business && storefrontIndustryOf(business.kind)) return businessWord(business.id);
   if (business) return business.kind === 'luxury' ? 'luxury store' : business.kind === 'distributor' ? 'warehouse' : business.kind === 'builder' ? 'builder firm' : business.kind === 'media' ? 'media company' : business.kind === 'vet' ? 'vet clinic' : business.kind === 'creatureStore' ? 'creature store' : business.kind === 'pit' ? 'fighting pit' : business.kind === 'clothing' ? 'clothing store' : business.kind;
   return buildingById(buildingId).kind === 'home' ? 'home' : 'building';
 }

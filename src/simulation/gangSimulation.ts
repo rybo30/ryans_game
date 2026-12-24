@@ -170,6 +170,18 @@ export function scoreOwnerResponse(
   };
 }
 
+/** What a cut brings in over time, as a share of a business's earnings (0 to 1), counting how often an owner who has never been punished refuses it. */
+function takeAt(cutPercent: number): number {
+  const { pay, refuse } = scoreOwnerResponse({ ...newRacket(0), demand: cutPercent }, Infinity, 100);
+  return ((cutPercent / 100) * pay) / (pay + refuse);
+}
+
+/** The cut that brings in the most, in percent: ask for more, and refusals cost the gang more than it gains. */
+export const bestCut: number = Array.from({ length: GANG_RULES.cutPercent.max }, (_, i) => i + 1).reduce((best, cut) => (takeAt(cut) > takeAt(best) ? cut : best), GANG_RULES.cutPercent.min);
+
+/** What the best cut brings in: what someone thinking of starting a gang reckons with (see crewProspect in careerSimulation.ts). */
+export const expectedTake: number = takeAt(bestCut);
+
 // --- the gang's decision ---
 
 export type GangResponse = 'raise' | 'keep' | 'lower' | 'punish';
@@ -250,14 +262,14 @@ export function cutOf(gang: GangState): number {
 export function nextCut(gang: GangState, wageToBeat: number): number {
   const cut = cutOf(gang);
   const step = 1 + GANG_RULES.cutStepPercent / 100;
-  // The members it can use: three for each business it squeezes, and three more to take on another, up to a full gang.
-  const wanted = Math.min(GANG_RULES.maxMembers, (Object.keys(gang.rackets).length + 1) * CAREER_RULES.membersPerRacket);
+  // The members it can use: enough to work the businesses it squeezes, and one more to take on others, up to a full gang.
+  const wanted = Math.min(GANG_RULES.maxMembers, Math.floor(Object.keys(gang.rackets).length / CAREER_RULES.racketsPerMember) + 1);
   const full = gang.memberIds.length >= wanted;
   const share = gang.recentShare ?? 0;
   // It pays no more than it must: well over the wage to beat, it lowers its cut too.
   const overpaying = share > (wageToBeat * (100 + GANG_RULES.overWageToBeatPercent)) / 100;
   const next = full || overpaying ? cut / step : share < wageToBeat ? cut * step : cut;
-  return Math.min(GANG_RULES.cutPercent.max, Math.max(GANG_RULES.cutPercent.min, next));
+  return Math.min(bestCut, Math.max(GANG_RULES.cutPercent.min, next));
 }
 
 /** Whether the gang comes to collect from this market today. A wrecked market is left alone. */

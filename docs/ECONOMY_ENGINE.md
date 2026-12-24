@@ -30,7 +30,7 @@ Older saves will probably not carry over into the new economy; that is to be dec
   - A link short of workers raises its wage if it can afford to. A fully staffed one lowers it while people are out of work. Wages run from the minimum wage of 8 to 20.
   - An industry whose links can't find workers raises its price. One with people out of work around it lowers it. Prices run from half to double their starting price, but never so low that a link can't pay its workers the minimum wage.
 - **Workers take the best-paying jobs first.** The council is the employer of last resort: it only hires people no business wants.
-- **Each newborn gets 300 printed coins in their wallet** (the user's call). The game does this too now, for births and for people coming of age, counted as printed money.
+- **Each newborn gets 300 printed coins in their wallet** (the user's call; an average share since 2026-12-23). The game does this too now, for births and for people coming of age, counted as printed money.
 
 ## Results (1,000 people, 500 coins each, 10 years)
 
@@ -57,7 +57,7 @@ Decided with the user, 2026-12-10:
 ### Progress
 
 - **Spending (done, 2026-12-10):** `src/simulation/spending.ts`, settings `SPENDING_RULES` in `src/config/economy.ts`. Needs (food) plus `wantsPercentOfSavings` of savings (wallet plus deposits) above a `cushion` of 100. Until the new industries exist, the wants go into the town's food money. The player pays only their needs. In the game 5% works better than the calculator's 2%, because most of the game's money sits idle in deposits.
-- **Newborn money (done):** each newborn gets 300 printed coins (`MIGRATION_RULES.newbornMoney`), counted in `moneyPrinted`.
+- **Newborn money (done):** each newborn gets an average share of all the money, printed (`averageShare` in `healthChecks.ts`, 2026-12-23; it was 300 coins), counted in `moneyPrinted`.
 
 World report (2 worlds, year 3), before → after spending at 5%: workers 305 → 311, can't afford a day's food 439 → 293, in gangs 483 → 475, shops 88 → 115, deposits 666k → 591k. At 2%, every number got worse (workers 237, can't afford 530). The real gains should come from the next step, the chain engine with moving wages and prices.
 
@@ -194,3 +194,102 @@ Building jobs pull people out of gangs, so now there are fewer gang members than
 | In gangs | 36 | 66 |
 | Richest 10% | 52% | 49% |
 
+**A gang in every town (done, 2026-12-23):** see WORLD_SIMULATION.md for the rules. Year 3, 2 worlds:
+
+| | Before | A gang in every town |
+|---|---|---|
+| Gangs (per world) | 8 | 25.5 |
+| In gangs | 93 | 98 |
+| Workers | 618 | 739 |
+| Can't afford a day's food | 0 | 0 |
+| Richest 10% | 44% | 48% |
+| Average wage | 23.3 | 19.7 |
+
+Every industry's price still sits at the top of its range and about 1% of people are out of work: what holds growth back is people to do the work, not customers. A new industry spreads the spending and the work rather than adding to them, unless more people come or each worker makes more.
+
+**Furniture, newspapers and coffee (done, 2026-12-23):** three more chains, as data (`FURNITURE_INDUSTRY`, `NEWS_INDUSTRY` and `COFFEE_INDUSTRY`).
+- A piece of furniture costs 20 to start with: timber farm 30% → sawmill 25% → joinery 25% → furniture store 20%.
+- A newspaper costs 3: pulpwood farm 25% → paper mill 25% → printing press 30% → newsstand 20%.
+- A cup of coffee costs 3: coffee farm 35% → roaster 25% → café 40%.
+- Wants are now split food 30%, jewellery 15%, clothing 15%, taverns 10%, barbers 10%, furniture 8%, coffee 7%, newspapers 5%.
+- Up to 2 of a county's food farms start on each new crop, always leaving 3 growing food (`withNewCrops`, and a v32 save upgrade, which never turns over the player's farm).
+- **Coffee makes work go faster:** a town that drinks a cup a day for each person gets 15% more done by each worker in its chain businesses, and less coffee gives less (`coffeeBoost`).
+- **Papers expose rigged votes:** a voter a gang has beaten votes as they please after all if they read about it. The chance is the papers sold a day over the town's voters, at most 60%. Stands owned by a gang member, or by the candidate who paid the gang, print nothing (`readersShare` in `councilElections.ts`).
+- The player can open every link of these chains in a storefront, and of clothing, taverns and barbers too.
+- To add another storefront industry: its data, a place in `STOREFRONT_INDUSTRIES` and `INDUSTRIES`, its share of wants, its kinds of business, and a name for each kind wherever the type checker asks.
+
+Year 3, 2 worlds (health checks clean):
+
+| | Before | With the three industries |
+|---|---|---|
+| Hired workers | 739 | 663 |
+| In gangs | 98 | 92 |
+| Can't afford a day's food | 0 | 0 |
+| Richest 10% | 48% | 47% |
+| Average wage | 19.7 | 21.7 |
+| Buildings put up | 501 | 611 |
+
+Each world settles at about 20 furniture stores, 20 newsstands and 20 cafés, nearly all run by the owner alone, with 4 to 6 of each supplier and one farm for each crop. In year 1, about 8% of the voters gangs beat had read the paper and voted as they pleased.
+
+**What if nothing had a cap? (tried on copies of the game, 2026-12-23; not in the game):** before the three industries above, 2 worlds for 3 years. "No caps" took the top off prices, wages, rents, advert prices, and gangs' cuts and size. "Faster births" had a baby every 2 days instead of 5. Year 3, average of the two worlds:
+
+| | Game rules | Faster births | No caps | Both |
+|---|---|---|---|---|
+| People | 1,126 | 1,454 | 1,126 | 1,454 |
+| Workers | 739 | 986 | 738 | 984 |
+| In gangs | 98 | 116 | 109 | 123 |
+| Average wage | 19.7 | 17.5 | 15.1 | 14.2 |
+| Rent, % of the starting rent | 146% | 152% | 291% | 411% |
+| Jewellery price | 60 | 60 | 139 | 155 |
+| Can't afford a day's food (each world) | 0 and 0 | 0 and 0 | 43 and 0 | 0 and 105 |
+| Richest 10% | 49% | 52% | 56% | 56% |
+
+Nothing ran away. Without caps, landlords gained the most: rents doubled or more, wages fell, and hunger came back in one world of two. Faster births gave a third more workers with little harm.
+
+**Keeping people in the city (done, 2026-12-23):** the city used to empty, from about 390 people to 90 in 3 years. It began with 58 food shops and no room for anything else, and the rules moved people out. Now:
+- **Shops change trade:** where a town has too many food shops for any to be busy, one whose owner earns less than a hired hand can become a till the town has customers for, or a supplier the county has room for (`tradesToChangeTo`). It keeps its building, till and staff. The player's shops, shops with a bank loan, and Marta's never change by themselves.
+- **Tills need customers:** a café, tavern, barber or other till opens only where enough people with money to spend live (`customersFor`), and a town that lacks one it could keep busy wants a storefront built.
+- **Nobody moves for a job they could travel to,** newcomers go to towns by size, and locals are 30 times as likely as outsiders to take on a storefront (it was 3).
+
+Year 3, each of 2 worlds (health checks clean):
+
+| | Before | After |
+|---|---|---|
+| People in the city | 96 and 84 | 380 and 313 |
+| People in the farm towns | 610 and 583 | 344 and 370 |
+| Food shops in the city | about 55 (year 1) | 21 and 26 |
+| Hired workers, whole county | 659 and 666 | 773 and 754 |
+| Average wage | 21.6 and 21.8 | 15.9 and 18.4 |
+| Buildings put up | 621 and 600 | 302 and 343 |
+| Can't afford a day's food | 0 and 0 | 0 and 0 |
+
+The city holds its people but doesn't grow yet: it already has rooms for about 360 in homes, and the county gains only about 90 people a year.
+
+**Building where it's needed (done, 2026-12-23):**
+- A town wants homes once 90% of its beds are taken (it was every bed), and can have one going up for every 30 it has (it was one at a time): `BUILD_RULES`.
+- Where the county wants a builder firm, a struggling food shop in a suburb or the city can become one. A world could start with 25 sites and no builder, and wait about 50 days.
+- The city is five boroughs, each with homes, shops and room for both (see WORLD_SIMULATION.md).
+
+Year 3, each of 2 worlds (health checks clean). The birth rate decides how much the city builds:
+
+| | Births as now | Births 2.5 times as often (not adopted) |
+|---|---|---|
+| People in the county | 1,097 and 1,070 | 1,589 and 1,562 |
+| Buildings put up | 386 and 377 | 601 and 520 |
+| Of them in the city | 8 and 9 | 75 and 60 |
+| People in the city | 307 and 301 | 482 and 455 |
+| Average wage | 17.9 and 17.4 | 13.5 and 15.1 |
+| Can't afford a day's food (last day) | 0 and 0 | 179 and 0 |
+
+"Can't afford food" counts people with less than a meal's money left, wallet and bank together, after paying for the day's food and rent. Many poorer people live payday to payday, and the President's food aid tops them up while the county fund has money.
+
+**Births that rise with the population, and what holds wages up (2026-12-23):** what people spend depends on what they have, so wages follow the money per person. A newborn's 300 coins are less than the average person has (about 445 at the start), so each one thins the money out. Year 3, last 90 days, each of 2 worlds (health checks clean). "Left" is a day's wage less a meal and a room:
+
+| | Births as before | Births rise with population, 300 coins each | The same, newborns given an average share (**in the game**) |
+|---|---|---|---|
+| People | 1,097 and 1,070 | 1,390 and 1,395 | 1,432 and 1,382 |
+| Average wage | 18.4 and 17.8 | 15.9 and 16.2 | 20.8 and 21.1 |
+| Left | 9.9 and 9.6 | 7.5 and 7.9 | 11.4 and 11.8 |
+| Money per person | 424 and 427 | 398 and 398 | 468 and 475 |
+| Buildings put up | 386 and 377 | 485 and 465 | 465 and 492 |
+| Of them in the city | 8 and 9 | 38 and 47 | 58 and 36 |

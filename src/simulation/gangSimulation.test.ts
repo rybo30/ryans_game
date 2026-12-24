@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createMartasMarket, type FoodMarketState } from './foodMarketSimulation';
 import {
   bearable,
+  bestCut,
   collect,
   createTinStreetCrew,
   cutOf,
@@ -200,26 +201,31 @@ describe('a gang bids for members like an employer (the user, 2026-12-10)', () =
     expect(cutOf(gang())).toBe(GANG_RULES.startingCutPercent);
   });
 
+  /** A gang with one member, who squeezes as many shops as one can: it has room for another. */
+  const oneMember = (): GangState => {
+    const [racket] = Object.values(gang().rackets);
+    return { ...gang(), memberIds: members(1), rackets: Object.fromEntries(Array.from({ length: CAREER_RULES.racketsPerMember }, (_, i) => [`shop-${i}`, racket])) };
+  };
+
   it('raises its cut while its members get less than the wage to beat, and it has room', () => {
-    const poor = { ...gang(), memberIds: members(1), recentShare: 5 };
+    const poor = { ...oneMember(), recentShare: 5 };
     expect(nextCut(poor, 12)).toBeCloseTo(GANG_RULES.startingCutPercent * step);
   });
 
   it('holds its cut once its share beats the wage, and lowers it when full', () => {
-    expect(nextCut({ ...gang(), memberIds: members(1), recentShare: 14 }, 12)).toBe(GANG_RULES.startingCutPercent);
+    expect(nextCut({ ...oneMember(), recentShare: 14 }, 12)).toBe(GANG_RULES.startingCutPercent);
     expect(nextCut({ ...gang(), memberIds: members(GANG_RULES.maxMembers), recentShare: 5 }, 12)).toBeCloseTo(GANG_RULES.startingCutPercent / step);
-    // Its one racket needs its members, and as many again to take on another: then it has all it needs.
-    const enough = 2 * CAREER_RULES.membersPerRacket;
-    expect(nextCut({ ...gang(), memberIds: members(enough), recentShare: 5 }, 12)).toBeCloseTo(GANG_RULES.startingCutPercent / step);
-    expect(nextCut({ ...gang(), memberIds: members(enough - 1), recentShare: 5 }, 12)).toBeCloseTo(GANG_RULES.startingCutPercent * step);
+    // Enough hands for its shops, and one more to take on others: then it has all it needs.
+    expect(nextCut({ ...oneMember(), memberIds: members(2), recentShare: 5 }, 12)).toBeCloseTo(GANG_RULES.startingCutPercent / step);
   });
 
   it('lowers its cut when it pays well over the wage to beat', () => {
     expect(nextCut({ ...gang(), memberIds: members(1), recentShare: 12 * 1.5 }, 12)).toBeCloseTo(GANG_RULES.startingCutPercent / step);
   });
 
-  it('never takes more than everything, or less than its least', () => {
-    expect(nextCut({ ...gang(), memberIds: members(1), recentShare: 0, cutPercent: GANG_RULES.cutPercent.max }, 12)).toBe(GANG_RULES.cutPercent.max);
+  it('never asks for more than the cut that brings in the most, or less than its least', () => {
+    expect(nextCut({ ...oneMember(), recentShare: 0, cutPercent: GANG_RULES.cutPercent.max }, 12)).toBe(bestCut);
+    expect(bestCut).toBeLessThan(GANG_RULES.cutPercent.max);
     expect(nextCut({ ...gang(), memberIds: members(GANG_RULES.maxMembers), cutPercent: GANG_RULES.cutPercent.min }, 12)).toBe(GANG_RULES.cutPercent.min);
   });
 });

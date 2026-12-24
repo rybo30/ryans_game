@@ -79,7 +79,7 @@ export const CHAIN_RULES = {
 
 /** One link of an industry's chain, as the game runs it: a kind of business, its share of each coin, and its work. */
 export interface ChainLinkRule {
-  kind: 'farm' | 'distributor' | 'depot' | 'shop' | 'mine' | 'factory' | 'luxury' | 'builder' | 'mill' | 'workshop' | 'clothing' | 'brewery' | 'tavern' | 'barber';
+  kind: 'farm' | 'distributor' | 'depot' | 'shop' | 'mine' | 'factory' | 'luxury' | 'builder' | 'mill' | 'workshop' | 'clothing' | 'brewery' | 'tavern' | 'barber' | 'sawmill' | 'joinery' | 'furniture' | 'papermill' | 'press' | 'newsstand' | 'roaster' | 'cafe';
   /** Its share of each coin spent at the till, in percent. An industry's shares add up to 100. */
   sharePercent: number;
   /** Items one worker handles in a day (grows, carries, sells). */
@@ -100,7 +100,7 @@ export interface IndustryRule {
    */
   materials?: readonly ('gold' | 'silver' | 'gems' | 'stone')[];
   /** What its farms grow, if not food (a farm is in the industry only if it grows this). */
-  crop?: 'cotton' | 'grain';
+  crop?: 'cotton' | 'grain' | 'timber' | 'pulpwood' | 'coffee';
   /** The most its price may reach, if less than the top of its usual range (never below what pays the living wage). */
   maxPrice?: number;
 }
@@ -188,8 +188,66 @@ export const BARBER_INDUSTRY: IndustryRule = {
   links: [{ kind: 'barber', sharePercent: 100, itemsPerWorker: 3, area: 'town' }],
 };
 
+/** Furniture (2026-12-23): forests grow the timber, sawmills cut it, joiners make it up, and furniture stores sell it. */
+export const FURNITURE_INDUSTRY: IndustryRule = {
+  id: 'furniture',
+  price: 20,
+  crop: 'timber',
+  links: [
+    { kind: 'farm', sharePercent: 30, itemsPerWorker: 2, area: 'county' },
+    { kind: 'sawmill', sharePercent: 25, itemsPerWorker: 2.4, area: 'county' },
+    { kind: 'joinery', sharePercent: 25, itemsPerWorker: 2.4, area: 'county' },
+    { kind: 'furniture', sharePercent: 20, itemsPerWorker: 3, area: 'town' },
+  ],
+};
+
+/**
+ * Newspapers (2026-12-23): forests grow the pulpwood, paper mills make the paper, presses print it, and newsstands sell it.
+ * Readers hear about rigged votes (see NEWS_RULES).
+ */
+export const NEWS_INDUSTRY: IndustryRule = {
+  id: 'news',
+  price: 3,
+  crop: 'pulpwood',
+  links: [
+    { kind: 'farm', sharePercent: 25, itemsPerWorker: 16, area: 'county' },
+    { kind: 'papermill', sharePercent: 25, itemsPerWorker: 16, area: 'county' },
+    { kind: 'press', sharePercent: 30, itemsPerWorker: 13, area: 'county' },
+    { kind: 'newsstand', sharePercent: 20, itemsPerWorker: 20, area: 'town' },
+  ],
+};
+
+/** Coffee (2026-12-23): coffee farms grow it, roasters roast it, and cafés pour it. It perks a town's workers up (see COFFEE_RULES). */
+export const COFFEE_INDUSTRY: IndustryRule = {
+  id: 'coffee',
+  price: 3,
+  crop: 'coffee',
+  links: [
+    { kind: 'farm', sharePercent: 35, itemsPerWorker: 12, area: 'county' },
+    { kind: 'roaster', sharePercent: 25, itemsPerWorker: 16, area: 'county' },
+    { kind: 'cafe', sharePercent: 40, itemsPerWorker: 10, area: 'town' },
+  ],
+};
+
+/** What coffee does for work: in a town drinking a cup a day for everyone who lives there, each chain worker gets this much more done, in percent; less coffee, less of it. */
+export const COFFEE_RULES = { mostExtraWorkPercent: 15 } as const;
+
+/**
+ * What newspapers do for elections: a voter a gang has beaten into backing its candidate votes as they please after all if
+ * they read about it. The chance is the share of the town that buys a paper, at most this, in percent. Stands owned by a
+ * gang member, or by the candidate who paid the gang, don't print a word of it.
+ */
+export const NEWS_RULES = { mostReadersPercent: 60 } as const;
+
 /** Every industry on the chain engine, in the order their tills settle each day. */
-export const INDUSTRIES: readonly IndustryRule[] = [FOOD_INDUSTRY, LUXURY_INDUSTRY, BUILDING_INDUSTRY, CLOTHING_INDUSTRY, TAVERN_INDUSTRY, BARBER_INDUSTRY];
+export const INDUSTRIES: readonly IndustryRule[] = [FOOD_INDUSTRY, LUXURY_INDUSTRY, BUILDING_INDUSTRY, CLOTHING_INDUSTRY, TAVERN_INDUSTRY, BARBER_INDUSTRY, FURNITURE_INDUSTRY, NEWS_INDUSTRY, COFFEE_INDUSTRY];
+
+/**
+ * The industries people spend their wants on whose businesses (all but the farms) open in storefronts. To add another: its
+ * rule above, a place here and in INDUSTRIES, its share of wants in SPENDING_RULES, and a name for each new kind of
+ * business wherever the type checker asks for one.
+ */
+export const STOREFRONT_INDUSTRIES: readonly IndustryRule[] = [CLOTHING_INDUSTRY, TAVERN_INDUSTRY, BARBER_INDUSTRY, FURNITURE_INDUSTRY, NEWS_INDUSTRY, COFFEE_INDUSTRY];
 
 export const TOWN_BASE_PRICES: Readonly<Record<TownType, readonly [number, number]>> = {
   rural: [FOOD_PRICE.basePrice, FOOD_PRICE.basePrice],
@@ -312,12 +370,17 @@ export const BUSINESS_RULES = {
   openingCostDaysOfRent: 5,
   /** The chance, in percent, that someone takes on an empty storefront on a given day (if they can afford it). */
   openChancePercent: 10,
+  /**
+   * The chance, in percent, that on a given day one struggling food shop in a town with too many changes trade (2026-12-23):
+   * to something its people would spend enough on, or a supplier the county has room for. See tradesToChangeTo.
+   */
+  changeTradeChancePercent: 20,
   /** After a business of a kind fails in a town, nobody opens that kind there for this many days (2026-12-10): stops a town opening the same losing business over and over. */
   reopenAfterFailureDays: 90,
   /** A plain shop opens only if the town's people have at least this much food money a day for each shop there would be, counting the new one. 2026-12-07: stops shops opening into towns that can't feed them. */
   foodPerShopToOpen: 40,
-  /** How much more likely someone is to take a storefront in their own town than someone from elsewhere. 3 means three times as likely. */
-  localPreference: 3,
+  /** How much more likely someone is to take a storefront in their own town than someone from elsewhere. 30 means thirty times as likely: outsiders mostly come where nobody local can afford it. (2026-12-23: was 3, and people from the city, being so many, kept moving out to open kennels and vets in farm towns.) */
+  localPreference: 30,
   /** How many items a newly opened shop starts with on its shelves. */
   openingStock: 20,
 } as const;
@@ -405,11 +468,12 @@ export const SPENDING_RULES = {
   wantsPercentOfSavings: 3, // (the user, 2026-12-10: was 2, as in the calculator; 3 spends down the rich and makes more jobs)
   /**
    * How wants are shared between the industries, in percent (the user, 2026-12-10). An industry not in the game yet
-   * gives its share to food until it arrives (`inGame`).
+   * gives its share to food until it arrives (`inGame`). (2026-12-23: furniture, newspapers and coffee took theirs from
+   * food, jewellery and clothing, which had 40, 20 and 20.)
    */
-  wantsSplitPercent: { food: 40, luxury: 20, clothing: 20, tavern: 10, barber: 10 } as Readonly<Record<string, number>>,
+  wantsSplitPercent: { food: 30, luxury: 15, clothing: 15, tavern: 10, barber: 10, furniture: 8, news: 5, coffee: 7 } as Readonly<Record<string, number>>,
   /** The industries people can spend their wants at today. */
-  inGame: ['food', 'luxury', 'clothing', 'tavern', 'barber'] as readonly string[],
+  inGame: ['food', 'luxury', 'clothing', 'tavern', 'barber', 'furniture', 'news', 'coffee'] as readonly string[],
 } as const;
 
 /**
@@ -561,7 +625,10 @@ export const GANG_RULES = {
    * A gang's demand at each visit: its cut, a percentage of what that one business earned on each day since the last visit.
    * Days with no earnings (zero or a loss) add nothing, and a visit with nothing to take is skipped.
    *
-   * The cut has no cap (the user, 2026-12-10, replacing a fixed 10%): a gang bids for members like an employer bids for workers.
+   * It never goes past the cut that brings in the most (2026-12-23, `bestCut`): beyond it, more owners refuse than the extra
+   * is worth. Greedy gangs used to climb to 100% and starve.
+   *
+   * The cut has no other cap (the user, 2026-12-10, replacing a fixed 10%): a gang bids for members like an employer bids for workers.
    * Each day, a gang with room for more members whose members get less than the living wage where it's based raises its cut a
    * step (the user: gangs prey on the lowest earners); a gang with all the members it needs lowers it a step. Owners refuse more often as the cut grows (see scoreOwnerResponse).
    */
@@ -594,9 +661,12 @@ export const CAREER_RULES = {
   strugglingBelowDaysOfLiving: 3,
   /** The chance, in percent, that a struggling person stops to rethink their life on a given day. */
   rethinkChancePercent: 20,
-  /** A gang can run one shop for every this many members. */
-  membersPerRacket: 3,
-  /** A gang only takes on a recruit if each member would still get at least this many coins a day, or the recruit lets it take on another shop. */
+  /**
+   * How many shops a gang can run for each member. (2026-12-23: it was one shop for every 3 members. A visit takes two of
+   * them once every 3 days, so three to a shop left most of a gang idle, and no small town's shop could feed three.)
+   */
+  racketsPerMember: 2,
+  /** A gang only takes on a recruit if each member would still get at least this many coins a day, or the shops the recruit lets it take on would pay their way. */
   minSharePerDay: 3,
   /** How many people it takes to start a new gang. */
   foundersNeeded: 3,
@@ -604,6 +674,8 @@ export const CAREER_RULES = {
   reserve: 100,
   /** The chance, in percent, that someone in work weighs their wage against gang life on a given day. */
   temptedChancePercent: 10,
+  /** The chance, in percent, that a gang member weighs their share against honest work on a given day (2026-12-23). */
+  goStraightChancePercent: 10,
   /** A gang's recent share per member moves by this percentage of the gap each day after a share-out. */
   recentSharePercent: 10,
 } as const;

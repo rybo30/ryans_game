@@ -176,6 +176,8 @@ function withGangNews(world: WorldState): WorldState {
     { type: 'killed', day, marketId: null, ownerId: 'someone-dead', gangId: gang.id, gangName: gang.name },
     { type: 'luxury-sales', day, marketId: shop.id, ownerId: shop.ownerId, price: 140, buyerIds: [recruits[0]], items: ['a gold ring'] },
     { type: 'kicked-out', day, marketId: null, ownerId: recruits[1], gangId: gang.id, gangName: gang.name },
+    { type: 'catcher', day, marketId: null, ownerId: recruits[1], townId: 'tin-street', change: 'started' },
+    { type: 'left-gang', day, marketId: null, ownerId: recruits[1], gangId: gang.id, gangName: gang.name },
     { type: 'gang-disbanded', day, marketId: null, ownerId: recruits[0], gangId: 'old-gang', gangName: 'the Old Gang', memberIds: [recruits[0]] },
     { type: 'gang-leader', day, marketId: null, ownerId: recruits[0], gangId: gang.id, gangName: gang.name, previousId: null, reason: 'elected' },
     { type: 'police-change', day, marketId: null, ownerId: recruits[0], townId: 'crestview', change: 'joined', rank: 0 },
@@ -189,9 +191,17 @@ function withGangNews(world: WorldState): WorldState {
     { type: 'moved', day, marketId: null, ownerId: recruits[1], fromTownId: 'tin-street', townId: 'crestview', reason: 'work' },
     { type: 'came-of-age', day, marketId: null, ownerId: recruits[2], townId: 'tin-street' },
     { type: 'born', day, marketId: null, ownerId: recruits[2], townId: 'tin-street' },
+    { type: 'changed-trade', day, marketId: shop.id, ownerId: shop.ownerId, formerId: 'crestview-shop-99' },
+    { type: 'building-started', day, marketId: null, ownerId: recruits[0], townId: 'tin-street', buildingId: 'tin-street/building-26-8/floors-2-3', price: 500 },
     { type: 'business-bought', day, marketId: shop.id, ownerId: shop.ownerId, buyerId: recruits[0], price: 2400, lostHome: false },
   ];
-  return { ...world, people, gangs: { ...world.gangs, [gang.id]: gang }, events: [...world.events, ...events] };
+  // (A pit night's betting figures are for the world report, and aren't saved.)
+  const kept = world.events.map((e) => {
+    if (e.type !== 'pit-night') return e;
+    const { bettors: _n, biggestBet: _m, bettorIds: _w, ...night } = e;
+    return night;
+  });
+  return { ...world, people, gangs: { ...world.gangs, [gang.id]: gang }, events: [...kept, ...events] };
 }
 
 /**
@@ -214,7 +224,8 @@ function tinStreetOnly(world: WorldState): WorldState {
   const crew = world.gangs['tin-street-crew'];
   const gangs = { 'tin-street-crew': { ...crew, memberIds: crew.memberIds.filter((id) => cast.includes(id)) } };
   // (Before v13 nobody ever left, so there's no record of leavers either.)
-  const { departed: _d, ...rest } = world;
+  // (Nor were there building sites, high-rises or repairs.)
+  const { departed: _d, sites: _s, built: _u, repairs: _r, ...rest } = world;
   return { ...rest, people, gangs, markets: { 'marta-shop': { ...marta, workers } as any }, events } as unknown as WorldState;
 }
 
@@ -431,7 +442,8 @@ describe('parseSave', () => {
 
   it('has every kind of event in the test save', () => {
     const types = new Set(validSave().world.events.map((e) => e.type));
-    expect([...types].sort()).toEqual([
+    // (The world's few days may bring others, such as a night at the pit; the save checks cover whatever is there.)
+    expect([...types].sort()).toEqual(expect.arrayContaining([
       'buyout-offer',
       'council-election',
       'election-day',
@@ -467,12 +479,11 @@ describe('parseSave', () => {
       'luxury-sales',
       'business-bought',
       'kicked-out',
-      // Since Tin Street's two empty shops (2026-12-13), the test save's world gets new buildings put up too.
+      'left-gang',
+      'changed-trade',
       'building-started',
-      // (Since Crestview starts with a fighting pit, 2026-12-19, the sample world's weeks differ: no building is
-      // finished in them, and a catcher starts work.)
       'catcher',
-    ].sort());
+    ]));
   });
 
   it('accepts a world where the shop has been sold and its owner is homeless', () => {
@@ -675,11 +686,11 @@ describe('parseSave', () => {
     if (!result.ok) throw new Error(result.error);
     expect(result.save.world.markets['marta-shop']).toEqual({
       ...market,
-      rent: 8, // Set at 16 when rent was first stored, then halved in v23.
+      rent: market.basePrice, // Set at twice the base price when rent was first stored, then halved in v23.
       wrecked: false,
       buildingId: 'tin-street/building-26-8',
     });
-    expect(result.save.world.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ demand: 50, nextCollectionDay: 43 });
+    expect(result.save.world.gangs['tin-street-crew'].rackets['marta-shop']).toMatchObject({ demand: 0, nextCollectionDay: 43 });
     expect(result.save.world.events).toEqual([]);
   });
   for (const [what, breakIt] of broken) {

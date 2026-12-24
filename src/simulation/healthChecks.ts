@@ -10,13 +10,14 @@ import { MAX_PARTY_SIZE } from '../player/playerState';
  */
 
 import { BUILDING_LINE, isLuxuryLine } from '../world/industry';
+import { STOREFRONT_CHAIN_KINDS as CHAIN_KINDS_IN_STOREFRONTS } from './openingRules';
 import { JUSTICE_RULES } from './justiceSimulation';
 import { isPlayer, ROLES } from './people';
 import type { MoneyFlows, WorldState } from './world';
 import { buildingById, floorsOf, floorUnits, plotIsOpen, readFloorsSiteId, readFloorUnitId, readPlotBuildingId, readStreetId, streetId, streetsLaidIn, TOWNS } from '../world/worldMap';
 
-/** The clothing, tavern and barber chains' businesses: all in storefronts (2026-12-10). */
-const STOREFRONT_CHAIN_KINDS: readonly string[] = ['mill', 'workshop', 'clothing', 'brewery', 'tavern', 'barber'];
+/** The clothing, tavern, coffee and other wants chains' businesses: all in storefronts. */
+const STOREFRONT_CHAIN_KINDS: readonly string[] = CHAIN_KINDS_IN_STOREFRONTS;
 
 /** All the money in the world: everyone's cash, the businesses' tills, the gangs' funds, the towns' food money, the councils' treasuries, and the banks' vaults and income not yet settled. (Accounts are what the banks owe their depositors, not more money.) */
 export function totalMoney(world: WorldState): number {
@@ -35,6 +36,16 @@ export function totalMoney(world: WorldState): number {
     // Coins printed by councils for food chains (quantitative easing): money added to the total on purpose, so it's left out here.
     (world.moneyPrinted ?? 0)
   );
+}
+
+/**
+ * An average share of all the money there is: what each newborn, and each young person coming of age, is given, printed that
+ * day and counted in WorldState.moneyPrinted (the user, 2026-12-23; it was 300 coins, 2026-12-10). So money per person holds
+ * as the population grows, and with it spending and wages: 300 was less than most have, and thinned the money out.
+ */
+export function averageShare(world: WorldState): number {
+  const all = totalMoney(world) + (world.moneyPrinted ?? 0) + (world.debtsForgiven ?? 0);
+  return Math.max(0, Math.round(all / Math.max(1, Object.keys(world.people).length)));
 }
 
 /**

@@ -31,7 +31,7 @@ import { createMedia } from './mediaSimulation';
 import { createPit } from './pitSimulation';
 import { createVet } from './vetSimulation';
 import { savingsOf } from './bankSimulation';
-import { businessKindFor, supplyReady } from './openingRules';
+import { businessKindFor, storefrontIndustryOf, supplyNeed, supplyReady } from './openingRules';
 import { hasTrackRecord } from './investmentSimulation';
 import { intoPocket, leaveJob, record } from './playerActions';
 import { PLAYER_ID, townOfBuilding } from './people';
@@ -39,7 +39,10 @@ import { averageProfit } from './workSimulation';
 import type { WorldEvent, WorldState } from './world';
 
 /** The kinds a player can open in a storefront, in the order the menu lists them. */
-export const STOREFRONT_KINDS = ['shop', 'luxury', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'pit', 'builder'] as const;
+export const STOREFRONT_KINDS = ['shop', 'luxury', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'pit', 'builder',
+  // The wants chains (clothing, taverns, barbers, furniture, newspapers and coffee), every link of them (2026-12-23).
+  'mill', 'workshop', 'brewery', 'sawmill', 'joinery', 'papermill', 'press', 'roaster', 'clothing', 'tavern', 'barber', 'furniture', 'newsstand', 'cafe',
+] as const;
 /**
  * The links lower down the chains, each opened in its own kind of building (2026-12-10): a farm on a farm, a warehouse
  * in a warehouse, a depot in a depot, a mine at a mine head, a factory in a factory. So the player can build a chain
@@ -59,6 +62,20 @@ export const OPENABLE_NAMES: Readonly<Record<OpenableKind, string>> = {
   kennel: 'Kennel',
   pit: 'Fighting pit',
   builder: 'Builder firm',
+  mill: 'Cloth mill',
+  workshop: 'Clothes workshop',
+  clothing: 'Clothing store',
+  brewery: 'Brewery',
+  tavern: 'Tavern',
+  barber: 'Barber',
+  sawmill: 'Sawmill',
+  joinery: 'Joinery',
+  furniture: 'Furniture store',
+  papermill: 'Paper mill',
+  press: 'Printing press',
+  newsstand: 'Newsstand',
+  roaster: 'Coffee roaster',
+  cafe: 'Café',
   farm: 'Farm',
   distributor: 'Warehouse (distributor)',
   depot: 'Depot',
@@ -109,8 +126,15 @@ function supplyWarning(world: WorldState, kind: OpenableKind, townId: string): s
     const material = industryOf(townId);
     return `there's no working ${material ? MATERIAL_NAMES[material] : ''} mine in the county to buy from`.replace('  ', ' ');
   }
+  // A storefront chain's link: name the link below it.
+  const need = supplyNeed(kind, townId, world.markets);
+  const crop = need?.kind === 'farm' ? storefrontIndustryOf(kind)?.industry.crop : undefined;
+  if (need) return `there's no working ${crop ? `${crop} farm` : BUSINESS_WORDS[need.kind] ?? need.kind} in the county to supply it`;
   return null;
 }
+
+/** Links whose names aren't one plain word, for the warnings above. */
+const BUSINESS_WORDS: Readonly<Partial<Record<string, string>>> = { papermill: 'paper mill', press: 'printing press', roaster: 'coffee roaster' };
 
 /** Every kind the player can open in an empty storefront in this building's town, the best earners nearby first. */
 export function openingOptions(world: WorldState, buildingId: string): OpeningOption[] {
@@ -174,6 +198,8 @@ function makeBusiness(kind: OpenableKind, id: string, basePrice: number, buildin
       return { ...createMine(id, ownerId, basePrice, buildingId, industryOf(townOfBuilding(buildingId))!), cash: cost };
     case 'factory':
       return { ...createFactory(id, ownerId, basePrice, buildingId, industryOf(townOfBuilding(buildingId))!), cash: cost };
+    default:
+      return { ...createFoodMarket(id, ownerId, basePrice, buildingId, kind), stock: 0, cash: cost };
   }
 }
 

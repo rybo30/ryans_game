@@ -5,7 +5,8 @@ import { MINE_LINKS } from '../world/mine';
 import { parseAsciiMap, SOLID_TILES, TILE, type TileId } from '../world/tiles';
 import { gateOf, inTown, PLAYER_SPAWN, TOWNS, WORLD_MAP } from '../world/worldMap';
 import { caughtGuardian, guardianStands } from './lagoonGuardian';
-import { betrayalRoadblocks, closedTownRoadblocks, crestviewShut, OPEN_TOWNS, roadblocksStanding, type Roadblock } from './roadblocks';
+import { blast } from '../world/destruction';
+import { closedTownRoadblocks, edgesHold, laterTownRoadblocks, onTownEdge, OPEN_TOWNS, roadblocksStanding, shutGates, type Roadblock } from './roadblocks';
 import { ROCK_BOTTOM_BEATS } from './rockBottom';
 import { markDone, newStory, type StoryState } from './storyState';
 
@@ -84,26 +85,65 @@ describe('roadblocks round the three open towns', () => {
   });
 });
 
-describe("Crestview's roadblocks, from the first pit win until the betrayal", () => {
-  const won = markDone(inChapter(2), ROCK_BOTTOM_BEATS.firstWin);
+describe('one town at a time (the user, 2026-12-23)', () => {
+  const ALL = [...CLOSED, ...laterTownRoadblocks(GRID)];
+  /** An open tile well inside a town. */
+  const inside = (id: string) => {
+    const gate = TOWNS[id].gates[0];
+    const inward = { north: [0, 3], south: [0, -3], west: [3, 0], east: [-3, 0] }[gate.side];
+    return inTown(id, gate.x + inward[0], gate.y + inward[1]);
+  };
+  /** The open towns whose every gate's inside can be reached, standing in `from` with that chapter's roadblocks. */
+  const townsReached = (chapter: number, from: string, townHere: string | null) => {
+    const seen = reachable(GRID, inside(from), roadblocksStanding(inChapter(chapter), ALL, townHere));
+    return Object.keys(TOWNS).filter((id) => seen.has(`${inside(id).x},${inside(id).y}`));
+  };
 
-  it('shuts Crestview after the first pit win, keeping the player in, and opens once the betrayal is done', () => {
-    expect(crestviewShut(inChapter(2))).toBe(false);
-    expect(crestviewShut(won)).toBe(true);
-    expect(crestviewShut({ ...markDone(won, ROCK_BOTTOM_BEATS.betrayal), chapter: 3 })).toBe(false);
-    const blocks = betrayalRoadblocks();
-    expect(blocks.length).toBe(TOWNS.crestview.gates.length);
-    for (const b of blocks) expect(b.keeps).toBe('in');
-    expect(roadblocksStanding(won, CLOSED).filter((b) => b.townId === 'crestview')).toHaveLength(blocks.length);
+  it('Chapter 1: no way out of Tin Street', () => {
+    expect(townsReached(1, 'tin-street', 'tin-street')).toEqual(['tin-street']);
   });
 
-  it("leaves no way out of Crestview while it's shut", () => {
-    const inside = inTown('crestview', 10, 10);
-    const start = SOLID_TILES.includes(GRID[inside.y][inside.x]) ? gateOf('crestview') : inside;
-    const seen = reachable(GRID, start, roadblocksStanding(won, CLOSED));
-    const tin = gateOf('tin-street');
-    const mill = gateOf('millwick');
-    expect(seen.has(`${tin.x},${tin.y}`)).toBe(false);
-    expect(seen.has(`${mill.x},${mill.y}`)).toBe(false);
+  it('Chapter 2: the road to Crestview opens (not Millwick), and once inside there is no way out', () => {
+    expect(townsReached(2, 'tin-street', 'tin-street').sort()).toEqual(['crestview', 'tin-street']);
+    expect(townsReached(2, 'crestview', 'crestview')).toEqual(['crestview']);
+  });
+
+  it('Chapter 3: Millwick opens, and once inside only the road back to Crestview is open, to train', () => {
+    expect(townsReached(3, 'crestview', 'crestview').sort()).toEqual(['crestview', 'millwick', 'tin-street']);
+    expect(shutGates(inChapter(3), 'millwick').map((b) => b.side).sort()).toEqual(['east', 'north', 'south']);
+    expect(townsReached(3, 'millwick', 'millwick').sort()).toEqual(['crestview', 'millwick', 'tin-street']);
+  });
+
+  it('Chapter 4: still free to go between all three towns, and no further; Chapter 5: every road is open', () => {
+    for (const town of OPEN_TOWNS) expect(townsReached(4, town, town).sort()).toEqual(['crestview', 'millwick', 'tin-street']);
+    expect(shutGates(inChapter(4), 'millwick').map((b) => b.side).sort()).toEqual(['east', 'north', 'south']);
+    for (const town of OPEN_TOWNS) expect(roadblocksStanding(inChapter(5), ALL, town)).toEqual([]);
+  });
+
+  it('shuts gates only behind a player inside the town, stopping them on the way out only', () => {
+    expect(shutGates(inChapter(2), null)).toEqual([]);
+    expect(shutGates(inChapter(2), 'tin-street')).toEqual([]);
+    for (const b of shutGates(inChapter(2), 'crestview')) expect(b.keeps).toBe('in');
+  });
+
+  it('the officers change their tune in Crestview after the first pit win', () => {
+    const won = markDone(inChapter(2), ROCK_BOTTOM_BEATS.firstWin);
+    expect(shutGates(won, 'crestview')[0].says).toContain('complaint');
+    expect(shutGates(inChapter(2), 'crestview')[0].says).not.toContain('complaint');
+  });
+
+  it("can't be got round by blasting the trees round the town", () => {
+    const gate = gateOf('tin-street');
+    const beside = { x: gate.x + 4, y: gate.y + 2 };
+    const creature = { speciesId: 'dragon', level: 8, attack: 50, health: 8 };
+    const solid = roadblocksStanding(inChapter(1), ALL, 'tin-street');
+    const escaped = (grid: readonly (readonly TileId[])[]) => reachable(grid, inside('tin-street'), solid).has(`${gate.x},${gate.y - 4}`);
+    // Without the rule there is a way out beside the barrier; with it there isn't.
+    expect(escaped(blast(GRID, beside, creature).grid)).toBe(true);
+    const held = blast(GRID, beside, creature, onTownEdge);
+    expect(held.changes.length).toBeGreaterThan(0);
+    expect(escaped(held.grid)).toBe(false);
+    expect(edgesHold(inChapter(4))).toBe(true);
+    expect(edgesHold(inChapter(5))).toBe(false);
   });
 });

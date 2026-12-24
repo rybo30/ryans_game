@@ -8,7 +8,8 @@
 import { isFactoryId, isMineId } from './industrySimulation';
 import { isDepotId } from './depotSimulation';
 import { isWarehouseId } from './distributorSimulation';
-import { createFoodMarket, type Crop, type FoodMarketState } from './foodMarketSimulation';
+import { createFoodMarket, CROPS, type Crop, type FoodMarketState } from './foodMarketSimulation';
+import { isPlayer } from './people';
 import { buildingById, countyOf } from '../world/worldMap';
 
 /** Whether a business id is a farm's: farms are always named "<town>-farm-<n>". */
@@ -17,7 +18,7 @@ export function isFarmId(marketId: string): boolean {
 }
 
 /** "farm", "warehouse", "depot" or "shop", for news about a business. */
-export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'builder' | 'media company' | 'vet' | 'creature store' | 'breeder' | 'kennel' | 'fighting pit' | 'mill' | 'workshop' | 'clothing store' | 'brewery' | 'tavern' | 'barber' | 'shop' {
+export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'builder' | 'media company' | 'vet' | 'creature store' | 'breeder' | 'kennel' | 'fighting pit' | 'mill' | 'workshop' | 'clothing store' | 'brewery' | 'tavern' | 'barber' | 'sawmill' | 'joinery' | 'furniture store' | 'paper mill' | 'printing press' | 'newsstand' | 'coffee roaster' | 'café' | 'shop' {
   if (isFarmId(marketId)) return 'farm';
   if (isMineId(marketId)) return 'mine';
   if (isFactoryId(marketId)) return 'factory';
@@ -39,6 +40,14 @@ export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' |
   if (/-brewery-\d+$/.test(id)) return 'brewery';
   if (/-tavern-\d+$/.test(id)) return 'tavern';
   if (/-barber-\d+$/.test(id)) return 'barber';
+  if (/-sawmill-\d+$/.test(id)) return 'sawmill';
+  if (/-joinery-\d+$/.test(id)) return 'joinery';
+  if (/-furniture-\d+$/.test(id)) return 'furniture store';
+  if (/-papermill-\d+$/.test(id)) return 'paper mill';
+  if (/-press-\d+$/.test(id)) return 'printing press';
+  if (/-newsstand-\d+$/.test(id)) return 'newsstand';
+  if (/-roaster-\d+$/.test(id)) return 'coffee roaster';
+  if (/-cafe-\d+$/.test(id)) return 'café';
   return /-luxury-\d+$/.test(id) ? 'luxury store' : 'shop';
 }
 
@@ -64,19 +73,41 @@ export function withCrops(markets: Record<string, FoodMarketState>): Record<stri
     ids.slice(-each).forEach((id) => (after[id] = { ...after[id], crop: 'cotton' }));
     ids.slice(-2 * each, -each).forEach((id) => (after[id] = { ...after[id], crop: 'grain' }));
   }
+  return withNewCrops(after);
+}
+
+/** The crops that came with furniture, newspapers and coffee, how many of a county's farms grow each, and the food farms it always keeps. */
+const NEW_CROPS: readonly Crop[] = ['timber', 'pulpwood', 'coffee'];
+const FARMS_PER_NEW_CROP = 2;
+const FOOD_FARMS_KEPT = 3;
+
+/**
+ * Some of each county's food farms turned over to timber, pulpwood and coffee (2026-12-23), for each it has none of, as long
+ * as enough food farms are left. Never the player's farm. (In id order, from the start of the list.)
+ */
+export function withNewCrops(markets: Record<string, FoodMarketState>): Record<string, FoodMarketState> {
+  const after = { ...markets };
+  const farms = Object.keys(after).filter((id) => after[id].kind === 'farm').sort();
+  for (const county of new Set(farms.map((id) => countyOf(buildingById(after[id].buildingId).townId)))) {
+    const here = farms.filter((id) => countyOf(buildingById(after[id].buildingId).townId) === county);
+    for (const crop of NEW_CROPS) {
+      if (here.some((id) => after[id].crop === crop)) continue;
+      const food = here.filter((id) => !after[id].crop);
+      const turning = food.filter((id) => !isPlayer(after[id].ownerId)).slice(0, Math.min(FARMS_PER_NEW_CROP, food.length - FOOD_FARMS_KEPT > 0 ? food.length - FOOD_FARMS_KEPT : 0));
+      for (const id of turning) after[id] = { ...after[id], crop };
+    }
+  }
   return after;
 }
 
 /**
- * The crop a new farm in a county grows: whichever of cotton and grain the county has no farm growing (cotton first),
+ * The crop a new farm in a county grows: the first of `CROPS` the county has no farm growing,
  * once it has food farms; otherwise food (undefined).
  */
 export function cropFor(county: string, markets: Readonly<Record<string, FoodMarketState>>): Crop | undefined {
   const farms = Object.values(markets).filter((m) => m.kind === 'farm' && countyOf(buildingById(m.buildingId).townId) === county);
   if (!farms.some((m) => m.crop === undefined)) return undefined;
-  if (!farms.some((m) => m.crop === 'cotton')) return 'cotton';
-  if (!farms.some((m) => m.crop === 'grain')) return 'grain';
-  return undefined;
+  return CROPS.find((crop) => !farms.some((m) => m.crop === crop));
 }
 
 /** A new farm. */

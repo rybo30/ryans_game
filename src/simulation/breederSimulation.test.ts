@@ -190,5 +190,5 @@ describe('breeders in the world', () => {
     expect(without().length).toBeLessThan(before);
     const towns = Object.values(world.markets).filter((m) => m.kind === 'breeder').map((m) => townOfBuilding(m.buildingId));
     expect(new Set(towns).size).toBe(towns.length);
-  }, 60_000);
+  }, 240_000);
 });

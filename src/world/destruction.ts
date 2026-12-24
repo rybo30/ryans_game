@@ -66,9 +66,10 @@ export interface BlastResult {
 
 /**
  * A creature unleashes its outside-battle power at `center`: every tile in
- * range that is weak enough for its attack skill is destroyed.
+ * range that is weak enough for its attack skill is destroyed, except any
+ * `isProtected` says can't be (the story keeps towns' edges standing).
  */
-export function blast(grid: readonly (readonly TileId[])[], center: TilePos, creature: Creature): BlastResult {
+export function blast(grid: readonly (readonly TileId[])[], center: TilePos, creature: Creature, isProtected: (tile: TilePos) => boolean = () => false): BlastResult {
   const next = grid.map((row) => [...row]);
   const changes: TileChange[] = [];
   const height = grid.length;
@@ -78,7 +79,7 @@ export function blast(grid: readonly (readonly TileId[])[], center: TilePos, cre
     const from = grid[y][x];
     const toughness = TILE_TOUGHNESS[from];
     const to = DESTROYED_TILE[from];
-    if (toughness === undefined || to === undefined || creature.attack < toughness) continue;
+    if (toughness === undefined || to === undefined || creature.attack < toughness || isProtected({ x, y })) continue;
     next[y][x] = to;
     changes.push({ x, y, from, to });
   }

@@ -16,7 +16,7 @@ import { buildingsInWorld } from '../world/worldMap';
 /** Every kind of business, in the order the panel lists them. */
 export const BUSINESS_KINDS: readonly BusinessKind[] = [
   'shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'pit',
-  'mill', 'workshop', 'clothing', 'brewery', 'tavern', 'barber',
+  'mill', 'workshop', 'clothing', 'brewery', 'tavern', 'barber', 'sawmill', 'joinery', 'furniture', 'papermill', 'press', 'newsstand', 'roaster', 'cafe',
 ];
 
 /** The kinds that hold food: shops on the shelves, farms and warehouses and depots in store. */

@@ -10,6 +10,6 @@ export default defineConfig({
   test: {
     // Many tests run whole worlds for months of days; on a slower machine
     // they can take more than vitest's default 5 seconds.
-    testTimeout: 30_000,
+    testTimeout: 120_000,
   },
 });

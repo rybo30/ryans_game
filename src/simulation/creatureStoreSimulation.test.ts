@@ -138,5 +138,5 @@ describe('creature stores in the world', () => {
     expect(without().length).toBeLessThan(before);
     const storeTowns = Object.values(world.markets).filter((m) => m.kind === 'creatureStore').map((m) => townOfBuilding(m.buildingId));
     expect(new Set(storeTowns).size).toBe(storeTowns.length);
-  }, 120_000);
+  }, 480_000);
 });

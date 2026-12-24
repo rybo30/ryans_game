@@ -11,11 +11,11 @@
  */
 
 import type { FoodMarketState } from './foodMarketSimulation';
-import { GANG_RULES, newRacket, type GangState } from './gangSimulation';
+import { expectedTake, GANG_RULES, newRacket, type GangState } from './gangSimulation';
 import { addNotoriety, isHireable, isJailed, JUSTICE_RULES } from './justiceSimulation';
 import type { PersonState } from './people';
 import { catchingScore } from './catcherSimulation';
-import { WORK_RULES } from './workSimulation';
+import { averageProfit, WORK_RULES } from './workSimulation';
 import { CAREER_RULES } from '../config/economy';
 export { CAREER_RULES };
 
@@ -52,23 +52,48 @@ export function scoreCareerChoice(person: PersonState, canCatch = false): Record
 // --- the gang life against a low wage (the user's design, 2026-12-02) ---
 
 /**
- * What someone could expect a day from starting a gang: what gang members
- * have been getting on average lately (nothing, if there are no gangs to
- * judge by).
+ * What each founder of a new gang could expect a day in a town (2026-12-23): `markets` are the town's businesses, and the
+ * founders would squeeze the richest ones nobody is squeezing yet, as many as they have the hands for. So a town whose
+ * businesses do well and which no gang has found yet tempts people into starting one, and a poor or well-squeezed town
+ * doesn't. Nothing if there's nobody left to squeeze.
  */
-export function newGangShare(gangs: readonly GangState[]): number {
-  const members = gangs.reduce((sum, g) => sum + g.memberIds.length, 0);
-  const earned = gangs.reduce((sum, g) => sum + (g.recentShare ?? dailyTakings(g) / Math.max(1, g.memberIds.length)) * g.memberIds.length, 0);
-  return members === 0 ? 0 : earned / members;
+export function crewProspect(markets: Readonly<Record<string, FoodMarketState>>, gangs: Readonly<Record<string, GangState>>): number {
+  const claimed = new Set(Object.values(gangs).flatMap((g) => Object.keys(g.rackets)));
+  const targets = Object.values(markets)
+    .filter((m) => !m.wrecked && !claimed.has(m.id) && !isFront(m, gangs))
+    .map(averageProfit)
+    .sort((a, b) => b - a)
+    .slice(0, racketsFor(CAREER_RULES.foundersNeeded));
+  return (targets.reduce((sum, p) => sum + Math.max(0, p), 0) * expectedTake) / CAREER_RULES.foundersNeeded;
+}
+
+export type MemberChoice = 'stay' | 'go-straight';
+
+/**
+ * A gang member weighing their share against the least honest work pays where they live (the living wage), the other side of
+ * scoreTemptation (2026-12-23). While the gang pays that or better, nobody leaves. Where it doesn't, the honest and the
+ * timid go first, the more so the bigger the gap, so a gang shrinks to what its turf can feed.
+ */
+export function scoreGoingStraight(person: PersonState, wage: number, gangShare: number): Record<MemberChoice, number> {
+  const { ruthlessness, nerve } = person.traits;
+  const gap = wage - gangShare;
+  const pull = gap <= 0 ? 0 : Math.min(1, gap / WORK_RULES.minimumWage);
+  return { stay: 1 + 3 * ruthlessness, 'go-straight': (0.5 + 2.5 * (1 - ruthlessness) + (1 - nerve)) * pull };
+}
+
+/** Whether someone in work leans more to a gang paying `gangShare` than to their job: whom a gang's founder can talk round. */
+export function leansToGang(person: PersonState, wage: number, gangShare: number): boolean {
+  const scores = scoreTemptation(person, wage, gangShare);
+  return scores['turn-to-crime'] > scores['keep-the-job'];
 }
 
 export type TemptedChoice = 'keep-the-job' | 'turn-to-crime';
 
 /**
  * Someone in work weighing their wage against the gang life. The pack
- * feeds and houses its members, but the life is dangerous (a member who
+ * houses its members, but the life is dangerous (a member who
  * doesn't provide is killed, and the police and a bad name close the way
- * back), so the free bed and meals only make up for the danger: the
+ * back), so the free bed only makes up for the danger: the
  * gang's share has to beat the whole wage before anyone gives up a job
  * for it. Where it does, the ruthless and the bold are tempted, the more
  * so the bigger the gap (up to a minimum wage's worth); the honest and
@@ -100,20 +125,28 @@ export function dailyTakings(gang: GangState): number {
 
 /** How many shops a gang of this size can work. */
 export function racketsFor(members: number): number {
-  return Math.floor(members / CAREER_RULES.membersPerRacket);
+  return Math.floor(members * CAREER_RULES.racketsPerMember);
 }
 
 /**
- * Whether a gang will take on one more member: if the split would still
- * be worth having, or if the extra hands let it take on another shop (and
- * there's one to take).
+ * Whether a gang will take on one more member: if the extra hands let it
+ * take on shops that would pay their way, bringing in at least what each
+ * member gets now (2026-12-23, like any employer: before, any shop at all
+ * was reason enough, and gangs took on members they couldn't feed), or if
+ * it's short of hands for the shops it already squeezes and the split
+ * would still be worth having. `unclaimedProfits` are what the
+ * shops on its turf nobody is squeezing make in a day.
  */
-export function willTakeOn(gang: GangState, unclaimedShops: number): boolean {
+export function willTakeOn(gang: GangState, unclaimedProfits: readonly number[]): boolean {
   if (gang.memberIds.length >= GANG_RULES.maxMembers) return false;
   const members = gang.memberIds.length + 1;
-  const racketsNow = Object.keys(gang.rackets).length;
-  const extraShop = unclaimedShops > 0 && racketsFor(members) > racketsNow;
-  return extraShop || dailyTakings(gang) / members >= CAREER_RULES.minSharePerDay;
+  const rackets = Object.keys(gang.rackets).length;
+  if (rackets > racketsFor(members - 1)) return dailyTakings(gang) / members >= CAREER_RULES.minSharePerDay;
+  const spare = Math.max(0, racketsFor(members) - rackets);
+  const share = gang.recentShare ?? dailyTakings(gang) / Math.max(1, gang.memberIds.length);
+  const newShops = [...unclaimedProfits].sort((a, b) => b - a).slice(0, spare);
+  const bringsIn = newShops.reduce((sum, p) => sum + Math.max(0, p), 0) * expectedTake;
+  return bringsIn > 0 && bringsIn >= share;
 }
 
 /** Someone joins a gang on `day` and moves into its house. They have the usual time to prove themselves. */
@@ -141,6 +174,39 @@ const GANG_NAMES = [
   'the Brickyard Boys',
   'the Hollow Crowns',
   'the Lamplighters',
+  // (2026-12-23: every town can have a gang now, so there are enough to go round.)
+  'the Polite Society',
+  'the Overdue Library Club',
+  'the Second Breakfast Boys',
+  'the Knitting Circle',
+  'the Unpaid Interns',
+  'the Concerned Citizens',
+  'the Neighbourhood Botch',
+  'the Loose Change Gang',
+  'the Rusty Spoons',
+  'the Midnight Accountants',
+  'the Free Market',
+  'the Invisible Hands',
+  'the Trickle Downs',
+  'the Petty Cash Crew',
+  'the Late Fees',
+  'the Hostile Takeovers',
+  'the Rounding Errors',
+  'the Small Print',
+  'the Wet Socks',
+  'the Mild Threats',
+  'the Tuesday Club',
+  'the Broken Umbrellas',
+  'the Suspicious Picnic',
+  'the Extra Pickles',
+  'the Creaky Floorboards',
+  'the Union of Uninvited Guests',
+  'the Backhanders',
+  'the Friendly Reminders',
+  'the Bin Day Bandits',
+  'the Leaky Taps',
+  'the Terms and Conditions',
+  'the Burnt Toast Mob',
 ];
 
 /** A name for a new gang that no gang has used. Falls back to numbering if the list runs out. */
@@ -179,7 +245,7 @@ export function formGang(
 
 // --- turf ---
 
-/** The shop no gang squeezes yet that has been making the most money, or null if every shop is taken. */
+/** The shop no gang squeezes yet that has been making the most money, or null if every shop is taken. Pass only the gang's own town's: its turf. */
 export function richestUnclaimedShop(
   markets: Readonly<Record<string, FoodMarketState>>,
   gangs: Readonly<Record<string, GangState>>,

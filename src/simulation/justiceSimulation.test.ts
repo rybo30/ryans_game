@@ -98,7 +98,7 @@ describe('justice across whole worlds', () => {
       const crimes = events.filter((e) => e.type === 'protection' && e.punishment !== null);
       expect(events.filter((e) => e.type === 'investigation')).toHaveLength(crimes.length);
     }
-    // (Police scale with population, so a town can have several officers; the case goes to one of its town's.)
+    // (Police scale with population, so a town can have several officers; the case goes to one of its town's, or, if it has none, to one from another town.)
     for (const { states, events } of worlds) {
       for (const i of events.filter((e): e is InvestigationEvent => e.type === 'investigation')) {
         const officer = states[i.day].people[i.officerId] ?? states[i.day - 1]?.people[i.officerId];
@@ -106,7 +106,11 @@ describe('justice across whole worlds', () => {
         // (A business's building id starts with its town.)
         const market = states[i.day].markets[i.marketId] ?? states[i.day - 1]?.markets[i.marketId];
         expect(market).toBeDefined();
-        expect(market!.buildingId.split('/')[0]).toBe(officer!.townId);
+        const town = market!.buildingId.split('/')[0];
+        const itsOwn = [states[i.day], states[i.day - 1]].every((w) => w && Object.keys(w.officers).some((id) => w.people[id]?.townId === town));
+        // (An officer paid to watch the business takes its cases first, wherever they live.)
+        const watching = [states[i.day], states[i.day - 1]].some((w) => w?.officers[i.officerId]?.beats[i.marketId]);
+        if (itsOwn && !watching) expect(officer!.townId).toBe(town);
       }
     }
     expect(investigations.some((i) => i.officerId === 'officer-hale')).toBe(true);

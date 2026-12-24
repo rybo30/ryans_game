@@ -71,7 +71,7 @@ describe('Chapter 9 so far', () => {
 describe('the hunt through the capital', () => {
   const rounds = OFFICERS.map((o) => BEATS_WALKED[o.id]);
   const door = COUNCIL_BUILDING!.door;
-  const inCity = ({ x, y }: { x: number; y: number }) => x >= 200 && x <= 312 && y >= 340 && y <= 396;
+  const inCity = ({ x, y }: { x: number; y: number }) => Math.abs(x - door.x) <= 57 && y >= door.y - 20 && y <= door.y + 36;
   const atDoor = (t: { x: number; y: number }) => Math.max(Math.abs(t.x - door.x), Math.abs(t.y - door.y)) <= 1;
 
   it('sends the officers along streets that are there, out of sight of the drop-off', () => {

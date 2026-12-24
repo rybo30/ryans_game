@@ -4,22 +4,24 @@ import { savingsOf } from './bankSimulation';
 import { describe, expect, it } from 'vitest';
 import { allowanceIn, luxurySpentIn, hasProperty } from './housingForTests';
 import { createMartasMarket, type FoodMarketState } from './foodMarketSimulation';
-import { createTinStreetCrew, GANG_RULES } from './gangSimulation';
+import { createTinStreetCrew, expectedTake, GANG_RULES } from './gangSimulation';
 import { createPerson, HOMES, type PersonState } from './people';
 import { createWorldState, endDay, type GangFormedEvent, type WorldEvent, type WorldState } from './world';
 import {
   CAREER_RULES,
   claimShop,
+  crewProspect,
   formGang,
   gangIdFor,
   isFront,
   isStruggling,
   joinGang,
   leansToCrime,
+  leansToGang,
+  scoreGoingStraight,
   newGangName,
   racketsFor,
   richestUnclaimedShop,
-  newGangShare,
   scoreCareerChoice,
   scoreTemptation,
   shareForRecruit,
@@ -86,8 +88,29 @@ describe('the gang life against a low wage', () => {
     expect(shared.gang.recentShare).toBeCloseTo(10 + ((20 - 10) * CAREER_RULES.recentSharePercent) / 100);
     expect(shareTakings({ ...crew, bank: 0 }).gang.recentShare).toBeLessThan(10);
     expect(shareForRecruit(crew)).toBeCloseTo((10 * members) / (members + 1));
-    expect(newGangShare([])).toBe(0);
-    expect(newGangShare([crew, { ...crew, id: 'b', recentShare: 4 }])).toBeCloseTo(7);
+  });
+
+  it('members leave for honest work only where it pays better, the honest and timid first', () => {
+    const go = (p: PersonState, share: number) => scoreGoingStraight(p, 15, share)['go-straight'];
+    expect(go(worker(0), 15)).toBe(0);
+    expect(go(worker(0), 20)).toBe(0);
+    expect(go(worker(0.1), 8)).toBeGreaterThan(go(worker(0.9), 8));
+    expect(go(worker(0.5, 0.1), 8)).toBeGreaterThan(go(worker(0.5, 0.9), 8));
+    expect(go(worker(0.5), 8)).toBeGreaterThan(go(worker(0.5), 12));
+  });
+
+  it("a crew's prospects are the richest shops nobody squeezes: a thriving town tempts people to start one, a squeezed or poor one doesn't", () => {
+    const shop = (id: string, profit: number): FoodMarketState => ({ ...createMartasMarket(), id, profitHistory: [profit] });
+    const rich = { a: shop('a', 200), b: shop('b', 100), c: shop('c', -50) };
+    const prospect = crewProspect(rich, {});
+    expect(prospect).toBeCloseTo((300 * expectedTake) / CAREER_RULES.foundersNeeded);
+    expect(crewProspect({ c: rich.c }, {})).toBe(0);
+    // Somebody already squeezes the richest one.
+    const crew = createTinStreetCrew('a');
+    expect(crewProspect(rich, { [crew.id]: crew })).toBeCloseTo((100 * expectedTake) / CAREER_RULES.foundersNeeded);
+    expect(leansToGang(worker(0.9), 8, 30)).toBe(true);
+    expect(leansToGang(worker(0.1), 8, 30)).toBe(false);
+    expect(leansToGang(worker(0.9), 30, 8)).toBe(false);
   });
 });
 
@@ -96,22 +119,26 @@ describe('gangs taking people on', () => {
   const fresh = createTinStreetCrew('marta-shop');
   const crew = { ...fresh, rackets: { 'marta-shop': { ...fresh.rackets['marta-shop'], demand: 50 } } };
 
-  it('a gang can work one shop for every 3 members', () => {
-    expect(racketsFor(2)).toBe(0);
-    expect(racketsFor(3)).toBe(1);
-    expect(racketsFor(7)).toBe(2);
+  it('each member can work so many shops', () => {
+    expect(racketsFor(0)).toBe(0);
+    expect(racketsFor(3)).toBe(3 * CAREER_RULES.racketsPerMember);
   });
 
-  it('takes on a recruit while the split is still worth having', () => {
-    // 3 members, one shop paying 50 every 3 days: about 4 coins each with a fourth member.
-    expect(willTakeOn(crew, 0)).toBe(true);
-    const crowded = { ...crew, memberIds: ['a', 'b', 'c', 'd', 'e'] };
-    expect(willTakeOn(crowded, 0)).toBe(false);
+  it('takes on a recruit only if the shops they let it squeeze would pay their way', () => {
+    const paying = { ...crew, recentShare: 10 };
+    // It already squeezes one, so of the shops a fourth member could work there is plenty of room for one.
+    expect(willTakeOn(paying, [])).toBe(false);
+    expect(willTakeOn(paying, [9 / expectedTake])).toBe(false);
+    expect(willTakeOn(paying, [11 / expectedTake])).toBe(true);
+    expect(willTakeOn({ ...paying, recentShare: 0 }, [-5])).toBe(false);
   });
 
-  it('takes on a recruit who lets it work another shop, if there is one to take', () => {
-    const crowded = { ...crew, memberIds: ['a', 'b', 'c', 'd', 'e'] };
-    expect(willTakeOn(crowded, 1)).toBe(true);
+  it('takes someone on when it squeezes more shops than it has hands for, if the split is still worth having', () => {
+    const rackets = Object.fromEntries(['a', 'b', 'c'].map((id) => [id, { ...crew.rackets['marta-shop'], demand: 10 }]));
+    const short = { ...crew, memberIds: ['one'], rackets };
+    expect(willTakeOn(short, [])).toBe(true);
+    const poor = Object.fromEntries(Object.entries(rackets).map(([id, r]) => [id, { ...r, demand: 1 }]));
+    expect(willTakeOn({ ...short, rackets: poor }, [])).toBe(false);
   });
 
   it('a new member moves into the gang house', () => {

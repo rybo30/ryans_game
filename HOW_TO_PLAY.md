@@ -8,7 +8,7 @@ A player's guide to the world: how to get around, how to make money, and how the
 
 ## 1. The big idea
 
-You are **one more person** in a world that runs by itself. About 900 people live in a county of 25 towns: farm towns, suburbs and one big city. They work, get fired, open shops, go broke, join gangs, take bribes, buy each other's buildings and stand for election, whether you're watching or not.
+You are **one more person** in a world that runs by itself. About 900 people live in a county of 25 towns: farm towns, suburbs and one big city of five boroughs (press **M** to see which one you're in). They work, get fired, open shops, go broke, join gangs, take bribes, buy each other's buildings and stand for election, whether you're watching or not.
 
 Everyone, you included, follows the same rules:
 
@@ -79,9 +79,9 @@ Every day, everybody pays to live.
 | Wages | 8 (the minimum) to 20, set by each business |
 
 ### Spending grows with what you have
-Everyone in town buys their food, and then spends **5% of everything they have above 100 coins** (cash in hand plus bank deposits) at their town's shops each day (or the nearest town's, if theirs has no shop open). So people with nothing to spare spend only on what they need, and the rich spend the most. That money keeps the shops, and the farms, warehouses and depots behind them, hiring. (For now it all goes to food shops; taverns, clothing stores and barbers are coming.) You only pay your own food: what else you buy is up to you.
+Everyone in town buys their food, and then spends **3% of everything they have above 100 coins** (cash in hand plus bank deposits) at their town's shops each day (or the nearest town's, if theirs has no shop open). So people with nothing to spare spend only on what they need, and the rich spend the most. That money keeps the shops, and the farms, warehouses and depots behind them, hiring. It goes on food, jewellery, clothes, drinks, haircuts, furniture, newspapers and coffee. You only pay your own food: what else you buy is up to you.
 
-**Newborns** arrive with **300 coins** of their own, printed by the game, so the money supply grows with the population.
+**Newborns** arrive with **an average share of the county's money**, printed by the game, so the money supply grows with the population and wages hold up. The more people there are, the more are born.
 
 If you run out of money, the town council pays a small **allowance** to the hungry (enough to eat, plus a little). You're never jailed and you never have to wait around: crime costs you money and reputation, not time.
 
@@ -313,14 +313,16 @@ The council takes a slice of almost everything: **sales tax** on shop takings, *
 
 ### How gangs work
 - People who go broke may weigh honest work against crime. **Workers on low wages compare their pay with a gang member's share**, and the ruthless and bold jump sooner.
+- **No gang in town? Someone may start one.** If a town's businesses do well and nobody is squeezing them, a tempted worker reckons up what a crew could make and talks round like-minded workers. So most towns end up with a gang, and richer towns with bigger ones.
+- **Members quit too.** If the gang's share is worse than honest pay, the honest and timid leave first.
 - A gang needs **3 founders** and holds at most **25 members**.
 - **Members live free** in the gang's house, and the gang **shares its takings equally** among them each day, beyond a 100-coin reserve.
-- A gang only takes on a recruit if every member still gets at least 3 coins a day, or the recruit lets it take on another shop. It runs about one shop for every 3 members.
-- A gang goes after **the most profitable shop no other gang is squeezing yet**.
+- Each member can handle **2 shops**. A gang only takes on a recruit if the extra shops would pay their way.
+- A gang goes after **the most profitable shop in its own town that no other gang is squeezing yet**.
 
 ### Collections (protection money)
 Every **3 days**, two members walk to each shop the gang squeezes. You can watch it happen in speech bubbles on the street.
-- The demand is **10% of what that one business earned** since the last visit, counting only the days it made money. A business that earned nothing pays nothing, and the gang comes back next round.
+- The demand is the gang's **cut of what that one business earned** since the last visit (it starts at 10%, and rises to about 60% at most while the members earn too little), counting only the days it made money. A business that earned nothing pays nothing, and the gang comes back next round.
 - Gangs squeeze an owner **at most once a day**, however many businesses they own, and leave them alone on a day you've already threatened them.
 - An owner weighs the demand against what the business earns, and may still refuse.
 - **Refuse**, and the gang steals half the stock. Refuse twice in a row, and it steals all of it. Refuse a third time, and it **wrecks the building**.
@@ -375,6 +377,7 @@ Every **3 days**, two members walk to each shop the gang squeezes. You can watch
 - A candidate can **bribe a gang to "supervise" the vote**. The gang backs its **highest bidder**.
 - If rival gangs are each bribed, **they fight**, and the stronger gang supervises.
 - Each supervising member **fights one voter**. A voter who loses votes for the briber. The bribe goes to the gang.
+- Unless they **read about it in the paper**: the more papers the town's newsstands sell, the more beaten voters vote as they please anyway. A newsstand owned by a gang member, or by the candidate who paid the bribe, doesn't print a word of it. So owning the newsstand is one way to keep a bought election quiet.
 - NPCs who are ruthless enough and have 100+ coins saved bid a share of their savings (bigger the more ruthless they are).
 
 ### Why a seat is worth buying
@@ -424,7 +427,7 @@ People remember how you treat them, and **it never fades**. Each person's feelin
 - **Levels run from 1 to 99.** The winner of a fight gains 30% of the damage it dealt as experience. Going from level L to L+1 takes L experience. Each level adds 1 health and 1 attack.
 
 ### Catching
-- Wild creatures roam the grass and the **creature reserves**: the **Volcano** (fire), **Blue Lagoon** (water), **Abandoned Mine** (earth), **Skyreach Cliffs** (air), and the **Great Forest Reserve**, which has every kind. **Creature businesses:** walk up to a vet, creature store, breeder, kennel or fighting pit and press Space: its service is the first choice (heal, shop, buy or sell a creature, board or fetch creatures, or enter the pit). The same pages are in the creatures panel (C). Reserve creatures run from level 5 to 20. A giant level 75 **Sharky** guards the Blue Lagoon's far side, the way out to Stonegate: you can fight it, and food wins it over, but only 1 time in 100. **Police roadblocks** keep you to Tin Street, Crestview and Millwick until Chapter 4 ends (a council seat in one of them and 3 businesses or buildings owned); then every roadblock comes down, the giant Sharky wanders off, and the whole map is open. Catching the Sharky clears the Lagoon, but not the roadblocks.
+- Wild creatures roam the grass and the **creature reserves**: the **Volcano** (fire), **Blue Lagoon** (water), **Abandoned Mine** (earth), **Skyreach Cliffs** (air), and the **Great Forest Reserve**, which has every kind. **Creature businesses:** walk up to a vet, creature store, breeder, kennel or fighting pit and press Space: its service is the first choice (heal, shop, buy or sell a creature, board or fetch creatures, or enter the pit). The same pages are in the creatures panel (C). Reserve creatures run from level 5 to 20. A giant level 75 **Sharky** guards the Blue Lagoon's far side, the way out to Stonegate: you can fight it, and food wins it over, but only 1 time in 100. **Police roadblocks** open the map one town at a time: you can't leave Tin Street until Chapter 1 ends, Crestview until Chapter 2 ends, or go past Millwick until Chapter 4 ends (a council seat in one of the three towns and 3 businesses or buildings owned). From Chapter 3 you can move freely between Tin Street, Crestview and Millwick. Creatures' powers can't break the trees round a town until the map opens. Then every roadblock comes down, the giant Sharky wanders off, and the whole map is open. Catching the Sharky clears the Lagoon, but not the roadblocks.
 - In battle, **offer food**. The more hurt a creature is, the likelier it eats and joins you. **Food of its own element doubles the chance**; free scraps work at half the chance.
 
 ### Keeping them

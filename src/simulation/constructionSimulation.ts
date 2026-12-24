@@ -6,7 +6,8 @@
  *
  * - **What gets built** follows the money: a home where every home in town
  *   is full, a storefront where every storefront is taken and the town's
- *   shops do well. One of each going up in a town at a time.
+ *   shops do well, or its people have the money for a café, tavern or
+ *   other till it lacks. One of each going up in a town at a time.
  * - **Worth** to a developer: the daily rent it would bring over the
  *   return they require (the same as buying a going business, see
  *   investmentSimulation.ts): rent ÷ (the banks' rate a day + the market's
@@ -62,7 +63,7 @@ import { buildingsInWorld } from '../world/worldMap';
 import { openingBasePrice } from './businessSimulation';
 import { livingWage, tillPrice } from './chainEngine';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
-import { homeWithRoom } from './migrationSimulation';
+import { bedsTakenPercent } from './migrationSimulation';
 import { townOfBuilding, type PersonState } from './people';
 import { peoplePerHome, roofRent } from './propertySimulation';
 import { averageProfit, hiringLine } from './workSimulation';
@@ -78,6 +79,13 @@ export const BUILD_RULES = {
   daysOfWorkToStaff: 5,
   /** A county wants another builder firm when every one it has has this many days of work booked or more. */
   bookedUpDays: 10,
+  /**
+   * A town wants another home once this share of its beds is taken (2026-12-23), so there's always room for newcomers: a
+   * city can't wait for its very last bed to go. (In a village of three homes or fewer, that is its last bed.)
+   */
+  bedsTakenToBuildPercent: 90,
+  /** Homes (or storefronts) a town has for each one that can be going up at once: a village builds one at a time, a city several. */
+  buildingsPerSite: 30,
   /** A developer keeps at least this much after paying for the whole building. */
   keepAfterBuilding: 200,
   /** A new street takes a load of paving for every this many tiles of road. */
@@ -218,8 +226,10 @@ export function buildingWorth(dailyRent: number, returnPercent: number): number 
 
 /**
  * What a new building of this use would bring a town in rent each day, and
- * whether the town wants one: a home where every home is full; a storefront
- * where every storefront is taken and the town's shops make enough to hire.
+ * whether the town wants one: a home where nearly every bed is taken; a storefront
+ * where every storefront is taken and either the town's shops make enough to
+ * hire, or its people would keep a till it lacks busy (`missingTill`,
+ * 2026-12-23: see missingTills in openingRules.ts).
  * NPC developers build only what's wanted; the player may build anyway.
  */
 export function buildingDemand(
@@ -229,14 +239,20 @@ export function buildingDemand(
   markets: Readonly<Record<string, FoodMarketState>>,
   built: Readonly<Record<string, unknown>>,
   rentPercent: number,
+  missingTill = false,
 ): { rent: number; wanted: boolean } {
-  if (use === 'home') return { rent: homeRent(townId, rentPercent), wanted: homeWithRoom(townId, people, built) === null };
+  if (use === 'home') return { rent: homeRent(townId, rentPercent), wanted: bedsTakenPercent(townId, people, built) >= BUILD_RULES.bedsTakenToBuildPercent };
   const shops = Object.values(markets).filter((m) => m.kind === 'shop' && townOfBuilding(m.buildingId) === townId);
   if (shops.length === 0) return { rent: storefrontRent(openingBasePrice(townId)), wanted: false };
   const rent = storefrontRent(Math.round(shops.reduce((sum, m) => sum + m.basePrice, 0) / shops.length));
   const fronted = new Set(Object.values(markets).map((m) => m.buildingId));
   if (buildingsInWorld(townId, built).some((b) => b.kind === 'storefront' && !fronted.has(b.id))) return { rent, wanted: false };
-  return { rent, wanted: shops.reduce((sum, m) => sum + averageProfit(m), 0) / shops.length >= hiringLine() };
+  return { rent, wanted: missingTill || shops.reduce((sum, m) => sum + averageProfit(m), 0) / shops.length >= hiringLine() };
+}
+
+/** How many buildings of a use can be going up at once in a town with this many of them. */
+export function sitesAtOnce(buildings: number): number {
+  return Math.max(1, Math.floor(buildings / BUILD_RULES.buildingsPerSite));
 }
 
 /**

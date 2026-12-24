@@ -29,6 +29,7 @@ import {
   type LaidStreet,
   airRightsPrice,
   buildingDemand,
+  sitesAtOnce,
   loadPriceOn,
   floorLoads,
   HIGH_RISE_RULES,
@@ -87,7 +88,10 @@ import {
   formGang,
   isStruggling,
   joinGang,
-  newGangShare,
+  crewProspect,
+  isFront,
+  leansToGang,
+  scoreGoingStraight,
   shareForRecruit,
   leansToCrime,
   newGangName,
@@ -101,22 +105,21 @@ import {
 import { routeToShops, spendToday, wantsAt } from './spending';
 import { runShippingHub, startingHubs, type ShippingHub } from './shippingSimulation';
 import { blackMarketItem, runBlackMarket } from './blackMarket';
-import { BARBER_INDUSTRY, BUILDING_INDUSTRY, CLOTHING_INDUSTRY, FOOD_INDUSTRY, GANG_RULES, LUXURY_INDUSTRY, SPENDING_RULES, TAVERN_INDUSTRY, type IndustryRule } from '../config/economy';
+import { BUILDING_INDUSTRY, FOOD_INDUSTRY, GANG_RULES, LUXURY_INDUSTRY, SPENDING_RULES, STOREFRONT_INDUSTRIES, type IndustryRule } from '../config/economy';
 
 /** Days of rent and wages a food-chain business keeps in its till; the owner takes the rest each day. */
 const FOOD_CHAIN_RESERVE_DAYS = 3;
 
-/** The clothing, tavern and barber chains' storefront businesses, in the order an empty storefront considers them: suppliers first. */
-const NEW_CHAIN_KINDS = ['mill', 'workshop', 'brewery', 'clothing', 'tavern', 'barber'] as const;
 
 /** A food shop's weight in an empty storefront's draw against the new chains (their weights are their shares of wants): food is everyone's need, so it counts as well over its 40% of wants. */
 const FOOD_STOREFRONT_WEIGHT = 100;
-import { chainOf, linkFor, livingWage, nextPrice, nextWage, shareUpChain, smoothedHandled, startingWage, tillLink, tillPrice, wagePaid, workersNeeded, type TillSale } from './chainEngine';
+import { chainOf, coffeeBoost, linkFor, livingWage, roomRent, nextPrice, nextWage, shareUpChain, smoothedHandled, startingWage, tillLink, tillPrice, wagePaid, workersNeeded, type TillSale } from './chainEngine';
 import { addFoodFlow, emptyFoodFlows, type FoodFlows, type FoodLink } from './foodStats';
 import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice, newShopPrices, openingCost, openShop } from './businessSimulation';
 import { BANKRUPTCY_RULES, hasLosingWeek } from './bankruptcy';
 import { addNotoriety, arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
-import { homeWithRoom, MIGRATION_RULES, nearestTowns, rememberDeparture, townToMoveTo, type DepartedPerson } from './migrationSimulation';
+import { averageShare } from './healthChecks';
+import { homeWithRoom, MIGRATION_RULES, nearestTowns, newcomersToday, rememberDeparture, townOfNewcomer, townToMoveTo, type DepartedPerson } from './migrationSimulation';
 import { countyOf } from '../world/worldMap';
 import { bestBuy, bidFor, businessReturnPercent, businessWorth, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
 import { inventPerson } from './population';
@@ -203,12 +206,13 @@ import {
 import { businessWord, createFarm, cropFor } from './farmSimulation';
 
 /** A farm's crop, if it grows something other than food. */
-const withCrop = (crop: 'cotton' | 'grain' | undefined) => (crop ? { crop } : {});
+const withCrop = (crop: Crop | undefined) => (crop ? { crop } : {});
 import { createDistributor } from './distributorSimulation';
 import { createDepot } from './depotSimulation';
 import type { Creature } from '../creatures/creature';
 import { getSpecies, isLegendary } from '../creatures/creatures';
-import { businessKindFor, canOpenHere, isChainKind, isLastLink, supplyReady } from './openingRules';
+import { businessKindFor, canOpenHere, customersFor, isChainKind, isLastLink, missingTills, STOREFRONT_CHAIN_KINDS, storefrontIndustryOf, supplyReady, tooManyShops, tradesToChangeTo, type ChainKind } from './openingRules';
+import type { Crop } from './foodMarketSimulation';
 import { MAX_PARTY_SIZE } from '../player/playerState';
 
 /** How long one world day lasts in real time while the game is open. */
@@ -573,6 +577,8 @@ export interface CouncilElectionEvent {
   supervisor: { gangId: string; candidateId: string; amount: number } | null;
   /** Voters the supervising gang fought and beat, who backed the briber. */
   lostFights: number;
+  /** Beaten voters who read about it in the paper and voted as they pleased anyway. Missing if none did. */
+  exposed?: number;
   /** The candidates who paid for adverts, and how much (electionAds.ts). Missing if none did. */
   ads?: ElectionAds[];
   /** Gang members who won seats, and so left their gangs. */
@@ -820,6 +826,27 @@ export interface DividendEvent {
 /** A gang threw out a member who hadn't brought money in (the player, whom gangs never kill). */
 export interface KickedOutEvent {
   type: 'kicked-out';
+  day: number;
+  marketId: null;
+  ownerId: string;
+  gangId: string;
+  gangName: string;
+}
+
+/** A struggling food shop's owner turned it into another kind of business (2026-12-23). */
+export interface ChangedTradeEvent {
+  type: 'changed-trade';
+  day: number;
+  /** The business as it is now. */
+  marketId: string;
+  ownerId: string;
+  /** Its id as a food shop. */
+  formerId: string;
+}
+
+/** A gang member whose share was worse than honest pay left to look for work (2026-12-23). */
+export interface LeftGangEvent {
+  type: 'left-gang';
   day: number;
   marketId: null;
   ownerId: string;
@@ -1200,6 +1227,8 @@ export type WorldEvent =
   | BusinessLoanEvent
   | DividendEvent
   | KickedOutEvent
+  | LeftGangEvent
+  | ChangedTradeEvent
   | BankTakenOverEvent
   | LuxurySalesEvent
   | BlackMarketSalesEvent
@@ -1659,6 +1688,13 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     return worker.personId;
   };
 
+  // Coffee perks a town's workers up (2026-12-23): how much, by the cups its cafés have been selling.
+  const cupsIn = new Map<string, number>();
+  for (const m of Object.values(world.markets)) if (m.kind === 'cafe' && !m.wrecked) cupsIn.set(townOfBuilding(m.buildingId), (cupsIn.get(townOfBuilding(m.buildingId)) ?? 0) + (m.handled ?? 0));
+  const livingIn = new Map<string, number>();
+  for (const p of Object.values(world.people)) livingIn.set(p.townId, (livingIn.get(p.townId) ?? 0) + 1);
+  const boostIn = (town: string) => coffeeBoost(cupsIn.get(town) ?? 0, livingIn.get(town) ?? 0);
+
   /**
    * One industry's day on the chain engine (see chainEngine.ts): its tills' sales are shared up the chain; every
    * business in it pays its tax (tills only), rent and workers, settles with its owner, staffs for what it handled and
@@ -1710,7 +1746,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
       // Staffing: one worker for each `itemsPerWorker` items it handles a day, the owner working besides.
       const handled = smoothedHandled(business.handled, take.items);
       const booked = business.wrecked ? undefined : options.neededAt?.(business, handled);
-      const needed = business.wrecked ? 0 : (booked ?? workersNeeded(link, handled));
+      const needed = business.wrecked ? 0 : (booked ?? workersNeeded(link, handled, boostIn(town)));
       let staffed: FoodMarketState = { ...rememberProfit(settled.market, profit), handled };
       const level = business.wageLevel ?? startingWage();
       const payToday = staffed.setWage ?? wagePaid(level, livingWageIn(townOfBuilding(business.buildingId)));
@@ -1914,10 +1950,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   });
   const luxuryPriceTomorrow = nextPrice(LUXURY_INDUSTRY, luxuryPriceToday, luxuryShortPercent, worldJoblessPercent, minWageToday);
 
-  // CLOTHING, TAVERNS AND BARBERS (2026-12-10, on the chain engine): people spend their shares of their wants there, and
-  // each coin is shared up the chain (see CLOTHING_INDUSTRY, TAVERN_INDUSTRY and BARBER_INDUSTRY). Each moves its price.
+  // CLOTHING, TAVERNS, COFFEE AND THE REST (on the chain engine): people spend their shares of their wants there, and each
+  // coin is shared up the chain (see STOREFRONT_INDUSTRIES). Each moves its price.
   const wantsPricesTomorrow: Record<string, number> = {};
-  for (const industry of [CLOTHING_INDUSTRY, TAVERN_INDUSTRY, BARBER_INDUSTRY]) {
+  for (const industry of STOREFRONT_INDUSTRIES) {
     const today = world.prices?.[industry.id] ?? industry.price;
     const price = tillPrice(industry, today, minWageToday);
     const { sales } = buyWants(industry, price);
@@ -3002,7 +3038,16 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const plotTaken = new Set([...Object.keys(built), ...Object.keys(sites)].map(plotKey));
   /** What's going up already, by town and use ("street" for a road). */
   const upKey = (id: string) => `${townOfBuilding(id)}:${readPlotBuildingId(id)?.use ?? (readFloorsSiteId(id) ? 'floors' : 'street')}`;
-  const goingUp = new Set(Object.keys(sites).map(upKey));
+  const goingUp = new Map<string, number>();
+  const startedAt = (id: string) => goingUp.set(upKey(id), (goingUp.get(upKey(id)) ?? 0) + 1);
+  Object.keys(sites).forEach(startedAt);
+  /** How many of a use can go up in a town at once: more in a bigger one. Worked out once a day. */
+  const siteLimits = new Map<string, number>();
+  const siteLimit = (townId: string, use: PlotBuildingUse): number => {
+    const key = `${townId}:${use}`;
+    if (!siteLimits.has(key)) siteLimits.set(key, sitesAtOnce(buildingsInWorld(townId, built).filter((b) => b.kind === (use === 'home' ? 'home' : 'storefront')).length));
+    return siteLimits.get(key)!;
+  };
   /** What a plot costs someone in land: nothing, unless it's on a street someone else owns (and is still here to sell it). */
   const landCost = (townId: string, plotIndex: number, developerId: string): { price: number; sellerId: string | null } => {
     const growth = plotsIn(townId)[plotIndex].growth;
@@ -3014,12 +3059,13 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const wantedRent = new Map<string, number>();
   const rentIfWanted = (townId: string, use: PlotBuildingUse): number => {
     const key = `${townId}:${use}`;
-    if (goingUp.has(key)) return 0;
+    if ((goingUp.get(key) ?? 0) >= siteLimit(townId, use)) return 0;
     if (!wantedRent.has(key)) wantedRent.set(key, rentWanted(townId, use));
     return wantedRent.get(key)!;
   };
   const rentWanted = (townId: string, use: PlotBuildingUse): number => {
-    const demand = buildingDemand(townId, use, people, markets, built, rents.get(townId) ?? 100);
+    const missing = use === 'shop' && missingTills(townId, Object.keys(people).filter((id) => people[id].townId === townId).map((id) => people[id].bank + inTheBank(id)), markets, world.prices).length > 0;
+    const demand = buildingDemand(townId, use, people, markets, built, rents.get(townId) ?? 100, missing);
     return demand.wanted ? demand.rent : 0;
   };
   /** A town's storefront buildings that can rise, the lowest first (none wrecked). Worked out once a day. */
@@ -3111,7 +3157,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
     sites[best.siteId] = { developerId, builderId: firm?.id ?? null, loads: best.loads, laid: 0, pricePerLoad: best.perLoad, startedDay: world.day };
     plotTaken.add(plotKey(best.siteId));
-    goingUp.add(upKey(best.siteId));
+    startedAt(best.siteId);
     events.push({
       type: 'building-started',
       day: world.day,
@@ -3125,7 +3171,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     });
   }
 
-  const business = runBusinesses({ people, markets, gangs, officers, councils }, world.day, roll, world.towns, { inTheBank, takeOut }, built, sites, repairs, world.failedLately ?? {}, upkeep, loadPrice);
+  const business = runBusinesses({ people, markets, gangs, officers, councils }, world.day, roll, world.towns, { inTheBank, takeOut }, built, sites, repairs, world.failedLately ?? {}, upkeep, loadPrice, { prices: world.prices, pledged: new Set([...Object.values(loans).map((l) => l.marketId), ...Object.keys(world.campaigns ?? {}), ...Object.keys(bargainsNow.bargains)]) });
   ({ people, gangs, officers } = business);
   for (const id of Object.keys(markets)) delete markets[id];
   Object.assign(markets, business.markets);
@@ -3266,7 +3312,7 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     }
   }
 
-  const careers = runCareers(people, gangs, markets, world.day, roll, world.towns, creatureRoll, livingWageIn);
+  const careers = runCareers(people, gangs, markets, world.day, roll, world.towns, creatureRoll, livingWageIn, (townId) => roomRent(rents.get(townId) ?? 100));
   ({ people, gangs } = careers);
   // Anyone out of a gang (it fell apart, or they were jailed) who owns a business runs it.
   const ownsBusiness = new Set(Object.values(markets).map((m) => m.ownerId));
@@ -3296,11 +3342,14 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     people[id] = { ...people[id], townId: to.townId, homeId: to.homeId, homeless: false };
     events.push({ type: 'moved', day: world.day, marketId: null, ownerId: id, fromTownId: from, townId: to.townId, reason });
   };
+  // (How many different kinds of business each town has: the livelier, the more it draws people.)
+  const kindsIn = new Map(world.towns.map((t) => [t, new Set(Object.values(markets).filter((m) => !m.wrecked && townOfBuilding(m.buildingId) === t).map((m) => m.kind)).size]));
   for (const id of careers.leaving) {
     if (homeOwners.has(id)) continue;
-    const to = townToMoveTo(people[id].townId, world.towns, townsNeedingWorkers, people, built);
+    const to = townToMoveTo(people[id].townId, world.towns, kindsIn, people, built);
     if (to) move(id, to, townsNeedingWorkers.has(to.townId) ? 'work' : 'fresh-start');
   }
+  const newbornMoney = averageShare(world);
   // Someone sleeping rough who can pay a few days' rent takes a room in a home with room in their town.
   const full = new Set<string>();
   for (const id of Object.keys(people).sort()) {
@@ -3318,24 +3367,25 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     if (!homeId) continue;
     const mover = nearestTowns(townId, world.towns)
       .map((t) =>
-        everyone.find((id) => !isPlayer(id) && !movedToday.has(id) && people[id].townId === t && people[id].role === 'unemployed' && isHireable(people[id]) && !homeOwners.has(id)),
+        everyone.find((id) => !isPlayer(id) && !movedToday.has(id) && people[id].townId === t && people[id].role === 'unemployed' && people[id].homeless && isHireable(people[id]) && !homeOwners.has(id)),
       )
       .find((id) => id !== undefined);
     if (mover) move(mover, { townId, homeId }, 'work');
   }
-  // Someone in each county comes of age now and then: in a town with work if there is one, or a room.
-  if (world.day % MIGRATION_RULES.comingOfAgeEveryDays === 0) {
-    const counties = new Map<string, string[]>();
-    for (const t of world.towns) counties.set(countyOf(t), [...(counties.get(countyOf(t)) ?? []), t]);
-    for (const towns of [...counties.values()]) {
-      const townId = towns.find((t) => townsNeedingWorkers.has(t) && homeWithRoom(t, people, built)) ?? towns.find((t) => homeWithRoom(t, people, built));
+  // People in each county come of age now and then, in towns with a room: the bigger the town, the likelier.
+  const counties = new Map<string, string[]>();
+  for (const t of world.towns) counties.set(countyOf(t), [...(counties.get(countyOf(t)) ?? []), t]);
+  for (const towns of [...counties.values()]) {
+    const living = Object.values(people).filter((p) => towns.includes(p.townId)).length;
+    for (let n = newcomersToday(living, MIGRATION_RULES.comeOfAgePerThousandADay, roll()); n > 0; n--) {
+      const townId = townOfNewcomer(towns, people, built, roll());
       if (!townId) continue;
       const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
       const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
       // (With the newborn money printed into their wallet, 2026-12-10.)
-      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', MIGRATION_RULES.newbornMoney, homeWithRoom(townId, people, built), townId);
+      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', newbornMoney, homeWithRoom(townId, people, built), townId);
       people[id] = { ...person, arrivedDay: world.day };
-      moneyPrintedToday += MIGRATION_RULES.newbornMoney;
+      moneyPrintedToday += newbornMoney;
       events.push({ type: 'came-of-age', day: world.day, marketId: null, ownerId: id, townId });
     }
   }
@@ -3350,23 +3400,22 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
     if (world.day < plan.from) continue;
     const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
     const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
-    const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', MIGRATION_RULES.newbornMoney, homeId, townId);
+    const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', newbornMoney, homeId, townId);
     people[id] = { ...person, arrivedDay: world.day };
-    moneyPrintedToday += MIGRATION_RULES.newbornMoney;
+    moneyPrintedToday += newbornMoney;
     events.push({ type: 'came-of-age', day: world.day, marketId: null, ownerId: id, townId });
   }
 
-  // A baby is born now and then, into a home with room, taking turns between the towns that have one.
-  if (world.day % MIGRATION_RULES.birthEveryDays === 0) {
-    const withRoom = world.towns.filter((t) => homeWithRoom(t, people, built));
-    if (withRoom.length > 0) {
-      const townId = withRoom[(world.day / MIGRATION_RULES.birthEveryDays) % withRoom.length];
+  // Babies are born, into homes with room: the more people, the more babies, and the bigger the town, the likelier.
+  for (let n = newcomersToday(Object.keys(people).length, MIGRATION_RULES.bornPerThousandADay, roll()); n > 0; n--) {
+    const townId = townOfNewcomer(world.towns, people, built, roll());
+    if (townId) {
       const usedNames = new Set([...Object.values(people), ...Object.values(departed)].map((p) => p.name));
       const usedIds = new Set([...Object.keys(people), ...Object.keys(departed)]);
       // (With the newborn money printed into their wallet, 2026-12-10.)
-      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', MIGRATION_RULES.newbornMoney, homeWithRoom(townId, people, built), townId);
+      const { id, person } = inventPerson(roll, usedNames, usedIds, 'unemployed', newbornMoney, homeWithRoom(townId, people, built), townId);
       people[id] = { ...person, arrivedDay: world.day };
-      moneyPrintedToday += MIGRATION_RULES.newbornMoney;
+      moneyPrintedToday += newbornMoney;
       events.push({ type: 'born', day: world.day, marketId: null, ownerId: id, townId });
     }
   }
@@ -3974,6 +4023,8 @@ function runBusinesses(
   /** Each county's upkeep pot, and today's price of a load: more upkeep than a county's firms can lay wants another firm. */
   upkeepPot: Readonly<Record<string, number>> = {},
   buildingPrice: number = BUILDING_INDUSTRY.price,
+  /** Each industry's price today, and the businesses that keep their trade for now: they secure a bank loan, are being advertised, or are a bargain held for the player. */
+  trade: { prices?: Readonly<Record<string, number>>; pledged: ReadonlySet<string> } = { pledged: new Set() },
 ): {
   people: Record<string, PersonState>;
   markets: Record<string, FoodMarketState>;
@@ -4131,6 +4182,60 @@ function runBusinesses(
     });
   }
 
+  /** What each person living in a town has, wallet and bank together. */
+  const savingsIn = (townId: string) => Object.keys(people).filter((id) => people[id].townId === townId).map((id) => people[id].bank + bank.inTheBank(id));
+  /**
+   * Whether a county's upkeep pot holds more work than its firms can lay in the days that count as booked up (2026-12-10):
+   * room for another firm.
+   */
+  const upkeepOutgrows = (county: string): boolean => {
+    const firms = Object.values(markets).filter((m) => m.kind === 'builder' && !m.wrecked && countyOf(townOfBuilding(m.buildingId)) === county);
+    const pace = firms.reduce((sum, f) => sum + crewPace(f), 0);
+    const loads = (upkeepPot[county] ?? 0) / Math.max(1, buildingPrice);
+    return loads > BUILD_RULES.bookedUpDays * Math.max(1, pace);
+  };
+  /** Whether a county has room for another builder firm: it has none, all are booked up, or the upkeep is more than they can lay. */
+  const wantsBuilder = (county: string): boolean =>
+    wantsAnotherBuilder(Object.values(markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county), sites, repairs) || upkeepOutgrows(county);
+  // Too many food shops (2026-12-23): in a town where none is busy, a struggling owner may change trade, keeping the
+  // building, the till and the staff. The kind is drawn by its industry's share of spending, as for an empty storefront.
+  // The towns with the most food shops go first. Struggling: it brings its owner less than a hired hand earns.
+  const foodShopsIn = (t: string) => Object.values(markets).filter((m) => m.kind === 'shop' && townOfBuilding(m.buildingId) === t).length;
+  const wagesPaid = Object.values(markets).flatMap((m) => m.workers.map((w) => w.wage));
+  const usualWage = wagesPaid.length === 0 ? hiringLine() : wagesPaid.reduce((a, b) => a + b, 0) / wagesPaid.length;
+  for (const townId of [...towns].map((t) => ({ t, shops: foodShopsIn(t) })).sort((a, b) => b.shops - a.shops || a.t.localeCompare(b.t)).map((x) => x.t)) {
+    if (roll() * 100 >= BUSINESS_RULES.changeTradeChancePercent) continue;
+    // A builder firm first, where the county wants one: building sites would wait for an empty storefront otherwise.
+    const builds = TOWNS[townId].type !== 'rural' && tooManyShops(townId, markets) && !coolingOff(townId, 'builder') && wantsBuilder(countyOf(townId));
+    const kind = builds ? 'builder' : pickWeighted(
+      tradesToChangeTo(townId, savingsIn(townId), markets, trade.prices).map((k) => ({ item: k, weight: SPENDING_RULES.wantsSplitPercent[storefrontIndustryOf(k)!.industry.id] })),
+      roll,
+    );
+    if (!kind) continue;
+    // (The player's shops are theirs to change. A shop with a name of its own, like Marta's, keeps its trade: the story knows it.)
+    const shop = Object.values(markets)
+      .filter((m) => m.kind === 'shop' && townOfBuilding(m.buildingId) === townId && !m.wrecked && !m.bankruptcyDeclared && !isPlayer(m.ownerId) && !trade.pledged.has(m.id) && /-shop-\d+$/.test(m.id))
+      .filter((m) => m.profitHistory.length >= BANKRUPTCY_RULES.losingDaysToClose && averageProfit(m) < usualWage)
+      .sort((a, b) => averageProfit(a) - averageProfit(b) || a.id.localeCompare(b.id))[0];
+    if (!shop) continue;
+    let id = `${townId}-${kind}-1`;
+    for (let n = 2; markets[id] || start.markets[id]; n++) id = `${townId}-${kind}-${n}`;
+    const { [shop.id]: _old, ...others } = markets;
+    for (const key of Object.keys(markets)) if (!others[key]) delete markets[key];
+    const { handled: _h, wageLevel: _w, setPrice: _p, ...kept } = shop;
+    markets[id] = { ...kept, id, kind, price: shop.basePrice, stock: 0, regulars: 0, profitHistory: [], ...(kind === 'builder' ? { material: 'stone' as const } : {}) };
+    // The gangs and officers who called on the shop call on what it is now.
+    for (const gangId of Object.keys(gangs)) {
+      const { [shop.id]: racket, ...rackets } = gangs[gangId].rackets;
+      if (racket) gangs[gangId] = { ...gangs[gangId], rackets: { ...rackets, [id]: racket } };
+    }
+    for (const officerId of Object.keys(officers)) {
+      const { [shop.id]: beat, ...beats } = officers[officerId].beats;
+      if (beat) officers[officerId] = { ...officers[officerId], beats: { ...beats, [id]: beat } };
+    }
+    events.push({ type: 'changed-trade', day, marketId: id, ownerId: shop.ownerId, formerId: shop.id });
+  }
+
   // A building that emptied today stands empty until tomorrow at least.
   const used = new Set([...Object.values(markets), ...Object.values(start.markets)].map((m) => m.buildingId));
   // Empty storefronts, farms and warehouses, waiting for someone to take them on.
@@ -4164,27 +4269,20 @@ function runBusinesses(
    * as well) over the number of that kind already in the town plus one, so each industry gets storefronts in step with its
    * customers. A food shop is in the draw whenever it could open.
    */
-  const pickNewChain = (townId: string): (typeof NEW_CHAIN_KINDS)[number] | undefined => {
+  const pickNewChain = (townId: string): ChainKind | undefined => {
     const here = (kind: string) => Object.values(markets).filter((m) => m.kind === kind && townOfBuilding(m.buildingId) === townId).length;
-    const options: { item: (typeof NEW_CHAIN_KINDS)[number] | 'shop'; weight: number }[] = [];
+    const options: { item: ChainKind | 'shop'; weight: number }[] = [];
     if (canOpenHere('shop', townId, markets)) options.push({ item: 'shop', weight: FOOD_STOREFRONT_WEIGHT / (here('shop') + 1) });
-    for (const kind of NEW_CHAIN_KINDS) {
+    const savings = savingsIn(townId);
+    for (const kind of STOREFRONT_CHAIN_KINDS) {
       if (!canOpenHere(kind, townId, markets)) continue;
-      const industry = kind === 'mill' || kind === 'workshop' || kind === 'clothing' ? 'clothing' : kind === 'brewery' || kind === 'tavern' ? 'tavern' : 'barber';
+      // (A café, tavern or other till needs enough customers living in the town, 2026-12-23.)
+      if (storefrontIndustryOf(kind)!.link.area === 'town' && !customersFor(kind, townId, savings, markets, trade.prices)) continue;
+      const industry = storefrontIndustryOf(kind)!.industry.id;
       options.push({ item: kind, weight: SPENDING_RULES.wantsSplitPercent[industry] / (here(kind) + 1) });
     }
     const picked = pickWeighted(options, roll);
     return picked === 'shop' || !picked ? undefined : picked;
-  };
-  /**
-   * Whether a county's upkeep pot holds more work than its firms can lay in the days that count as booked up (2026-12-10):
-   * room for another firm.
-   */
-  const upkeepOutgrows = (county: string): boolean => {
-    const firms = Object.values(markets).filter((m) => m.kind === 'builder' && !m.wrecked && countyOf(townOfBuilding(m.buildingId)) === county);
-    const pace = firms.reduce((sum, f) => sum + crewPace(f), 0);
-    const loads = (upkeepPot[county] ?? 0) / Math.max(1, buildingPrice);
-    return loads > BUILD_RULES.bookedUpDays * Math.max(1, pace);
   };
   for (const storefront of emptyStorefronts) {
     if (roll() * 100 >= BUSINESS_RULES.openChancePercent) continue;
@@ -4206,8 +4304,7 @@ function runBusinesses(
       fresh('builder') &&
       TOWNS[storefront.townId].type !== 'rural' &&
       // (It needs no brickworks: builders are never held up for bricks, the user, 2026-12-10. See BUILDING_INDUSTRY.)
-      (wantsAnotherBuilder(Object.values(markets).filter((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === county), sites, repairs) ||
-        upkeepOutgrows(county));
+      wantsBuilder(county);
     // A vet, in a town with none (the user: one in every town).
     const vetClinic = !builderFirm && storefront.kind === 'storefront' && fresh('vet') && !Object.values(markets).some((m) => m.kind === 'vet' && townOfBuilding(m.buildingId) === storefront.townId);
     // Then a breeder and a kennel, in a town with none (the user: a vet, a breeder and a kennel in every town if possible).
@@ -4716,7 +4813,7 @@ function runPack(
  * gang that will have them (one in their own town first, then the
  * best-paying), or, if none will, band together with others from their
  * town as a new gang. Last, gangs with spare hands claim the most
- * profitable shops nobody is squeezing yet.
+ * profitable shops in their own town nobody is squeezing yet.
  */
 function runCareers(
   startPeople: Record<string, PersonState>,
@@ -4728,6 +4825,8 @@ function runCareers(
   creatureRoll: () => number = roll,
   /** The living wage in a town today: what a gang has to beat to win recruits (see nextCut). */
   livingWageIn: (townId: string) => number = () => WORK_RULES.minimumWage,
+  /** A room's rent in a town today: what a member sleeping in the gang's house saves. */
+  roomRentIn: (townId: string) => number = () => 0,
 ): { people: Record<string, PersonState>; gangs: Record<string, GangState>; events: WorldEvent[]; leaving: string[]; quit: string[] } {
   const people = { ...startPeople };
   const gangs = { ...startGangs };
@@ -4743,6 +4842,24 @@ function runCareers(
     if (shared.each === 0) continue;
     for (const memberId of shared.gang.memberIds) {
       people[memberId] = { ...people[memberId], bank: people[memberId].bank + shared.each };
+    }
+  }
+
+  // Members whose share is worse than the least honest work pays may go straight (2026-12-23): they leave with what they have,
+  // and look for a job. Someone who sleeps in the gang's house would have rent to pay as well. Those who own a business stay: the gang keeps its hands off it.
+  const owners = new Set(Object.values(markets).map((m) => m.ownerId));
+  for (const gangId of Object.keys(gangs).sort()) {
+    for (const id of [...gangs[gangId].memberIds].sort()) {
+      const gang = gangs[gangId];
+      if (gang.memberIds.length <= 1 || isPlayer(id) || owners.has(id) || isJailed(people[id])) continue;
+      if (roll() * 100 >= CAREER_RULES.goStraightChancePercent) continue;
+      const sleptThere = gang.homeId !== null && people[id].homeId === gang.homeId;
+      const honest = livingWageIn(baseOf(gang)) - (sleptThere ? roomRentIn(baseOf(gang)) : 0);
+      if (pickByScore(scoreGoingStraight(people[id], honest, gang.recentShare ?? 0), roll) !== 'go-straight') continue;
+      const { [id]: _left, ...lastProvided } = gang.lastProvided;
+      gangs[gangId] = { ...gang, memberIds: gang.memberIds.filter((m) => m !== id), lastProvided };
+      people[id] = { ...people[id], role: 'unemployed', ...(sleptThere ? { homeId: null, homeless: true } : {}) };
+      events.push({ type: 'left-gang', day, marketId: null, ownerId: id, gangId, gangName: gang.name });
     }
   }
 
@@ -4786,16 +4903,24 @@ function runCareers(
     }
   }
 
-  const unclaimed = () => {
+  // A gang's turf is its own town (2026-12-23), so its size follows what the businesses there can bear.
+  const turf = new Map<string, Record<string, FoodMarketState>>();
+  for (const m of Object.values(markets)) {
+    const town = townOfBuilding(m.buildingId);
+    if (!turf.has(town)) turf.set(town, {});
+    turf.get(town)![m.id] = m;
+  }
+  const turfOf = (town: string) => turf.get(town) ?? {};
+  const unclaimedIn = (town: string) => {
     const claimed = new Set(Object.values(gangs).flatMap((g) => Object.keys(g.rackets)));
-    return Object.keys(markets).filter((id) => !claimed.has(id)).length;
+    return Object.values(turfOf(town)).filter((m) => !m.wrecked && !claimed.has(m.id) && !isFront(m, gangs)).map(averageProfit);
   };
   const gangTown = (gang: GangState) => (gang.homeId ? buildingById(gang.homeId).townId : null);
   const shareOf = (gang: GangState) => dailyTakings(gang) / (gang.memberIds.length + 1);
   /** The best-paying gang that will take someone on, from `among` the gangs. */
   const gangFor = (among: (gang: GangState) => boolean) =>
     Object.values(gangs)
-      .filter((g) => among(g) && willTakeOn(g, unclaimed()))
+      .filter((g) => among(g) && willTakeOn(g, unclaimedIn(baseOf(g))))
       .sort((a, b) => shareOf(b) - shareOf(a) || a.id.localeCompare(b.id))[0];
   const join = (id: string, gang: GangState) => {
     wasWorking(id);
@@ -4807,16 +4932,21 @@ function runCareers(
 
   // Now and then, people in work weigh their wage against the gang life:
   // what a gang in their town would share with them (or, if none would
-  // take them on, what gang members get on average), against what's left of the wage
-  // after living costs. Those tempted walk out only once a gang has them.
+  // take them on, what they'd make by starting one), against the wage.
+  // Those tempted walk out only once a gang has them.
   const wageOf = new Map<string, number>();
   for (const market of Object.values(markets)) for (const w of market.workers) wageOf.set(w.personId, w.wage);
+  const prospects = new Map<string, number>();
+  const prospectIn = (town: string): number => {
+    if (!prospects.has(town)) prospects.set(town, crewProspect(turfOf(town), gangs));
+    return prospects.get(town)!;
+  };
   for (const id of Object.keys(people).sort()) {
     const wage = wageOf.get(id);
     if (people[id].role !== 'worker' || wage === undefined || isJailed(people[id]) || isPlayer(id)) continue;
     if (roll() * 100 >= CAREER_RULES.temptedChancePercent) continue;
     const local = gangFor((g) => gangTown(g) === townOf(people[id]));
-    const share = local ? shareForRecruit(local) : newGangShare(Object.values(gangs));
+    const share = local ? shareForRecruit(local) : prospectIn(townOf(people[id]));
     if (pickByScore(scoreTemptation(people[id], wage, share), roll) === 'turn-to-crime') turning.push(id);
   }
   const quit: string[] = [];
@@ -4860,7 +4990,16 @@ function runCareers(
       .sort()
       .filter((id) => !isPlayer(id) && !leftOver.includes(id) && !leaving.includes(id) && townOf(people[id]) === town && leansToCrime(people[id]));
     const founders = [...leftOver, ...sameBoat];
-    if (leftOver.length > 0 && founders.length >= CAREER_RULES.foundersNeeded && unclaimed() > 0) {
+    // Still too few: they talk round workers in town who would make more with them than at their job (2026-12-23), the most
+    // ruthless first, and only as many as a gang needs to start.
+    if (leftOver.length > 0 && founders.length < CAREER_RULES.foundersNeeded) {
+      const prospect = prospectIn(town);
+      const talkedRound = Object.keys(people)
+        .filter((id) => !isPlayer(id) && !founders.includes(id) && people[id].role === 'worker' && !isJailed(people[id]) && wageOf.has(id) && townOf(people[id]) === town && leansToGang(people[id], wageOf.get(id)!, prospect))
+        .sort((a, b) => people[b].traits.ruthlessness - people[a].traits.ruthlessness || a.localeCompare(b));
+      founders.push(...talkedRound.slice(0, CAREER_RULES.foundersNeeded - founders.length));
+    }
+    if (leftOver.length > 0 && founders.length >= CAREER_RULES.foundersNeeded && unclaimedIn(town).length > 0) {
       const name = newGangName(Object.values(gangs).map((g) => g.name), roll);
       const gang = formGang(name, founders.map((id) => ({ id, person: people[id] })), day);
       if (!gangs[gang.id]) {
@@ -4891,7 +5030,7 @@ function runCareers(
   // Gangs with enough hands take on more shops, the richest unclaimed first.
   for (const gangId of Object.keys(gangs).sort()) {
     while (racketsFor(gangs[gangId].memberIds.length) > Object.keys(gangs[gangId].rackets).length) {
-      const marketId = richestUnclaimedShop(markets, gangs);
+      const marketId = richestUnclaimedShop(turfOf(baseOf(gangs[gangId])), gangs);
       if (!marketId) break;
       gangs[gangId] = claimShop(gangs[gangId], marketId, day);
       events.push({
@@ -5481,6 +5620,10 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     }
     case 'dividend':
       return `${nameOf(event.ownerId)} took ${coins(event.amount)} as a partner in the ${businessWord(event.marketId)}.`;
+    case 'changed-trade':
+      return `Nobody needs another food shop, so ${nameOf(event.ownerId)} painted over the sign: it's a ${businessWord(event.marketId)} now.`;
+    case 'left-gang':
+      return `${nameOf(event.ownerId)} left ${event.gangName} to go straight: honest work pays better.`;
     case 'kicked-out':
       return `${capitalise(event.gangName)} threw ${nameOf(event.ownerId)} out: nothing brought in for a month.`;
     case 'gang-formed': {
@@ -5576,7 +5719,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         worker: `${who} gave up a job on the till and put`,
         unemployed: `${who} put`,
       };
-      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', builder: 'setting up as a builder', 'media company': 'opening a media company', vet: 'opening a vet clinic', 'creature store': 'opening a creature store', breeder: 'setting up as a breeder', kennel: 'opening a kennel', 'fighting pit': 'opening a fighting pit', mill: 'opening a mill', workshop: 'opening a workshop', 'clothing store': 'opening a clothing store', brewery: 'opening a brewery', tavern: 'opening a tavern', barber: 'setting up as a barber', shop: 'opening a shop' }[businessWord(event.marketId)];
+      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', builder: 'setting up as a builder', 'media company': 'opening a media company', vet: 'opening a vet clinic', 'creature store': 'opening a creature store', breeder: 'setting up as a breeder', kennel: 'opening a kennel', 'fighting pit': 'opening a fighting pit', mill: 'opening a mill', workshop: 'opening a workshop', 'clothing store': 'opening a clothing store', brewery: 'opening a brewery', tavern: 'opening a tavern', barber: 'setting up as a barber', sawmill: 'opening a sawmill', joinery: 'opening a joinery', 'furniture store': 'opening a furniture store', 'paper mill': 'opening a paper mill', 'printing press': 'starting a newspaper', newsstand: 'opening a newsstand', 'coffee roaster': 'opening a coffee roaster', café: 'opening a café', shop: 'opening a shop' }[businessWord(event.marketId)];
       return `${before[event.formerRole] ?? `${who} put`} ${coins(event.cost)} of savings into ${what}.`;
     }
     case 'released':
@@ -5679,6 +5822,14 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
         brewery: `${boss} took on ${worker} at the brewery for ${coins(event.wage)} a day.`,
         tavern: `${boss} took on ${worker} behind the bar for ${coins(event.wage)} a day.`,
         barber: `${boss} took on ${worker} as a barber for ${coins(event.wage)} a day.`,
+        sawmill: `${boss} took on ${worker} at the sawmill for ${coins(event.wage)} a day.`,
+        joinery: `${boss} took on ${worker} as a joiner for ${coins(event.wage)} a day.`,
+        'furniture store': `${boss} took on ${worker} at the furniture store for ${coins(event.wage)} a day.`,
+        'paper mill': `${boss} took on ${worker} at the paper mill for ${coins(event.wage)} a day.`,
+        'printing press': `${boss} took on ${worker} at the printing press for ${coins(event.wage)} a day.`,
+        newsstand: `${boss} took on ${worker} to shout the headlines for ${coins(event.wage)} a day.`,
+        'coffee roaster': `${boss} took on ${worker} at the coffee roaster for ${coins(event.wage)} a day.`,
+        café: `${boss} took on ${worker} as a barista for ${coins(event.wage)} a day.`,
         shop: `${boss} took on ${worker} at the shop for ${coins(event.wage)} a day.`,
       }[place];
     case 'fired':
@@ -5712,6 +5863,14 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
         brewery: `With too little ale wanted, ${boss} let ${worker} go from the brewery.`,
         tavern: `With the bar too quiet, ${boss} let ${worker} go.`,
         barber: `With too few heads to cut, ${boss} let ${worker} go.`,
+        sawmill: `With too little timber wanted, ${boss} let ${worker} go from the sawmill.`,
+        joinery: `With nobody needing chairs, ${boss} let ${worker} go from the joinery.`,
+        'furniture store': `With the sofas gathering dust, ${boss} let ${worker} go from the furniture store.`,
+        'paper mill': `With too little paper wanted, ${boss} let ${worker} go from the paper mill.`,
+        'printing press': `With too few papers to print, ${boss} let ${worker} go from the press.`,
+        newsstand: `It was a slow news day, and ${boss} let ${worker} go from the newsstand.`,
+        'coffee roaster': `With too few beans wanted, ${boss} let ${worker} go from the roaster.`,
+        café: `With the café too quiet, ${boss} let ${worker} go.`,
         shop: `The shop kept losing money, and ${boss} had to let ${worker} go.`,
       }[place];
     case 'fired-by-new-owner':
@@ -5798,7 +5957,7 @@ function describeCouncilElection(event: CouncilElectionEvent, nameOf: (npcId: st
   const mayor = event.mayor ? `${nameOf(event.mayor)} ${isYou(nameOf(event.mayor)) ? 'are' : 'is'} mayor of ${town}. ` : '';
   const ousted = event.unseated.length > 0 ? ` Voted out: ${event.unseated.map(nameOf).join(', ')}.` : '';
   const bought = event.supervisor
-    ? ` A gang supervised the vote for ${nameOf(event.supervisor.candidateId)}, paid ${coins(event.supervisor.amount)}; ${event.lostFights === 1 ? '1 voter was' : `${event.lostFights} voters were`} made to back them.`
+    ? ` A gang supervised the vote for ${nameOf(event.supervisor.candidateId)}, paid ${coins(event.supervisor.amount)}; ${event.lostFights === 1 ? '1 voter was' : `${event.lostFights} voters were`} made to back them.${event.exposed ? ` The papers got hold of it, and ${event.exposed === 1 ? '1 of them' : `${event.exposed} of them`} voted as they pleased.` : ''}`
     : '';
   const left = [
     ...event.leftGangs.map((id) => `${nameOf(id)} left their gang`),

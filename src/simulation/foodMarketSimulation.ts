@@ -31,10 +31,13 @@ export { FOOD_MARKET_RULES };
 export type BusinessKind =
   | 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury' | 'mine' | 'factory' | 'builder' | 'media' | 'vet' | 'creatureStore' | 'breeder' | 'kennel' | 'pit'
   // The clothing, tavern and barber chains (2026-12-10, see config/economy.ts).
-  | 'mill' | 'workshop' | 'clothing' | 'brewery' | 'tavern' | 'barber';
+  | 'mill' | 'workshop' | 'clothing' | 'brewery' | 'tavern' | 'barber'
+  // Furniture, newspapers and coffee (2026-12-23).
+  | 'sawmill' | 'joinery' | 'furniture' | 'papermill' | 'press' | 'newsstand' | 'roaster' | 'cafe';
 
-/** What a farm grows besides food (2026-12-10): cotton for the mills, or grain for the breweries. */
-export type Crop = 'cotton' | 'grain';
+/** What a farm grows besides food: cotton for the mills, grain for the breweries, timber for the sawmills, pulpwood for the paper mills, or coffee for the roasters. */
+export const CROPS = ['cotton', 'grain', 'timber', 'pulpwood', 'coffee'] as const;
+export type Crop = (typeof CROPS)[number];
 
 export interface FoodMarketState {
   id: string;

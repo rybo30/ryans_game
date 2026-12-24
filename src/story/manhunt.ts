@@ -30,8 +30,11 @@ interface Cell {
 
 export const CHAPTER_9_BEATS = { wanted: 'ch9-wanted', council: 'ch9-council' } as const;
 
+/** A tile of the capital's streets, measured from the Presidential building's door, so it moves with the building. */
+const fromDoor = (dx: number, dy: number): Cell => ({ x: (COUNCIL_BUILDING?.door.x ?? 0) + dx, y: (COUNCIL_BUILDING?.door.y ?? 0) + dy });
+
 /** Where Tuppence drops the player, and gets them back to if they lose: the road at the capital's southern edge. */
-export const HIDEOUT: Cell = { x: 255, y: 392 };
+export const HIDEOUT: Cell = fromDoor(0, 32);
 
 /** Whether the police are out looking for the player: from the getaway until the Council has shown its hand. */
 export const isManhunt = (story: StoryState) => story.chapter === 9 && isDone(story, CHAPTER_9_BEATS.wanted) && !isDone(story, CHAPTER_9_BEATS.council);
@@ -46,11 +49,11 @@ export const beatPursuer = (story: StoryState, id: string) => markDone(story, be
 
 /** Each officer's patrol through the capital's streets: from corner to corner, and round again. */
 export const BEATS_WALKED: Readonly<Record<string, readonly Cell[]>> = {
-  'story-officer-south': [{ x: 224, y: 384 }, { x: 285, y: 384 }],
-  'story-officer-west': [{ x: 220, y: 383 }, { x: 220, y: 366 }],
-  'story-officer-east': [{ x: 289, y: 366 }, { x: 289, y: 383 }],
-  'story-officer-square': [{ x: 228, y: 366 }, { x: 282, y: 366 }],
-  'story-officer-door': [{ x: 246, y: 362 }, { x: 264, y: 362 }],
+  'story-officer-south': [fromDoor(-31, 24), fromDoor(30, 24)],
+  'story-officer-west': [fromDoor(-35, 23), fromDoor(-35, 6)],
+  'story-officer-east': [fromDoor(34, 6), fromDoor(34, 23)],
+  'story-officer-square': [fromDoor(-27, 6), fromDoor(27, 6)],
+  'story-officer-door': [fromDoor(-9, 2), fromDoor(9, 2)],
 };
 export const officersOut = (story: StoryState): readonly RoadTrainer[] => (isManhunt(story) ? OFFICERS.filter((o) => !isDone(story, beatenBeat(o.id))) : []);
 

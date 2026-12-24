@@ -16,6 +16,7 @@ import type { TownProfile, TownType } from './townTypes';
 import type { Material } from './industry';
 import { COUNTY } from './worldBoard';
 import { WORLD_BOARD } from './worldSquares';
+import type { Borough } from './townBuilder';
 import { plotWithBuilding, type BuildPlot, type PlotUse } from './townBuilder';
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from './templates/buildingTemplates';
 import { placeReserves } from './reserves';
@@ -51,6 +52,8 @@ export interface Town {
   plots?: readonly BuildPlot[];
   /** The tiles of road each street it may grow by needs (its first first), in town tiles. */
   growthRoads?: readonly (readonly { x: number; y: number }[])[];
+  /** A city's five boroughs, in town tiles: together they cover it, and none overlap. */
+  boroughs?: readonly Borough[];
 }
 
 export type { TownProfile, TownType } from './townTypes';

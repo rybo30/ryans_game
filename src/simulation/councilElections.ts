@@ -17,7 +17,8 @@
 
 import { adBudget, feelingsAfterAds, paidForAds, type ElectionAds } from './electionAds';
 import { SeededRandom } from './random';
-import { isPlayer, type PersonState } from './people';
+import { isPlayer, townOfBuilding, type PersonState } from './people';
+import { NEWS_RULES } from '../config/economy';
 import type { PoliticianState } from './politicsSimulation';
 import type { GangState } from './gangSimulation';
 import type { OfficerState } from './policeSimulation';
@@ -66,12 +67,25 @@ export interface CouncilElectionResult {
   supervisor: Supervision | null;
   /** Voters the supervising gang fought and beat, who backed the briber. */
   lostFights: number;
+  /** Beaten voters who read about it in the paper and voted as they pleased anyway (see NEWS_RULES). Missing if none did. */
+  exposed?: number;
   /** The candidates who paid for adverts, and how much. Missing if none did. */
   ads?: ElectionAds[];
   /** Gang members who won, and so left their gang. */
   leftGangs: string[];
   /** Police officers who won, and so left the force. */
   leftForce: string[];
+}
+
+/**
+ * The share of a town's voters who read an honest paper (0 to 1): the papers its newsstands sell in a day over its voters.
+ * A stand owned by a gang member, or by the candidate who paid the gang, keeps quiet about the vote.
+ */
+export function readersShare(townId: string, electors: number, briberId: string, markets: Readonly<Record<string, FoodMarketState>>, gangs: Readonly<Record<string, GangState>>): number {
+  const sold = Object.values(markets)
+    .filter((m) => m.kind === 'newsstand' && !m.wrecked && townOfBuilding(m.buildingId) === townId && m.ownerId !== briberId && !Object.values(gangs).some((g) => g.memberIds.includes(m.ownerId)))
+    .reduce((sum, m) => sum + (m.handled ?? 0), 0);
+  return Math.min(NEWS_RULES.mostReadersPercent / 100, sold / Math.max(1, electors));
 }
 
 /** Runs one town's council election. Returns the town's people, politicians and council after it, and the result. */
@@ -164,14 +178,17 @@ export function runCouncilElection(input: {
   // The supervising gang's members each fight one voter from outside the gang, in order. A voter who loses backs the briber.
   const backed = new Map<string, string>();
   let lostFights = 0;
+  let exposed = 0;
+  const readers = supervision ? readersShare(townId, electors.length, supervision.candidateId, markets, gangs) : 0;
   if (supervision) {
     const members = townMembers(supervision.gangId);
     for (const id of members) backed.set(id, supervision.candidateId);
     const outsiders = electors.filter((id) => !members.includes(id));
     for (let i = 0; i < Math.min(members.length, outsiders.length); i++) {
       if (!winsFight(fightStrength(people[outsiders[i]]), fightStrength(people[members[i]]), roll())) {
-        backed.set(outsiders[i], supervision.candidateId);
         lostFights++;
+        if (readers > 0 && roll() < readers) exposed++;
+        else backed.set(outsiders[i], supervision.candidateId);
       }
     }
   }
@@ -181,7 +198,7 @@ export function runCouncilElection(input: {
   const ballots = candidates.length === 0 ? [] : electors.map((id) => backed.get(id) ?? ballotFor(people[id], field, roll(), id, feelings));
   const seats = seatsFor(input.buildings);
   const { winners, mayor } = countVotes(ballots, candidates, seats);
-  const base = { townId, day, electors: electors.length, candidates, winners, mayor, supervisor: supervision, lostFights, leftGangs: [] as string[], leftForce: [] as string[], ...(ads.length > 0 ? { ads } : {}) };
+  const base = { townId, day, electors: electors.length, candidates, winners, mayor, supervisor: supervision, lostFights, ...(exposed > 0 ? { exposed } : {}), leftGangs: [] as string[], leftForce: [] as string[], ...(ads.length > 0 ? { ads } : {}) };
 
   // No one elected: the council stays as it was.
   if (winners.length === 0) return { people: { ...people }, politicians: { ...politicians }, markets: { ...markets }, gangs: { ...gangs }, officers: { ...officers }, council, result: { ...base, unseated: [] } };

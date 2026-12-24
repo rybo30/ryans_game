@@ -17,7 +17,7 @@
  * Pure functions only: world.ts moves the money and the people. No Phaser code.
  */
 
-import { CHAIN_RULES, HOME_RULES, INDUSTRIES, WORK_RULES, type ChainLinkRule, type IndustryRule } from '../config/economy';
+import { CHAIN_RULES, COFFEE_RULES, HOME_RULES, INDUSTRIES, WORK_RULES, type ChainLinkRule, type IndustryRule } from '../config/economy';
 import { countyOf } from '../world/worldMap';
 import { townOfBuilding } from './people';
 import type { FoodMarketState } from './foodMarketSimulation';
@@ -76,8 +76,12 @@ export function priceCeiling(industry: IndustryRule, minWage: number = WORK_RULE
  * `livingWageSpare` coins over; never below the minimum wage.
  */
 export function livingWage(mealPrice: number, rentPercent = 100): number {
-  const room = Math.max(1, Math.round((HOME_RULES.roofRent * rentPercent) / 100));
-  return Math.max(WORK_RULES.minimumWage, Math.ceil(mealPrice + room + CHAIN_RULES.livingWageSpare));
+  return Math.max(WORK_RULES.minimumWage, Math.ceil(mealPrice + roomRent(rentPercent) + CHAIN_RULES.livingWageSpare));
+}
+
+/** A room's rent for a day at `rentPercent` of the usual, in whole coins. */
+export function roomRent(rentPercent = 100): number {
+  return Math.max(1, Math.round((HOME_RULES.roofRent * rentPercent) / 100));
 }
 
 /** What the till charges, with the price where it has drifted to: a whole coin, never below the floor's whole coin. */
@@ -167,10 +171,16 @@ export function smoothedHandled(before: number | undefined, today: number): numb
 /**
  * The workers a business needs for the items it handles. The owner serves the first worker's worth themselves
  * (2026-12-10), so a small business hires nobody, and one worker is hired only for a full worker's work beyond that: a
- * business never pays a wage its work can't cover.
+ * business never pays a wage its work can't cover. `extraWork` is how much more each of them gets done than usual (0.1 is
+ * a tenth more; see coffeeBoost).
  */
-export function workersNeeded(link: ChainLinkRule, handled: number): number {
-  return Math.max(0, Math.ceil(handled / link.itemsPerWorker - 1e-9) - 1);
+export function workersNeeded(link: ChainLinkRule, handled: number, extraWork = 0): number {
+  return Math.max(0, Math.ceil(handled / (link.itemsPerWorker * (1 + extraWork)) - 1e-9) - 1);
+}
+
+/** How much more a town's workers get done for the coffee it drinks: `cups` a day between `people`, up to a cup each (0.1 is a tenth more). */
+export function coffeeBoost(cups: number, people: number): number {
+  return (Math.min(1, cups / Math.max(1, people)) * COFFEE_RULES.mostExtraWorkPercent) / 100;
 }
 
 /** A business's wage before it has one of its own: the minimum wage. */

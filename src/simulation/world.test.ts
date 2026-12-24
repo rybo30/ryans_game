@@ -110,12 +110,13 @@ describe('endDay', () => {
     expect(world.events).toEqual(events);
   });
 
-  it("records the market's cash and the owner's bank balance after the day", () => {
-    const { world, events } = endDay(tutorialWorld(1));
+  it("records the market's cash and the owner's bank balance once the shop has settled up", () => {
+    const start = tutorialWorld(1);
+    const { world, events } = endDay(start);
     const event = martaDay(events);
     expect(event.cash).toBe(world.markets['marta-shop'].cash);
-    // (Less any allowance the council paid her at the end of the day.)
-    expect(event.ownerBank).toBe(world.people.marta.bank - allowanceIn(events, 'marta'));
+    // (Before she pays her own living costs, later in the day.)
+    expect(event.ownerBank).toBe(start.people.marta.bank + event.banked);
   });
 
   // SKIPPED (2026-12-07): depends on Marta's shop or the gangs making money, which the economy no longer does reliably. Needs a scripted scenario.
@@ -676,9 +677,9 @@ describe('the politician', () => {
         const taxDay = days[i].before.day % WEALTH_RULES.everyDays === 0;
         if (taxDay && before - after > 0 && before - after <= wealthTaxDue(before) + cost) continue;
         // A share of the council's surplus, paid to every resident without news of it (the basic income, 2026-12-07): since
-        // 2026-12-10 the wealth tax fills the treasury, so this is often paid. Never more than the treasury held.
+        // 2026-12-10 the wealth tax fills the treasury, so this is often paid. Never more than the treasury held. (It can cover the day's spending exactly, leaving no change.)
         const town = days[i].before.people[buyer].townId;
-        if (after > before && after - before <= (days[i].before.councils[town]?.treasury ?? 0)) continue;
+        if (after >= before && after - before <= (days[i].before.councils[town]?.treasury ?? 0)) continue;
         // Goods smuggled in through a port (see blackMarket.ts) are paid for without news; the goods they hold show it.
         const held = (day: WorldState) => Object.values(day.people[buyer]?.goods ?? {}).reduce((n: number, c) => n + (c ?? 0), 0);
         if (held(days[i + 1].before) > held(days[i].before)) continue;

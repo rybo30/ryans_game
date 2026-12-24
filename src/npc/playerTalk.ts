@@ -244,6 +244,14 @@ const WORK_AT: Record<ReturnType<typeof businessWord>, string> = {
   brewery: 'at the vats',
   tavern: 'behind the bar',
   barber: 'with the scissors',
+  sawmill: 'at the big saw',
+  joinery: 'at the workbench',
+  'furniture store': 'on the shop floor',
+  'paper mill': 'at the paper vats',
+  'printing press': 'at the presses',
+  newsstand: 'shouting the headlines',
+  'coffee roaster': 'at the roasting drum',
+  café: 'behind the coffee machine',
   shop: 'in the shop',
 };
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { checkMoney, checkWorld, totalMoney } from './healthChecks';
-import { endDay, type WorldState } from './world';
+import { averageShare, checkMoney, checkWorld, totalMoney } from './healthChecks';
+import { createWorldState, endDay, type WorldState } from './world';
 import { runWorld, snapshot } from './worldRunner';
 import { tutorialWorld } from './tutorialWorld';
 
@@ -76,5 +76,17 @@ describe('the world never breaks', () => {
     expect(s.money).toBe(totalMoney(world));
     expect(s.richestTenthShare).toBeGreaterThan(0);
     expect(s.richestTenthShare).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('what a newborn is given (2026-12-23)', () => {
+  it('is an average share of all the money, so a birth leaves money per person as it was', () => {
+    const world = createWorldState(1);
+    const share = averageShare(world);
+    const people = Object.keys(world.people).length;
+    expect(share).toBe(Math.round(totalMoney(world) / people));
+    const born = { ...world, people: { ...world.people, baby: { ...Object.values(world.people)[0], bank: share } }, moneyPrinted: share };
+    expect(averageShare(born)).toBe(share);
+    expect(totalMoney(born)).toBe(totalMoney(world));
   });
 });

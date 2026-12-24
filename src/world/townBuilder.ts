@@ -14,6 +14,11 @@
  * which buildings, and how much of it is fields. Farm towns get a ring of
  * fields all around.
  *
+ * A city is five boroughs (the user's design, 2026-12-23): Downtown in the
+ * middle, and one in each corner. Each has its own high street with homes
+ * round it, and land of its own to grow into; green belts, the last streets
+ * the city will lay, keep the corners apart from Downtown (see `rowsFor`).
+ *
  * The result is checked against every rule a hand-drawn town must follow,
  * so a town that came out wrong fails loudly instead of quietly breaking
  * the world.
@@ -42,8 +47,10 @@ export interface TownPlan {
   warehouses: readonly BuildingTemplateName[];
   /** How many warehouses it has (just past the storefronts, near the road in, so trucks get in and out). */
   warehouseCount: readonly [number, number];
-  /** Depots: one on every block (a street, one side of the avenue) that has storefronts, if any are listed. */
+  /** Depots: one in every borough and a second Downtown, if any are listed. */
   depots: readonly BuildingTemplateName[];
+  /** Whether it's five boroughs, each with a high street, and not one town with one (cities). */
+  boroughs: boolean;
   /** About this share of its buildings are storefronts (never fewer than the storefront rule needs). */
   shopPercent: number;
   /** The chance that a plot is a field. */
@@ -74,6 +81,7 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
     warehouses: [],
     warehouseCount: [0, 0],
     depots: [],
+    boroughs: false,
     shopPercent: 25,
     fieldPlotPercent: 20,
     growthStreets: 4,
@@ -91,13 +99,14 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
     warehouses: ['warehouse'],
     warehouseCount: [1, 1],
     depots: [],
+    boroughs: false,
     shopPercent: 30,
     fieldPlotPercent: 8,
     gardenPercent: 12,
     fieldRing: false,
     growthStreets: 8,
   },
-  // A city: street after street of tenements and houses, shops and market halls, hardly a garden.
+  // A city: five boroughs of tenements and houses, each with shops and market halls of its own.
   urban: {
     streets: [5, 7],
     plotsPerSide: [5, 7],
@@ -108,9 +117,11 @@ export const TOWN_PLANS: Readonly<Record<TownType, TownPlan>> = {
     warehouses: [],
     warehouseCount: [0, 0],
     depots: ['depot'],
+    boroughs: true,
     shopPercent: 35,
     fieldPlotPercent: 0,
-    gardenPercent: 4,
+    // (Empty plots in every borough, for homes and shops to go up on from the first day. It was 4, 2026-12-23.)
+    gardenPercent: 12,
     fieldRing: false,
     growthStreets: 12,
   },
@@ -135,6 +146,8 @@ const CIVIC_INNER = ringSize(COUNCIL_LAYOUT).height + 1 + ringSize(ARENA_LAYOUT)
 const CIVIC_MIN_HEIGHT = CIVIC_INNER + 4;
 /** Plots each side of the avenue that the civic zone's streets move out past the zone. */
 const CIVIC_PLOTS = 4;
+/** Plots each side of the avenue left as park between a city's west and east corners (with a civic zone, which makes the room). */
+const PARK_PLOTS = 3;
 
 /** At most this share of a suburb's plots are fields, so a suburb never farms like a farm town. */
 const MAX_FIELD_PLOTS_PERCENT = 10;
@@ -207,6 +220,7 @@ type Plot =
   | { kind: 'reserved'; growth: number };
 
 interface PlotSpot {
+  /** The row of plots it's on, from the north (its own streets and the ones it may grow by together). */
   street: number;
   /** -1 left of the avenue, 1 right. */
   side: -1 | 1;
@@ -216,6 +230,57 @@ interface PlotSpot {
   index: number;
   plot: Plot;
 }
+
+/** Which rows are the town's own streets, and which each street it may grow by takes (its first first), counting from the north. */
+interface TownRows {
+  own: readonly number[];
+  growth: readonly number[];
+  /** Downtown's rows, in a city. */
+  downtown: readonly number[];
+}
+
+/**
+ * The rows of a town. Most have their own streets first, and the ones they may grow by below. A city's five boroughs share
+ * its rows: Downtown's in the middle, the corners' above and below it with a green belt between, and the rest of the land out
+ * past the corners, so each corner grows outwards. They grow by turns, north and south; the green belts go last.
+ */
+function rowsFor(plan: TownPlan, streets: number): TownRows {
+  const upTo = (n: number, from = 0) => Array.from({ length: n }, (_, i) => from + i);
+  if (!plan.boroughs) return { own: upTo(streets), growth: upTo(plan.growthStreets, streets), downtown: [] };
+  const middle = Math.ceil(CIVIC_MIN_HEIGHT / (plotSizeOf(plan).height * 2 + 3));
+  if (streets < middle + 2) throw new Error(`A city needs ${middle + 2} streets for its boroughs, not ${streets}.`);
+  const north = Math.ceil((streets - middle) / 2);
+  const outer = plan.growthStreets - 2;
+  const above = Math.ceil(outer / 2);
+  const belt = above + north;
+  const downtown = upTo(middle, belt + 1);
+  const south = upTo(streets - middle - north, belt + middle + 2);
+  const last = south[south.length - 1];
+  const growth: number[] = [];
+  for (let i = 0; i < above; i++) {
+    growth.push(above - 1 - i);
+    if (i < outer - above) growth.push(last + 1 + i);
+  }
+  return { own: [...upTo(north, above), ...downtown, ...south], growth: [...growth, belt, belt + middle + 1], downtown };
+}
+
+/** The size of every plot in a town: room for its biggest building, a tile of space each side, the path to its door, and a tile behind it. */
+function plotSizeOf(plan: TownPlan): { width: number; height: number } {
+  const templates = [...plan.homes, ...plan.shops, ...plan.farms, ...plan.warehouses, ...plan.depots].map((t) => BUILDING_TEMPLATES[t].rows);
+  return { width: Math.max(...templates.map((t) => t[0].length)) + 2, height: Math.max(...templates.map((t) => t.length)) + 2 };
+}
+
+/** One of a city's five boroughs: its name and its land, in town tiles. */
+export interface Borough {
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The corners' names, north-west, north-east, south-west and south-east. */
+const BOROUGH_NAMES = ['Gilded Heights', 'Lantern Quarter', 'Rustwater', 'Kettle End'] as const;
 
 /** A town's own random stream, from the seed and its type. */
 function randomFor(seed: number, type: TownType): SeededRandom {
@@ -265,10 +330,11 @@ export function buildTown(
   const id = options.id ?? townIdFor(name);
   const streets = between(plan.streets);
   const plotsPerSide = between(plan.plotsPerSide);
+  const rows = rowsFor(plan, streets);
 
   // Decide what goes on every plot.
   const spots: PlotSpot[] = [];
-  for (let street = 0; street < streets; street++) {
+  for (const street of rows.own) {
     for (const above of [true, false]) {
       for (const side of [-1, 1] as const) {
         for (let index = 0; index < plotsPerSide; index++) {
@@ -284,8 +350,10 @@ export function buildTown(
       }
     }
   }
-  // Nearest the road in first: earlier streets, then nearer the avenue.
-  const byNearness = (a: PlotSpot, b: PlotSpot) => a.street - b.street || a.index - b.index || Number(b.above) - Number(a.above) || a.side - b.side;
+  // Nearest the road in first: earlier streets, then nearer the avenue. (A city's middle first, then out from it.)
+  const middleRow = rows.own[Math.floor(rows.own.length / 2)];
+  const outOf = (street: number) => (plan.boroughs ? Math.abs(street - middleRow) : street);
+  const byNearness = (a: PlotSpot, b: PlotSpot) => outOf(a.street) - outOf(b.street) || a.street - b.street || a.index - b.index || Number(b.above) - Number(a.above) || a.side - b.side;
   const nearestFirst = [...spots].sort(byNearness);
   const farthestFirst = [...nearestFirst].reverse();
   const count = (kind: Plot['kind']) => spots.filter((s) => s.plot.kind === kind).length;
@@ -326,7 +394,20 @@ export function buildTown(
   // Storefronts: those nearest the road in, along the first street.
   const buildings = nearestFirst.filter((s) => s.plot.kind === 'building' && s.plot.use !== 'municipal');
   const shops = Math.max(storefrontsRequired(buildings.length), Math.round((buildings.length * plan.shopPercent) / 100), 1);
-  buildings.slice(0, shops).forEach((s) => (s.plot = { kind: 'building', template: pick(plan.shops), use: 'shop' }));
+  /** The borough a plot is in: Downtown, or a corner. */
+  const boroughOf = (s: PlotSpot) => (rows.downtown.includes(s.street) ? 'downtown' : `${s.street < middleRow ? 'north' : 'south'}:${s.side}`);
+  const boroughs = plan.boroughs ? [...new Set(buildings.map(boroughOf))].map((id) => ({ id, spots: buildings.filter((s) => boroughOf(s) === id) })) : [];
+  if (plan.boroughs) {
+    // Each borough has its share of them on a high street of its own: Downtown's round the landmarks, a corner's at its middle.
+    for (const { id, spots: here } of boroughs) {
+      const centre = id === 'downtown' ? 0 : (plotsPerSide - 1) / 2;
+      const count = Math.max(1, Math.round((here.length * plan.shopPercent) / 100));
+      [...here]
+        .sort((a, b) => Math.abs(a.index - centre) - Math.abs(b.index - centre) || byNearness(a, b))
+        .slice(0, count)
+        .forEach((s) => (s.plot = { kind: 'building', template: pick(plan.shops), use: 'shop' }));
+    }
+  } else buildings.slice(0, shops).forEach((s) => (s.plot = { kind: 'building', template: pick(plan.shops), use: 'shop' }));
   // Farms: those farthest from the road in, out by the fields.
   buildings
     .slice(shops)
@@ -343,17 +424,13 @@ export function buildTown(
     if (!spot) throw new Error(`No room for a factory in a ${type} town (seed ${seed}).`);
     spot.plot = { kind: 'building', template: 'factory', use: 'factory' };
   }
-  // Depots: on every block (a street, one side of the avenue) with
-  // storefronts, its home nearest the road in, or else its farthest
-  // storefront. If that leaves too few storefronts, the homes nearest the
+  // Depots: one in every borough and a second Downtown (it's much the biggest),
+  // its home nearest the middle of the city, or else its farthest storefront. If that leaves too few storefronts, the homes nearest the
   // road in open as shops.
   if (plan.depots.length > 0) {
     const used = (s: PlotSpot, use: string) => s.plot.kind === 'building' && s.plot.use === use;
-    const blockOf = (s: PlotSpot) => `${s.street}:${s.side}`;
-    const blocksWithShops = [...new Set(buildings.filter((s) => used(s, 'shop')).map(blockOf))];
-    for (const block of blocksWithShops) {
-      const inBlock = buildings.filter((s) => blockOf(s) === block);
-      const spot = inBlock.find((s) => used(s, 'home')) ?? inBlock.filter((s) => used(s, 'shop')).at(-1)!;
+    for (const { spots: here } of [...boroughs, ...boroughs.filter((b) => b.id === 'downtown')]) {
+      const spot = here.find((s) => used(s, 'home')) ?? here.filter((s) => used(s, 'shop')).at(-1)!;
       spot.plot = { kind: 'building', template: pick(plan.depots), use: 'depot' };
     }
     for (const spot of buildings) {
@@ -367,7 +444,7 @@ export function buildTown(
   for (let g = 1; g <= plan.growthStreets; g++) {
     for (const above of [true, false]) {
       for (const side of [-1, 1] as const) {
-        for (let index = 0; index < plotsPerSide; index++) spots.push({ street: streets + g - 1, side, above, index, plot: { kind: 'reserved', growth: g } });
+        for (let index = 0; index < plotsPerSide; index++) spots.push({ street: rows.growth[g - 1], side, above, index, plot: { kind: 'reserved', growth: g } });
       }
     }
   }
@@ -376,7 +453,7 @@ export function buildTown(
   const decorationSeed = Math.floor(roll() * 4294967296);
   for (let ring = plan.fieldRing ? 3 : 0; ring <= 40; ring++) {
     const industry = options.mine ?? options.factory;
-    const laidOut = layOut(plan, spots, streets, plotsPerSide, ring, decorationSeed, exits, options.mine ? QUARRY_CHAR : FARMLAND_CHAR, options.civic === true);
+    const laidOut = layOut(plan, spots, rows, plotsPerSide, ring, decorationSeed, exits, options.mine ? QUARRY_CHAR : FARMLAND_CHAR, options.civic === true);
     const town: Town = { id, name, type, profile: townProfile(type), ...laidOut, ...(industry ? { industry } : {}) };
     const problems = rulesBroken(town);
     if (problems.length === 0) return town;
@@ -403,20 +480,18 @@ export function rulesBroken(town: Town): string[] {
 function layOut(
   plan: TownPlan,
   spots: readonly PlotSpot[],
-  streets: number,
+  rows: TownRows,
   plotsPerSide: number,
   ring: number,
   decorationSeed: number,
   exits: readonly Side[],
   fieldChar: string,
   civic: boolean,
-): Pick<Town, 'rows' | 'gates' | 'plots' | 'growthRoads'> {
+): Pick<Town, 'rows' | 'gates' | 'plots' | 'growthRoads' | 'boroughs'> {
+  const streets = rows.own.length;
   const decoration = new SeededRandom(decorationSeed);
   const deco = () => decoration.next();
-  const templates = [...plan.homes, ...plan.shops, ...plan.farms, ...plan.warehouses, ...plan.depots].map((t) => BUILDING_TEMPLATES[t].rows);
-  // Every plot is the same size: room for the biggest building, a tile of space each side, the path to its door, and a tile behind it.
-  const plotWidth = Math.max(...templates.map((t) => t[0].length)) + 2;
-  const plotHeight = Math.max(...templates.map((t) => t.length)) + 2;
+  const { width: plotWidth, height: plotHeight } = plotSizeOf(plan);
   const streetHeight = plotHeight * 2 + 2;
   const shift = civic ? CIVIC_PLOTS : 0;
   const coreWidth = (plotsPerSide + shift) * plotWidth * 2 + 2;
@@ -439,9 +514,9 @@ function layOut(
     if (count > streets) throw new Error(`A city needs ${count} streets for its civic zone, not ${streets}.`);
     const middle = Math.floor(streets / 2);
     const first = Math.max(0, Math.min(streets - count, middle - Math.floor(count / 2)));
-    const y0 = top + first * blockHeight;
+    const y0 = top + rows.own[first] * blockHeight;
     zone = {
-      first,
+      first: rows.own[first],
       count,
       x0: avenueX - CIVIC_PLOTS * plotWidth,
       x1: avenueX + 2 + CIVIC_PLOTS * plotWidth - 1,
@@ -470,7 +545,7 @@ function layOut(
   const plots: BuildPlot[] = [];
   const reserved: BuildPlot[] = [];
   for (const spot of spots) {
-    const push = zoned(spot.street) ? CIVIC_PLOTS : 0;
+    const push = zoned(spot.street) ? CIVIC_PLOTS : civic ? PARK_PLOTS : 0;
     const streetTop = top + spot.street * (streetHeight + 1);
     const x0 = spot.side < 0 ? avenueX - (spot.index + 1 + push) * plotWidth : avenueX + 2 + (spot.index + push) * plotWidth;
     const y0 = spot.above ? streetTop : streetTop + plotHeight + 2;
@@ -491,8 +566,8 @@ function layOut(
   // Streets; the middle one runs out of town to the east and west, if there are roads that way.
   // A street in the civic zone stops at the zone's road (its middle is the roundabouts').
   const streetY = (s: number) => top + s * (streetHeight + 1) + plotHeight;
-  const middleY = streetY(Math.floor(streets / 2));
-  for (let s = 0; s < streets; s++) {
+  const middleY = streetY(rows.own[Math.floor(streets / 2)]);
+  for (const s of rows.own) {
     const y = streetY(s);
     const from = y === middleY && exits.includes('west') ? 0 : left;
     const to = y === middleY && exits.includes('east') ? width - 1 : left + coreWidth - 1;
@@ -510,8 +585,8 @@ function layOut(
     for (let x = zone.x0; x <= zone.x1; x++) for (const y of [zone.y0, zone.y0 + 1, zone.y1 - 1, zone.y1]) set(x, y, '=');
   }
   // The avenue joins the streets, and runs out of town to the north and south, if there are roads that way.
-  const avenueTop = exits.includes('north') ? 0 : streetY(0);
-  const avenueBottom = exits.includes('south') ? height - 1 : streetY(streets - 1) + 1;
+  const avenueTop = exits.includes('north') ? 0 : streetY(rows.own[0]);
+  const avenueBottom = exits.includes('south') ? height - 1 : streetY(rows.own[streets - 1]) + 1;
   for (let y = avenueTop; y <= avenueBottom; y++) {
     if (insideRings(y)) continue;
     for (const x of [avenueX, avenueX + 1]) set(x, y, '=');
@@ -549,16 +624,33 @@ function layOut(
   const growthRoads: { x: number; y: number }[][] = [];
   for (let g = 1; g <= plan.growthStreets; g++) {
     const road: { x: number; y: number }[] = [];
-    const y = streetY(streets + g - 1);
+    const row = rows.growth[g - 1];
+    const y = streetY(row);
     for (let x = left; x < left + coreWidth; x++) road.push({ x, y }, { x, y: y + 1 });
-    if (!exits.includes('south')) {
-      for (let ay = streetY(streets + g - 2) + 2; ay < y; ay++) road.push({ x: avenueX, y: ay }, { x: avenueX + 1, y: ay });
+    // (Past the town's first or last street, the avenue goes with it, unless it runs out of town that way already.)
+    if (row > rows.own[streets - 1] && !exits.includes('south')) {
+      for (let ay = streetY(row - 1) + 2; ay < y; ay++) road.push({ x: avenueX, y: ay }, { x: avenueX + 1, y: ay });
+    }
+    if (row < rows.own[0] && !exits.includes('north')) {
+      for (let ay = y + 2; ay < streetY(row + 1); ay++) road.push({ x: avenueX, y: ay }, { x: avenueX + 1, y: ay });
     }
     growthRoads.push(road);
   }
 
   // A few flowers on the grass.
   for (let y = 1; y < height - 1; y++) for (let x = 1; x < width - 1; x++) if (grid[y][x] === '.' && deco() < 0.04) set(x, y, ',');
+
+  // A city's boroughs: Downtown across the middle (to halfway through each green belt), a corner each side above and below.
+  const boroughs: Borough[] = [];
+  if (rows.downtown.length > 0) {
+    const y0 = top + rows.downtown[0] * (streetHeight + 1) - Math.ceil(streetHeight / 2);
+    const y1 = top + (rows.downtown[rows.downtown.length - 1] + 1) * (streetHeight + 1) + Math.floor(streetHeight / 2);
+    boroughs.push({ name: 'Downtown', x: 0, y: y0, width, height: y1 - y0 });
+    BOROUGH_NAMES.forEach((name, i) => {
+      const [x, y] = [i % 2 === 0 ? 0 : avenueX + 1, i < 2 ? 0 : y1];
+      boroughs.push({ name, x, y, width: i % 2 === 0 ? avenueX + 1 : width - avenueX - 1, height: i < 2 ? y0 : height - y1 });
+    });
+  }
 
   const gateAt: Record<Side, Gate> = {
     north: { side: 'north', x: avenueX, y: 0 },
@@ -567,5 +659,5 @@ function layOut(
     east: { side: 'east', x: width - 1, y: middleY },
   };
   // (A flower may have been dropped on a garden since; building there clears it.)
-  return { rows: grid.map((r) => r.join('')), gates: exits.map((side) => gateAt[side]), plots: [...plots, ...reserved], growthRoads };
+  return { rows: grid.map((r) => r.join('')), gates: exits.map((side) => gateAt[side]), plots: [...plots, ...reserved], growthRoads, ...(boroughs.length > 0 ? { boroughs } : {}) };
 }

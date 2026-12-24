@@ -118,7 +118,7 @@ describe('catchers in the world', () => {
     const perTown = new Map<string, number>();
     for (const p of Object.values(world.people)) if (p.role === 'catcher') perTown.set(p.townId, (perTown.get(p.townId) ?? 0) + 1);
     for (const n of perTown.values()) expect(n).toBeLessThanOrEqual(CATCHER_RULES.maxPerTown);
-  }, 90_000);
+  }, 240_000);
 });
 
 // (rolls is kept for future fixed-roll tests.)

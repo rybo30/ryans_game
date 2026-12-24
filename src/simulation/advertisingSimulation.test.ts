@@ -64,6 +64,11 @@ describe('buying campaigns', () => {
     expect(again.campaigns[pricey.id]).toEqual(running[pricey.id]);
   });
 
+  it('a shop that closed takes its campaign with it', () => {
+    const running = { gone: { marketId: 'gone', townId: 't', until: 7 } };
+    expect(buyCampaigns(markets, running, 5, never, places).campaigns).toEqual({});
+  });
+
   it("a player's shop never buys a campaign", () => {
     const mine = { ...pricey, ownerId: PLAYER_ID };
     expect(buyCampaigns({ [mine.id]: mine, [cheap.id]: cheap }, {}, 5, always, places).purchases).toEqual([]);

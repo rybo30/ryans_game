@@ -56,13 +56,13 @@ export function occupationFor(id: string, world: WorldState): string {
   const person = world.people[id];
   switch (person.role) {
     case 'shop-owner':
-      return { farm: 'Farmer', distributor: 'Distributor', depot: 'Depot keeper', bank: 'Banker', luxury: 'Luxury store owner', mine: 'Mine owner', factory: 'Factory owner', builder: 'Builder', media: 'Media mogul', vet: 'Vet', creatureStore: 'Creature store owner', breeder: 'Breeder', kennel: 'Kennel keeper', pit: 'Pit boss', shop: 'Shop owner', mill: 'Mill owner', workshop: 'Workshop owner', clothing: 'Clothier', brewery: 'Brewer', tavern: 'Innkeeper', barber: 'Barber' }[Object.values(world.markets).find((m) => m.ownerId === id)?.kind ?? 'shop'];
+      return { farm: 'Farmer', distributor: 'Distributor', depot: 'Depot keeper', bank: 'Banker', luxury: 'Luxury store owner', mine: 'Mine owner', factory: 'Factory owner', builder: 'Builder', media: 'Media mogul', vet: 'Vet', creatureStore: 'Creature store owner', breeder: 'Breeder', kennel: 'Kennel keeper', pit: 'Pit boss', shop: 'Shop owner', mill: 'Mill owner', workshop: 'Workshop owner', clothing: 'Clothier', brewery: 'Brewer', tavern: 'Innkeeper', barber: 'Barber', sawmill: 'Sawmill owner', joinery: 'Master joiner', furniture: 'Furniture seller', papermill: 'Paper baron', press: 'Newspaper baron', newsstand: 'Newsagent', roaster: 'Coffee roaster', cafe: 'Café owner' }[Object.values(world.markets).find((m) => m.ownerId === id)?.kind ?? 'shop'];
     case 'worker':
     {
       const workplace = Object.values(world.markets).find((m) => m.workers.some((w) => w.personId === id));
       if (workplace?.workers.find((w) => w.personId === id)?.duty === 'driver') return 'Truck driver';
       if (!workplace && Object.values(world.councils).some((c) => c.staff.some((w) => w.personId === id))) return 'Council worker';
-      return { farm: 'Farm hand', distributor: 'Truck driver', depot: 'Depot hand', bank: 'Bank teller', luxury: 'Shop assistant', mine: 'Miner', factory: 'Factory hand', builder: 'Builder', media: 'Spin doctor', vet: 'Vet nurse', creatureStore: 'Store clerk', breeder: "Breeder's hand", kennel: 'Kennel hand', pit: 'Bookie', shop: 'Shop worker', mill: 'Mill hand', workshop: 'Seamstress', clothing: 'Shop assistant', brewery: 'Brewery hand', tavern: 'Barkeep', barber: 'Barber' }[workplace?.kind ?? 'shop'];
+      return { farm: 'Farm hand', distributor: 'Truck driver', depot: 'Depot hand', bank: 'Bank teller', luxury: 'Shop assistant', mine: 'Miner', factory: 'Factory hand', builder: 'Builder', media: 'Spin doctor', vet: 'Vet nurse', creatureStore: 'Store clerk', breeder: "Breeder's hand", kennel: 'Kennel hand', pit: 'Bookie', shop: 'Shop worker', mill: 'Mill hand', workshop: 'Seamstress', clothing: 'Shop assistant', brewery: 'Brewery hand', tavern: 'Barkeep', barber: 'Barber', sawmill: 'Sawyer', joinery: 'Joiner', furniture: 'Shop assistant', papermill: 'Paper maker', press: 'Printer', newsstand: 'Paper seller', roaster: 'Roasting hand', cafe: 'Barista' }[workplace?.kind ?? 'shop'];
     }
     case 'gang-member': {
       const gang = Object.values(world.gangs).find((g) => g.memberIds.includes(id));

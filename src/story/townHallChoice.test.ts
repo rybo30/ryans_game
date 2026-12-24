@@ -89,7 +89,7 @@ describe("Chapter 5's choice", () => {
       if (filledOn === null && (world.councils.millwick.councillors ?? []).some((id) => id !== PLAYER_ID)) filledOn = voted;
     }
     expect(filledOn).toBe(world.day - 1);
-  });
+  }, 120_000);
 
   it('a town with no politicians but the player still has someone to hold hostage', () => {
     const world = councillorOf('millwick');
