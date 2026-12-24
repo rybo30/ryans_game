@@ -36,9 +36,17 @@ void Promise.all([loadGameFont(), openGameStore()]).then(() => {
     message.textContent = "Your browser couldn't open your saved games just now. Close any other tabs with the game in them and reload the page.";
     message.style.cssText = 'color:#fff;font:18px sans-serif;max-width:32em;margin:20vh auto;padding:0 1em;text-align:center';
     document.getElementById('game')?.replaceChildren(message);
+    document.body.dataset.started = 'yes';
     return;
   }
   const game = new Phaser.Game(config);
+  // Once a screen is up and running, index.html stops watching for a failed start.
+  const markStarted = () => {
+    if (!game.scene.isActive('CharacterScene') && !game.scene.isActive('WorldScene')) return;
+    document.body.dataset.started = 'yes';
+    game.events.off(Phaser.Core.Events.POST_STEP, markStarted);
+  };
+  game.events.on(Phaser.Core.Events.POST_STEP, markStarted);
   // In development, expose the game for debugging from the browser console
   // and for automated checks. Not included in production builds.
   if (import.meta.env.DEV) {

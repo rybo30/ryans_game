@@ -13,6 +13,21 @@
   </head>
   <body>
     <div id="game"></div>
+    <p id="startup-problem" hidden style="position:fixed;left:0;right:0;bottom:0;margin:0;padding:1em;background:#000c;color:#fff;font:16px sans-serif;text-align:center;pointer-events:none"></p>
+    <script>
+      // If the game fails to start, say why rather than leave a black page. (Here, so it works even when main.ts can't load.)
+      (() => {
+        const box = document.getElementById('startup-problem');
+        const started = () => document.body.dataset.started === 'yes'; // (set by main.ts)
+        const say = (text) => { box.textContent = text; box.hidden = false; };
+        let failed = false;
+        const fail = (why) => { if (!started()) { failed = true; say(`The game couldn't start: ${why}. Try reloading the page.`); } };
+        addEventListener('error', (e) => fail(e.message || `${e.target?.src || 'a file'} didn't load`), true);
+        addEventListener('unhandledrejection', (e) => fail(e.reason?.message ?? e.reason));
+        const slow = setTimeout(() => { if (!started() && !failed) say('Still loading. If this stays here, close any other tabs with the game in them and reload the page.'); }, 12000);
+        const watch = setInterval(() => { if (started()) { box.hidden = true; clearInterval(watch); clearTimeout(slow); } }, 250);
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

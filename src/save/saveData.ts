@@ -636,10 +636,27 @@ function validate(data: Record<string, unknown>): SaveData {
     ...(party ? { playerState: { party } } : {}),
     npcs,
     world: asWorldState(data.world),
-    ...(data.story !== undefined ? { story: parseStory(data.story) } : {}),
+    ...(data.story !== undefined ? { story: withoutLostBuildings(parseStory(data.story)) } : {}),
     ...(data.character !== undefined ? { character: parseCharacter(data.character, 'character') } : {}),
     ...(data.ground !== undefined ? { ground: asGround(data.ground) } : {}),
   };
+}
+
+/**
+ * The story without its notes of buildings that are no longer on the map (a town's layout can change between versions:
+ * the juice bar's did when the city became five boroughs, 2026-12-24). The story picks another when it needs one.
+ */
+function withoutLostBuildings(story: StoryState): StoryState {
+  const isLost = (note: string) => {
+    if (!/^[a-z-]+\/[a-z0-9/-]+$/.test(note)) return false; // Not a building's id.
+    try {
+      buildingById(note);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  return { ...story, choices: Object.fromEntries(Object.entries(story.choices).filter(([, note]) => !isLost(note))) };
 }
 
 /** Scorched ground growing back: a list of [x, y, tile, day], all whole numbers, the tile a real one. */
