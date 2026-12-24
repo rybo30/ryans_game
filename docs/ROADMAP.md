@@ -162,9 +162,11 @@ The order is now graphics, then hierarchies and relationships, then the story (t
 - [~] **Subplots** (the user, 2026-12-24; see STORYLINE.md): small stories met on the map, with a blue arrow. The first three are built, to try out before writing more.
 - **Gang politics** (the user, 2026-12-24). Like real politics, and the player can do all of it:
   - [x] Step 1: bosses who decide how their gang runs, and the gang page (K).
-  - [ ] Step 2: gang elections the player can stand in, threatening members for votes, and coups.
+  - [x] Step 2: gang elections the player can stand in, threatening members for votes, and coups (O from the gang page).
   - [ ] Step 3: smugglers pay a gang to keep the police and other gangs off them. (Police have to bust smugglers first: today they don't.)
   - [ ] Step 4: gang wars. Rare, and only over money. They devastate the town, the loser loses its turf (smugglers and shops), and politicians and developers buy up the ruins. Repairs stay at 2 days: builders being booked up does the rest.
+  - [ ] Step 5: alliances. Gangs from different towns or boroughs join up to kick another gang out.
+  - [ ] Step 6: joke goods. Silly made-up products gangs make for free and sell for 1 coin: one for people with low ambition, one for people with high nerve.
 - **Let it run (Phase H).** Generate the full-size world, run it, watch it, tune it.
 - **Multiplayer and hosting (Phase I).** A server, shared worlds, backups, permissions.
 

@@ -4,8 +4,8 @@
  * their creatures, plus their money, plus the businesses they own. The highest
  * scorer leads.
  *
- * The members' mood toward the leader rises while the gang grows in money and
- * members, and falls while it shrinks in both. When it has fallen far enough,
+ * Once a week the members' mood toward the leader rises if the gang has grown
+ * in money (what it brings in a day) and members, and falls if it has shrunk. When it has fallen far enough,
  * the members overthrow the leader: they kill them (see runPack in
  * world.ts), and elect a new one with a fresh mood.
  */
@@ -48,7 +48,7 @@ export function electLeader(
 }
 
 /**
- * How the members' mood toward their leader moves in a day: up one while the
+ * How the members' mood toward their leader moves in a week: up one while the
  * gang grows in money and members (or grows in one and holds the other), down
  * one while it shrinks in both (or shrinks in one and holds the other), and
  * unchanged otherwise.
@@ -57,7 +57,8 @@ export function moodChange(
   before: { bank: number; members: number },
   after: { bank: number; members: number },
 ): number {
-  const money = Math.sign(after.bank - before.bank);
+  const steady = Math.abs(after.bank - before.bank) <= (Math.abs(before.bank) * LEADER_RULES.steadyMoneyPercent) / 100;
+  const money = steady ? 0 : Math.sign(after.bank - before.bank);
   const people = Math.sign(after.members - before.members);
   if ((money > 0 && people >= 0) || (money >= 0 && people > 0)) return 1;
   if ((money < 0 && people <= 0) || (money <= 0 && people < 0)) return -1;

@@ -17,6 +17,7 @@ import { DIRECTIONS, type Direction } from '../world/direction';
 import { createFoodMarket, createMartasMarket, CROPS, type BusinessKind, type Crop, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
 import { DEFAULT_POLICIES, isPolicyValue, type CouncilPolicies, type CouncilState } from '../simulation/councilSimulation';
 import { REFUSAL_ORDERS, SKIM_ORDERS, SQUEEZE_ORDERS, type GangOrders } from '../simulation/gangBoss';
+import type { GangCampaign } from '../simulation/gangElections';
 import type { PropertyState } from '../simulation/propertySimulation';
 import type { BankVault } from '../simulation/bankSimulation';
 import type { BuildingKind } from '../world/buildings';
@@ -672,6 +673,13 @@ function asGround(value: unknown): [number, number, number, number][] {
   });
 }
 
+/** The player's campaign to run their gang. */
+function asGangCampaign(value: unknown, what: string): GangCampaign {
+  const campaign = asObject(value, what);
+  const leaned = Object.entries(asObject(campaign.leaned, `${what}.leaned`)).map(([id, gaveIn]) => [id, asBoolean(gaveIn, `${what}.leaned.${id}`)] as const);
+  return { stands: asBoolean(campaign.stands, `${what}.stands`), leaned: Object.fromEntries(leaned) };
+}
+
 /** A gang boss's standing orders. */
 function asOrders(value: unknown, what: string): GangOrders {
   const orders = asObject(value, what);
@@ -822,10 +830,19 @@ function asWorldState(value: unknown): WorldState {
       ),
       rackets,
       ...(gang.recentShare === undefined ? {} : { recentShare: asFiniteNumber(gang.recentShare, `world.gangs.${id}.recentShare`) }),
+      ...(gang.campaign === undefined ? {} : { campaign: asGangCampaign(gang.campaign, `world.gangs.${id}.campaign`) }),
       ...(gang.orders === undefined ? {} : { orders: asOrders(gang.orders, `world.gangs.${id}.orders`) }),
       ...(gang.cutPercent === undefined ? {} : { cutPercent: asFiniteNumber(gang.cutPercent, `world.gangs.${id}.cutPercent`) }),
       // Missing in older saves: no leader yet, and a neutral mood.
       ...(gang.leaderId === undefined ? {} : { leaderId: gang.leaderId === null ? null : asString(gang.leaderId, `world.gangs.${id}.leaderId`) }),
+      ...(gang.lastJudged === undefined
+        ? {}
+        : {
+            lastJudged: {
+              bank: asFiniteNumber(asObject(gang.lastJudged, `world.gangs.${id}.lastJudged`).bank, `world.gangs.${id}.lastJudged.bank`),
+              members: asWholeNumber(asObject(gang.lastJudged, `world.gangs.${id}.lastJudged`).members, `world.gangs.${id}.lastJudged.members`, 0),
+            },
+          }),
       ...(gang.leaderMood === undefined ? {} : { leaderMood: asWholeNumber(gang.leaderMood, `world.gangs.${id}.leaderMood`, -1000) }),
     };
   }
@@ -1445,6 +1462,27 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       return { personId: asString(pay.personId, `${what}.payments[${i}].personId`), amount: asWholeNumber(pay.amount, `${what}.payments[${i}].amount`, 0) };
     });
     return { type: 'police-pay', day: asWholeNumber(e.day, `${what}.day`, 1), marketId: null, ownerId: null, townId: asTown(e.townId, `${what}.townId`), payments };
+  }
+  if (e.type === 'gang-vote' || e.type === 'gang-coup') {
+    if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
+    const common = {
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: null,
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      gangId: asString(e.gangId, `${what}.gangId`),
+      gangName: asString(e.gangName, `${what}.gangName`),
+    };
+    if (e.type === 'gang-coup') return { type: 'gang-coup', ...common, bossId: asString(e.bossId, `${what}.bossId`), won: asBoolean(e.won, `${what}.won`), robbed: asWholeNumber(e.robbed, `${what}.robbed`, 0) };
+    const tally = asArray(e.tally, `${what}.tally`).map((raw, i) => {
+      const line = asObject(raw, `${what}.tally[${i}]`);
+      return { id: asString(line.id, `${what}.tally[${i}].id`), votes: asWholeNumber(line.votes, `${what}.tally[${i}].votes`, 0) };
+    });
+    if (tally.length === 0) throw new Error(`${what}.tally is empty`);
+    const leaned = asArray(e.leaned, `${what}.leaned`).map((raw, i) => {
+      const lean = asObject(raw, `${what}.leaned[${i}]`);
+      return { byId: asString(lean.byId, `${what}.leaned[${i}].byId`), id: asString(lean.id, `${what}.leaned[${i}].id`) };
+    });
+    return { type: 'gang-vote', ...common, previousId: asString(e.previousId, `${what}.previousId`), tally, leaned };
   }
   if (e.type === 'gang-leader') {
     if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);

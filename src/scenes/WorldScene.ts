@@ -168,8 +168,11 @@ import { RESERVES } from '../world/reserves';
 import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, signWithFloors, MAP_FAMILIES, mapLegend, type MapFamily } from '../npc/buildingLabels';
 import { townPanel } from '../npc/mapTownList';
 import { townStatsPanel } from '../npc/townStatsPanel';
-import { gangPage, ordersMenu, readOrdersChoice, type OrdersChoice } from '../npc/gangPage';
+import { coupMenu, gangMenu, gangPage, leanMenu, leanReply, ordersMenu, readOrdersChoice, type OrdersChoice } from '../npc/gangPage';
+import { bossToTopple, coupFoes, endCoup, leanOn, standInGang } from '../simulation/playerGang';
 import { gangLedByPlayer, giveOrders } from '../simulation/gangBoss';
+import { gangOf } from '../simulation/playerActions';
+import type { Defender } from '../simulation/playerFights';
 import { allTownStats } from '../simulation/townStats';
 import { buildingArt, ROOF_COLOURS, roofLook, wreckedBuildingArt, type RoofKind } from '../entities/buildingArt';
 import { blast, blastRadius } from '../world/destruction';
@@ -3899,6 +3902,8 @@ export class WorldScene extends Phaser.Scene {
         (e) =>
           (e.type === 'job' && e.workerId === PLAYER_ID) ||
           (e.type === 'kicked-out' && e.ownerId === PLAYER_ID) ||
+          (e.type === 'gang-coup' && (e.ownerId === PLAYER_ID || e.bossId === PLAYER_ID)) ||
+          (e.type === 'gang-vote' && e.tally.some((t) => t.id === PLAYER_ID)) ||
           (e.type === 'gang-disbanded' && e.memberIds.includes(PLAYER_ID)) ||
           (e.type === 'business-loan' && e.ownerId === PLAYER_ID && e.act !== 'paid') ||
           // A tenant closed in a building the player owns: it stands empty now.
@@ -4381,17 +4386,86 @@ export class WorldScene extends Phaser.Scene {
   /** Every gang in the county, the player's own first (npc/gangPage.ts). */
   private showGangs(): void {
     const { summary, sections } = gangPage(this.world, this.townHere());
-    this.ui.showGangs(summary, sections, `${gangLedByPlayer(this.world.gangs) ? 'O give orders  ·  ' : ''}K close  ·  ↑↓ scroll`);
+    this.ui.showGangs(summary, sections, `${gangLedByPlayer(this.world.gangs) ? 'O give orders  ·  ' : gangOf(this.world, PLAYER_ID) ? 'O gang politics  ·  ' : ''}K close  ·  ↑↓ scroll`);
   }
 
-  /** The player, as boss, looks at their gang's orders or changes one. */
+  /** The player in their gang: a boss's orders, a member's politics (npc/gangPage.ts). */
   private onOrdersChoice(choice: OrdersChoice): void {
-    if (choice.kind === 'give') {
-      this.world = giveOrders(this.world, choice.change);
+    const show = (menu: { line: string; choices: ChoiceOption[] } | null) => {
+      if (menu) this.openMenu('orders', 'Your gang', menu.line, menu.choices);
+    };
+    const change = (world: WorldState, note: string) => {
+      this.world = world;
       this.afterPlayerAction();
+      show(gangMenu(this.world, note));
+    };
+    switch (choice.kind) {
+      case 'menu':
+        return show(gangMenu(this.world));
+      case 'ask':
+        return show(ordersMenu(this.world, choice));
+      case 'give':
+        return change(giveOrders(this.world, choice.change), 'Done.');
+      case 'stand':
+        return change(standInGang(this.world, choice.stands), choice.stands ? 'Your name is down.' : 'Your name is off.');
+      case 'lean-menu':
+        return show(leanMenu(this.world));
+      case 'lean': {
+        const leaned = leanOn(this.world, choice.memberId);
+        return change(leaned.world, leanReply(leaned.world, choice.memberId, leaned.gaveIn));
+      }
+      case 'coup-ask':
+        return show(coupMenu(this.world, this.townHere(), this.playerState.party.some((c) => !isKnockedOut(c))));
+      case 'coup':
+        return this.startCoup();
     }
-    const menu = choice.kind === 'give' ? ordersMenu(this.world, { kind: 'menu' }, 'Done.') : ordersMenu(this.world, choice);
-    if (menu) this.openMenu('orders', 'Your gang', menu.line, menu.choices);
+  }
+
+  /** The player goes for their boss's job: a battle against the boss and the loyal, or a walkover if none of them has a creature. */
+  private startCoup(): void {
+    const coup = bossToTopple(this.world);
+    if (!coup) return;
+    const foes = coupFoes(this.world);
+    const lead = this.playerState.party.findIndex((c) => !isKnockedOut(c));
+    if (foes.length === 0) return this.afterCoup(true);
+    if (lead < 0) return;
+    const team = foes.map((f) => f.creature);
+    const teamHealth = team.reduce((sum, c) => sum + c.health, 0);
+    this.inBattle = true;
+    this.directionInput.clear();
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    const data: BattleSceneData = {
+      ally: companionAlly(this.story, false),
+      player: this.playerState.party[lead],
+      party: this.playerState.party,
+      wild: team[0],
+      foes: team,
+      trainer: true,
+      ownerName: this.world.people[coup.bossId].name,
+      canRecruit: false,
+      foods: {},
+      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      onEnd: (state, _foods, medicineUsed) => {
+        for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+        this.playerState = { ...this.playerState, party: [...state.party] };
+        this.learnFromBattle(state.active, state, teamHealth - state.foes.reduce((sum, c) => sum + Math.max(0, c.health), 0));
+        this.directionInput.clear();
+        this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
+        this.inBattle = false;
+        this.scene.resume();
+        this.afterCoup(state.outcome === 'won', foes, state.foes);
+      },
+    };
+    this.scene.pause();
+    this.scene.launch('BattleScene', data);
+  }
+
+  private afterCoup(won: boolean, foes: readonly Defender[] = [], after: readonly Creature[] = []): void {
+    const ended = endCoup(this.world, won, foes, after);
+    this.world = ended.world;
+    this.afterPlayerAction();
+    this.ui.showNotice(`${this.describeEvent(ended.event)}${won ? ' Press K, then O, to give your first orders.' : ''}`, 9000);
   }
 
   private toggleNews(): void {
@@ -6475,7 +6549,7 @@ export class WorldScene extends Phaser.Scene {
           return;
         }
         if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : popup === 'stats' ? STATS_KEYS : popup === 'gangs' ? GANG_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
-        else if (popup === 'gangs' && ORDER_KEYS.has(event.code) && !event.repeat && gangLedByPlayer(this.world.gangs)) {
+        else if (popup === 'gangs' && ORDER_KEYS.has(event.code) && !event.repeat && gangOf(this.world, PLAYER_ID)) {
           this.ui.hidePopup();
           this.onOrdersChoice({ kind: 'menu' });
         }

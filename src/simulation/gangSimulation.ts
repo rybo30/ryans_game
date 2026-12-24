@@ -2,6 +2,7 @@ import type { FoodMarketState } from './foodMarketSimulation';
 import { HOMES, isPlayer, TIN_STREET_CREW_MEMBERS, type PersonState } from './people';
 import { pickByScore, pickWeighted } from './random';
 import { punishPercent, type GangOrders } from './gangBoss';
+import type { GangCampaign } from './gangElections';
 import { CAREER_RULES, GANG_DECISION_RULES, GANG_RULES } from '../config/economy';
 export { GANG_RULES };
 
@@ -39,6 +40,8 @@ export interface GangState {
   leaderId?: string | null;
   /** How the members feel about the leader, from minus to plus the limit: at the bottom they overthrow them. Missing: 0. */
   leaderMood?: number;
+  /** What the gang brought in a day, and its members, when they last judged the leader (weekly). Missing: not judged yet. */
+  lastJudged?: { bank: number; members: number };
   /**
    * About what each member has been getting a day lately (a running
    * average of the daily share-outs): what outsiders weigh against their
@@ -49,6 +52,8 @@ export interface GangState {
   cutPercent?: number;
   /** The boss's standing orders (see gangBoss.ts). Missing until a boss has given some. */
   orders?: GangOrders;
+  /** The player's campaign for the next vote (see gangElections.ts). Missing: none. */
+  campaign?: GangCampaign;
 }
 
 export interface RacketState {

@@ -56,6 +56,10 @@ it(`watches the gangs of ${seeds} world(s) for ${years} years`, () => {
       if (day % 30 === 0) for (const p of checkWorld(ended.world)) problems.push(`day ${world.day}: ${p}`);
       for (const e of ended.events) {
         if (e.type === 'gang-formed' || e.type === 'gang-disbanded' || e.type === 'joined-gang' || e.type === 'kicked-out' || e.type === 'left-gang') count(e.type);
+        if (e.type === 'gang-vote') count(e.ownerId === e.previousId ? 'gang votes the boss won' : 'gang votes a challenger won');
+        if (e.type === 'gang-vote') count('members leaned on', e.leaned.length);
+        if (e.type === 'gang-coup') count(e.won ? 'coups won' : 'coups lost');
+        if (e.type === 'killed') count(e.overthrown ? 'bosses killed' : 'other killings');
         if (e.type === 'protection') count(e.paid ? 'visit paid' : `visit refused${e.punishment ? `, ${e.punishment}` : ''}`);
         if (e.type === 'protection' && e.paid) count('coins taken', e.demand);
         if (e.type === 'police-visit') count('visit bought off by police');
@@ -75,7 +79,7 @@ it(`watches the gangs of ${seeds} world(s) for ${years} years`, () => {
         `\nWorld ${seed}, day ${day}: ${people.length} people, ${workers} workers, ${members} in gangs (${((members / workers) * 10).toFixed(2)} per 10 workers), ` +
           `a gang in ${(townsWithGang / samples).toFixed(1)} of ${world.towns.length} towns on an average day\n${townTable(world)}\n` +
           Object.values(world.gangs)
-            .map((g) => `  ${g.name}: ${g.homeId ? townOfBuilding(g.homeId) : '-'}, ${g.memberIds.length} members, ${Object.keys(g.rackets).length} rackets, cut ${cutOf(g).toFixed(0)}%, share ${(g.recentShare ?? 0).toFixed(1)} a day, kitty ${g.bank}`)
+            .map((g) => `  ${g.name}: ${g.homeId ? townOfBuilding(g.homeId) : '-'}, ${g.memberIds.length} members, mood ${g.leaderMood ?? 0}, ${Object.keys(g.rackets).length} rackets, cut ${cutOf(g).toFixed(0)}%, share ${(g.recentShare ?? 0).toFixed(1)} a day, kitty ${g.bank}`)
             .join('\n') +
           `\n  so far: ${Object.entries(counts).sort().map(([k, n]) => `${k} ${n}`).join(', ')}`,
       );

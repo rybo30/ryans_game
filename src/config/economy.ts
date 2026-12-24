@@ -815,6 +815,10 @@ export const LEADER_RULES = {
   businessPoints: 10,
   /** The mood toward a leader runs from this far against them (the members overthrow them) to this far for them. */
   moodLimit: 10,
+  /** The members judge the leader this often, in days (as often as a gang collects), against how the gang was last time. */
+  judgeEveryDays: 7,
+  /** A change in the gang's income smaller than this, in percent, counts as no change. */
+  steadyMoneyPercent: 5,
 } as const;
 
 /**
@@ -832,6 +836,51 @@ export const BOSS_RULES = {
   punishPercent: { patient: 50, usual: 100, brutal: 200 },
   /** What the boss takes of each share-out before the members split the rest, in percent. */
   skimPercent: { fair: 0, taste: 10, greedy: 25 },
+} as const;
+
+/**
+ * Politics inside a gang: elections, threats for votes and coups (see gangElections.ts; the user, 2026-12-24).
+ * It links to: a member's leadership score and the boss's mood (LEADER_RULES), the boss's skim (BOSS_RULES), and
+ * relationships (from -100 to 100).
+ */
+export const GANG_POLITICS_RULES = {
+  /** How often a gang votes for its boss, in days (like the towns). */
+  voteEveryDays: 50,
+  /** The most members who stand against the boss (the player besides). */
+  challengers: 2,
+  /** How ambitious a member must be to stand, or to plot. */
+  ambitionToStand: 0.5,
+  /** A vote's pull: 1, plus up to this much for strength, for love (or minus it for hate), and for the boss's mood. */
+  strengthWeight: 2,
+  loveWeight: 2.5,
+  moodWeight: 1.5,
+  /** What the members make of a boss's skim when they vote. */
+  skimAppeal: { fair: 0.5, taste: 0, greedy: -0.75 },
+  leastAppeal: 0.1,
+  /** A ruthless candidate leans on this many members, whose nerve is below `timidNerve`. */
+  leansPerCandidate: 2,
+  timidNerve: 0.5,
+  /** The player leaning on a member: a member of no nerve always gives in, and the boldest this much less often. */
+  leanNerve: 0.8,
+  leanNotoriety: 5,
+  /** What leaning on someone does to how they feel about you. */
+  leanedOn: -20,
+  /** An NPC plots once the members' mood toward the boss is this low, with this chance a night, if they have the nerve. */
+  coupMood: -3,
+  coupChancePercent: 5,
+  coupNerve: 0.6,
+  /** Taking sides in a coup, in relationship points: a point of mood, of skim appeal, and being leaned on; strength counts up to the limit. */
+  coupMoodWeight: 6,
+  coupSkimWeight: 20,
+  coupLean: 30,
+  coupStrengthLimit: 20,
+  /** The most creatures the player faces in a coup. */
+  coupMostFoes: 6,
+  coupNotoriety: 15,
+  /** How a coup leaves people feeling about the player: the boss, those who backed a winner, and those who stood by the boss. */
+  toppled: -60,
+  backedWinner: 15,
+  opposed: -15,
 } as const;
 
 /**

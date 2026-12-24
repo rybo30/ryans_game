@@ -106,6 +106,8 @@ import { routeToShops, spendToday, wantsAt } from './spending';
 import { runShippingHub, startingHubs, type ShippingHub } from './shippingSimulation';
 import { blackMarketItem, runBlackMarket } from './blackMarket';
 import { payAimedAt, underOrders } from './gangBoss';
+import { buildingFallsOn } from './directedActions';
+import { coupSucceeds, holdGangVote, nextGangVote, plotterTonight, politicsRoll, throwOut, type GangScene } from './gangElections';
 import { BUILDING_INDUSTRY, FOOD_INDUSTRY, GANG_RULES, LUXURY_INDUSTRY, SPENDING_RULES, STOREFRONT_INDUSTRIES, type IndustryRule } from '../config/economy';
 
 /** Days of rent and wages a food-chain business keeps in its till; the owner takes the rest each day. */
@@ -1198,6 +1200,38 @@ export interface GangLeaderEvent {
   reason: 'elected' | 'overthrown';
 }
 
+/** A gang voted for its boss, with someone standing against them (gangElections.ts). */
+export interface GangVoteEvent {
+  type: 'gang-vote';
+  day: number;
+  marketId: null;
+  /** The winner. */
+  ownerId: string;
+  gangId: string;
+  gangName: string;
+  /** The boss before. The same as the winner if they kept the job. */
+  previousId: string;
+  /** Everyone who stood, the winner first. */
+  tally: { id: string; votes: number }[];
+  /** The members NPC candidates leaned on for their votes. */
+  leaned: { byId: string; id: string }[];
+}
+
+/** Someone tried to take a gang from its boss (gangElections.ts). The loser is robbed and thrown out. */
+export interface GangCoupEvent {
+  type: 'gang-coup';
+  day: number;
+  marketId: null;
+  /** The plotter. */
+  ownerId: string;
+  bossId: string;
+  gangId: string;
+  gangName: string;
+  won: boolean;
+  /** Coins taken from the loser, into the gang's kitty. */
+  robbed: number;
+}
+
 /** A gang where nobody was providing fell apart. */
 export interface GangDisbandedEvent {
   type: 'gang-disbanded';
@@ -1220,6 +1254,8 @@ export type WorldEvent =
   | PoliceChangeEvent
   | PolicePayEvent
   | GangLeaderEvent
+  | GangVoteEvent
+  | GangCoupEvent
   | ThreatEvent
   | ShareBoughtEvent
   | SaleOfferEvent
@@ -3189,12 +3225,26 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   let departedSoFar = world.departed;
   // Members who own a business or a building are worth more to the pack alive: it never counts them as idle.
   const holders = new Set([...Object.values(markets).map((m) => m.ownerId), ...Object.values(property).map((p) => p.ownerId)]);
-  const pack = runPack(people, gangs, world.day, holders, markets);
+  const pack = runPack(people, gangs, world.day, holders, markets, world.relationships ?? {});
   ({ people, gangs } = pack);
   events.push(...pack.events);
   for (const { townId, coins } of pack.leftover) payCouncil(townId ?? world.towns[0], coins);
-  for (const { id, person } of pack.killed) {
-    departedSoFar = rememberDeparture(departedSoFar, id, { name: person.name, day: world.day, townId: person.townId, fate: 'killed' });
+  // A boss killed by the members leaves everything to the next one: businesses, shares, buildings, savings, and any loans on them.
+  for (const { id, gangId } of pack.killed) {
+    const gang = gangs[gangId];
+    const after = buildingFallsOn({ ...world, events: [], people, markets, gangs, officers, councils, property, loans, banks, politicians, departed: departedSoFar }, [id], [gang.leaderId ?? gang.memberIds[0]], gang, true);
+    people = { ...after.people };
+    gangs = { ...after.gangs };
+    officers = { ...after.officers };
+    departedSoFar = after.departed;
+    replaceAll(markets, after.markets);
+    replaceAll(councils, after.councils);
+    replaceAll(property, after.property);
+    replaceAll(loans, after.loans ?? {});
+    replaceAll(banks, after.banks);
+    replaceAll(politicians, after.politicians);
+    for (const key of Object.keys(offers)) if (offers[key].buyerId === id) delete offers[key];
+    events.push(...after.events);
   }
 
   // Necessity jobs (farm hands, depot hands, drivers, tellers) always have someone, unless the business closes.
@@ -4693,6 +4743,12 @@ function investigate(
   return { people, gangs: world.gangs, event, finePaid: sentenced.paid };
 }
 
+/** Makes one record hold exactly what another does. */
+function replaceAll<T>(record: Record<string, T>, by: Readonly<Record<string, T>>): void {
+  for (const key of Object.keys(record)) if (!(key in by)) delete record[key];
+  Object.assign(record, by);
+}
+
 /** The town someone belongs to (even if they've lost their home). */
 function townOf(person: PersonState): string {
   return person.townId;
@@ -4713,17 +4769,19 @@ function runPack(
   day: number,
   holders: ReadonlySet<string>,
   markets: Readonly<Record<string, FoodMarketState>>,
+  relationships: Relationships,
 ): {
   people: Record<string, PersonState>;
   gangs: Record<string, GangState>;
   events: WorldEvent[];
-  killed: { id: string; person: PersonState }[];
+  /** Bosses the members have killed: still among the people, for endDay to pass on what they owned. */
+  killed: { id: string; gangId: string }[];
   leftover: { townId: string | null; coins: number }[];
 } {
   const people = { ...startPeople };
   const gangs = { ...startGangs };
   const events: WorldEvent[] = [];
-  const killed: { id: string; person: PersonState }[] = [];
+  const killed: { id: string; gangId: string }[] = [];
   // Kitties nobody can claim go to their gang's town's council (money is moved, not lost).
   const leftover: { townId: string | null; coins: number }[] = [];
   for (const gangId of Object.keys(gangs).sort()) {
@@ -4764,9 +4822,11 @@ function runPack(
     }
     // The members overthrow a leader they've come to hate: they kill them, as they would a member who doesn't provide.
     const leaderBefore = gang.leaderId ?? null;
-    const startOf = startGangs[gangId] ?? gang;
-    const mood = clampMood((gang.leaderMood ?? 0) + moodChange({ bank: startOf.bank, members: startOf.memberIds.length }, { bank: gang.bank, members: gang.memberIds.length }));
-    const overthrown = leaderBefore !== null && mood <= -LEADER_RULES.moodLimit && gang.memberIds.includes(leaderBefore) && gang.memberIds.length > 1 && !isPlayer(leaderBefore);
+    // They judge the leader once a week, by what the gang brings in (the kitty itself is shared out every day) and its size.
+    const judged = day % LEADER_RULES.judgeEveryDays === 0 ? { bank: (gang.recentShare ?? 0) * gang.memberIds.length, members: gang.memberIds.length } : null;
+    const mood = clampMood((gang.leaderMood ?? 0) + (judged && gang.lastJudged ? moodChange(gang.lastJudged, judged) : 0));
+    if (judged) gang = { ...gang, lastJudged: judged };
+    const overthrown = leaderBefore !== null && mood <= -LEADER_RULES.moodLimit && gang.memberIds.includes(leaderBefore) && gang.memberIds.length > 1;
     gang = { ...gang, leaderMood: mood };
     // Members who haven't brought money in for a month are thrown out, as the player is, and go back to being unemployed (2026-12-07: nobody is in a gang for life). Jailed members can't provide, so they stay.
     const outcasts = idle.filter((m) => !isPlayer(m) && people[m] !== undefined && !isJailed(people[m]) && gang.memberIds.includes(m));
@@ -4781,25 +4841,62 @@ function runPack(
         events.push({ type: 'kicked-out', day, marketId: null, ownerId: id, gangId, gangName: gang.name });
       }
     }
-    // (Idle members are no longer killed, 2026-12-07: only an overthrown leader.)
-    const victim = overthrown ? leaderBefore : null;
+    // Coups (gangElections.ts): once the members have cooled on the boss, a bold one may make a grab for the job. The player,
+    // brought down by anyone, is robbed and thrown out rather than killed.
+    const sceneNow = (): GangScene => ({ gang, people, markets, relationships });
+    const roll = politicsRoll(gangId, day);
+    const bossStays = leaderBefore !== null && gang.memberIds.includes(leaderBefore) && people[leaderBefore] !== undefined;
+    const plotter = bossStays && !overthrown ? plotterTonight(sceneNow(), roll) : null;
+    const toppled = plotter !== null && coupSucceeds(sceneNow(), plotter);
+    const ousted = leaderBefore !== null && isPlayer(leaderBefore) && (overthrown || toppled);
+    // (An uprising against the player is led by whoever is strongest.)
+    const usurper = toppled ? plotter : ousted ? electLeader(gang.memberIds.filter((m) => m !== leaderBefore), people, markets) : null;
+    if (plotter !== null || ousted) {
+      const loser = ousted || toppled ? leaderBefore! : plotter!;
+      // (An NPC boss is killed below, and the gang takes what they had then.)
+      const taken = ousted || !toppled ? throwOut(gang, people[loser], loser) : null;
+      if (taken) {
+        gang = taken.gang;
+        people[loser] = taken.person;
+      }
+      events.push({ type: 'gang-coup', day, marketId: null, ownerId: usurper ?? plotter!, bossId: leaderBefore!, gangId, gangName: gang.name, won: usurper !== null, robbed: taken ? taken.robbed : Math.max(0, people[loser].bank) });
+    }
+    // (Idle members are no longer killed, 2026-12-07: only a toppled leader.)
+    const victim = (overthrown || toppled) && !ousted ? leaderBefore : null;
     if (victim !== null) {
-      const { creatures: _passedOn, ...remembered } = people[victim];
-      killed.push({ id: victim, person: remembered });
+      killed.push({ id: victim, gangId });
       // The pack takes whatever they had; their creatures go to another member.
       const takings = people[victim].bank;
       const survivors = gang.memberIds.filter((m) => m !== victim);
       const inherited = passOnCreatures(people, people[victim], survivors);
       Object.assign(people, inherited.people);
-      delete people[victim];
+      const { creatures: _passedOn, ...emptyHanded } = people[victim];
+      people[victim] = { ...emptyHanded, bank: 0 };
       const { [victim]: _gone, ...rest } = gang.lastProvided;
       gang = { ...gang, bank: gang.bank + takings, memberIds: survivors, lastProvided: rest };
-      events.push({ type: 'killed', day, marketId: null, ownerId: victim, gangId, gangName: gang.name, ...(inherited.heirId ? { heirId: inherited.heirId } : {}), ...(overthrown ? { overthrown: true } : {}) });
+      events.push({ type: 'killed', day, marketId: null, ownerId: victim, gangId, gangName: gang.name, ...(inherited.heirId ? { heirId: inherited.heirId } : {}), overthrown: true });
     }
-    // The leader stays until the members overthrow them or they leave; then the highest scorer leads, with a fresh mood.
-    const stays = leaderBefore !== null && !overthrown && gang.memberIds.includes(leaderBefore);
-    const elected = stays ? leaderBefore : electLeader(gang.memberIds, people, markets);
-    if (elected !== null && elected !== leaderBefore) {
+    // The leader stays until they're toppled, voted out, or gone. A gang without one votes at once; one with a boss votes every
+    // 50 days (gangElections.ts). A new boss starts with a fresh mood.
+    const stays = leaderBefore !== null && gang.memberIds.includes(leaderBefore);
+    let elected: string | null = stays ? leaderBefore : usurper;
+    let voted = false;
+    if (elected === null) {
+      elected = holdGangVote({ ...sceneNow(), gang: { ...gang, leaderId: null } }, roll).winner ?? electLeader(gang.memberIds, people, markets);
+    } else if (stays && nextGangVote(gangId, day) === day) {
+      const vote = holdGangVote(sceneNow(), roll);
+      if (vote.winner !== null && vote.tally.length > 1) {
+        voted = true;
+        elected = vote.winner;
+        events.push({ type: 'gang-vote', day, marketId: null, ownerId: vote.winner, gangId, gangName: gang.name, previousId: leaderBefore!, tally: vote.tally, leaned: vote.leaned });
+      }
+    }
+    // A campaign ends with the vote, or when the player is no longer in the gang.
+    if (gang.campaign && (!stays || nextGangVote(gangId, day) === day || !gang.memberIds.includes(PLAYER_ID))) {
+      const { campaign: _over, ...rest } = gang;
+      gang = rest;
+    }
+    if (elected !== null && elected !== leaderBefore && !voted && usurper === null) {
       events.push({ type: 'gang-leader', day, marketId: null, ownerId: elected, gangId, gangName: gang.name, previousId: leaderBefore, reason: overthrown ? 'overthrown' : 'elected' });
     }
     gang = { ...gang, leaderId: elected, leaderMood: elected === leaderBefore ? mood : 0 };
@@ -5642,6 +5739,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeInvestigation(event, nameOf);
     case 'killed':
       if (event.townHall) return `${nameOf(event.ownerId)} was in Town Hall when it came down. Only a hat has been found.`;
+      if (event.overthrown) return `${nameOf(event.ownerId)}, lately boss of ${event.gangName}, was found dead after a frank exchange of views with the members.${event.heirId ? ` ${nameOf(event.heirId)} took in their creatures.` : ''}`;
       return `${nameOf(event.ownerId)} was found dead. ${capitalise(event.gangName)} had stopped carrying anyone who didn't bring money in.${event.heirId ? ` ${nameOf(event.heirId)} took in their creatures.` : ''}`;
     case 'rent-set':
       return `${nameOf(event.ownerId)}'s rent ${event.to > event.from ? 'went up' : 'came down'} from ${coins(event.from)} to ${coins(event.to)} a day, set by ${nameOf(event.byId)}.`;
@@ -5653,6 +5751,21 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
           : `${nameOf(event.ownerId)} was promoted to rank ${event.rank} in the ${TOWNS[event.townId]?.name ?? 'town'} police.`;
     case 'police-pay':
       return `The ${TOWNS[event.townId]?.name ?? 'town'} council paid ${event.payments.length} officer${event.payments.length === 1 ? '' : 's'}.`;
+    case 'gang-vote': {
+      const [first, second] = event.tally;
+      const score = `${first.votes} ${first.votes === 1 ? 'vote' : 'votes'} to ${second?.votes ?? 0}`;
+      const stared = event.leaned.length > 0 ? ` ${event.leaned.length} of them voted while being stared at.` : '';
+      const kept = event.ownerId === event.previousId;
+      return `${capitalise(event.gangName)} voted. ${capitalise(nameOf(event.ownerId))} ${kept ? `held on as boss against ${nameOf(second?.id ?? event.ownerId)}` : `took over from ${nameOf(event.previousId)} as boss`}, ${score}.${stared}`;
+    }
+    case 'gang-coup': {
+      const pockets = event.robbed > 0 ? ` and ${coins(event.robbed)} lighter` : '';
+      // (An NPC boss brought down by NPCs is killed, which is news of its own.)
+      if (event.won && !isPlayer(event.ownerId) && !isPlayer(event.bossId)) return `${nameOf(event.ownerId)} took over ${event.gangName} in a coup. ${nameOf(event.bossId)} objected, briefly.`;
+      return event.won
+        ? `${capitalise(nameOf(event.ownerId))} took over ${event.gangName} in a coup. For ${nameOf(event.bossId)}, it's early retirement: out on the street${pockets}.`
+        : `A coup in ${event.gangName} went badly for ${nameOf(event.ownerId)}: out on the street${pockets}. The boss would like everyone to get back to work.`;
+    }
     case 'gang-leader':
       return event.reason === 'overthrown'
         ? `${capitalise(event.gangName)} overthrew ${nameOf(event.previousId ?? event.ownerId)}. ${nameOf(event.ownerId)} leads them now.`

@@ -68,7 +68,7 @@ The game saves itself in your browser. From the **Esc** menu you can export a ba
 | ↳ **F** | The town's fighting pit: **E** to fight (any day); on fight night, number keys to bet and **+ / -** to change your stake |
 | **U** | Your items, including black-market goods |
 | **Q** | Use a creature's power outside battle |
-| **K** | The gangs: each one's boss, members, money, turf and mood. If you're a boss, press **O** there to give orders |
+| **K** | The gangs: each one's boss, members, money, turf and mood. If you're in a gang, press **O** there for its politics, or to give orders if you're the boss |
 | **G** | Your council campaign: stand in the next election of the town you're in, or bribe a gang to supervise the vote |
 | **N** | The town news |
 | **T** | Town statistics for every town |
@@ -354,7 +354,10 @@ Every **3 days**, two members walk to each shop the gang squeezes. You can watch
 ### You and gangs
 - **Mob up** with someone to: **join** their gang (if you're in none), **recruit** them into yours, or **found** a new gang together and name it.
 - You **can't** mob up while you own a business or hold a council seat. Officers, councillors and business owners won't join you either: they have too much to lose. Only the hard or the desperate say yes.
-- **Be the boss.** Found a gang and you lead it. Join one and you take over if you're its strongest member (creatures, money and businesses) when the job comes free. A boss sets how hard the gang squeezes, what happens to owners who refuse, and their own cut.
+- **Be the boss.** Found a gang and you lead it. Join one and you can win its vote or stage a coup (below). A boss sets how hard the gang squeezes, what happens to owners who refuse, and their own cut.
+- **Win the vote.** Each gang votes for its boss every **50 days**, and the same night if it loses one. Press **K**, then **O**, and stand. Members vote for who they like, who's strong, and a boss who has made them money, so creatures, savings and friends all help. You can also **lean on** members: the nervous vote as they're told, the fearless laugh and vote against you, and all of them like you less.
+- **Or stage a coup.** The menu shows who'd stand with you and who'd stand with the boss. You battle the boss's best creature, plus those of any loyal members your own backers can't keep busy. **Win** and the gang is yours. **Lose** and they take every coin you're carrying and throw you out, so put your money in the bank first.
+- **Then keep the job.** Members turn on a boss when the gang shrinks or earns less, and hate a big skim. You can be voted out (you stay in the gang) or overthrown (robbed and thrown out). NPC bosses aren't let off so lightly.
 - In a gang, **half of whatever you take goes into the gang's kitty**, and that counts as providing.
 - Joining costs **20 notoriety**, and notoriety **doesn't fade** while you're a member.
 - You're never killed for slacking, but after 30 days without providing you're thrown out.

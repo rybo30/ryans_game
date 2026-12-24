@@ -14,6 +14,7 @@
 
 import type { WorldEvent } from './world';
 import { WORK_RULES } from './workSimulation';
+import { GANG_POLITICS_RULES } from '../config/economy';
 
 export const RELATIONSHIP_RULES = {
   min: -100,
@@ -127,6 +128,8 @@ export function interactionOf(event: WorldEvent): { a: string; b: string; delta:
 /** Applies the day's interactions (from events) to the relationships. */
 export function applyInteractions(relationships: Relationships, events: readonly WorldEvent[]): Relationships {
   const changes = events.map(interactionOf).filter((c): c is PairChange => c !== null);
+  // Members leaned on for their vote remember who did it (gangElections.ts).
+  for (const e of events) if (e.type === 'gang-vote') for (const { byId, id } of e.leaned) changes.push({ a: byId, b: id, delta: GANG_POLITICS_RULES.leanedOn });
   return applyChanges(relationships, changes);
 }
 

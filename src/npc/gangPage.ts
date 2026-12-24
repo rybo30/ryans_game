@@ -1,10 +1,14 @@
 /**
- * The gang page (K): every gang's boss, members, money, turf and mood; and, for a player who is a boss, the orders they
- * can give (O). The rules are in simulation/gangBoss.ts. No Phaser code.
+ * The gang page (K): every gang's boss, members, money, turf, mood and next vote; and, for a player in one, what they can
+ * do about it (O): give orders as boss, stand, lean on members for votes, or stage a coup. The rules are in
+ * simulation/gangBoss.ts and gangElections.ts. No Phaser code.
  */
 
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { BOSS_RULES, gangLedByPlayer, ordersOf, REFUSAL_ORDERS, SKIM_ORDERS, SQUEEZE_ORDERS, type GangOrders } from '../simulation/gangBoss';
+import { nextGangVote } from '../simulation/gangElections';
+import { bossToTopple, coupFoes, coupTown, leanable, playersCoup } from '../simulation/playerGang';
+import { gangOf } from '../simulation/playerActions';
 import { LEADER_RULES } from '../simulation/gangLeaders';
 import { cutOf, type GangState } from '../simulation/gangSimulation';
 import { PLAYER_ID, townOfBuilding } from '../simulation/people';
@@ -67,6 +71,7 @@ function gangLines(world: WorldState, gang: GangState): string[] {
     `Members: ${gang.memberIds.length}${others.length > 0 ? ` (${listed(others)}${boss ? ', and the boss' : ''})` : ''}`,
     `Money: ${coins(gang.bank)} in the kitty, and lately about ${coins(Math.round(gang.recentShare ?? 0))} a day for each member`,
   ];
+  if (gang.memberIds.length > 1) lines.push(`Next vote for boss: ${voteWhen(world, gang)}${gang.campaign?.stands ? '. Your name is down' : ''}`);
   if (turf.length === 0) return [...lines, 'Turf: none. Nobody is paying them.'];
   const shops = turf.map((id) => {
     const { ownerId, kind } = world.markets[id];
@@ -85,7 +90,7 @@ export function gangPage(world: WorldState, townHere: string | null): StatsPanel
   const rank = (g: GangState) => (g === mine ? 0 : townHere !== null && gangTown(world, g) === townHere ? 1 : 2);
   const sorted = [...gangs].sort((a, b) => rank(a) - rank(b) || b.memberIds.length - a.memberIds.length || a.name.localeCompare(b.name));
   const members = gangs.reduce((n, g) => n + g.memberIds.length, 0);
-  const you = mine === null ? "You aren't in a gang." : mine.leaderId === PLAYER_ID ? `You are the boss of ${mine.name}. Press O to give orders.` : `You run with ${mine.name}.`;
+  const you = mine === null ? "You aren't in a gang." : mine.leaderId === PLAYER_ID ? `You are the boss of ${mine.name}. Press O to give orders.` : `You run with ${mine.name}. Press O for gang politics.`;
   return {
     summary: [`${gangs.length} ${gangs.length === 1 ? 'gang' : 'gangs'} in the county, with ${members} ${members === 1 ? 'member' : 'members'}. ${you}`],
     sections: sorted.map((g) => {
@@ -97,7 +102,13 @@ export function gangPage(world: WorldState, townHere: string | null): StatsPanel
 
 // --- the boss's orders ---
 
-export type OrdersChoice = { kind: 'menu' } | { kind: 'ask'; order: keyof GangOrders } | { kind: 'give'; change: Partial<GangOrders> };
+export type OrdersChoice =
+  | { kind: 'stand'; stands: boolean }
+  | { kind: 'lean-menu' }
+  | { kind: 'lean'; memberId: string }
+  | { kind: 'coup-ask' }
+  | { kind: 'coup' }
+  | { kind: 'menu' } | { kind: 'ask'; order: keyof GangOrders } | { kind: 'give'; change: Partial<GangOrders> };
 
 const OPTIONS = { squeeze: SQUEEZE_ORDERS, refusals: REFUSAL_ORDERS, skim: SKIM_ORDERS } as const;
 const isOrder = (order: string | undefined): order is keyof GangOrders => order !== undefined && order in OPTIONS;
@@ -106,6 +117,9 @@ export function readOrdersChoice(id: string): OrdersChoice | null {
   const [head, order, value] = id.split(':');
   if (head !== 'orders') return null;
   if (order === 'menu') return { kind: 'menu' };
+  if (order === 'stand') return { kind: 'stand', stands: value === 'yes' };
+  if (order === 'lean') return value === undefined ? { kind: 'lean-menu' } : { kind: 'lean', memberId: id.slice('orders:lean:'.length) };
+  if (order === 'coup') return { kind: value === 'go' ? 'coup' : 'coup-ask' };
   if (!isOrder(order)) return null;
   if (value === undefined) return { kind: 'ask', order };
   return (OPTIONS[order] as readonly string[]).includes(value) ? { kind: 'give', change: { [order]: value } } : null;
@@ -124,6 +138,72 @@ const QUESTIONS: Record<keyof GangOrders, string> = {
 const TITLES: Record<keyof GangOrders, string> = { squeeze: 'Squeezing the shops', refusals: 'Owners who refuse', skim: 'My cut off the top' };
 export const ORDER_KEYS = ['squeeze', 'refusals', 'skim'] as const;
 
+/** When a gang votes next: tonight if it has no boss. */
+const voteWhen = (world: WorldState, gang: GangState): string => {
+  const day = gang.leaderId ? nextGangVote(gang.id, world.day) : world.day;
+  return day === world.day ? 'tonight' : `day ${day}`;
+};
+
+type Menu = { line: string; choices: ChoiceOption[] };
+const LEANS_SHOWN = 8;
+const DONE = { id: 'orders:done', label: 'Carry on' };
+const BACK = { id: 'orders:menu', label: 'Back' };
+const nerveWords = (nerve: number) => (nerve < 1 / 3 ? 'looks nervous' : nerve > 2 / 3 ? 'looks fearless' : 'hard to read');
+
+const leanEntry = (world: WorldState): ChoiceOption[] => (leanable(world).length > 0 ? [{ id: 'orders:lean', label: 'Lean on a member for their vote' }] : []);
+
+/** What the player can do in their gang: a boss's orders, or a member's politics. Null if they aren't in one. */
+export function gangMenu(world: WorldState, note?: string): Menu | null {
+  const gang = gangOf(world, PLAYER_ID);
+  if (!gang) return null;
+  if (gang.leaderId === PLAYER_ID) return ordersMenu(world, { kind: 'menu' }, note);
+  const stands = gang.campaign?.stands ?? false;
+  const boss = bossToTopple(world);
+  return {
+    line: `${note ? `${note} ` : ''}${boss ? `${nameOf(world, boss.bossId)} runs ${gang.name}.` : `Nobody runs ${gang.name} yet.`} The next vote for boss is ${voteWhen(world, gang).replace(/^day/, 'on day')}.`,
+    choices: [
+      { id: `orders:stand:${stands ? 'no' : 'yes'}`, label: stands ? 'Take my name off the ballot' : 'Stand for boss' },
+      ...leanEntry(world),
+      ...(boss ? [{ id: 'orders:coup', label: 'Stage a coup' }] : []),
+      DONE,
+    ],
+  };
+}
+
+/** Who to lean on. */
+export function leanMenu(world: WorldState): Menu {
+  const members = leanable(world);
+  return {
+    line: "Who do you lean on? The nervous do as they're told. The fearless laugh, and vote for anyone but you. Nobody enjoys it.",
+    choices: [
+      ...members.slice(0, LEANS_SHOWN).map((id) => ({ id: `orders:lean:${id}`, label: `${nameOf(world, id)} (${nerveWords(world.people[id].traits.nerve)}, feels ${loveScale(scoreBetween(world.relationships ?? {}, PLAYER_ID, id))}/10 about you)` })),
+      BACK,
+    ],
+  };
+}
+
+export const leanReply = (world: WorldState, memberId: string, gaveIn: boolean): string =>
+  gaveIn ? `${nameOf(world, memberId)} swallows hard. "You've got my vote."` : `${nameOf(world, memberId)} laughs until it's uncomfortable. That's a no.`;
+
+/** What a coup would look like, before the player commits. `townHere`: where they are. `canFight`: whether they've a creature on its feet. */
+export function coupMenu(world: WorldState, townHere: string | null, canFight: boolean): Menu | null {
+  const coup = bossToTopple(world);
+  if (!coup) return null;
+  const { gang, bossId } = coup;
+  const boss = nameOf(world, bossId);
+  const town = coupTown(world, gang);
+  if (town !== null && town !== townHere) return { line: `You can't topple ${boss} from here. The gang is in ${TOWNS[town]?.name ?? town}.`, choices: [BACK] };
+  const { backers, loyal } = playersCoup(world);
+  const foes = coupFoes(world).length;
+  if (foes > 0 && !canFight) return { line: `${boss} has creatures, and none of yours can stand. Heal up first.`, choices: [BACK] };
+  const sides = backers.length + loyal.length === 0 ? "It's just the two of you." : `With you: ${backers.length > 0 ? listed(backers.map((id) => nameOf(world, id))) : 'nobody'}. With ${boss}: ${loyal.length > 0 ? listed(loyal.map((id) => nameOf(world, id))) : 'nobody'}.`;
+  const pocket = Math.max(0, world.people[PLAYER_ID].bank);
+  return {
+    line: `${sides} You'd face ${foes === 0 ? 'no creatures at all' : `${foes} ${foes === 1 ? 'creature' : 'creatures'}`}. Lose, and they take the ${coins(pocket)} on you and throw you out.`,
+    choices: [{ id: 'orders:coup:go', label: `Take ${boss}'s chair` }, { id: 'orders:menu', label: 'Not today' }],
+  };
+}
+
 /** The boss's orders as they stand, to change one. Null if the player isn't a boss. */
 export function ordersMenu(world: WorldState, choice: { kind: 'menu' } | { kind: 'ask'; order: keyof GangOrders }, note?: string): { line: string; choices: ChoiceOption[] } | null {
   const gang = gangLedByPlayer(world.gangs);
@@ -133,7 +213,7 @@ export function ordersMenu(world: WorldState, choice: { kind: 'menu' } | { kind:
   if (choice.kind === 'menu') {
     return {
       line: `${note ? `${note} ` : ''}What are ${gang.name}'s orders, boss?`,
-      choices: [...ORDER_KEYS.map((order) => ({ id: `orders:${order}`, label: `${TITLES[order]}: ${now(order)}` })), { id: 'orders:done', label: 'Carry on' }],
+      choices: [...ORDER_KEYS.map((order) => ({ id: `orders:${order}`, label: `${TITLES[order]}: ${now(order)}` })), ...leanEntry(world), DONE],
     };
   }
   const { order } = choice;
