@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import type { GangMap } from '../npc/gangMap';
 import { GAME_FONT } from '../config/font';
 
 const BOX_MARGIN = 16;
@@ -217,7 +218,8 @@ export class UIScene extends Phaser.Scene {
    * texture the world scene made), scaled up to fill the window, with the
    * towns named and the player's businesses in gold. Only the businesses of
    * one colour family are drawn when `shownColour` is set. Hovering a town
-   * shows its panel (`panels` lines up with `towns`).
+   * shows its panel (`panels` lines up with `towns`). With `gangs`, it's
+   * the gang view instead (see npc/gangMap.ts): turf, wars and who's who.
    */
   showMap(
     textureKey: string,
@@ -230,6 +232,7 @@ export class UIScene extends Phaser.Scene {
     legend: readonly { colour: number; name: string }[],
     shownColour: number | null,
     panels: readonly { heading: string; lines: readonly string[] }[],
+    gangs: GangMap | null = null,
   ): void {
     this.hidePopup();
     const LEGEND_ROW = 14;
@@ -256,17 +259,18 @@ export class UIScene extends Phaser.Scene {
     const scale = fit >= 1 ? Math.floor(fit) : fit;
     const w = Math.floor(size.width * scale);
     const h = Math.floor(size.height * scale);
-    const frame = this.popupFrame(frameW, frameH, title, 'F show one colour  ·  hover a town  ·  M close');
+    const frame = this.popupFrame(frameW, frameH, title, gangs ? 'G businesses  ·  hover a town  ·  M close' : 'G gangs  ·  F show one colour  ·  hover a town  ·  M close');
     const ox = frame.left + Math.round((frameW - w) / 2);
     const oy = frame.top + 30;
     const legendTop = oy + h + 10;
+    const legendLeft = frame.left + 12;
     const key = items.flatMap((item) => [
       this.add
-        .rectangle(ox + item.x, legendTop + item.y, 8, 8, item.colour)
+        .rectangle(legendLeft + item.x, legendTop + item.y, 8, 8, item.colour)
         .setOrigin(0, 0.5)
         .setStrokeStyle(item.shown ? 2 : 1, item.shown ? 0xffffff : 0x000000),
       this.add
-        .text(ox + item.x + 12, legendTop + item.y, item.name, {
+        .text(legendLeft + item.x + 12, legendTop + item.y, item.name, {
           fontFamily: GAME_FONT,
           fontSize: '11px',
           color: item.shown || shownColour === null ? '#eeeeee' : '#777777',
@@ -285,6 +289,7 @@ export class UIScene extends Phaser.Scene {
         .setOrigin(0.5, 0.5),
     );
     const marks = holdings.map((p) => this.add.rectangle(ox + p.x * scale, oy + p.y * scale, 6, 6, 0xf2c94c).setStrokeStyle(1, 0x000000));
+    const turf = gangs ? this.gangLayer(gangs, { ox, oy, width: w, height: h, scale, left: frame.left + 12, right: ox + w + 40, rightWidth: frame.left + frameW - (ox + w) - 52, leftWidth: ox - frame.left - 24 }) : { under: [], over: [] };
     const px = ox + player.x * scale;
     const py = oy + player.y * scale;
     const ring = this.add.circle(px, py, 7, 0xff3b30, 0.4);
@@ -316,9 +321,60 @@ export class UIScene extends Phaser.Scene {
     image2.on('pointerout', () => tip.setVisible(false));
 
     const container = this.add
-      .container(0, 0, [...frame.parts, image, ...labels, ...dots, ...marks, ...key, ring, dot, you, tip])
+      .container(0, 0, [...frame.parts, image, ...turf.under, ...labels, ...dots, ...marks, ...key, ...turf.over, ring, dot, you, tip])
       .setDepth(105);
     this.popup = { kind: 'map', container };
+  }
+
+  /** The gang view's own drawing: tinted towns and turf under the names, wars over them, and the lists either side of the map. */
+  private gangLayer(
+    gangs: GangMap,
+    at: { ox: number; oy: number; width: number; height: number; scale: number; left: number; leftWidth: number; right: number; rightWidth: number },
+  ): { under: Phaser.GameObjects.GameObject[]; over: Phaser.GameObjects.GameObject[] } {
+    const RED = 0xff3b30;
+    const x = (n: number) => at.ox + n * at.scale;
+    const y = (n: number) => at.oy + n * at.scale;
+    const g = this.add.graphics();
+    // The land is dimmed, so the gangs' colours stand out.
+    g.fillStyle(0x0b1220, 0.6).fillRect(at.ox, at.oy, at.width, at.height);
+    for (const a of gangs.areas) {
+      g.fillStyle(a.colour, a.tint).fillRect(x(a.x), y(a.y), a.width * at.scale, a.height * at.scale);
+      g.lineStyle(1, a.colour, 1).strokeRect(x(a.x), y(a.y), a.width * at.scale, a.height * at.scale);
+    }
+    for (const t of gangs.turf) g.fillStyle(0x000000).fillRect(x(t.x) - 2.5, y(t.y) - 2.5, 5, 5).fillStyle(t.colour).fillRect(x(t.x) - 1.5, y(t.y) - 1.5, 3, 3);
+    g.lineStyle(1.5, RED);
+    for (const r of gangs.ruins) g.lineBetween(x(r.x) - 2.5, y(r.y) - 2.5, x(r.x) + 2.5, y(r.y) + 2.5).lineBetween(x(r.x) + 2.5, y(r.y) - 2.5, x(r.x) - 2.5, y(r.y) + 2.5);
+
+    const over: Phaser.GameObjects.GameObject[] = [];
+    const lines = this.add.graphics();
+    over.push(lines);
+    for (const f of gangs.fights) {
+      const colour = f.fighting ? RED : 0xffa726;
+      if (f.from) lines.lineStyle(2, colour, 0.9).lineBetween(x(f.from.x), y(f.from.y), x(f.x), y(f.y));
+      const ring = this.add.circle(x(f.x), y(f.y), 9).setStrokeStyle(2, colour);
+      if (f.fighting) this.tweens.add({ targets: ring, scale: 1.7, alpha: 0.2, duration: 600, yoyo: true, repeat: -1 });
+      const label = this.add
+        .text(x(f.x), y(f.y) - 18, f.label, { fontFamily: GAME_FONT, fontSize: '11px', fontStyle: 'bold', color: f.fighting ? '#ff6b60' : '#ffb74d', stroke: '#000000', strokeThickness: 3 })
+        .setOrigin(0.5, 0.5);
+      over.push(ring, label);
+    }
+
+    const write = (left: number, top: number, width: number, text: string, color: string, bold = false) => {
+      const line = this.add.text(left, top, text, { fontFamily: GAME_FONT, fontSize: '11px', color, fontStyle: bold ? 'bold' : 'normal', wordWrap: { width } });
+      over.push(line);
+      return top + line.height + 3;
+    };
+    let top = write(at.left, at.oy, at.leftWidth, gangs.gangs.length > 0 ? 'Gangs, and businesses that pay' : 'No gangs anywhere. Enjoy it.', '#f2e35c', true);
+    for (const gang of gangs.gangs) {
+      if (gang.colour !== 0) over.push(this.add.rectangle(at.left + 4, top + 7, 8, 8, gang.colour).setStrokeStyle(1, 0x000000));
+      top = write(at.left + 14, top, at.leftWidth - 14, gang.name, '#eeeeee');
+    }
+    top = write(at.right, at.oy, at.rightWidth, 'Gang wars', '#f2e35c', true);
+    if (gangs.wars.length === 0) top = write(at.right, top, at.rightWidth, 'None right now.', '#eeeeee');
+    for (const war of gangs.wars) top = write(at.right, top, at.rightWidth, war, '#ff8a7a');
+    top = write(at.right, top + 8, at.rightWidth, 'How to read it', '#f2e35c', true);
+    write(at.right, top, at.rightWidth, "The stronger the colour, the tighter the gang's grip. Dots are businesses that pay. Orange rings are wars on their way. Red ones are being fought, and red crosses are the ruins.", '#eeeeee');
+    return { under: [g], over };
   }
 
   /** The player's businesses, shares and loans: a summary line or two, then sections. */

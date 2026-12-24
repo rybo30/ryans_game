@@ -171,6 +171,7 @@ import { townStatsPanel } from '../npc/townStatsPanel';
 import { coupMenu, gangMenu, gangPage, leanMenu, leanReply, ordersMenu, readOrdersChoice, type OrdersChoice } from '../npc/gangPage';
 import { bossToTopple, coupFoes, endCoup, leanOn, standInGang } from '../simulation/playerGang';
 import { goodsLine } from '../simulation/jokeGoods';
+import { gangMap } from '../npc/gangMap';
 import { cantFight, helpMenu, joinMenu, targetsMenu, warConcerns, warFightNews, warMenu, type WarChoice } from '../npc/warMenu';
 import { askForHelp, buyOff, concernsPlayer, endWarFight, payToBeSpared, playerDeclares, playerJoins, playersWar, warFoes } from '../simulation/playerWar';
 import { gangLedByPlayer, giveOrders } from '../simulation/gangBoss';
@@ -854,6 +855,8 @@ export class WorldScene extends Phaser.Scene {
   private lastPlace: string | null | undefined = undefined;
   /** The colour family the world map is showing alone (null: all of them). */
   private mapFamily: MapFamily | null = null;
+  /** Whether the world map is showing the gangs (G) instead of the businesses. */
+  private mapGangs = false;
   /** Where the game is saved; null if the browser blocks storage. */
   private store: GameStore | null = null;
   /** Set while starting over or importing, so the old game isn't saved again on the way out. */
@@ -3694,6 +3697,8 @@ export class WorldScene extends Phaser.Scene {
     this.world = world;
     this.showConstruction(before, world);
     if (events.length > 0) this.onDaysEnded(events, savingsOf(before, PLAYER_ID));
+    // (The gang map keeps up with the days while it's open.)
+    if (events.length > 0 && this.mapGangs && this.ui.openPopup === 'map') this.showWorldMap();
   }
 
   /** A new day: scorched ground due to grow back does (world/groundHealing.ts), never shutting anyone in. */
@@ -4032,6 +4037,15 @@ export class WorldScene extends Phaser.Scene {
         return [{ x: b.door.x, y: b.door.y, colour, owned: isPlayersBuilding(market) }];
       }),
     );
+    if (this.mapGangs) {
+      const view = gangMap(this.world);
+      // (Only the towns with something going on are named, so the colours can be seen.)
+      const shown = towns.filter((t) => view.named.includes(t.id));
+      const others = towns.filter((t) => !view.named.includes(t.id)).map((t) => ({ ...t, name: '' }));
+      const all = [...shown, ...others];
+      this.ui.showMap(key, { width, height }, 'World map · Gangs', all, here, [], [], [], null, all.map((t) => view.panels[t.id] ?? { heading: TOWNS[t.id].name, lines: ['Nobody left to squeeze.'] }), view);
+      return;
+    }
     this.ui.showMap(
       key,
       { width, height },
@@ -6640,7 +6654,11 @@ export class WorldScene extends Phaser.Scene {
           this.onOrdersChoice({ kind: 'menu' });
         }
         else if (popup === 'creatures' && !event.repeat) this.onCreatureKey(event.code);
-        else if (popup === 'map' && event.code === 'KeyF' && !event.repeat) this.cycleMapFamily();
+        else if (popup === 'map' && event.code === 'KeyG' && !event.repeat) {
+          this.mapGangs = !this.mapGangs;
+          this.showWorldMap();
+        }
+        else if (popup === 'map' && event.code === 'KeyF' && !event.repeat && !this.mapGangs) this.cycleMapFamily();
         else if (popup === 'portfolio' && SELL_KEYS.has(event.code) && !event.repeat) {
           this.ui.hidePopup();
           this.openSellMenu();
@@ -6665,6 +6683,7 @@ export class WorldScene extends Phaser.Scene {
         this.ui.setPrompt(null);
         if (MAP_KEYS.has(event.code)) {
           this.mapFamily = null;
+          this.mapGangs = false;
           this.showWorldMap();
         }
         else if (CREATURE_KEYS.has(event.code)) {

@@ -167,6 +167,7 @@ The order is now graphics, then hierarchies and relationships, then the story (t
   - [x] Step 4: gang wars. Rare, and only over money. The player's property can be destroyed too, but only after days of warning: they can pay, fight or sell up. They devastate the town, the loser loses its turf (smugglers and shops), and politicians and developers buy up the ruins. Repairs stay at 2 days: builders being booked up does the rest.
   - [x] Step 5: alliances, built with the wars. Gangs from different towns join up for a share of the turf, and a losing side can beg for help.
   - [x] Step 6: joke goods. Cherry-Leaves for people with low ambition and Zoom-Dust for people with high nerve, made for free and sold for 1 coin a day (up to 25 for the rich).
+  - [x] The gang map (M, then G; `src/npc/gangMap.ts`): who controls each town and borough, which businesses pay them, and where wars are.
 - **Let it run (Phase H).** Generate the full-size world, run it, watch it, tune it.
 - **Multiplayer and hosting (Phase I).** A server, shared worlds, backups, permissions.
 

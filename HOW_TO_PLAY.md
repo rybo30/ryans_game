@@ -52,7 +52,7 @@ The game saves itself in your browser. From the **Esc** menu you can export a ba
 | Arrow keys / WASD | Walk |
 | Space, E or Enter | Talk to the person (or the door) you're facing, and move the dialogue on |
 | Up / Down | Move the highlight in a menu |
-| **M** | World map (full screen). **F** on the map shows one family of businesses at a time. Hover a town to see its businesses, who runs them and what they make |
+| **M** | World map (full screen). **F** on the map shows one family of businesses at a time. **G** shows the gangs: who controls each town and borough, how tightly, and where wars are. Hover a town to see its businesses, who runs them and what they make |
 | **B** | Your businesses panel: what you own, your shares, loans, offers and daily cash flow |
 | ↳ **S** | Sell a business, share or building |
 | ↳ **R** | Run one of your businesses (price, wages, staff, advertising, bankruptcy) |
