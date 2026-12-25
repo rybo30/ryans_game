@@ -34,7 +34,8 @@ const OUT_OF_SIGHT_TILES = 2;
 /** How far they go before they're gone, in steps, and the longest they take about it. */
 const LEAVE_STEPS = 12;
 const LEAVE_MS = 9000;
-const PACE: Readonly<Record<Exit, number>> = { walk: 1, limp: 0.45, run: 2.5, vanish: 1 };
+/** (A run is slow enough to watch: at 2.5 people were off the screen before the player saw them go, 2026-12-25.) */
+const PACE: Readonly<Record<Exit, number>> = { walk: 1, limp: 0.45, run: 1.4, vanish: 1 };
 
 /** What to call a place, where its kind isn't the word for it. */
 const PLACE_WORDS: Partial<Record<Setting, string>> = { press: 'newspaper', newsstand: 'newsstand', pit: 'fighting pit', creatureStore: 'creature store', cafe: 'café', luxury: 'luxury store', clothing: 'clothes shop', furniture: 'furniture shop', barber: "barber's", vet: "vet's" };
@@ -540,20 +541,27 @@ export class SubplotStage {
     r.actors = actors;
     for (const actor of actors) {
       actor.exit = r.ending?.exits?.[actor.key] ?? 'walk';
+      // Away from the middle, on the side they're already standing, and along the wide way of the screen, so they can be seen going.
+      const from = tileOf(actor.body);
+      const side = Math.sign(from.x - r.center.x) || 1;
+      const seen = (t: Tile) => (t.x - r.center.x) * side - Math.abs(t.y - r.center.y);
+      const goal = reach.reduce((best, t) => (seen(t) > seen(best) ? t : best), reach[0]);
+      const route = findPath(grid, from, goal);
       if (!(actor.body instanceof NpcSprite)) {
-        const image = actor.body;
-        this.phaser.tweens.killTweensOf(image);
-        this.phaser.tweens.add({ targets: image, x: image.x + (actor.exit === 'run' ? 70 : 0), alpha: 0, duration: actor.exit === 'run' ? 900 : 400, onComplete: () => image.destroy() });
+        this.sendCreatureOff(actor.body, actor.exit === 'run' ? (route ?? []) : []);
         continue;
       }
       if (actor.exit === 'vanish') continue;
-      // Away from the middle, on the side they're already standing.
-      const side = Math.sign(actor.body.x / TILE_SIZE - 0.5 - r.center.x) || 1;
-      const away = reach.filter((t) => Math.sign(t.x - r.center.x) === side);
-      const goal = away[away.length - 1] ?? reach[reach.length - 1];
-      const route = findPath(grid, actor.body.tile, goal);
       if (route) actor.body.walk(route);
     }
+  }
+
+  /** A creature runs along a route, and is gone at the end of it. */
+  private sendCreatureOff(image: Phaser.GameObjects.Image, route: readonly Tile[]): void {
+    this.phaser.tweens.killTweensOf(image);
+    const stepMs = (TILE_SIZE / (NpcSprite.SPEED * PACE.run)) * 1000;
+    const steps = route.map((t) => ({ x: (t.x + 0.5) * TILE_SIZE, y: (t.y + 0.5) * TILE_SIZE, duration: stepMs, onUpdate: () => image.setDepth(image.y) }));
+    this.phaser.tweens.chain({ targets: image, tweens: [...steps, { alpha: 0, duration: 400 }], onComplete: () => image.destroy() });
   }
 
   private walkOff(deltaMs: number, now: number): void {
