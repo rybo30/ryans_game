@@ -5,3 +5,6 @@ dist/
 .vscode/
 .env
 .env.*
+
+# Saved games downloaded from the game (see src/save/backup.ts)
+ryans-game-save-*.json
