@@ -1442,3 +1442,13 @@ export const EXPERIENCE_RULES = {
   /** No creature goes above this level. */
   maxLevel: 99,
 } as const;
+
+/** What each town remembers for its paper, its gossips and the traces in its streets (townStories.ts). */
+export const STORY_RULES = {
+  /** The most stories a town keeps from one day. */
+  perTownADay: 4,
+  /** One day in this many, a gang's Cherry-Leaves and Zoom-Dust sales are worth a story. */
+  jokeGoodsOneIn: 12,
+  /** How many days a story is remembered. */
+  keptDays: 3,
+};

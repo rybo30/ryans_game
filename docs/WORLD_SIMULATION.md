@@ -509,6 +509,15 @@ Why ordinary people buy creatures until guards come (step 5). The numbers are in
 - **Catchers** sell to the nearest breeder with room, their own town's or one of the 3 nearest. **Workers** may leave a job to go catching when catching (about 10 coins a day when everything sells) pays more than their wage and a breeder within reach is short of stock (3 or fewer penned). A catcher whose hands are full with nowhere to sell gives up 5% a day.
 - **Results:** with one pet each and none wandering off (the first pass), demand saturated within a year and catching stopped paying. With collecting and wandering off, in 4 generated worlds over 2 years there were about 10 to 17 catchers a world throughout, about 2,000 pets, and none above level 4. Compared with the same worlds before pets: more people out of work at year 2 (about 49 against 21: some who leave jobs to catch come back out of work) and fewer in gangs (about 60 against 72). Health checks clean.
 
+## Clues (2026-12-25)
+
+The user: "let the world leave clues". Hints, never announcements; everything in them is true.
+
+- **What towns remember** (`simulation/townStories.ts`): the event log holds the last 200 events, under a day of news once 25 towns are busy. So `endDay` keeps each town's best few events (`STORY_RULES`: 4 a day, one of each kind, for 3 days) as short `world.stories`, about 10 KB in a save. Nothing in the simulation reads them, so they change no outcome.
+- **The local paper** (`npc/newspaper.ts`, N): each town's own title, its stories, what people are saying, and small ads, some of which mean something. Whoever owns the press serving the town never has bad news printed about them. N again shows the plain list, the player's own news first; once more closes it.
+- **Gossip** (`npc/gossip.ts`): wars, strikes, boycotts, stolen guards, elections, a gang's visit still to come today, and recent stories, with whereabouts in town. Two people near the player pass one on now and then, and anyone the player talks to may add one. Nobody tells the player the same thing twice in a sitting, or gossips about themselves.
+- **Traces** (`npc/traces.ts`, `entities/traceArt.ts`): flowers, placards, planks, paint, glass, boxes, bunting and more outside the buildings concerned. Space looks closer. People with nothing to do drift over to a strike, an opening, flowers or a wreck (`crowdSpots` in `dailyLife.ts`).
+
 ## Guards and gang muscle (creatures step 5, 2026-12-04)
 
 `simulation/guardSimulation.ts`, `creatures/fight.ts`. Rules and results in docs/CREATURES.md (step 5).

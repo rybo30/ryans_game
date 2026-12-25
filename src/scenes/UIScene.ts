@@ -1,3 +1,4 @@
+import type { Paper } from '../npc/newspaper';
 import * as Phaser from 'phaser';
 import type { GangMap } from '../npc/gangMap';
 import { GAME_FONT } from '../config/font';
@@ -11,6 +12,8 @@ const CHOICE_ROW_HEIGHT = 18;
 const CHOICE_SCREEN_MARGIN = 8;
 const NEWS_WIDTH = 500;
 const NEWS_HEIGHT = 250;
+const PAPER_WIDTH = 560;
+const PAPER_HEIGHT = 312;
 
 /** How long the lines at the top of the screen take to fade out and back in. */
 const TOP_LINES_FADE_MS = 200;
@@ -536,7 +539,7 @@ export class UIScene extends Phaser.Scene {
     bg.fillStyle(BOX_FILL, 0.96).fillRoundedRect(left, top, NEWS_WIDTH, NEWS_HEIGHT, BOX_RADIUS);
     bg.lineStyle(2, BOX_BORDER).strokeRoundedRect(left, top, NEWS_WIDTH, NEWS_HEIGHT, BOX_RADIUS);
 
-    const title = this.add.text(left + 12, top + 10, `Town news · Day ${day}`, {
+    const title = this.add.text(left + 12, top + 10, `Everything else · Day ${day}`, {
       fontFamily: GAME_FONT,
       fontSize: '14px',
       fontStyle: 'bold',
@@ -572,6 +575,58 @@ export class UIScene extends Phaser.Scene {
 
     // Above the party panel, which is rebuilt whenever the party changes.
     this.newsPanel = this.add.container(0, 0, [bg, title, footer, ...rows]).setDepth(100);
+  }
+
+  /** The local paper (npc/newspaper.ts): the big story and two smaller ones on the left, what people are saying and the small ads on the right. */
+  showPaper(paper: Paper): void {
+    this.hideNews();
+    const { width, height } = this.scale;
+    const w = PAPER_WIDTH;
+    const h = PAPER_HEIGHT;
+    const left = (width - w) / 2;
+    const top = (height - h) / 2;
+    const ink = '#2a241c';
+    const parts: Phaser.GameObjects.GameObject[] = [];
+    const page = this.add.graphics();
+    page.fillStyle(0x000000, 0.45).fillRect(left + 4, top + 4, w, h);
+    page.fillStyle(0xf1e8d2).fillRect(left, top, w, h);
+    page.lineStyle(1, 0x2a241c).lineBetween(left + 12, top + 46, left + w - 12, top + 46).lineBetween(left + 12, top + 48, left + w - 12, top + 48);
+    const split = left + Math.round(w * 0.62);
+    page.lineBetween(split, top + 56, split, top + h - 22);
+    parts.push(page);
+    const write = (x: number, y: number, text: string, size: number, wrap: number, bold = false) => {
+      const t = this.add.text(x, y, text, { fontFamily: GAME_FONT, fontSize: `${size}px`, fontStyle: bold ? 'bold' : '', color: ink, wordWrap: { width: wrap } });
+      parts.push(t);
+      return t;
+    };
+    write(left + w / 2, top + 7, paper.name, 20, w, true).setOrigin(0.5, 0);
+    write(left + 12, top + 32, `Day ${paper.day}`, 10, 100);
+    write(left + w - 12, top + 32, paper.motto, 10, w - 120).setOrigin(1, 0);
+
+    const bottom = top + h - 20;
+    /** Writes these one under another, stopping before one that wouldn't fit whole. */
+    const column = (x: number, wrap: number, blocks: readonly { head?: string; size?: number; text: string }[]) => {
+      let y = top + 55;
+      for (const { head, size = 12, text } of blocks) {
+        const mine = [...(head ? [write(x, y, head, size, wrap, true)] : [])];
+        const body = write(x, y + (mine[0]?.height ?? 0), text, 11, wrap);
+        if (body.y + body.height > bottom) {
+          for (const t of [...mine, body]) {
+            parts.splice(parts.indexOf(t), 1);
+            t.destroy();
+          }
+          return;
+        }
+        y = body.y + body.height + 7;
+      }
+    };
+    column(left + 12, split - left - 22, [{ head: paper.lead.headline, size: 17, text: paper.lead.text }, ...paper.stories.map((s) => ({ head: s.headline, size: 13, text: s.text }))]);
+    column(split + 10, left + w - 22 - split, [
+      ...paper.heard.map((text, i) => ({ ...(i === 0 ? { head: 'OVERHEARD' } : {}), text: `“${text}”` })),
+      ...paper.ads.map((text, i) => ({ ...(i === 0 ? { head: 'SMALL ADS' } : {}), text })),
+    ]);
+    write(left + w - 12, top + h - 6, 'N the rest of the news · Esc close', 10, w).setOrigin(1, 1);
+    this.newsPanel = this.add.container(0, 0, parts).setDepth(100);
   }
 
   /**

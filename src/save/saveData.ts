@@ -1,3 +1,4 @@
+import { STORY_KINDS } from '../simulation/townStories';
 import type { ElectionAds } from '../simulation/electionAds';
 import { BUSINESS_NAMES, type SpecialTaxes } from '../simulation/presidentTaxes';
 import type { PresidentialCampaign, PresidentState } from '../simulation/presidentialElection';
@@ -1301,6 +1302,18 @@ function asWorldState(value: unknown): WorldState {
     ...(playerCampaign ? { playerCampaign } : {}),
     ...(president ? { president } : {}),
     ...(world.wars === undefined ? {} : { wars: Object.fromEntries(Object.entries(asObject(world.wars, 'world.wars')).map(([id, war]) => [id, asWar(id, war, `world.wars.${id}`)])) }),
+    ...(world.stories === undefined
+      ? {}
+      : {
+          stories: asArray(world.stories, 'world.stories').map((raw, i) => {
+            const what = `world.stories[${i}]`;
+            const s = asObject(raw, what);
+            const kind = STORY_KINDS.find((k) => k === s.kind);
+            if (!kind) throw new Error(`${what}.kind isn't a kind of story`);
+            const words = Object.fromEntries((['buildingId', 'place', 'who', 'name', 'by', 'speciesId'] as const).filter((k) => s[k] !== undefined).map((k) => [k, asString(s[k], `${what}.${k}`)]));
+            return { day: asWholeNumber(s.day, `${what}.day`, 1), townId: asString(s.townId, `${what}.townId`), kind, ...words };
+          }),
+        }),
     ...(world.stolenGuards === undefined
       ? {}
       : {

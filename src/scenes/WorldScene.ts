@@ -1,3 +1,7 @@
+import { drawTrace } from '../entities/traceArt';
+import { gossipFrom, hintsIn, REACTIONS } from '../npc/gossip';
+import { paperFor } from '../npc/newspaper';
+import { tracesIn, type Trace } from '../npc/traces';
 import { businessWord } from '../simulation/farmSimulation';
 import * as Phaser from 'phaser';
 import { Conversation, type ChoiceOption } from '../dialogue/Conversation';
@@ -650,10 +654,21 @@ const OBJECTIVE_ARROW_COLOR = 0xf2e35c;
 const SUBPLOT_ARROW_COLOR = 0x5fc8ff;
 /** ...and to whoever has one of the player's guards. */
 const THIEF_ARROW_COLOR = 0xff6b5e;
+/** Where things are left outside a door, clear of the way in and of any guard (refreshGuards). */
+const TRACE_SPOTS = [[-3, 1], [3, 1], [-4, 1], [4, 1], [-3, 2], [3, 2], [-3, -1], [3, -1]] as const;
 /** How near their own door the player has to be to take on a gang that has come to collect. */
 const DEFEND_WITHIN_TILES = 6;
 /** The beaten gang has its last word before the day is planned again. */
 const DEFENDED_MS = 2600;
+/** Gossip in the street: when it first comes, how long between bits of it, and how soon to look again if nobody was about. */
+const GOSSIP_FIRST_MS = 15_000;
+const GOSSIP_EVERY_MS = 30_000;
+const GOSSIP_RETRY_MS = 2_500;
+const GOSSIP_LINE_MS = 5_500;
+/** How near each other two gossips stand, in tiles. */
+const GOSSIP_REACH = 4;
+/** How near the player has to be to look closer at something in the street, in tiles. */
+const LOOK_WITHIN_TILES = 1.4;
 /** Between one fight and the next, when a subplot has them back to back. */
 const NEXT_FIGHT_MS = 1800;
 
@@ -709,6 +724,15 @@ export class WorldScene extends Phaser.Scene {
   private dailyLife!: DailyLife;
   /** Stages the gangs' visits to shops on the street. */
   private gangVisits!: GangVisits;
+  /** Which page of the news N has open. */
+  private newsPage: 'paper' | 'list' = 'paper';
+  /** What's lying about in the nearest town (npc/traces.ts), and how it's drawn. */
+  private traces: { trace: Trace; tile: { x: number; y: number }; art: Phaser.GameObjects.GameObject }[] = [];
+  private tracesKey = '';
+  /** Gossip the player has heard (npc/gossip.ts), and when they may next overhear some. */
+  private readonly heard = new Set<string>();
+  private nextGossipAt = GOSSIP_FIRST_MS;
+  private comingVisits: readonly VisitScript[] = [];
   /** The guards standing at businesses' doors, by business. */
   private readonly guardImages = new Map<string, Phaser.GameObjects.Image>();
   /** When someone was last speaking on screen (see clearScreenForSpeech). */
@@ -1313,6 +1337,7 @@ export class WorldScene extends Phaser.Scene {
     this.watchForResearcher();
     this.watchForLegends();
     if (this.conversation) return;
+    this.passGossipOn();
 
     if (this.subplots.canStepIn) {
       this.ui.setPrompt('Space  Step in');
@@ -1324,11 +1349,13 @@ export class WorldScene extends Phaser.Scene {
     }
     const target = this.findInteractionTarget();
     const door = target ? null : this.buildingAtDoor();
+    const trace = target || door ? null : this.traceHere();
     const plot = target || door ? null : this.plotHere();
-    this.ui.setPrompt(target ? `Space  Talk to ${target.definition.name}` : this.atTownHallDoor() ? 'Space  Go into Town Hall' : this.storyDoor() ? `Space  ${this.storyDoor()!.prompt}` : door ? this.doorPrompt(door) : plot ? 'Space  Build on this empty plot' : null);
+    this.ui.setPrompt(target ? `Space  Talk to ${target.definition.name}` : this.atTownHallDoor() ? 'Space  Go into Town Hall' : this.storyDoor() ? `Space  ${this.storyDoor()!.prompt}` : door ? this.doorPrompt(door) : trace ? 'Space  Look closer' : plot ? 'Space  Build on this empty plot' : null);
 
     if (this.time.now >= this.nextNearbyCheck) {
       this.nextNearbyCheck = this.time.now + NEARBY_CHECK_MS;
+      this.refreshTraces();
       this.refreshNearby();
     }
   }
@@ -3807,7 +3834,8 @@ export class WorldScene extends Phaser.Scene {
    */
   private planTodaysVisits(): void {
     const today = endDay(this.world).events;
-    this.gangVisits.setDay(planVisits(this.world, today), this.world.msIntoDay / DAY_LENGTH_MS, this.world.day);
+    this.comingVisits = planVisits(this.world, today);
+    this.gangVisits.setDay(this.comingVisits, this.world.msIntoDay / DAY_LENGTH_MS, this.world.day);
   }
 
   /**
@@ -3875,6 +3903,59 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /** Lays out what recent events have left in the nearest town's streets, and clears up what's gone. */
+  private refreshTraces(): void {
+    const wanted = tracesIn(this.world, this.nearestTown());
+    const key = wanted.map((t) => `${t.id}:${t.look}`).join('|');
+    if (key === this.tracesKey) return;
+    this.tracesKey = key;
+    for (const { art } of this.traces) art.destroy();
+    const taken = new Set<string>();
+    this.traces = wanted.flatMap((trace) => {
+      const { door } = buildingById(trace.buildingId);
+      // (Out in front, whichever way the door faces.)
+      const below = this.grid[door.y + 1]?.[door.x];
+      const front = below === undefined || SOLID_TILES.includes(below) ? -1 : 1;
+      const tile = TRACE_SPOTS.map(([dx, dy]) => ({ x: door.x + dx, y: door.y + dy * front })).find((t) => {
+        const ground = this.grid[t.y]?.[t.x];
+        return ground !== undefined && !SOLID_TILES.includes(ground) && !taken.has(`${t.x},${t.y}`);
+      });
+      if (!tile) return [];
+      taken.add(`${tile.x},${tile.y}`);
+      return [{ trace, tile, art: drawTrace(this, trace, (tile.x + 0.5) * TILE_SIZE, (tile.y + 0.5) * TILE_SIZE) }];
+    });
+  }
+
+  /** Something lying in the street by the player's feet. */
+  private traceHere(): Trace | null {
+    const here = this.playerTile();
+    const near = this.traces.map((t) => ({ t, far: Math.hypot(t.tile.x - here.x, t.tile.y - here.y) })).filter(({ far }) => far <= LOOK_WITHIN_TILES).sort((a, b) => a.far - b.far)[0];
+    return near?.t.trace ?? null;
+  }
+
+  /** Two people near the player pass something on (npc/gossip.ts), now and then. */
+  private passGossipOn(): void {
+    if (this.time.now < this.nextGossipAt) return;
+    this.nextGossipAt = this.time.now + GOSSIP_RETRY_MS;
+    if (this.subplots.isSpeaking || SpeechBubble.isAnyInView(this)) return;
+    const view = this.cameras.main.worldView;
+    const about = this.npcs.filter((n) => n.visible && !n.isIndoors && this.world.people[n.definition.id] && !NPCS.some((d) => d.id === n.definition.id) && view.contains(n.x, n.y) && !this.gangVisits.isBusy(n) && !this.storyStaging.isBusy(n) && !this.subplots.isInvolved(n));
+    const town = this.nearestTown();
+    const hints = hintsIn(this.world, town, this.world.msIntoDay / DAY_LENGTH_MS, this.comingVisits);
+    for (const teller of about) {
+      const listener = about.find((n) => n !== teller && Math.hypot(n.x - teller.x, n.y - teller.y) <= GOSSIP_REACH * TILE_SIZE);
+      const hint = listener && gossipFrom(teller.definition.id, hints, this.heard);
+      if (!listener || !hint) continue;
+      this.heard.add(hint.id);
+      this.nextGossipAt = this.time.now + GOSSIP_EVERY_MS * (0.8 + Math.random() * 0.6);
+      new SpeechBubble(this, teller, hint.text, GOSSIP_LINE_MS);
+      this.time.delayedCall(GOSSIP_LINE_MS + 200, () => {
+        if (listener.active && listener.visible && !listener.isIndoors) new SpeechBubble(this, listener, Phaser.Utils.Array.GetRandom([...REACTIONS]), 2200);
+      });
+      return;
+    }
+  }
+
   /** Every guard stands beside its business's door, lying down if it's been knocked out. */
   private refreshGuards(): void {
     const seen = new Set<string>();
@@ -3901,6 +3982,7 @@ export class WorldScene extends Phaser.Scene {
   private refreshBuildingLabels(): void {
     this.refreshBuildingArt();
     this.refreshGuards();
+    this.refreshTraces();
     const marketAt = new Map(Object.values(this.world.markets).map((m) => [m.buildingId, m] as const));
     const seen = new Set<string>();
     for (const townId of Object.keys(TOWNS)) {
@@ -4042,7 +4124,19 @@ export class WorldScene extends Phaser.Scene {
 
   /** Opens (or refreshes) the town news panel with the latest events, newest first. */
   private showNews(): void {
-    const recent = this.world.events.filter(isNewsworthy).slice(-NEWS_ENTRIES).reverse();
+    if (this.newsPage === 'paper') {
+      this.ui.showPaper(paperFor(this.world, this.nearestTown(), this.world.msIntoDay / DAY_LENGTH_MS));
+      return;
+    }
+    // The player's own news first, then the nearest town's, then anyone's.
+    const town = this.nearestTown();
+    const nearness = (e: WorldEvent) => {
+      if (JSON.stringify(e).includes(`"${PLAYER_ID}"`)) return 0;
+      const market = e.marketId ? this.world.markets[e.marketId] : undefined;
+      const place = 'townId' in e && e.townId ? e.townId : market ? townOfBuilding(market.buildingId) : null;
+      return place === town ? 1 : 2;
+    };
+    const recent = this.world.events.filter(isNewsworthy).reverse().map((e) => ({ e, near: nearness(e) })).sort((a, b) => a.near - b.near).slice(0, NEWS_ENTRIES).map(({ e }) => e);
     this.ui.showNews(
       this.world.day,
       recent.map((event) => `Day ${event.day} · ${this.describeEvent(event)}`),
@@ -4679,7 +4773,21 @@ export class WorldScene extends Phaser.Scene {
     this.ui.showNotice(`${this.describeEvent(ended.event)}${won ? ' Press K, then O, to give your first orders.' : ''}`, 9000);
   }
 
+  /** The town the player is in, or the nearest one. */
+  private nearestTown(): string {
+    const here = this.playerTile();
+    const far = (b: (typeof WORLD_BUILDINGS)[number]) => Math.hypot(b.door.x - here.x, b.door.y - here.y);
+    return this.townHere() ?? WORLD_BUILDINGS.reduce((best, b) => (far(b) < far(best) ? b : best)).townId;
+  }
+
+  /** N: the local paper, then everything else, then closed. */
   private toggleNews(): void {
+    if (this.ui.isNewsOpen && this.newsPage === 'paper') {
+      this.newsPage = 'list';
+      this.showNews();
+      return;
+    }
+    this.newsPage = 'paper';
     if (this.ui.isNewsOpen) {
       this.ui.hideNews();
       return;
@@ -4732,6 +4840,11 @@ export class WorldScene extends Phaser.Scene {
     if (!npc) {
       const door = this.buildingAtDoor();
       if (!door) {
+        const trace = this.traceHere();
+        if (trace) {
+          this.ui.showNotice(trace.look, 6000);
+          return;
+        }
         const plot = this.plotHere();
         if (plot) this.openPlotMenu(plot.townId, plot.plotIndex);
         return;
@@ -4799,7 +4912,10 @@ export class WorldScene extends Phaser.Scene {
     const { people, gangs, markets, day } = this.world;
     const id = npc.definition.id;
     const buzz = people[id] && id !== RIVAL_ID && !NPCS.some((def) => def.id === id) ? goodsLine(id, people[id], gangs, people, markets, day) : null;
-    const lines = buzz ? [...usual, buzz] : usual;
+    // ...or a bit of gossip about their town, if there's any the player hasn't heard.
+    const hint = buzz || !people[id] || id === RIVAL_ID || NPCS.some((def) => def.id === id) ? null : gossipFrom(id, hintsIn(this.world, people[id].townId, this.world.msIntoDay / DAY_LENGTH_MS, this.comingVisits), this.heard);
+    if (hint) this.heard.add(hint.id);
+    const lines = buzz ? [...usual, buzz] : hint ? [...usual, hint.text] : usual;
     this.conversation = {
       kind: 'talk',
       npc,
@@ -6402,11 +6518,7 @@ export class WorldScene extends Phaser.Scene {
       // (The rival and the rest of the main story's cast have their own parts to play.)
       maySpare: (id) => id !== RIVAL_ID && id !== RESEARCHER_ID && !STORY_CAST.some((c) => c.id === id) && !NPCS.some((def) => def.id === id),
       letGo: (npc) => this.stopDrawing(npc),
-      nearestTown: () => {
-        const here = this.playerTile();
-        const far = (b: (typeof WORLD_BUILDINGS)[number]) => Math.hypot(b.door.x - here.x, b.door.y - here.y);
-        return this.townHere() ?? WORLD_BUILDINGS.reduce((best, b) => (far(b) < far(best) ? b : best)).townId;
-      },
+      nearestTown: () => this.nearestTown(),
       bring: (id, near) => {
         // (Marta and the other hand-written characters belong to the main story.)
         if (NPCS.some((def) => def.id === id)) return null;
@@ -6856,7 +6968,8 @@ export class WorldScene extends Phaser.Scene {
       }
       // While the news is open, only the keys that close it do anything.
       if (this.ui.isNewsOpen) {
-        if (NEWS_KEYS.has(event.code) || MENU_KEYS.has(event.code)) this.ui.hideNews();
+        if (NEWS_KEYS.has(event.code) && !event.repeat) this.toggleNews();
+        else if (MENU_KEYS.has(event.code)) this.ui.hideNews();
         return;
       }
       if (NEWS_KEYS.has(event.code)) {

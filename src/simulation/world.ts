@@ -183,6 +183,7 @@ import { campaignsToday, cleaned, createMedia, groupCleaned, groupPriceFor, MEDI
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice } from './luxurySimulation';
 import { advertisingRandom, buyCampaigns, campaignBoost, type AdCampaign } from './advertisingSimulation';
 import { createFactory, createMine, GOODS, industryOf, lineFor } from './industrySimulation';
+import { keepStories, type TownStory } from './townStories';
 import { keepStolenGuards, takenHome, type StolenGuard } from './stolenGuards';
 import { isShut, runDisputes } from './disputes';
 import { TIN_STREET_STORY } from './storySeeds';
@@ -249,6 +250,8 @@ export interface WorldState {
   wars?: Record<string, GangWar>;
   /** Guards of the player's that gangs have walked off with (see stolenGuards.ts). Missing: none. */
   stolenGuards?: StolenGuard[];
+  /** What each town remembers of the last few days (see townStories.ts). Missing: nothing yet. */
+  stories?: TownStory[];
   /** Special tax money not yet spent on the people (presidentTaxes.ts). */
   countyFund?: number;
   /** The player's plan for the next presidential election. */
@@ -1572,7 +1575,9 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const night = runWars(ended.world);
   const held = keepStolenGuards(runDisputes(night.world));
   const events = [...night.events, ...held.events];
-  return events.length === 0 && held.world === ended.world ? ended : { ...ended, world: held.world, events: [...ended.events, ...events] };
+  const all = events.length === 0 ? ended.events : [...ended.events, ...events];
+  // Each town remembers the best of it, for its paper and its gossips (townStories.ts).
+  return { ...ended, world: keepStories(dawn, held.world, all), events: all };
 }
 
 /** Everything in a day but the gang wars. */

@@ -95,6 +95,7 @@ In order, one at a time. The user may add or reorder.
    - [x] Step 6, part 3: creatures for everyone (no pets cap), 6 carried and the rest at a kennel (unlimited, owners set the fee), managed from the C panel (K); a vet, breeder and kennel in every town where a storefront opens (2026-12-04).
    - [x] Step 5: guards and gang muscle. Businesses keep a guard; the collectors' beast fights it before any money changes hands; win and the gang leaves empty-handed, lose and the guard is stolen (2026-12-04).
    - [x] The player's creatures guard the player's businesses (2026-12-25, `simulation/stolenGuards.ts`): posting, experience on duty, theft, tracking the thief and winning it back, defending in person, guards in gang wars.
+   - [x] Clues (2026-12-25): a local paper for every town, gossip in the street, and things left lying about. See WORLD_SIMULATION.md.
 
 ## Then
 

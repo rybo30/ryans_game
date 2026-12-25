@@ -7,6 +7,7 @@
  * sprites.
  */
 
+import { crowdSpots } from './traces';
 import type { WorldState } from '../simulation/world';
 import { SOLID_TILES, type TileId } from '../world/tiles';
 import { buildingById, WORLD_LAYOUT } from '../world/worldMap';
@@ -102,11 +103,18 @@ export function nextStop(
     return tile ? { tile, linger: between(min, max, random), goInside: false } : null;
   };
 
+  // Something to stare at in town (traces.ts) draws anyone with nothing better to do.
+  const drift = (chance: number): Stop | null => {
+    const spots = town ? crowdSpots(world, town) : [];
+    const spot = spots.length > 0 && random() < chance ? choose(spots, random) : undefined;
+    return spot ? near(spot, 6, 16) : null;
+  };
+
   if (part === 'night') {
     if (!person.homeId) return wander(20, 40); // Sleeping rough: find a corner and stay there.
     return { tile: buildingById(person.homeId).door, linger: 30, goInside: true };
   }
-  if (part === 'evening') return wander(3, 8);
+  if (part === 'evening') return drift(0.25) ?? wander(3, 8);
 
   // Morning and day: wherever their life takes them.
   const markets = Object.values(world.markets).sort((a, b) => a.id.localeCompare(b.id));
@@ -143,6 +151,8 @@ export function nextStop(
     }
     case 'unemployed': {
       // Mostly wandering; sometimes asking around the shops for work.
+      const nosy = drift(0.4);
+      if (nosy) return nosy;
       const shops = markets.filter((m) => town && buildingById(m.buildingId).townId === town).map((m) => m.buildingId);
       const shop = random() < 0.3 ? choose(shops, random) : undefined;
       return shop ? near(shop, 3, 6) : wander(3, 8);
