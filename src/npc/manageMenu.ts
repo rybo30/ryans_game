@@ -17,6 +17,9 @@ import { knownAs, PLAYER_ID } from '../simulation/people';
 import { hiringRules } from '../simulation/playerActions';
 import { townNameOf } from '../simulation/portfolio';
 import { averageProfit, offeredWage, WORK_RULES } from '../simulation/workSimulation';
+import type { Creature } from '../creatures/creature';
+import { creatureLabel } from '../simulation/playerBreeder';
+import { guardChoices, type GuardSource, type StationRefusal } from '../simulation/stolenGuards';
 import type { WorldState } from '../simulation/world';
 
 /** What a choice in the running menus means. */
@@ -36,6 +39,9 @@ export type ManageChoice =
   | { kind: 'bankrupt'; marketId: string }
   | { kind: 'close-menu'; marketId: string }
   | { kind: 'close'; marketId: string }
+  | { kind: 'guard-menu'; marketId: string }
+  | { kind: 'station'; marketId: string; source: GuardSource }
+  | { kind: 'recall'; marketId: string }
   | { kind: 'back'; marketId: string }
   | { kind: 'done' };
 
@@ -49,6 +55,8 @@ function choiceId(c: ManageChoice): string {
       return `${PREFIX}wage|${c.marketId}|${c.wage ?? 'auto'}`;
     case 'cut':
       return `${PREFIX}cut|${c.marketId}|${c.cut ?? 'auto'}`;
+    case 'station':
+      return `${PREFIX}station|${c.marketId}|${c.source.from}:${c.source.index}`;
     case 'done':
       return `${PREFIX}done`;
     default:
@@ -70,7 +78,13 @@ export function readManageChoice(id: string): ManageChoice | null {
       return value !== undefined && (amount === null || Number.isFinite(amount)) ? { kind, marketId, wage: amount } : null;
     case 'cut':
       return value !== undefined && (amount === null || Number.isFinite(amount)) ? { kind, marketId, cut: amount } : null;
+    case 'station': {
+      const [from, index] = (value ?? '').split(':');
+      return (from === 'party' || from === 'kennel') && Number.isInteger(Number(index)) && index !== undefined ? { kind, marketId, source: { from, index: Number(index) } } : null;
+    }
     case 'pick':
+    case 'guard-menu':
+    case 'recall':
     case 'cut-menu':
     case 'price-menu':
     case 'wage-menu':
@@ -121,7 +135,7 @@ export function businessLine(world: WorldState, marketId: string): string {
   const cut = m.kind === 'pit' ? ` Takes ${PIT_RULES.cutPercent}% of the betting.` : '';
   const yours = [...(m.setWage !== undefined ? ['pay'] : []), ...(m.staffByHand ? ['hiring'] : [])];
   const who = yours.length > 0 ? ` You set: ${yours.join(', ')}.` : '';
-  return `${capitalise(nameOf(world, marketId))}: ~${coins(averageProfit(m))} a day.${price}${cut} Staff ${staff}/${hiringRules(m).room}${pay}.${who}`;
+  return `${capitalise(nameOf(world, marketId))}: ~${coins(averageProfit(m))} a day.${price}${cut} Staff ${staff}/${hiringRules(m).room}${pay}.${who}${m.guard ? ` On guard: ${creatureLabel(m.guard)}, HP ${m.guard.health}/${m.guard.level}.` : ''}`;
 }
 
 /** What the player can do with one business. */
@@ -134,11 +148,48 @@ export function businessMenu(world: WorldState, marketId: string): { line: strin
   if (m.workers.length < hiringRules(m).room) choices.push({ id: choiceId({ kind: 'hire', marketId }), label: 'Hire someone' });
   if (m.workers.length > 0) choices.push({ id: choiceId({ kind: 'let-go', marketId }), label: 'Let someone go' });
   if (m.staffByHand) choices.push({ id: choiceId({ kind: 'manager-staffs', marketId }), label: 'Let the manager do the hiring' });
+  choices.push({ id: choiceId({ kind: 'guard-menu', marketId }), label: m.guard ? 'Change the guard' : 'Post a creature on guard' });
   if (canAdvertise(m)) choices.push({ id: choiceId({ kind: 'advertise', marketId }), label: `Buy an advertising campaign (${coins(campaignCost(m))}, a week)` });
   if (bankruptcyRefusal(m, savingsOf(world, PLAYER_ID), isLandmark(m)) === null) choices.push({ id: choiceId({ kind: 'bankrupt-menu', marketId }), label: 'Declare bankruptcy' });
   if (closingRefusal(m, isLandmark(m)) === null) choices.push({ id: choiceId({ kind: 'close-menu', marketId }), label: 'Close the business' });
   choices.push({ id: choiceId({ kind: 'done' }), label: 'Done' });
   return { line: businessLine(world, marketId), choices };
+}
+
+/** How many creatures the guard menu offers: the strongest. */
+const GUARDS_OFFERED = 8;
+
+/** Posting one of the player's creatures on guard (the user, 2026-12-25; see simulation/stolenGuards.ts). */
+export function guardMenu(world: WorldState, marketId: string): { line: string; choices: ChoiceOption[] } {
+  const { guard } = world.markets[marketId];
+  const able = guardChoices(world).slice(0, GUARDS_OFFERED);
+  const now = guard ? `${creatureLabel(guard)} is on guard at ${nameOf(world, marketId)}.` : `Who should guard ${nameOf(world, marketId)}?`;
+  const line = able.length > 0
+    ? `${now} It fights any gang that comes, and learns on the job. If it loses, they take it! (Legendaries won't do shop work.)`
+    : `${now} You've no creature to spare: you need one with you. (Legendaries won't do shop work.)`;
+  return {
+    line,
+    choices: [
+      ...able.map(({ source, creature }) => ({ id: choiceId({ kind: 'station', marketId, source }), label: `${creatureLabel(creature)}, HP ${creature.health}/${creature.level}${source.from === 'kennel' ? ' (kennel)' : ''}` })),
+      ...(guard ? [{ id: choiceId({ kind: 'recall', marketId }), label: 'Bring the guard home' }] : []),
+      { id: choiceId({ kind: 'back', marketId }), label: 'Back' },
+    ],
+  };
+}
+
+/** What happened posting a guard, as a short notice. */
+export function stationReply(creature: Creature | undefined, refused: StationRefusal | undefined): string {
+  if (creature) return `${creatureLabel(creature)} takes up its post and glares at the door.`;
+  switch (refused) {
+    case 'legendary':
+      return 'It looks at the shop. It looks at you. No.';
+    case 'last-one':
+      return "That's your last creature. Who would protect you?";
+    case 'none-there':
+      return "There's no creature there.";
+    default:
+      return "That isn't yours to run any more.";
+  }
 }
 
 /** The bankruptcy menu: what it means, and whether to go ahead. Only offered when the business is insolvent or has gone a losing week (see bankruptcy.ts). */

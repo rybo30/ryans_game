@@ -8,7 +8,9 @@
 
 import { isJailed } from '../simulation/justiceSimulation';
 import { knownAs } from '../simulation/people';
+import { getSpecies } from '../creatures/creatures';
 import type {
+  GuardFightEvent,
   InvestigationEvent,
   PoliceVisitEvent,
   ProtectionEvent,
@@ -31,7 +33,10 @@ export interface VisitScript {
   buildingId: string;
   /** When it starts, as a fraction of the day. */
   startsAt: number;
+  gangId: string;
   gangName: string;
+  /** What they came for, in coins. */
+  demand: number;
   /** The gang members who come, the one who does the talking first. */
   gangIds: string[];
   ownerId: string;
@@ -57,7 +62,7 @@ export function planVisits(world: WorldState, todaysEvents: readonly WorldEvent[
   const marketIds = [
     ...new Set(
       todaysEvents
-        .filter((e) => e.type === 'protection' || e.type === 'police-visit')
+        .filter((e) => e.type === 'protection' || e.type === 'police-visit' || (e.type === 'guard-fight' && !e.atWar && !e.inPerson))
         .map((e) => e.marketId as string),
     ),
   ].sort();
@@ -68,23 +73,32 @@ export function planVisits(world: WorldState, todaysEvents: readonly WorldEvent[
     const protection = here.find((e): e is ProtectionEvent => e.type === 'protection');
     const policeVisit = here.find((e): e is PoliceVisitEvent => e.type === 'police-visit');
     const investigation = here.find((e): e is InvestigationEvent => e.type === 'investigation');
-    const gangId = protection?.gangId ?? policeVisit?.gangId;
+    const guardFight = here.find((e): e is GuardFightEvent => e.type === 'guard-fight' && !e.atWar && !e.inPerson);
+    const gangId = protection?.gangId ?? policeVisit?.gangId ?? guardFight?.gangId;
     const gang = gangId ? world.gangs[gangId] : undefined;
     if (!market || !gang) return [];
 
     // The members the simulation sent (or, for older news, the first who were free).
     const free = gang.memberIds.filter((id) => world.people[id] && !isJailed(world.people[id]));
     const sent = (protection ?? policeVisit)?.collectorIds?.filter((id) => world.people[id]) ?? [];
-    const gangIds = sent.length > 0 ? [...sent] : free.slice(0, VISIT_TIMING.membersWhoCome);
+    const gangIds = sent.length > 0 ? [...sent] : guardFight?.memberId ? [guardFight.memberId, ...free.filter((id) => id !== guardFight.memberId)].slice(0, VISIT_TIMING.membersWhoCome) : free.slice(0, VISIT_TIMING.membersWhoCome);
     const arrestedId = investigation?.arrestedId ?? null;
     if (arrestedId && !gangIds.includes(arrestedId)) gangIds.push(arrestedId);
     if (gangIds.length === 0) return [];
     const boss = gangIds[0];
     const owner = market.ownerId;
     const officerId = policeVisit?.officerId ?? investigation?.officerId ?? null;
-    const demand = protection?.demand ?? gang.rackets[marketId]?.demand ?? 0;
+    const demand = protection?.demand ?? guardFight?.paid ?? gang.rackets[marketId]?.demand ?? 0;
 
-    const lines: VisitLine[] = [{ speakerId: boss, text: `Collection day. ${demand} coins.` }];
+    const lines: VisitLine[] = [{ speakerId: boss, text: demand > 0 ? `Collection day. ${demand} coins.` : 'Collection day.' }];
+    if (guardFight) {
+      if (guardFight.hired) lines.push({ speakerId: boss, text: 'Your pet’s made us look silly three times. So we’ve brought a PROFESSIONAL.' });
+      const guard = getSpecies(guardFight.guard.speciesId).name;
+      const beast = guardFight.beast ? getSpecies(guardFight.beast.speciesId).name : '';
+      if (guardFight.winner === 'no-beast') lines.push({ speakerId: boss, text: `Is that a ${guard}? ...We’ll come back when it’s asleep.` });
+      else if (guardFight.winner === 'guard') lines.push({ speakerId: boss, text: `Get that ${guard}, ${beast}!` }, { speakerId: boss, text: 'Call it off! CALL IT OFF! We’ll PAY!' });
+      else lines.push({ speakerId: boss, text: `Get that ${guard}, ${beast}!` }, { speakerId: boss, text: `Nice ${guard}. We’ll take that as well.` });
+    }
     if (policeVisit && officerId) {
       if (policeVisit.lookedAway) {
         lines.push({ speakerId: owner, text: `I paid ${policeVisit.officerName} to keep you out!` });
@@ -133,7 +147,9 @@ export function planVisits(world: WorldState, todaysEvents: readonly WorldEvent[
         marketId,
         buildingId: market.buildingId,
         startsAt: Math.min(VISIT_TIMING.lastAt, VISIT_TIMING.firstAt + index * VISIT_TIMING.spacing),
+        gangId: gang.id,
         gangName: gang.name,
+        demand,
         gangIds,
         ownerId: owner,
         officerId,

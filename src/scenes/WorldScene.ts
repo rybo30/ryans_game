@@ -190,7 +190,9 @@ import { LEVEL_LINKS } from '../world/levels';
 import { MINE_LINKS } from '../world/mine';
 import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
-import { planVisits } from '../npc/gangVisits';
+import { collectorsTeam, endDefence, endRescue, heldBy, recallGuard, rescueTeam, stationGuard, stolenGuards } from '../simulation/stolenGuards';
+import { guardMenu, stationReply } from '../npc/manageMenu';
+import { planVisits, type VisitScript } from '../npc/gangVisits';
 import { DailyLife } from './DailyLife';
 import { GangVisits, isNear } from './GangVisits';
 import { StoryStaging } from './StoryStaging';
@@ -646,6 +648,12 @@ const CANCEL = 'cancel';
 /** The arrows to the main story's goal, and to a subplot nearby. */
 const OBJECTIVE_ARROW_COLOR = 0xf2e35c;
 const SUBPLOT_ARROW_COLOR = 0x5fc8ff;
+/** ...and to whoever has one of the player's guards. */
+const THIEF_ARROW_COLOR = 0xff6b5e;
+/** How near their own door the player has to be to take on a gang that has come to collect. */
+const DEFEND_WITHIN_TILES = 6;
+/** The beaten gang has its last word before the day is planned again. */
+const DEFENDED_MS = 2600;
 /** Between one fight and the next, when a subplot has them back to back. */
 const NEXT_FIGHT_MS = 1800;
 
@@ -701,6 +709,8 @@ export class WorldScene extends Phaser.Scene {
   private dailyLife!: DailyLife;
   /** Stages the gangs' visits to shops on the street. */
   private gangVisits!: GangVisits;
+  /** The guards standing at businesses' doors, by business. */
+  private readonly guardImages = new Map<string, Phaser.GameObjects.Image>();
   /** When someone was last speaking on screen (see clearScreenForSpeech). */
   private lastSpeechAt = -Infinity;
   /** The story's scenes on the street (story/martaOpening.ts). */
@@ -958,7 +968,7 @@ export class WorldScene extends Phaser.Scene {
       onStart: (script) => {
         if (!isNear(this.player, buildingById(script.buildingId).door)) return;
         const gang = script.gangName[0].toUpperCase() + script.gangName.slice(1);
-        this.ui.showNotice(`${gang} have turned up at ${this.shortNameOf(script.ownerId)}'s shop.`);
+        this.ui.showNotice(isPlayer(script.ownerId) ? `${gang} have turned up at your ${businessWord(script.marketId)}!` : `${gang} have turned up at ${this.shortNameOf(script.ownerId)}'s shop.`);
       },
       onEffect: (effect, door) => {
         if (effect === 'wrecked') {
@@ -1306,6 +1316,10 @@ export class WorldScene extends Phaser.Scene {
 
     if (this.subplots.canStepIn) {
       this.ui.setPrompt('Space  Step in');
+      return;
+    }
+    if (this.gangAtMyDoor()) {
+      this.ui.setPrompt('Space  Defend your business');
       return;
     }
     const target = this.findInteractionTarget();
@@ -3604,6 +3618,11 @@ export class WorldScene extends Phaser.Scene {
     // A subplot has its own arrow, in blue (2026-12-24).
     const subplot = this.subplots.arrowAt;
     if (subplot) this.drawArrowTo(g, subplot, SUBPLOT_ARROW_COLOR);
+    // Whoever has one of the player's guards, when they're about (2026-12-25).
+    for (const { holderId } of stolenGuards(this.world)) {
+      const thief = this.npcs.find((n) => n.definition.id === holderId && n.visible);
+      if (thief) this.drawArrowTo(g, { x: thief.x, y: thief.y - 14 }, THIEF_ARROW_COLOR);
+    }
     for (const target of this.objective?.targets ?? []) {
       let at: { x: number; y: number };
       if ('tile' in target) at = { x: (target.tile.x + 0.5) * TILE_SIZE, y: target.tile.y * TILE_SIZE };
@@ -3788,7 +3807,7 @@ export class WorldScene extends Phaser.Scene {
    */
   private planTodaysVisits(): void {
     const today = endDay(this.world).events;
-    this.gangVisits.setDay(planVisits(this.world, today), this.world.msIntoDay / DAY_LENGTH_MS);
+    this.gangVisits.setDay(planVisits(this.world, today), this.world.msIntoDay / DAY_LENGTH_MS, this.world.day);
   }
 
   /**
@@ -3856,9 +3875,32 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /** Every guard stands beside its business's door, lying down if it's been knocked out. */
+  private refreshGuards(): void {
+    const seen = new Set<string>();
+    for (const market of Object.values(this.world.markets)) {
+      if (!market.guard) continue;
+      const { door } = buildingById(market.buildingId);
+      const spot = [[2, 1], [-2, 1], [1, 1], [-1, 1], [1, -1], [-1, -1], [1, 0], [-1, 0]].map(([dx, dy]) => ({ x: door.x + dx, y: door.y + dy })).find((t) => this.grid[t.y]?.[t.x] !== undefined && !SOLID_TILES.includes(this.grid[t.y][t.x]));
+      if (!spot) continue;
+      seen.add(market.id);
+      const at = { x: (spot.x + 0.5) * TILE_SIZE, y: (spot.y + 0.5) * TILE_SIZE };
+      const texture = creatureTextureKey(market.guard.speciesId);
+      let image = this.guardImages.get(market.id);
+      if (!image) this.guardImages.set(market.id, (image = this.add.image(at.x, at.y, texture)));
+      image.setTexture(texture).setPosition(at.x, at.y).setDepth(at.y).setAngle(market.guard.health > 0 ? 0 : 90).setVisible(!market.wrecked);
+    }
+    for (const [id, image] of this.guardImages) {
+      if (seen.has(id)) continue;
+      image.destroy();
+      this.guardImages.delete(id);
+    }
+  }
+
   /** A name written on each building for what it is (see buildingLabels.ts), kept in step with the businesses. */
   private refreshBuildingLabels(): void {
     this.refreshBuildingArt();
+    this.refreshGuards();
     const marketAt = new Map(Object.values(this.world.markets).map((m) => [m.buildingId, m] as const));
     const seen = new Set<string>();
     for (const townId of Object.keys(TOWNS)) {
@@ -3919,6 +3961,14 @@ export class WorldScene extends Phaser.Scene {
    * was any (say, they were let go), or else how their money went.
    */
   private dayNotice(events: readonly WorldEvent[], savingsBefore: number): string {
+    // Whatever else happened, the player hears about their guards.
+    const guards = events.filter((e) => (e.type === 'guard-fight' && isPlayer(e.ownerId) && !e.inPerson) || e.type === 'stolen-guard');
+    const worst = guards.find((e) => e.type === 'guard-fight' && e.winner === 'gang') ?? guards.at(-1);
+    const more = guards.length > 1 ? ` (And ${guards.length - 1} more: press N.)` : '';
+    return `${this.dayNews(events, savingsBefore)}${worst ? ` ${this.describeEvent(worst)}${more}` : ''}`;
+  }
+
+  private dayNews(events: readonly WorldEvent[], savingsBefore: number): string {
     const elected = events.find((e) => e.type === 'presidential-election');
     if (elected) return `Day ${this.world.day} begins. ${presidentialNews(this.world, elected)}`;
     const aboutYou = events
@@ -4572,6 +4622,56 @@ export class WorldScene extends Phaser.Scene {
     this.fightGang(foes, first.kind === 'carried' ? this.world.people[first.personId].name : 'The gang', finish);
   }
 
+  /** A gang come to collect from one of the player's own businesses, close enough to step in. */
+  private gangAtMyDoor(): VisitScript | null {
+    return this.playerState.party.some((c) => !isKnockedOut(c)) ? this.gangVisits.visitAt(PLAYER_ID, this.playerTile(), DEFEND_WITHIN_TILES) : null;
+  }
+
+  /** The player takes on the collectors at their own door (simulation/stolenGuards.ts). If they lose, the visit goes on as it would have. */
+  private defendBusiness(visit: VisitScript): void {
+    const lead = this.playerState.party.find((c) => !isKnockedOut(c));
+    if (!lead) return;
+    this.gangVisits.stepInto(visit);
+    const foes = collectorsTeam(this.world, visit.gangIds);
+    const finish = (won: boolean, after: readonly Creature[]) => {
+      const { world, paid } = endDefence(this.world, visit, won, foes, after, lead);
+      this.world = world;
+      const gang = visit.gangName[0].toUpperCase() + visit.gangName.slice(1);
+      if (!won) {
+        // (The visit isn't planned again: they carry on with what they came for.)
+        this.refreshStatus();
+        this.saveNow();
+        this.ui.showNotice(`${gang} step over you and carry on to the ${businessWord(visit.marketId)}.`, 5000);
+        return;
+      }
+      this.gangVisits.callOff(visit, foes.length > 0 ? 'All right! ALL RIGHT! We were just BROWSING!' : 'We didn’t bring anything with TEETH! Run!');
+      this.time.delayedCall(DEFENDED_MS, () => this.afterPlayerAction());
+      this.ui.showNotice(`You saw off ${visit.gangName}!${paid > 0 ? ` They paid you ${coinsText(paid)} to stop.` : ''}`, 5000);
+    };
+    if (foes.length === 0) return finish(true, []);
+    this.fightGang(foes, visit.gangName, finish);
+  }
+
+  /** The player fights whoever has one of their guards, to get it back (simulation/stolenGuards.ts). */
+  private takeBack(holderId: string): void {
+    const [stolen] = heldBy(this.world, holderId);
+    if (!stolen) return;
+    const it = getSpecies(stolen.creature.speciesId).name;
+    if (!this.playerState.party.some((c) => !isKnockedOut(c))) {
+      this.ui.showNotice(`None of your creatures can stand. Heal up, then come back for your ${it}.`, 5000);
+      return;
+    }
+    const foes = rescueTeam(this.world, stolen);
+    const finish = (won: boolean, after: readonly Creature[]) => {
+      const { world, event } = endRescue(this.world, stolen, won, foes, after);
+      this.world = world;
+      this.afterPlayerAction();
+      this.ui.showNotice(event ? this.describeEvent(event) : `They still have your ${it}. It looked embarrassed for you.`, 6000);
+    };
+    if (foes.length === 0) return finish(true, []);
+    this.fightGang(foes, this.world.people[holderId].name, finish);
+  }
+
   private afterCoup(won: boolean, foes: readonly Defender[] = [], after: readonly Creature[] = []): void {
     const ended = endCoup(this.world, won, foes, after);
     this.world = ended.world;
@@ -4612,6 +4712,11 @@ export class WorldScene extends Phaser.Scene {
     }
     if (this.subplots.canStepIn) {
       this.stepIntoSubplot();
+      return;
+    }
+    const visit = this.gangAtMyDoor();
+    if (visit) {
+      this.defendBusiness(visit);
       return;
     }
     const npc = this.findInteractionTarget();
@@ -4906,6 +5011,12 @@ export class WorldScene extends Phaser.Scene {
         this.world = leaveJob(this.world).world;
         reply(leaveReplyLines());
         break;
+      case 'take-back':
+        this.conversation = null;
+        this.ui.hideChoices();
+        this.ui.hideDialogue();
+        this.takeBack(id);
+        return;
       case 'threaten': {
         const choices = threatChoices(this.world, id);
         if (choices) {
@@ -5900,6 +6011,20 @@ export class WorldScene extends Phaser.Scene {
       case 'cut-menu': {
         const menu = cutMenu(this.world, choice.marketId);
         this.openMenu('run', 'Set the cut', menu.line, menu.choices);
+        return;
+      }
+      case 'guard-menu': {
+        const menu = guardMenu(this.world, choice.marketId);
+        this.openMenu('run', 'Post a guard', menu.line, menu.choices);
+        return;
+      }
+      case 'station':
+      case 'recall': {
+        const posted = choice.kind === 'station' ? stationGuard(this.world, choice.marketId, choice.source) : null;
+        const home = choice.kind === 'recall' ? recallGuard(this.world, choice.marketId) : null;
+        this.world = (posted ?? home)!.world;
+        this.afterPlayerAction();
+        this.openBusinessMenu(choice.marketId, posted ? stationReply(posted.creature, posted.refused) : home?.creature ? `Your ${getSpecies(home.creature.speciesId).name} comes home.` : undefined);
         return;
       }
       case 'cut':

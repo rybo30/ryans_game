@@ -94,6 +94,7 @@ In order, one at a time. The user may add or reorder.
    - [~] Step 8 (rules done 2026-12-08, in `creatures/teaching.ts`: Nuclear Material always teaches Baby Nuke, refused if known; Easy Street teaches any in-battle move, refused if known or outside-battle; a full creature forgets a move it picks. The picker screen and the items themselves are not built yet.): moves, waiting for the storyline (the user, 2026-12-06). The move list is in `creatures/moves.ts`; the learning rules (free moves every 10 levels, forgetting one to learn another) are not in the code yet. Free moves every 10 levels, paid by the creature's own experience; a creature may forget one to learn it; special moves sold only at creature stores.
    - [x] Step 6, part 3: creatures for everyone (no pets cap), 6 carried and the rest at a kennel (unlimited, owners set the fee), managed from the C panel (K); a vet, breeder and kennel in every town where a storefront opens (2026-12-04).
    - [x] Step 5: guards and gang muscle. Businesses keep a guard; the collectors' beast fights it before any money changes hands; win and the gang leaves empty-handed, lose and the guard is stolen (2026-12-04).
+   - [x] The player's creatures guard the player's businesses (2026-12-25, `simulation/stolenGuards.ts`): posting, experience on duty, theft, tracking the thief and winning it back, defending in person, guards in gang wars.
 
 ## Then
 

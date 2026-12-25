@@ -107,6 +107,7 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
     case 'joined-gang':
     case 'catcher':
     case 'guard-fight':
+    case 'stolen-guard':
     case 'kennel':
     case 'pit-night':
     case 'gang-formed':

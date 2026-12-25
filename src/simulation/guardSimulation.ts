@@ -6,8 +6,7 @@
  *   strongest the owner can comfortably afford (`guardFor`), bought for it
  *   at the breeder in its town and kept at the shop
  *   (`FoodMarketState.guard`), apart from the owner's pets. An owner whose
- *   business a gang is squeezing buys one as soon as they can; others now
- *   and then, by the luxury rule. Never for the player's businesses yet.
+ *   business a gang is squeezing buys one as soon as they can; The player posts their own creatures (see stolenGuards.ts).
  * - **Fight for the demand, and the loser pays** (the user, 2026-12-04):
  *   when a gang comes to collect from a shop with a guard on its feet, the
  *   strongest beast the collectors brought fights it before any money
@@ -25,6 +24,8 @@
  */
 
 import type { Creature } from '../creatures/creature';
+import { CREATURES } from '../creatures/creatures';
+import { EXPERIENCE_RULES } from '../creatures/experience';
 import { strength } from '../creatures/fight';
 import { saleList } from './breederSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
@@ -62,4 +63,12 @@ export function guardFor(breeder: FoodMarketState, savings: number): { index: nu
 /** Whether a business's guard can fight: it has one, and it's on its feet. */
 export function guardReady(guard: Creature | undefined): guard is Creature {
   return guard !== undefined && guard.health > 0;
+}
+
+/** What a gang with a grudge hires to get past a guard of the player's: any kind of creature, near the guard's own level. */
+export function hiredMuscle(guard: Creature, random: () => number): Creature {
+  const species = CREATURES[Math.floor(random() * CREATURES.length)];
+  const [least, most] = GUARD_RULES.musclePercent;
+  const level = Math.min(EXPERIENCE_RULES.maxLevel, Math.max(1, Math.round((guard.level * (least + random() * (most - least))) / 100)));
+  return { speciesId: species.id, level, attack: level, health: level };
 }

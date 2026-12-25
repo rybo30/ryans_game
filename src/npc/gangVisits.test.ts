@@ -32,14 +32,14 @@ describe('planning the day ahead', () => {
 describe('gang visits', () => {
   it('every shop a gang comes to collect from gets a visit', () => {
     for (const { visits: today, events } of all) {
-      const visited = new Set(events.filter((e) => e.type === 'protection' || e.type === 'police-visit').map((e) => e.marketId));
+      const visited = new Set(events.filter((e) => e.type === 'protection' || e.type === 'police-visit' || e.type === 'guard-fight').map((e) => e.marketId));
       expect(new Set(today.map((v) => v.marketId))).toEqual(visited);
     }
   });
 
   it('starts with the gang naming its price, and only lets people who are there speak', () => {
     for (const visit of visits) {
-      expect(visit.lines[0].text).toMatch(/^Collection day\. \d+ coins\.$/);
+      expect(visit.lines[0].text).toMatch(/^Collection day\.( \d+ coins\.)?$/);
       expect(visit.gangIds).toContain(visit.lines[0].speakerId);
       const cast = new Set([visit.ownerId, ...visit.gangIds, visit.officerId]);
       for (const line of visit.lines) expect(cast.has(line.speakerId)).toBe(true);

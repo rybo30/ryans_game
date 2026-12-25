@@ -104,6 +104,8 @@ export interface FoodMarketState {
   /** A strike or boycott on now, or the terms the last one was settled on (see disputes.ts). Missing: neither. */
   dispute?: Dispute;
   terms?: DisputeTerms;
+  /** How many times running a gang has been turned away from it by a guard of the player's (GUARD_RULES.grudgeAfter). Missing: none. */
+  grudge?: number;
   /** Its owner has declared it bankrupt; it closes at the end of the day (see bankruptcy.ts). Missing unless declared. */
   bankruptcyDeclared?: boolean;
   /** Its owner has chosen to close it (2026-12-10, see bankruptcy.ts); it closes at the end of the day. Missing unless chosen. */

@@ -55,6 +55,9 @@ export interface GangVisitHooks {
 export class GangVisits {
   private visits: Visit[] = [];
   private readonly busy = new Set<NpcSprite>();
+  /** Businesses whose visit today the player has already fought over. */
+  private readonly steppedInto = new Set<string>();
+  private day = 0;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -62,7 +65,9 @@ export class GangVisits {
   ) {}
 
   /** A new day's visits. Anything still going from before ends; visits whose time has long passed are skipped. */
-  setDay(scripts: readonly VisitScript[], dayFraction: number): void {
+  setDay(scripts: readonly VisitScript[], dayFraction: number, day: number): void {
+    if (day !== this.day) this.steppedInto.clear();
+    this.day = day;
     for (const npc of this.busy) npc.halt();
     this.busy.clear();
     this.visits = scripts.map((script) => ({
@@ -77,6 +82,30 @@ export class GangVisits {
   /** Whether an NPC is taking part in a visit. */
   isBusy(npc: NpcSprite): boolean {
     return this.busy.has(npc);
+  }
+
+  /** A visit going on at one of this person's businesses with its door this near, that nobody has stepped into yet. */
+  visitAt(ownerId: string, tile: { x: number; y: number }, tiles: number): VisitScript | null {
+    const found = this.visits.find((v) => {
+      if (v.script.ownerId !== ownerId || (v.stage !== 'gathering' && v.stage !== 'talking') || this.steppedInto.has(v.script.marketId) || v.actors.length === 0) return false;
+      const { door } = buildingById(v.script.buildingId);
+      return Math.hypot(door.x - tile.x, door.y - tile.y) <= tiles;
+    });
+    return found?.script ?? null;
+  }
+
+  /** The player steps in: they only get one go at each visit. */
+  stepInto(script: VisitScript): void {
+    this.steppedInto.add(script.marketId);
+  }
+
+  /** The gang gives up on a visit, with a last word. */
+  callOff(script: VisitScript, lastWord: string): void {
+    const visit = this.visits.find((v) => v.script.marketId === script.marketId);
+    if (!visit || visit.stage === 'done') return;
+    const speaker = visit.actors.find((npc) => script.gangIds.includes(npc.definition.id));
+    if (speaker) new SpeechBubble(this.scene, speaker, lastWord, LINE_MS);
+    this.finish(visit);
   }
 
   update(now: number, deltaMs: number, dayFraction: number): void {

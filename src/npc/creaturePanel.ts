@@ -14,6 +14,8 @@ import { boardedCreatures, playerKennel, type KennelOutcome } from '../simulatio
 import { healerFor, MARTA_ID, type Healer, type VetOutcome } from '../simulation/playerVet';
 import { storeIn, type BuyOutcome, type UseOutcome } from '../simulation/playerStore';
 import { countOf, ITEM_IDS, ITEMS, REVIVE_HEALTH_PERCENT, type ItemId } from '../creatures/items';
+import { businessWord } from '../simulation/farmSimulation';
+import { stolenGuards } from '../simulation/stolenGuards';
 import { TOWNS } from '../world/worldMap';
 import { VET_RULES } from '../simulation/vetSimulation';
 import type { WorldState } from '../simulation/world';
@@ -162,6 +164,14 @@ function mainPage(world: WorldState, townId: string | null, vetFrom: string | nu
     carried.length > 0 ? carried.join(' · ') : 'Nothing yet. Creature stores sell foods, medicine and revives.',
     `Use what you carry with U: medicine heals your most hurt creature, and a revive wakes a knocked-out one to ${REVIVE_HEALTH_PERCENT}%. Foods go out in battle.`,
   ];
+  const guards = Object.values(world.markets)
+    .filter((m) => m.ownerId === PLAYER_ID && m.guard)
+    .map((m) => `${creatureLabel(m.guard!)}, HP ${m.guard!.health}/${m.guard!.level}: your ${businessWord(m.id)} in ${TOWNS[townOfBuilding(m.buildingId)]?.name ?? 'town'}`);
+  const taken = stolenGuards(world).map((s) => {
+    const holder = world.people[s.holderId];
+    const where = holder ? (TOWNS[holder.townId]?.name ?? 'parts unknown') : 'parts unknown';
+    return `${creatureLabel(s.creature)}: ${holder ? knownAs(holder) : 'somebody'} has it, in ${where}${holder?.jailedUntil != null ? ' (in the cells)' : ''}. Find them and win it back.`;
+  });
   const forSaleCount = breederId ? saleList(world.markets[breederId]).length : 0;
   const breederLine = !townId
     ? null
@@ -173,6 +183,8 @@ function mainPage(world: WorldState, townId: string | null, vetFrom: string | nu
     summary: [`Party ${party.length}/${MAX_PARTY_SIZE}`, vetLine, ...(storeLine ? [storeLine] : []), ...(breederLine ? [breederLine] : []), kennelLine(world)],
     sections: [
       { title: 'Your party', lines: partyLines.length > 0 ? partyLines : ['No creatures yet. Marta in Tin Street can help with that.'] },
+      ...(guards.length > 0 ? [{ title: 'On guard (B, then R, to change)', lines: guards }] : []),
+      ...(taken.length > 0 ? [{ title: 'Taken by gangs', lines: taken }] : []),
       { title: 'Inventory', lines: inventoryLines },
     ],
     footer: keys.join(' · '),

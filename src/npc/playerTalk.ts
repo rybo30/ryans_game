@@ -41,6 +41,8 @@ import type { WorldState } from '../simulation/world';
 import { buyBlackMarketGood, goodsHeld } from '../simulation/playerStore';
 import { blackMarketItem } from '../simulation/blackMarket';
 import { gangOf } from '../simulation/playerActions';
+import { getSpecies } from '../creatures/creatures';
+import { heldBy } from '../simulation/stolenGuards';
 
 export const NEVER_MIND = 'never-mind';
 
@@ -50,6 +52,8 @@ export type PlayerTalkChoice =
   | { kind: 'buy-good'; sellerId: string; goodId: string }
   | { kind: 'threaten' }
   | { kind: 'mob-up' }
+  /** Fighting whoever has one of the player's guards, to get it back (simulation/stolenGuards.ts). */
+  | { kind: 'take-back' }
   | { kind: 'never-mind' }
   | { kind: 'ask-job'; marketId: string }
   | { kind: 'leave-job'; marketId: string }
@@ -66,7 +70,7 @@ export type PlayerTalkChoice =
   /** A creature business's service, asked of its owner (2026-12-20): the same as picking it at the door. */
   | { kind: 'service'; service: DoorService };
 
-const SIMPLE = ['talk', 'goods', 'threaten', 'mob-up', 'offer', NEVER_MIND] as const;
+const SIMPLE = ['talk', 'goods', 'threaten', 'mob-up', 'take-back', 'offer', NEVER_MIND] as const;
 // (Longest first where one name starts another's: "buy-share" before "buy".)
 const WITH_BUSINESS = ['ask-job', 'leave-job', 'demand-job', 'extort', 'buy-share', 'buy', 'demand-cut', 'force-sale'] as const;
 
@@ -126,7 +130,9 @@ export function approachChoices(world: WorldState, personId: string): ChoiceOpti
     .map((s) => ({ id: `service:${s.service}`, label: s.label }));
   // A gang member holding black-market goods will say what they have.
   const selling = gangOf(world, personId) && goodsHeld(world.people[personId]).length > 0 ? [{ id: 'goods', label: 'What have you got?' }] : [];
-  return [{ id: 'talk', label: 'Talk' }, ...services, ...selling, ...jobs, ...offer, { id: 'threaten', label: 'Threaten' }, { id: 'mob-up', label: 'Mob up' }, NEVER_MIND_CHOICE];
+  const [stolen] = heldBy(world, personId);
+  const back = stolen ? [{ id: 'take-back', label: `Give me back my ${getSpecies(stolen.creature.speciesId).name}!` }] : [];
+  return [...back, { id: 'talk', label: 'Talk' }, ...services, ...selling, ...jobs, ...offer, { id: 'threaten', label: 'Threaten' }, { id: 'mob-up', label: 'Mob up' }, NEVER_MIND_CHOICE];
 }
 
 /** What the player can offer to buy from a business owner: each business outright, or a share of it, priced. */

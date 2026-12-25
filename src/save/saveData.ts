@@ -846,6 +846,7 @@ function asWorldState(value: unknown): WorldState {
       ...(market.setPrice === undefined ? {} : { setPrice: asWholeNumber(market.setPrice, `${what}.setPrice`, 1) }),
       ...(market.cutPercent === undefined ? {} : { cutPercent: asWholeNumber(market.cutPercent, `${what}.cutPercent`, 0) }),
       ...(market.setWage === undefined ? {} : { setWage: asWholeNumber(market.setWage, `${what}.setWage`, 1) }),
+      ...(market.grudge === undefined ? {} : { grudge: asWholeNumber(market.grudge, `${what}.grudge`, 0) }),
       ...(market.dispute === undefined ? {} : { dispute: { kind: asOneOf(asObject(market.dispute, `${what}.dispute`).kind, ['strike', 'boycott'], `${what}.dispute.kind`) as 'strike' | 'boycott', untilDay: asWholeNumber(asObject(market.dispute, `${what}.dispute`).untilDay, `${what}.dispute.untilDay`, 0) } }),
       ...(market.terms === undefined
         ? {}
@@ -1300,6 +1301,21 @@ function asWorldState(value: unknown): WorldState {
     ...(playerCampaign ? { playerCampaign } : {}),
     ...(president ? { president } : {}),
     ...(world.wars === undefined ? {} : { wars: Object.fromEntries(Object.entries(asObject(world.wars, 'world.wars')).map(([id, war]) => [id, asWar(id, war, `world.wars.${id}`)])) }),
+    ...(world.stolenGuards === undefined
+      ? {}
+      : {
+          stolenGuards: asArray(world.stolenGuards, 'world.stolenGuards').map((raw, i) => {
+            const what = `world.stolenGuards[${i}]`;
+            const s = asObject(raw, what);
+            return {
+              creature: asCreature(s.creature, `${what}.creature`),
+              gangId: asString(s.gangId, `${what}.gangId`),
+              holderId: asString(s.holderId, `${what}.holderId`),
+              marketId: asString(s.marketId, `${what}.marketId`),
+              day: asWholeNumber(s.day, `${what}.day`, 1),
+            };
+          }),
+        }),
     ...(world.resettling === undefined
       ? {}
       : {
@@ -1784,6 +1800,23 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       ...(e.memberId === undefined ? {} : { memberId: asString(e.memberId, `${what}.memberId`) }),
       ...(e.beast === undefined ? {} : { beast: asCreature(e.beast, `${what}.beast`) }),
       ...(e.paid === undefined ? {} : { paid: asWholeNumber(e.paid, `${what}.paid`, 0) }),
+      ...(e.inPerson === undefined ? {} : { inPerson: true as const }),
+      ...(e.atWar === undefined ? {} : { atWar: true as const }),
+      ...(e.hired === undefined ? {} : { hired: true as const }),
+    };
+  }
+  if (e.type === 'stolen-guard') {
+    const speciesId = asString(e.speciesId, `${what}.speciesId`);
+    getSpecies(speciesId);
+    return {
+      type: 'stolen-guard',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      act: asOneOf(e.act, ['passed-on', 'won-back', 'came-home'], `${what}.act`) as 'passed-on' | 'won-back' | 'came-home',
+      speciesId,
+      level: asWholeNumber(e.level, `${what}.level`, 1),
+      holderId: asString(e.holderId, `${what}.holderId`),
     };
   }
   if (e.type === 'catcher') {

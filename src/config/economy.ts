@@ -994,6 +994,15 @@ export const GUARD_RULES = {
   affordTimes: 2,
   /** An owner nobody is squeezing buys a guard anyway, this many times as keen, in percent (the "luxury" rule). */
   unthreatenedKeennessPercent: 10,
+  /** The experience a guard of the player's gets from each day on its feet at its post, besides what it learns from fights (2026-12-25). */
+  dutyExperience: 4,
+  /**
+   * A gang turned away this many times running from one of the player's businesses brings hired muscle the next time: a
+   * creature this much of the guard's level, in percent. (Measured 2026-12-25: gangs' own creatures rarely pass level 10,
+   * so a level 15 guard never lost.)
+   */
+  grudgeAfter: 3,
+  musclePercent: [85, 110],
 } as const;
 
 /**

@@ -16,6 +16,8 @@ import { isPlayer, townOfBuilding } from './people';
 import { buildingsInWorld } from '../world/worldMap';
 import { COUNCIL_RULES, createCouncil, policiesOf } from './councilSimulation';
 import { reserveTarget } from './platforms';
+import { MAX_PARTY_SIZE } from '../player/playerState';
+import { takenHome } from './stolenGuards';
 import { createVet } from './vetSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import type { WorldEvent, WorldState } from './world';
@@ -53,6 +55,8 @@ export function councilClinics(world: WorldState): { world: WorldState; events: 
       // Close: its owner and staff are out of work, unless they have a job or a business elsewhere.
       const affected = [clinic.ownerId, ...clinic.workers.map((w) => w.personId)];
       delete markets[clinicId];
+      // (A guard of the player's goes home.)
+      if (clinic.guard && isPlayer(clinic.ownerId)) people[clinic.ownerId] = takenHome(people[clinic.ownerId], clinic.guard, MAX_PARTY_SIZE);
       // Its till goes back to the council.
       if (clinic.cash > 0) councils[town] = { ...(council ?? createCouncil()), treasury: treasury + clinic.cash };
       // In the red: the council covers what it can; the rest is written off as bankruptcy (it never goes into debt).

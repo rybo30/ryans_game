@@ -20,6 +20,9 @@
 import { WAR_RULES } from '../config/economy';
 import { countyOf } from '../world/worldMap';
 import type { Creature } from '../creatures/creature';
+import { MAX_PARTY_SIZE } from '../player/playerState';
+import { fight } from '../creatures/fight';
+import { gangBeast, guardReady } from './guardSimulation';
 import { passOnCreatures } from './creatureOwnership';
 import { buildingFallsOn } from './directedActions';
 import { free, politicsRoll } from './gangElections';
@@ -33,7 +36,7 @@ import { playerSeats } from './playerElection';
 import { businessValue } from './politicsSimulation';
 import { savingsOf } from './bankSimulation';
 import { scoreBetween } from './relationships';
-import { afterPoliticianBuys, councillorBargains, runBuyoutOffer, type GangWarEvent, type WorldEvent, type WorldState } from './world';
+import { afterPoliticianBuys, councillorBargains, runBuyoutOffer, type GangWarEvent, type GuardFightEvent, type WorldEvent, type WorldState } from './world';
 export { WAR_RULES };
 
 export type WarSide = 'attack' | 'defend';
@@ -280,20 +283,49 @@ function tryTo<T>(act: () => T): T | null {
 
 // --- the fighting ---
 
-/** Businesses in the town are smashed up. Builders are left alone (somebody has to fix it), and so is a player who saw to it. */
-function wreck(world: WorldState, war: GangWar, roll: () => number): { world: WorldState; wrecked: string[] } {
+/** Businesses in the town are smashed up, unless a guard at the door sees off the night's winners (2026-12-25: if it loses, they take it). Builders are left alone (somebody has to fix it), and so is a player who saw to it. */
+function wreck(world: WorldState, war: GangWar, side: WarSide, roll: () => number): { world: WorldState; wrecked: string[]; events: GuardFightEvent[] } {
   const here = Object.values(world.markets).filter((m) => townOfBuilding(m.buildingId) === war.townId);
   const standing = here.filter((m) => !m.wrecked && m.kind !== 'builder' && !(war.spared && isPlayer(m.ownerId))).sort((a, b) => a.id.localeCompare(b.id));
   const count = Math.min(standing.length, WAR_RULES.mostWrecksANight, Math.max(WAR_RULES.leastWrecksANight, Math.round((here.length * WAR_RULES.wreckPercentANight) / 100)));
   const markets = { ...world.markets };
+  const people = { ...world.people };
+  const stolen = [...(world.stolenGuards ?? [])];
+  const events: GuardFightEvent[] = [];
+  const guardRoll = politicsRoll(war.id, world.day, 'guards');
+  const gangs = sideOf(world, war, side);
+  const lead = gangs[0];
   const wrecked: string[] = [];
   for (let i = 0; i < count; i++) {
-    const [hit] = standing.splice(Math.min(standing.length - 1, Math.floor(roll() * standing.length)), 1);
+    const [found] = standing.splice(Math.min(standing.length - 1, Math.floor(roll() * standing.length)), 1);
+    const hit = { ...found };
+    if (lead && guardReady(hit.guard)) {
+      const base = { type: 'guard-fight' as const, day: world.day, marketId: hit.id, ownerId: hit.ownerId, gangName: lead.name, gangId: lead.id, guard: hit.guard, atWar: true as const };
+      const beast = gangBeast(gangs.flatMap((g) => free(sceneOf({ ...world, people }, g))).filter((id) => !isPlayer(id)), people);
+      if (!beast) {
+        events.push({ ...base, winner: 'no-beast' });
+        continue;
+      }
+      const result = fight(hit.guard, beast.creature, guardRoll);
+      const member = people[beast.memberId];
+      const herd = member.creatures!.map((creature, at) => (at === beast.index ? result.b : creature));
+      const won = result.winner === 'a';
+      // (An NPC's guard runs off if the winner has their hands full.)
+      const taken = !won && !isPlayer(hit.ownerId) && herd.length < MAX_PARTY_SIZE;
+      people[beast.memberId] = { ...member, creatures: taken ? [...herd, result.a] : herd };
+      events.push({ ...base, memberId: beast.memberId, beast: beast.creature, winner: won ? 'guard' : 'gang' });
+      if (won) {
+        markets[hit.id] = { ...hit, guard: result.a };
+        continue;
+      }
+      if (isPlayer(hit.ownerId)) stolen.push({ creature: result.a, gangId: gangs.find((g) => g.memberIds.includes(beast.memberId))?.id ?? lead.id, holderId: beast.memberId, marketId: hit.id, day: world.day });
+      delete hit.guard;
+    }
     const { repairDaysLeft: _undone, ...market } = hit;
     markets[hit.id] = { ...market, stock: 0, wrecked: true };
     wrecked.push(hit.id);
   }
-  return { world: { ...world, markets }, wrecked };
+  return { world: { ...world, markets, people, ...(stolen.length > 0 ? { stolenGuards: stolen } : {}) }, wrecked, events };
 }
 
 /** The night's ruins go cheap: politicians get first refusal, then the richest of the ambitious (the user: "developers take over"). */
@@ -351,9 +383,9 @@ function fightNight(world: WorldState, war: GangWar): { world: WorldState; event
   const { playerWon: _used, ...rest } = war;
   const after: GangWar = { ...rest, score: { ...war.score, [winner]: war.score[winner] + 1 } };
   let next = hurtBest(hurtBest(withWar(world, after), sideOf(world, war, winner), false), sideOf(world, war, otherSide(winner)), true);
-  const ruins = wreck(next, after, roll);
+  const ruins = wreck(next, after, winner, roll);
   next = ruins.world;
-  const events: WorldEvent[] = [newsOf(world, after, 'night', { side: winner, score: after.score, wrecked: ruins.wrecked })];
+  const events: WorldEvent[] = [newsOf(world, after, 'night', { side: winner, score: after.score, wrecked: ruins.wrecked }), ...ruins.events];
   const sold = sellRuins(record(next, events), ruins.wrecked, roll);
   next = record(sold.world, sold.events);
   events.push(...sold.events);

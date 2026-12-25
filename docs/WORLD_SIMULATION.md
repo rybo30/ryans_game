@@ -513,10 +513,12 @@ Why ordinary people buy creatures until guards come (step 5). The numbers are in
 
 `simulation/guardSimulation.ts`, `creatures/fight.ts`. Rules and results in docs/CREATURES.md (step 5).
 
-- **Buying:** each day, once businesses have settled, an NPC owner whose business a gang squeezes buys a guard for it at the breeder in its town: the strongest for sale (up to level 10) costing at most half their savings. Unsqueezed owners buy one now and then (a tenth of the luxury keenness). One guard per business; never the player's.
+- **Buying:** each day, once businesses have settled, an NPC owner whose business a gang squeezes buys a guard for it at the breeder in its town: the strongest for sale (up to level 10) costing at most half their savings. Unsqueezed owners buy one now and then (a tenth of the luxury keenness). One guard per business. The player posts their own (below).
 - **Healing:** a hurt guard goes to the vet in its town (the owner pays the fee), or rests.
 - **At a collection:** a guard on its feet fights the strongest beast the two collectors brought, before any money changes hands. Guard wins: the gang is turned away. Gang wins: the guard is stolen and the collection goes ahead as usual. No beast: turned away. A `guard-fight` event goes in the news.
 - **Stolen guards:** the member whose beast won keeps it if they have fewer than 3 creatures; otherwise fences it to the breeder in town at 75% (if it has room and money), or it runs off.
+- **The player's guards** (2026-12-25, `simulation/stolenGuards.ts`; rules in docs/CREATURES.md): `stationGuard` and `recallGuard` move a creature between the player and a business. One a gang wins goes into `world.stolenGuards` with its holder, not into the holder's own creatures; `keepStolenGuards` heals it and passes it on each night, and `endRescue` settles the player's fight to get it back. `endDefence` settles the player seeing collectors off in person. A business's `grudge` counts visits turned away running, and past `GUARD_RULES.grudgeAfter` the gang hires muscle.
+- **In gang wars** (`wreck` in `gangWars.ts`): a ready guard fights the night's winners, and saves its business if it wins.
 - **Fights:** each side uses a random move of its own, as wild creatures do; who starts is a coin toss; the winner gains experience from the health it took.
 
 ## Media companies (Phase D, 2026-12-03)
