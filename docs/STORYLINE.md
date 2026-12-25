@@ -333,6 +333,8 @@ Small pre-written stories that turn up on the map wherever the player's situatio
 - **Choices** change lines, rewards and endings (`if` and `unless` look back at how earlier beats ended), but every way through a beat leads to the same next one. A few endings finish the story early (`over`), such as catching the creature yourself.
 - **Opting out:** a beat left alone ends the story there, and a notice says what became of everyone. A beat the player never came across isn't opting out: it turns up again.
 - **When:** the next beat comes 45 seconds after the last, once a place for it is near, ahead of any other subplot. One W-shaped story at a time. It's saved with the game, and forgotten after 12 days.
+- **What's true in the world** (2026-12-25, `src/story/facts.ts`): a story can turn up only while something is so (`needs: '@war'`, and then it comes ahead of the others), a beat can wait for something (`waitsFor`) or be passed over once it's out of date (`skipIf`), and lines and choices can depend on it (`if: '@your-firm'`).
+- **Back-to-back fights** (`fightsBoth`): win one and the next opponent has a word and steps up.
 - **To write one:** who's in it and what they disagree about, then one sentence and a place for each beat.
 
 The subplots so far:
@@ -347,5 +349,20 @@ The user's five premises (2026-12-25), all W-shaped:
 6. **The envelope** (a street): two officers fight over a bribe, give refunds, start a rota, and are inspected by someone who wants a share.
 7. **Read all about it** (a newspaper): "LOCAL PERSON MARRIES TURNIP".
 8. **Pay for that** (a clothes shop): a coat thief gets hired by the shop they robbed.
+
+Seven more (2026-12-25), all W-shaped. The first four are from the user's ideas:
+
+9. **Joint custody** (a reserve): two people both fed the same creature, and it ate both.
+10. **Lunch money** (a street): two bullies pick on a third person, and the player can fight both, one after the other. The victim then turns bully, and the bullies turn out to have a bully of their own.
+11. **Daylight robbery** (a shop, tavern, cafe, barber or clothes shop): customers fed up with prices stage a **real** boycott.
+12. **All out** (any business with staff): workers fed up with their pay stage a **real** strike.
+
+Strikes and boycotts are in the simulation (`simulation/disputes.ts`, see WORLD_SIMULATION.md): they carry on if the player walks away, and the owner's nerve decides how they end unless the player settles it.
+
+Only in a town with a gang war:
+
+13. **Loyalty scheme**: a shopkeeper paying protection to both sides asks for a loyalty card.
+14. **Across the lines**: two members of the warring gangs are secretly in love, and pass notes during shakedowns.
+15. **Business is booming**: a builder is suspiciously cheerful about the damage. If the player owns a building firm, it's one of their own.
 
 4 can turn up from the first day. 5, 7 and 8 wait until somebody has opened that kind of business (usually within the first month).

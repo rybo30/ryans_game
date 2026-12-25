@@ -5,10 +5,12 @@ import { SpeechBubble } from '../entities/SpeechBubble';
 import { CREATURES, getSpecies } from '../creatures/creatures';
 import type { Creature } from '../creatures/creature';
 import { findPath } from '../npc/dailyLife';
+import { canDispute, type DisputeKind } from '../simulation/disputes';
 import type { WorldState } from '../simulation/world';
 import { canPlay, castParts, gangWith, pickSubplot, placesIn, SUBPLOT_RULES, suiting, type Cast, type Ending, type Exit, type Fight, type Option, type Setting, type Subplot } from '../story/subplots';
 import type { StoryState } from '../story/storyState';
-import { TALE_RULES, type WStory } from '../story/wStory';
+import { factsFor } from '../story/facts';
+import { beatNow, TALE_RULES, type WStory } from '../story/wStory';
 import { knownAs } from '../simulation/people';
 import type { BusinessKind } from '../simulation/foodMarketSimulation';
 import { directionToward, type Direction } from '../world/direction';
@@ -69,6 +71,8 @@ interface Running {
   /** The story it's a beat of, if it is one. */
   part: TaleBeat | null;
   setting: Setting;
+  /** How the story has gone, and what's true in the world: what its lines and options can depend on. */
+  known: readonly string[];
   center: Tile;
   actors: Actor[];
   /** The real people in it, by the part they play. */
@@ -190,7 +194,7 @@ export class SubplotStage {
   question(hasFighter: boolean, savings: number): { line: string; options: { id: string; label: string }[] } | null {
     const r = this.running;
     if (!r) return null;
-    const options = suiting(r.subplot.options, r.part?.path ?? []).filter((o) => (hasFighter || !o.needsFighter) && savings >= (o.needsCoins ?? 0)).map((o) => ({ id: o.id, label: this.fill(o.label) }));
+    const options = suiting(r.subplot.options, r.known).filter((o) => (hasFighter || !o.needsFighter) && savings >= (o.needsCoins ?? 0)).map((o) => ({ id: o.id, label: this.fill(o.label) }));
     return { line: this.fill(r.subplot.ask), options };
   }
 
@@ -210,10 +214,23 @@ export class SubplotStage {
     return { fight: step.fight, wild: r.wild, against: step.fight.against && this.fill(step.fight.against) };
   }
 
-  /** How a fight went. */
-  afterFight(fight: Fight, outcome: 'won' | 'caught' | 'lost'): void {
-    if (this.running?.stage !== 'fighting') return;
+  /** How a fight went. Returns the next one, if winning it only brought that on. */
+  afterFight(fight: Fight, outcome: 'won' | 'caught' | 'lost'): { fight: Fight; against: string | undefined } | null {
+    const r = this.running;
+    if (r?.stage !== 'fighting') return null;
+    if (outcome === 'won' && fight.next) {
+      const { taunt, fight: next } = fight.next;
+      const speaker = r.actors.find((a) => a.key === taunt.who);
+      if (speaker) new SpeechBubble(this.phaser, speaker.body, this.fill(this.wordsOf(taunt.text)), LINE_MS - 200);
+      return { fight: next, against: next.against && this.fill(next.against) };
+    }
     this.end(outcome === 'won' ? fight.won : outcome === 'caught' ? (fight.caught ?? fight.won) : fight.lost);
+    return null;
+  }
+
+  /** Whether the player is still in the middle of a subplot's fight (nothing has called it off). */
+  get isFighting(): boolean {
+    return this.running?.stage === 'fighting';
   }
 
   /** The player's creature has used its power: if it caught anyone here, it's over, and they limp away. */
@@ -292,29 +309,42 @@ export class SubplotStage {
     const near = tilesWithin(this.hooks.grid(), this.hooks.playerTile(), SUBPLOT_RULES.mostSteps);
     const story = this.hooks.story();
     const next = this.nextBeat();
-    if (next) {
-      const place = this.placeFor(next.subplot.setting, near, this.mustBeOutside(next.subplot));
+    const town = this.hooks.nearestTown();
+    const world = this.hooks.world();
+    if (next && (!next.subplot.waitsFor || factsFor(world, story.tale!.cast, town).includes(next.subplot.waitsFor))) {
+      const place = this.placeFor(next.subplot.setting, near, this.mustBeOutside(next.subplot), next.subplot.disputable);
       if (place && this.start(next.subplot, place, next.part)) return;
     }
     // One W-shaped story at a time, so the player can keep track of who's who.
     const deck: readonly { id: string; subplot: Subplot; part: TaleBeat | null }[] = [
       ...this.deck.map((subplot) => ({ id: subplot.id, subplot, part: null })),
-      ...(story.tale ? [] : this.tales.map((tale) => ({ id: tale.id, subplot: tale.beats[0], part: { tale, beat: 0, path: [] } }))),
+      ...(story.tale ? [] : this.tales.filter((t) => !t.needs || factsFor(world, {}, town).includes(t.needs)).map((tale) => ({ id: tale.id, subplot: tale.beats[0], part: { tale, beat: 0, path: [] } }))),
     ];
     const places = new Map<string, Place>();
     for (const { id, subplot } of deck) {
-      const place = this.placeFor(subplot.setting, near);
+      const place = this.placeFor(subplot.setting, near, null, subplot.disputable);
       if (place) places.set(id, place);
     }
-    const chosen = pickSubplot(deck.filter((s) => places.has(s.id)), story, this.hooks.world().day, Math.random());
-    if (chosen) this.start(chosen.subplot, places.get(chosen.id)!, chosen.part);
+    // What's going on in the town comes first; and if one can't be cast, there may be another that can.
+    const fitting = deck.filter((s) => places.has(s.id));
+    const timely = fitting.filter((s) => s.part?.tale.needs);
+    for (const group of [timely, fitting.filter((s) => !timely.includes(s))]) {
+      let left = group;
+      for (let chosen = pickSubplot(left, story, world.day, Math.random()); chosen; chosen = pickSubplot(left, story, world.day, Math.random())) {
+        if (this.start(chosen.subplot, places.get(chosen.id)!, chosen.part)) return;
+        const failed = chosen;
+        left = left.filter((s) => s !== failed);
+      }
+    }
   }
 
   /** The next beat of the W-shaped story the player is part-way through, or null. */
   private nextBeat(): { subplot: Subplot; part: TaleBeat } | null {
     const state = this.hooks.story().tale;
     const tale = state && this.tales.find((t) => t.id === state.id);
-    return tale ? { subplot: tale.beats[state.beat], part: { tale, beat: state.beat, path: state.path } } : null;
+    if (!tale) return null;
+    const beat = beatNow(tale, state.beat, factsFor(this.hooks.world(), state.cast, this.hooks.nearestTown()));
+    return { subplot: tale.beats[beat], part: { tale, beat, path: state.path } };
   }
 
   /** Starts a particular subplot near the player now, if it fits: 'next' for the next beat of the story under way. (Handy from the browser console in development.) */
@@ -323,17 +353,17 @@ export class SubplotStage {
     const tale = this.tales.find((t) => t.id === id);
     const single = this.deck.find((s) => s.id === id);
     const found = id === 'next' ? this.nextBeat() : tale ? { subplot: tale.beats[0], part: { tale, beat: 0, path: [] } } : single ? { subplot: single, part: null } : null;
-    const place = found && this.placeFor(found.subplot.setting, tilesWithin(this.hooks.grid(), this.hooks.playerTile(), SUBPLOT_RULES.mostSteps), id === 'next' ? this.mustBeOutside(found.subplot) : null);
+    const place = found && this.placeFor(found.subplot.setting, tilesWithin(this.hooks.grid(), this.hooks.playerTile(), SUBPLOT_RULES.mostSteps), id === 'next' ? this.mustBeOutside(found.subplot) : null, found.subplot.disputable);
     return !!found && !!place && this.start(found.subplot, place, found.part);
   }
 
   /** The first of some settings with somewhere to happen near the player, or null. */
-  private placeFor(settings: readonly Setting[], near: readonly Tile[], ownerId: string | null = null): Place | null {
+  private placeFor(settings: readonly Setting[], near: readonly Tile[], ownerId: string | null = null, disputable?: DisputeKind): Place | null {
     // Somebody whose business has closed since has only the street left to do it in.
     const markets = Object.values(this.hooks.world().markets);
     if (ownerId && !markets.some((m) => m.ownerId === ownerId && !m.wrecked && settings.includes(m.kind))) return this.openPlace('street', near);
     for (const setting of settings) {
-      const place = setting === 'street' || setting === 'reserve' ? this.openPlace(setting, near) : this.doorstep(setting, near, ownerId);
+      const place = setting === 'street' || setting === 'reserve' ? this.openPlace(setting, near) : this.doorstep(setting, near, ownerId, disputable);
       if (place) return place;
     }
     return null;
@@ -351,13 +381,13 @@ export class SubplotStage {
   }
 
   /** In front of a business of some kind in the player's town (a particular person's, if `ownerId` is given): below the door, or above it if it opens that way. */
-  private doorstep(kind: BusinessKind, near: readonly Tile[], ownerId: string | null): Place | null {
+  private doorstep(kind: BusinessKind, near: readonly Tile[], ownerId: string | null, disputable?: DisputeKind): Place | null {
     const town = this.hooks.townHere();
     if (!town) return null;
     const reachable = new Set(near.map((t) => `${t.x},${t.y}`));
     const found = placesIn(this.hooks.world(), town, kind)
       .map((p) => ({ place: p, door: buildingById(p.buildingId).door }))
-      .filter(({ place }) => !ownerId || place.ownerId === ownerId)
+      .filter(({ place }) => (!ownerId || place.ownerId === ownerId) && (!disputable || Object.values(this.hooks.world().markets).some((m) => m.buildingId === place.buildingId && canDispute(m, disputable))))
       .flatMap(({ place, door }): Place[] => {
         const step = [[0, 1], [0, -1], [-1, 0], [1, 0]].map(([dx, dy]) => ({ x: door.x + dx, y: door.y + dy })).find((t) => reachable.has(`${t.x},${t.y}`));
         return step ? [{ setting: place.kind, ownerId: place.ownerId, center: step }] : [];
@@ -420,7 +450,9 @@ export class SubplotStage {
       people.set(member.key, npc);
     }
     const actors: Actor[] = [];
-    let wild: Creature | null = null;
+    // (The story's creature is remembered through a beat it isn't in.)
+    const kept = part && part.beat > 0 ? this.hooks.story().tale?.creature : null;
+    let wild: Creature | null = kept ? { ...kept, health: kept.level } : null;
     for (const member of subplot.cast) {
       const spot = spotFor(member.at);
       const pixels = { x: (spot.x + 0.5) * TILE_SIZE, y: (spot.y + 0.5) * TILE_SIZE };
@@ -437,14 +469,14 @@ export class SubplotStage {
         }
         actors.push({ key: member.key, body: npc, real: true, atHome: member.kind === 'owner' && ownerId !== null, exit: 'walk' });
       } else if (member.kind === 'creature') {
-        const kept = part && part.beat > 0 ? this.hooks.story().tale?.creature : null;
-        wild = kept ? { ...kept, health: kept.level } : wildFor(center);
+        wild ??= wildFor(center);
         const image = this.phaser.add.image(pixels.x, pixels.y, creatureTextureKey(wild.speciesId)).setDepth(pixels.y);
         this.phaser.tweens.add({ targets: image, y: pixels.y - 2, duration: 450, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
         actors.push({ key: member.key, body: image, real: false, atHome: false, exit: 'walk' });
       }
     }
-    this.running = { subplot, part, setting, center, actors, cast, wild, stage: 'waiting', since: this.phaser.time.now, line: 0, said: new Set(), ending: null, settled: false };
+    const facts = factsFor(this.hooks.world(), cast, this.hooks.nearestTown());
+    this.running = { subplot, part, known: [...(part?.path ?? []), ...facts], setting, center, actors, cast, wild, stage: 'waiting', since: this.phaser.time.now, line: 0, said: new Set(), ending: null, settled: false };
     return true;
   }
 
@@ -458,7 +490,7 @@ export class SubplotStage {
     // The story can't go on while its lead is in the cells.
     if (lead && before[lead] && !canPlay(world, before[lead])) return null;
     const still = Object.fromEntries(Object.entries(before).filter(([, id]) => canPlay(world, id)));
-    const wanted = Object.fromEntries(Object.entries(roles).filter(([key]) => subplot.cast.some((m) => m.key === key)));
+    const wanted = Object.fromEntries(Object.entries(roles).filter(([key]) => subplot.cast.some((m) => m.key === key) || subplot.names?.includes(key)));
     const owner = subplot.cast.find((m) => m.kind === 'owner');
     if (owner && ownerId && (!canPlay(world, ownerId) || !mayPlay(ownerId))) return null;
     return castParts(world, wanted, { ...still, ...(owner && ownerId ? { [owner.key]: ownerId } : {}) }, this.hooks.nearestTown(), mayPlay, Math.random);
@@ -498,7 +530,7 @@ export class SubplotStage {
   /** Says the next line; after the last, it ends, or everyone leaves. */
   private nextLine(): void {
     const r = this.running!;
-    const line = suiting(r.ending?.lines ?? r.subplot.lines, r.part?.path ?? [])[r.line];
+    const line = suiting(r.ending?.lines ?? r.subplot.lines, r.known)[r.line];
     r.line++;
     if (!line) {
       if (r.stage === 'talking') this.end(r.subplot.ignored);

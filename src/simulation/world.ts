@@ -182,6 +182,7 @@ import { campaignsToday, cleaned, createMedia, groupCleaned, groupPriceFor, MEDI
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice } from './luxurySimulation';
 import { advertisingRandom, buyCampaigns, campaignBoost, type AdCampaign } from './advertisingSimulation';
 import { createFactory, createMine, GOODS, industryOf, lineFor } from './industrySimulation';
+import { isShut, runDisputes } from './disputes';
 import { TIN_STREET_STORY } from './storySeeds';
 import { generateWorld, type StorySeed } from './worldGenerator';
 import { guaranteeBusinesses } from './guaranteedBusinesses';
@@ -1491,7 +1492,7 @@ export function handOverBusiness(
   people[sellerId] = { ...seller, bank: seller.bank + price - tax, ...(lostHome ? { homeless: true, homeId: null } : {}) };
   if (tax > 0) councils[town] = { ...(councils[town] ?? createCouncil()), treasury: (councils[town]?.treasury ?? 0) + tax };
   // (The new owner runs it their own way: whatever the old one set by hand goes.)
-  const { partners, setPrice: _price, setWage: _wage, cutPercent: _cut, staffByHand: _byHand, ...rest } = markets[marketId];
+  const { partners, setPrice: _price, setWage: _wage, cutPercent: _cut, staffByHand: _byHand, dispute: _dispute, terms: _terms, ...rest } = markets[marketId];
   const { [buyerId]: _theirs, ...others } = partners ?? {};
   markets[marketId] = { ...rest, ownerId: buyerId, ...(Object.keys(others).length > 0 ? { partners: others } : {}) };
   for (const gangId of Object.keys(gangs)) {
@@ -1540,7 +1541,8 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const ended = playOutDay(dawn);
   // Gang wars are fought once everything else is done, on the world as the day left it (gangWars.ts).
   const night = runWars(ended.world);
-  return night.events.length === 0 && night.world === ended.world ? ended : { ...ended, world: night.world, events: [...ended.events, ...night.events] };
+  const settled = runDisputes(night.world);
+  return night.events.length === 0 && settled === ended.world ? ended : { ...ended, world: settled, events: [...ended.events, ...night.events] };
 }
 
 /** Everything in a day but the gang wars. */
@@ -1750,7 +1752,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     const shop = world.markets[id];
     if (shop.kind !== 'shop') continue;
     const town = townOfBuilding(shop.buildingId);
-    if (shop.wrecked) {
+    if (isShut(shop)) {
       tillSales[id] = { coins: 0, items: 0 };
       continue;
     }
@@ -1844,12 +1846,14 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       const town = townOfBuilding(chainNow[id].buildingId);
       const county = countyOf(town);
       let business: FoodMarketState = { ...chainNow[id], ...(isTill ? { price: chainNow[id].setPrice ?? price, regulars: take.items } : {}) };
-      const wages = wageBill(business);
+      // (Strikers aren't paid.)
+      const onStrike = business.dispute?.kind === 'strike';
+      const wages = onStrike ? 0 : wageBill(business);
       // Tax on what the till sold goes to the town council.
       const tax = isTill && options.taxOn ? options.taxOn(sales[id]?.coins ?? 0, town) : 0;
       payCouncil(town, tax);
       payRent(business.buildingId, business.rent);
-      for (const worker of business.workers) {
+      for (const worker of onStrike ? [] : business.workers) {
         const person = personOf(people, worker.personId);
         people[worker.personId] = { ...person, bank: person.bank + paidOf(worker) };
       }
@@ -1863,9 +1867,10 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       people[business.ownerId] = { ...owner, bank: settled.ownerBank };
 
       // Staffing: one worker for each `itemsPerWorker` items it handles a day, the owner working besides.
-      const handled = smoothedHandled(business.handled, take.items);
+      // (Nobody is hired or let go while there's a strike or boycott on, and the wage stays where it was.)
+      const handled = business.dispute ? (business.handled ?? 0) : smoothedHandled(business.handled, take.items);
       const booked = business.wrecked ? undefined : options.neededAt?.(business, handled);
-      const needed = business.wrecked ? 0 : (booked ?? workersNeeded(link, handled, boostIn(town)));
+      const needed = business.wrecked ? 0 : business.dispute ? business.workers.length : (booked ?? workersNeeded(link, handled, boostIn(town)));
       let staffed: FoodMarketState = { ...rememberProfit(settled.market, profit), handled };
       const level = business.wageLevel ?? startingWage();
       const payToday = staffed.setWage ?? wagePaid(level, livingWageIn(townOfBuilding(business.buildingId)));
@@ -1894,7 +1899,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       // (A business staffing for work booked, like a builder, can pay what that work will bring, not only what today's
       // short-handed crew brought in: each worker's loads at the till's price and its share.)
       const willBring = booked === undefined ? 0 : (needed * price * link.sharePercent * link.itemsPerWorker) / 100;
-      const nextLevel = nextWage(level, { short, coins: Math.max(take.coins, willBring), needed, profit, joblessPercent: joblessPercentIn(county), minWage: livingWageIn(townOfBuilding(business.buildingId)) });
+      const nextLevel = business.dispute ? level : nextWage(level, { short, coins: Math.max(take.coins, willBring), needed, profit, joblessPercent: joblessPercentIn(county), minWage: livingWageIn(townOfBuilding(business.buildingId)) });
       const pay = staffed.setWage ?? wagePaid(nextLevel, livingWageIn(townOfBuilding(business.buildingId)));
       staffed = { ...staffed, wageLevel: nextLevel, workers: staffed.workers.map((w) => (w.wage === pay ? w : { ...w, wage: pay })) };
       markets[id] = staffed;
@@ -2033,7 +2038,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     const priceAt = (tillId: string) => chainNow[tillId].setPrice ?? price;
     for (const id of Object.keys(people).sort()) {
       if (people[id].jailedUntil !== null || isPlayer(id)) continue;
-      const open = tillsFor(people[id].townId).filter((s) => !chainNow[s].wrecked);
+      const open = tillsFor(people[id].townId).filter((s) => !isShut(chainNow[s]));
       if (open.length === 0) continue;
       const tillId = pickWeighted(open.map((s) => ({ item: s, weight: luxuryAppeal(priceAt(s)) })), roll)!;
       const each = priceAt(tillId);
@@ -4768,7 +4773,7 @@ export function shareSpending(
   const budgets: Record<string, number> = {};
   const byTown = new Map<string, FoodMarketState[]>();
   for (const market of Object.values(markets)) {
-    if (market.wrecked || market.kind !== 'shop') continue;
+    if (isShut(market) || market.kind !== 'shop') continue;
     const town = townOfBuilding(market.buildingId);
     byTown.set(town, [...(byTown.get(town) ?? []), market]);
   }

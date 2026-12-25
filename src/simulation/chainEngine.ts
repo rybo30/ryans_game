@@ -120,7 +120,7 @@ export function shareUpChain(
   };
   // The open businesses of each link, by town and by county.
   const open = Object.values(markets)
-    .filter((m) => !m.wrecked && linkFor(industry, m))
+    .filter((m) => !m.wrecked && !m.dispute && linkFor(industry, m))
     .sort((a, b) => a.id.localeCompare(b.id));
   const byTown = new Map<string, FoodMarketState[]>();
   const byCounty = new Map<string, FoodMarketState[]>();

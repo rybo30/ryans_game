@@ -37,13 +37,14 @@ describe('the deck', () => {
     // Every name to fill in is somebody in it, and since anyone may play a part, nobody is "he" or "she".
     const texts = [subplot.ask, ...subplot.options.map((o) => o.label), ...subplot.lines.flatMap(wordsIn), ...Object.values(subplot.blasted), ...endings.flatMap((e) => [...e.lines.flatMap(wordsIn), e.notice ?? ''])];
     for (const text of texts) {
-      for (const [, name] of text.matchAll(/\{(\w+)(?:\.(?:town|gang|Gang))?\}/g)) if (!['place', 'PLACE', 'paid'].includes(name)) expect(cast).toContain(name === 'creature' ? 'wild' : name);
+      const known = new Set([...cast, ...(subplot.names ?? [])]);
+      for (const [, name] of text.matchAll(/\{(\w+)(?:\.(?:town|gang|Gang))?\}/g)) if (!['place', 'PLACE', 'paid'].includes(name)) expect(known).toContain(name === 'creature' ? 'wild' : name);
       expect(text.replace(/\{\w+(\.(town|gang|Gang))?\}/g, '')).not.toMatch(/[{}]/);
       expect(text).not.toMatch(/\b(he|she|him|his|her|hers)\b/i);
     }
     for (const { effects } of endings) {
       const parts = [...(effects?.feelings ?? []).flatMap(([a, b]) => [a, b]), ...(effects?.pays ?? []).flatMap((x) => [x.from, x.to]), ...(effects?.keeps ? [effects.keeps] : []), ...(effects?.disgraces ?? []).map(([a]) => a)];
-      for (const part of parts) if (part !== 'player') expect(cast).toContain(part);
+      for (const part of parts) if (part !== 'player') expect([...cast, ...(subplot.names ?? [])]).toContain(part);
       if (effects?.keeps) expect(cast).toContain('wild');
     }
     for (const key of [...Object.keys(subplot.blasted), ...endings.flatMap((e) => Object.keys(e.exits ?? {}))]) expect(cast).toContain(key);

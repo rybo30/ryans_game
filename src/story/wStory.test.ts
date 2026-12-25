@@ -4,8 +4,9 @@ import { withPlayer } from '../simulation/playerActions';
 import { createWorldState } from '../simulation/world';
 import { newStory, parseStory, type StoryState } from './storyState';
 import { applyEffects, castParts, gangWith, suiting } from './subplots';
-import { chosenEndings, grownWorld } from './subplotsForTests';
-import { afterBeat, dropStaleTale, TALE_RULES } from './wStory';
+import { chosenEndings, endingsOf, grownWorld } from './subplotsForTests';
+import { factsFor } from './facts';
+import { afterBeat, beatNow, dropStaleTale, TALE_RULES } from './wStory';
 import { W_STORIES } from './wStoryDeck';
 
 const world = grownWorld(withPlayer(createWorldState(5)));
@@ -71,7 +72,7 @@ describe.each(W_STORIES.map((w) => [w.id, w] as const))('%s', (_id, tale) => {
     for (const [i, beat] of tale.beats.entries()) {
       const earlier = tale.beats.slice(0, i).flatMap((b) => chosenEndings(b).map((e) => e.id));
       for (const x of [...beat.lines, ...beat.options, ...chosenEndings(beat).flatMap((e) => e.lines)]) {
-        for (const id of [x.if, x.unless]) if (id) expect(earlier).toContain(id);
+        for (const id of [x.if, x.unless]) if (id && !id.startsWith('@')) expect(earlier).toContain(id);
       }
       expect(suiting(beat.lines, []).length).toBeGreaterThan(3);
     }
@@ -87,6 +88,55 @@ describe.each(W_STORIES.map((w) => [w.id, w] as const))('%s', (_id, tale) => {
     expect(dropStaleTale(story, W_STORIES, { ...soon, people }).tale).toBeUndefined();
     expect(dropStaleTale(story, W_STORIES, { ...world, day: 4 + TALE_RULES.forgottenAfterDays }).tale).toBeUndefined();
     expect(dropStaleTale(story, [], soon).tale).toBeUndefined();
+  });
+});
+
+describe('a story about a strike or boycott', () => {
+  const kinds = [['daylight-robbery', 'boycott'], ['all-out', 'strike']] as const;
+  it.each(kinds)('%s starts a real one, passes over what is out of date, and ends once it is settled', (id, kind) => {
+    const tale = W_STORIES.find((t) => t.id === id)!;
+    const shop = Object.values(world.markets).find((m) => m.kind === 'tavern')!;
+    const hand = Object.keys(world.people).find((p) => world.people[p].role === 'unemployed')!;
+    const staffed = { ...world, markets: { ...world.markets, [shop.id]: { ...shop, workers: [{ personId: hand, wage: 12, hiredDay: 1 }] } } };
+    const cast = castParts(staffed, tale.roles, { owner: shop.ownerId }, town, everyone, () => 0)!;
+    expect(factsFor(staffed, cast, town)).toContain(tale.beats[1].waitsFor);
+    // Every way the second beat can go starts it, even if the player walks off.
+    for (const ending of endingsOf(tale.beats[1])) expect(applyEffects(staffed, ending.effects ?? {}, cast).world.markets[shop.id].dispute?.kind).toBe(kind);
+    const on = applyEffects(staffed, tale.beats[1].ignored.effects!, cast).world;
+    expect(factsFor(on, cast, town)).not.toContain(tale.beats[4].waitsFor);
+    expect(beatNow(tale, 2, factsFor(on, cast, town))).toBe(2);
+    for (const outcome of ['gave-in', 'held-out'] as const) {
+      const facts = factsFor(applyEffects(on, { settles: outcome }, cast).world, cast, town);
+      expect(facts).toContain(tale.beats[4].waitsFor);
+      expect(facts).toContain(`@${outcome}`);
+      expect(beatNow(tale, 2, facts)).toBe(4);
+    }
+  });
+});
+
+describe('the builder who is cheerful about the war', () => {
+  it('works for the player if they own a building firm, wherever it is, and says so', () => {
+    const tale = W_STORIES.find((t) => t.id === 'business-is-booming')!;
+    const firm = Object.values(world.markets).find((m) => m.kind === 'builder')!;
+    const hand = Object.keys(world.people).find((p) => world.people[p].role === 'unemployed')!;
+    const mine = { ...world, markets: { ...world.markets, [firm.id]: { ...firm, ownerId: PLAYER_ID, workers: [{ personId: hand, wage: 12, hiredDay: 1 }] } } };
+    for (const place of world.towns) {
+      const cast = castParts(mine, { builder: tale.roles.builder }, {}, place, everyone, () => 0)!;
+      expect(cast.builder).toBe(hand);
+      expect(factsFor(mine, cast, place)).toContain('@your-firm');
+    }
+    const theirs = castParts(world, { builder: tale.roles.builder }, {}, town, everyone, () => 0)!;
+    expect(factsFor(world, theirs, town)).not.toContain('@your-firm');
+  });
+});
+
+describe('two fights back to back', () => {
+  it('only comes out as won after both, with a different opponent each time', () => {
+    const step = W_STORIES.find((t) => t.id === 'lunch-money')!.beats[0].options.find((o) => o.id === 'fight')!.then(0);
+    if (!('fight' in step)) throw new Error('no fight');
+    expect(step.fight.next).toBeDefined();
+    expect(step.fight.next!.fight.against).not.toBe(step.fight.against);
+    expect(step.fight.next!.fight.next).toBeUndefined();
   });
 });
 

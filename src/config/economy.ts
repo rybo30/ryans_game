@@ -871,6 +871,19 @@ export const JOKE_GOODS_RULES = {
   keepForFood: 10,
 } as const;
 
+/** Strikes and boycotts at one business (the user, 2026-12-25; see simulation/disputes.ts). */
+export const DISPUTE_RULES = {
+  /** An owner who holds out this many days has won. */
+  holdOutDays: 5,
+  /** The chance, in percent, that an owner with no nerve at all gives in on any one night (the boldest never do). */
+  crackPercentANight: 30,
+  /** If they give in, prices fall (or wages rise) by this much; if they hold out, prices rise (or wages fall) by this much. */
+  gaveInPercent: 20,
+  heldOutPercent: 12,
+  /** Then it's back to the going rate after this many days. */
+  termsDays: 20,
+} as const;
+
 /**
  * Gang wars and alliances (see gangWars.ts; the user, 2026-12-24). Rare, and only over money.
  * It links to: what a gang shares out a day (recentShare), its members' creatures, buyouts of wrecked businesses

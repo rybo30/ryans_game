@@ -13,12 +13,14 @@ import type { Creature } from '../creatures/creature';
 import { MAX_PARTY_SIZE } from '../player/playerState';
 import { savingsOf } from '../simulation/bankSimulation';
 import { addNotoriety, isJailed } from '../simulation/justiceSimulation';
+import { canDispute, settleDispute, startDispute, type DisputeKind, type DisputeOutcome } from '../simulation/disputes';
 import type { BusinessKind } from '../simulation/foodMarketSimulation';
 import { PLAYER_ID, STORY_CHARACTERS, townOfBuilding, type Role } from '../simulation/people';
 import { intoPocket } from '../simulation/playerActions';
-import { otherSide, sideOf, warOfGang } from '../simulation/gangWars';
+import { otherSide, sideOf, warOfGang, warsOf, type WarSide } from '../simulation/gangWars';
 import { applyChanges } from '../simulation/relationships';
 import type { WorldState } from '../simulation/world';
+import type { Fact } from './facts';
 import type { StoryState } from './storyState';
 
 export const SUBPLOT_RULES = {
@@ -42,9 +44,10 @@ export type Setting = 'street' | 'reserve' | BusinessKind;
 /**
  * A sort of person who could play a part: someone of a role; the owner of a kind of business ('owner:barber'); someone
  * who works for whoever plays another part ('worksFor:boss'); another of their gang ('gangOf:a'); or a member of a
- * different gang ('rivalOf:a'), one theirs is at war with if there is one.
+ * different gang ('rivalOf:a'), one theirs is at war with if there is one; a member of one side of the war in this town
+ * ('warSide:attack'); or someone employed by a kind of business in this town ('staffOf:builder'), or by the player's own, wherever it is.
  */
-export type Sort = Role | `owner:${BusinessKind}` | `worksFor:${string}` | `gangOf:${string}` | `rivalOf:${string}`;
+export type Sort = Role | `owner:${BusinessKind}` | `worksFor:${string}` | `gangOf:${string}` | `rivalOf:${string}` | `warSide:${WarSide}` | `staffOf:${BusinessKind}`;
 
 /**
  * Who can play a part: the first of these sorts of people there's anyone of (in the town first, then anywhere). Parts
@@ -89,6 +92,10 @@ export interface Effects {
   feelings?: readonly (readonly [string, string, number])[];
   /** Coins that change hands, out of the payer's own savings (as many as they have). */
   pays?: readonly { from: string; to: string; coins: number }[];
+  /** The staff walk out, or the customers stay away, at the business of the part called `owner` (see simulation/disputes.ts). */
+  dispute?: DisputeKind;
+  /** The owner gives in, or wins, there and then. */
+  settles?: DisputeOutcome;
   /** Who the creature in it belongs to from now on (not the player: they win one over in a fight). */
   keeps?: string;
   notoriety?: number;
@@ -122,6 +129,8 @@ export interface Fight {
   lost: Ending;
   /** The wild creature joined the player. */
   caught?: Ending;
+  /** Winning only brings on the next fight, straight after: `won` is then what the next one's `won` says. Someone says `taunt` in between. */
+  next?: { taunt: SubplotLine; fight: Fight };
 }
 
 export type Step = { ending: Ending } | { fight: Fight };
@@ -141,9 +150,17 @@ export interface Subplot {
   id: string;
   /** Where it can happen, the best place first. */
   setting: readonly Setting[];
+  /** Only outside a business where there could be a strike (or boycott). */
+  disputable?: DisputeKind;
+  /** In a W-shaped story: this beat doesn't turn up until this is so. */
+  waitsFor?: Fact;
+  /** In a W-shaped story: this beat is passed over once this is so, because events have overtaken it. */
+  skipIf?: Fact;
   /** Who can play each part. (In a W-shaped story, the story says.) */
   roles?: Readonly<Record<string, Casting>>;
   cast: readonly CastMember[];
+  /** Parts that are talked about but aren't there. */
+  names?: readonly string[];
   /** What the player overhears, a line at a time, until they step in. */
   lines: readonly SubplotLine[];
   /** The question when they do. */
@@ -206,12 +223,18 @@ export function canPlay(world: WorldState, id: string): boolean {
 export const gangWith = (world: WorldState, id: string) => Object.values(world.gangs).find((g) => g.memberIds.includes(id));
 
 /** Tests whether someone is of a sort, given who's playing the other parts. (The player's own gang is left out: they'd be fighting themselves.) */
-function isSort(world: WorldState, sort: Sort, cast: Cast): (id: string) => boolean {
+function isSort(world: WorldState, sort: Sort, cast: Cast, townId: string): (id: string) => boolean {
   const [what, of] = sort.split(':') as [string, string | undefined];
   const other = of === undefined ? undefined : cast[of];
   if (what === 'owner') {
     const owners = new Set(Object.values(world.markets).filter((m) => m.kind === of && !m.wrecked).map((m) => m.ownerId));
     return (id) => owners.has(id);
+  }
+  if (what === 'staffOf') {
+    const firms = Object.values(world.markets).filter((m) => m.kind === of && m.workers.length > 0);
+    const players = firms.filter((m) => m.ownerId === PLAYER_ID);
+    const staff = new Set((players.length > 0 ? players : firms.filter((m) => townOfBuilding(m.buildingId) === townId)).flatMap((m) => m.workers.map((w) => w.personId)));
+    return (id) => staff.has(id);
   }
   if (what === 'worksFor') {
     const staff = new Set(Object.values(world.markets).filter((m) => m.ownerId === other).flatMap((m) => m.workers.map((w) => w.personId)));
@@ -228,6 +251,11 @@ function isSort(world: WorldState, sort: Sort, cast: Cast): (id: string) => bool
     const enemies = war ? new Set(sideOf(world, war.war, otherSide(war.side)).map((g) => g.id)) : new Set<string>();
     const atWar = rivals.filter((g) => enemies.has(g.id));
     const members = new Set((atWar.length > 0 ? atWar : rivals).flatMap((g) => g.memberIds));
+    return (id) => members.has(id);
+  }
+  if (what === 'warSide') {
+    const war = warsOf(world).find((w) => w.townId === townId);
+    const members = new Set((war ? sideOf(world, war, of as WarSide) : []).filter((g) => playable.includes(g)).flatMap((g) => g.memberIds));
     return (id) => members.has(id);
   }
   if (what === 'gang-member') {
@@ -249,7 +277,7 @@ export function castParts(world: WorldState, roles: Readonly<Record<string, Cast
     const free = Object.keys(world.people).filter((id) => !taken.has(id) && canPlay(world, id) && mayPlay(id)).sort();
     let found: string[] = [];
     for (const sort of kinds) {
-      const suited = free.filter(isSort(world, sort, cast));
+      const suited = free.filter(isSort(world, sort, cast, townId));
       const local = suited.filter((id) => world.people[id].townId === townId);
       found = local.length > 0 ? local : suited;
       if (found.length > 0) break;
@@ -300,6 +328,16 @@ export function applyEffects(world: WorldState, effects: Effects, cast: Cast, cr
     return one && other ? [{ a: one, b: other, delta }] : [];
   });
   if (changes.length > 0) next = { ...next, relationships: applyChanges(next.relationships ?? {}, changes) };
+  const owner = who('owner');
+  const theirs = Object.values(next.markets).filter((m) => m.ownerId === owner).sort((a, b) => (a.id < b.id ? -1 : 1));
+  if (effects.dispute) {
+    const { dispute } = effects;
+    // (Where the one leading the strike works, if they own several.)
+    const able = theirs.filter((m) => canDispute(m, dispute));
+    const at = able.find((m) => m.workers.some((w) => Object.values(cast).includes(w.personId))) ?? able[0];
+    if (at) next = startDispute(next, at.id, dispute);
+  }
+  if (effects.settles) for (const m of theirs) if (m.dispute) next = settleDispute(next, m.id, effects.settles);
   const keeper = effects.keeps ? who(effects.keeps) : null;
   if (keeper && keeper !== PLAYER_ID && creature) {
     const had = next.people[keeper].creatures ?? [];

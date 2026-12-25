@@ -19,6 +19,17 @@ export const tries = (id: string, label: string, chance: number, works: Ending, 
 /** A fight. */
 export const fights = (id: string, label: string, against: string, foes: NonNullable<Fight['foes']>, won: Ending, lost: Ending): Option => ({ id, label, needsFighter: true, then: () => ({ fight: { against, foes, won, lost } }) });
 
+/** Two fights back to back: `first` ends with a taunt from whoever's next. Losing either is losing. */
+export const fightsBoth = (id: string, label: string, first: Pick<Fight, 'against' | 'foes'>, taunt: SubplotLine, second: Pick<Fight, 'against' | 'foes'>, won: Ending, lost: Ending): Option => ({
+  id,
+  label,
+  needsFighter: true,
+  then: () => ({ fight: { ...first, won, lost, next: { taunt, fight: { ...second, won, lost } } } }),
+});
+
+/** A wild creature in the scene. */
+export const creature = (x: number, y = 0): CastMember => ({ key: 'wild', kind: 'creature', at: { x, y } });
+
 const at = (x: number, y = 0) => ({ x, y });
 /** A real person in the scene, and where they stand. */
 export const person = (key: string, x: number, y = 0): CastMember => ({ key, kind: 'real', at: at(x, y) });

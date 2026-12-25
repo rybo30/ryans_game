@@ -1,3 +1,4 @@
+import type { Dispute, DisputeTerms } from './disputes';
 import type { Creature } from '../creatures/creature';
 import type { Material } from '../world/industry';
 import type { Worker } from './workSimulation';
@@ -100,6 +101,9 @@ export interface FoodMarketState {
   handled?: number;
   /** Its wage where it has drifted to, before rounding (2026-12-10, see chainEngine.ts). Missing: the minimum wage. */
   wageLevel?: number;
+  /** A strike or boycott on now, or the terms the last one was settled on (see disputes.ts). Missing: neither. */
+  dispute?: Dispute;
+  terms?: DisputeTerms;
   /** Its owner has declared it bankrupt; it closes at the end of the day (see bankruptcy.ts). Missing unless declared. */
   bankruptcyDeclared?: boolean;
   /** Its owner has chosen to close it (2026-12-10, see bankruptcy.ts); it closes at the end of the day. Missing unless chosen. */

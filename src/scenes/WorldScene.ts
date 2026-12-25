@@ -646,6 +646,8 @@ const CANCEL = 'cancel';
 /** The arrows to the main story's goal, and to a subplot nearby. */
 const OBJECTIVE_ARROW_COLOR = 0xf2e35c;
 const SUBPLOT_ARROW_COLOR = 0x5fc8ff;
+/** Between one fight and the next, when a subplot has them back to back. */
+const NEXT_FIGHT_MS = 1800;
 
 /** While playing, the game also saves this often, so walking around isn't lost. */
 const AUTOSAVE_INTERVAL_MS = 5000;
@@ -3882,9 +3884,9 @@ export class WorldScene extends Phaser.Scene {
           this.buildingLabels.set(building.id, label);
         }
         const wrecked = !!market?.wrecked || this.wreckedToday.has(building.id);
-        const text = `${signWithFloors(sign.sign, floorsOf(building.id, this.world.built ?? {}))}${wrecked ? ' · WRECKED' : ''}`;
+        const text = `${signWithFloors(sign.sign, floorsOf(building.id, this.world.built ?? {}))}${wrecked ? ' · WRECKED' : market?.dispute ? ` · ${market.dispute.kind.toUpperCase()}` : ''}`;
         if (label.text !== text) label.setText(text);
-        label.setColor(wrecked ? '#ff6b5e' : isPlayersBuilding(market) ? '#f2c94c' : '#ffffff');
+        label.setColor(wrecked || market?.dispute ? '#ff6b5e' : isPlayersBuilding(market) ? '#f2c94c' : '#ffffff');
       }
     }
     for (const [id, label] of this.buildingLabels) {
@@ -6296,6 +6298,7 @@ export class WorldScene extends Phaser.Scene {
         this.world = world;
         if (ending.notice && !(ending.effects?.pays && paid === 0)) this.ui.showNotice(fill(ending.notice).replaceAll('{paid}', String(paid)), 6000);
         this.refreshStatus();
+        this.refreshBuildingLabels();
         this.saveNow();
       },
     });
@@ -6353,7 +6356,14 @@ export class WorldScene extends Phaser.Scene {
         this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
         this.inBattle = false;
         this.scene.resume();
-        this.subplots.afterFight(fight, caught ? 'caught' : state.outcome === 'won' ? 'won' : 'lost');
+        const next = this.subplots.afterFight(fight, caught ? 'caught' : state.outcome === 'won' ? 'won' : 'lost');
+        // The next one steps up, once they've had their say.
+        const stepUp = (): void => {
+          if (!next || !this.subplots.isFighting) return;
+          if (this.inBattle) this.time.delayedCall(NEXT_FIGHT_MS, stepUp);
+          else this.startSubplotFight(next.fight, null, next.against);
+        };
+        if (next) this.time.delayedCall(NEXT_FIGHT_MS, stepUp);
         this.saveNow();
       },
     };

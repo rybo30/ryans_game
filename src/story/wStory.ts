@@ -10,6 +10,7 @@
 
 import type { Creature } from '../creatures/creature';
 import type { WorldState } from '../simulation/world';
+import type { Fact } from './facts';
 import type { StoryState } from './storyState';
 import { rememberSubplot, type Cast, type Casting, type Ending, type Subplot } from './subplots';
 
@@ -25,6 +26,8 @@ export interface WStory {
   /** The part the story is about. If something happens to them, it's over; anyone else can be replaced. */
   lead: string;
   roles: Readonly<Record<string, Casting>>;
+  /** It only turns up while this is so, and then ahead of the others. */
+  needs?: Fact;
   /** Start high, fall, rise, lowest, finish high. */
   beats: readonly [Subplot, Subplot, Subplot, Subplot, Subplot];
 }
@@ -59,6 +62,13 @@ export function afterBeat(story: StoryState, tale: WStory, beat: number, ending:
       day,
     },
   };
+}
+
+/** The beat a story has got to: the one it was on, or a later one if events have overtaken it (a strike that's over, say). */
+export function beatNow(tale: WStory, beat: number, facts: readonly string[]): number {
+  let now = beat;
+  while (now < tale.beats.length - 1 && tale.beats[now].skipIf && facts.includes(tale.beats[now].skipIf!)) now++;
+  return now;
 }
 
 /** The story without a tale that can't go on: its lead has died, it's no longer in the game, or it was left too long. */

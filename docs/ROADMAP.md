@@ -159,7 +159,7 @@ The order is now graphics, then hierarchies and relationships, then the story (t
 - [x] **Wild creatures are seen only up close** (the user, 2026-12-13): within 6 tiles of the player they fade in; farther off they keep roaming, unseen.
 - [x] The city's five boroughs, and building where it's needed (2026-12-23): homes, shops and room to grow in each borough; bigger towns build several at once; shops can become builder firms. Births now rise with the population, and newborns get an average share of the money, not 300 coins, which holds wages up (see ECONOMY_ENGINE.md).
 - [x] Saves with room for long games (2026-12-24): IndexedDB instead of localStorage (see TECHNICAL_ARCHITECTURE.md).
-- [~] **Subplots** (the user, 2026-12-24; see STORYLINE.md): small stories met on the map, with a blue arrow. Eight are built, six of them W-shaped: five beats, played by real people. Next: a playtest before writing more.
+- [~] **Subplots** (the user, 2026-12-24; see STORYLINE.md): small stories met on the map, with a blue arrow. Fifteen are built, thirteen of them W-shaped: five beats, played by real people. Three turn up only in a town at war, and two start real strikes and boycotts. Next: a playtest before writing more.
 - **Gang politics** (the user, 2026-12-24). Like real politics, and the player can do all of it:
   - [x] Step 1: bosses who decide how their gang runs, and the gang page (K).
   - [x] Step 2: gang elections the player can stand in, threatening members for votes, and coups (O from the gang page).

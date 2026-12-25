@@ -59,7 +59,7 @@ export function routeToShops(
   markets: Readonly<Record<string, FoodMarketState>>,
   towns: readonly string[],
 ): Record<string, number> {
-  const withShop = new Set(Object.values(markets).filter((m) => m.kind === 'shop' && !m.wrecked).map((m) => townOfBuilding(m.buildingId)));
+  const withShop = new Set(Object.values(markets).filter((m) => m.kind === 'shop' && !m.wrecked && !m.dispute).map((m) => townOfBuilding(m.buildingId)));
   if (withShop.size === 0) return { ...spending };
   const out: Record<string, number> = { ...spending };
   for (const town of Object.keys(spending).sort()) {

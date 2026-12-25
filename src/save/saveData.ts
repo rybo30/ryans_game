@@ -846,6 +846,16 @@ function asWorldState(value: unknown): WorldState {
       ...(market.setPrice === undefined ? {} : { setPrice: asWholeNumber(market.setPrice, `${what}.setPrice`, 1) }),
       ...(market.cutPercent === undefined ? {} : { cutPercent: asWholeNumber(market.cutPercent, `${what}.cutPercent`, 0) }),
       ...(market.setWage === undefined ? {} : { setWage: asWholeNumber(market.setWage, `${what}.setWage`, 1) }),
+      ...(market.dispute === undefined ? {} : { dispute: { kind: asOneOf(asObject(market.dispute, `${what}.dispute`).kind, ['strike', 'boycott'], `${what}.dispute.kind`) as 'strike' | 'boycott', untilDay: asWholeNumber(asObject(market.dispute, `${what}.dispute`).untilDay, `${what}.dispute.untilDay`, 0) } }),
+      ...(market.terms === undefined
+        ? {}
+        : {
+            terms: {
+              kind: asOneOf(asObject(market.terms, `${what}.terms`).kind, ['strike', 'boycott'], `${what}.terms.kind`) as 'strike' | 'boycott',
+              outcome: asOneOf(asObject(market.terms, `${what}.terms`).outcome, ['gave-in', 'held-out'], `${what}.terms.outcome`) as 'gave-in' | 'held-out',
+              untilDay: asWholeNumber(asObject(market.terms, `${what}.terms`).untilDay, `${what}.terms.untilDay`, 0),
+            },
+          }),
       ...(market.staffByHand === undefined ? {} : { staffByHand: asBoolean(market.staffByHand, `${what}.staffByHand`) }),
       ...(market.bankruptcyDeclared === undefined ? {} : { bankruptcyDeclared: asBoolean(market.bankruptcyDeclared, `${what}.bankruptcyDeclared`) }),
       ...(market.closeDeclared === undefined ? {} : { closeDeclared: asBoolean(market.closeDeclared, `${what}.closeDeclared`) }),
