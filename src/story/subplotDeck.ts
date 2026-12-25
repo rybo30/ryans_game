@@ -1,33 +1,34 @@
 /**
- * The subplots themselves (the user's ideas, 2026-12-24). To add one: write it here and put it in SUBPLOTS. A new kind of
- * place to happen in needs a line in `placeFor` (scenes/SubplotStage.ts) too.
+ * The one-scene subplots (the user's ideas, 2026-12-24). To add one: write it here and put it in SUBPLOTS. The longer,
+ * W-shaped ones are in wStoryDeck.ts.
  *
- * In any text, {owner} is the tavern owner's first name, {PLACE} is TAVERN (or SHOP, in a town without a tavern) and
- * {creature} the wild creature's kind. Positions are in tiles
- * from the middle of the scene.
+ * In any text, a part's key in braces is the first name of whoever is playing it (so {owner}, {drunk}), {place} and
+ * {PLACE} are what sort of place it is, and {creature} is the creature's kind. Anyone at all may be playing a part, so
+ * the lines never say "he" or "she". Positions are in tiles from the middle of the scene.
  */
 
 import type { Subplot } from './subplots';
 
 const LAST_ORDERS: Subplot = {
   id: 'last-orders',
-  setting: 'tavern',
+  setting: ['tavern'],
+  roles: { drunk: ['unemployed', 'worker', 'catcher', 'shop-owner', 'politician'] },
   cast: [
     { key: 'owner', kind: 'owner', at: { x: 0, y: 0 } },
-    { key: 'drunk', kind: 'person', name: 'Barnaby Slosh', occupation: 'Regular', appearance: { skin: 0xe8a98a, hair: 0x7a5a3a, shirt: 0x6b7f3a, legs: 0x4a3b30 }, at: { x: 2, y: 0 } },
+    { key: 'drunk', kind: 'real', at: { x: 2, y: 0 } },
   ],
   lines: [
     { who: 'drunk', text: "You can't cut ME off! I'm your besht cushtomer!" },
-    { who: 'owner', text: "You're my loudest customer, Barnaby. Go home." },
+    { who: 'owner', text: "You're my loudest customer, {drunk}. Go home." },
     { who: 'drunk', text: "I've only had... *counts fingers* ...all of them!" },
     { who: 'owner', text: 'Easy now. Have a glass of water. On the house.' },
     { who: 'drunk', text: 'WATER?! In a {PLACE}?!' },
     { who: 'drunk', text: 'Take THISH!', punches: 'owner' },
     { who: 'owner', text: 'Ow! My nose! That was my good nose!' },
     { who: 'drunk', text: "There'sh plenty more where that came from! Both of you! Hold shtill!" },
-    { who: 'owner', text: "There's only one of me, Barnaby." },
+    { who: 'owner', text: "There's only one of me, {drunk}." },
   ],
-  ask: 'Barnaby Slosh has just remembered he has fists. {owner} is looking round for help.',
+  ask: '{drunk} has just remembered about fists. {owner} is looking round for help.',
   options: [
     {
       id: 'owner',
@@ -35,7 +36,7 @@ const LAST_ORDERS: Subplot = {
       needsFighter: true,
       then: () => ({
         fight: {
-          against: 'Barnaby Slosh',
+          against: '{drunk}',
           foes: [{ speciesId: 'cragwombat', levelShare: 0.85 }],
           won: {
             id: 'helped-owner',
@@ -43,7 +44,7 @@ const LAST_ORDERS: Subplot = {
               { who: 'drunk', text: "I wash jusht leaving. I've got a... a thing. A bed." },
               { who: 'owner', text: "Thank you! Here, take this. And you're drinking free next time. WATER, free." },
             ],
-            effects: { ownerLikes: 20, ownerPays: 15 },
+            effects: { feelings: [['owner', 'player', 20]], pays: [{ from: 'owner', to: 'player', coins: 15 }] },
             notice: '{owner} gave you {paid} coins, and won’t forget it.',
           },
           lost: {
@@ -52,14 +53,14 @@ const LAST_ORDERS: Subplot = {
               { who: 'drunk', text: 'Undefeated! Shomebody write that down!' },
               { who: 'owner', text: 'Well, you tried. More than anyone else did.' },
             ],
-            effects: { ownerLikes: 10 },
+            effects: { feelings: [['owner', 'player', 10]] },
           },
         },
       }),
     },
     {
       id: 'drunk',
-      label: 'Back Barnaby up',
+      label: 'Back {drunk} up',
       needsFighter: true,
       then: () => ({
         fight: {
@@ -71,7 +72,7 @@ const LAST_ORDERS: Subplot = {
               { who: 'owner', text: 'All right, all right! Take the till money and GO!' },
               { who: 'drunk', text: 'You are my besht friend. What wash your name?' },
             ],
-            effects: { ownerLikes: -30, ownerPays: 25, notoriety: 10 },
+            effects: { feelings: [['owner', 'player', -30]], pays: [{ from: 'owner', to: 'player', coins: 25 }], notoriety: 10 },
             notice: '{owner} paid you {paid} coins to go away. Word gets around.',
           },
           lost: {
@@ -80,7 +81,7 @@ const LAST_ORDERS: Subplot = {
               { who: 'owner', text: "You're BOTH barred!" },
               { who: 'drunk', text: 'Barred? Then where do I shleep?' },
             ],
-            effects: { ownerLikes: -20, notoriety: 5 },
+            effects: { feelings: [['owner', 'player', -20]], notoriety: 5 },
           },
         },
       }),
@@ -95,9 +96,9 @@ const LAST_ORDERS: Subplot = {
                 id: 'calmed',
                 lines: [
                   { who: 'drunk', text: "You're right. I'm shorry. I love you, {owner}. I love thish WALL." },
-                  { who: 'owner', text: 'Go home, Barnaby. Not that way. That way.' },
+                  { who: 'owner', text: 'Go home, {drunk}. Not that way. That way.' },
                 ],
-                effects: { ownerLikes: 10 },
+                effects: { feelings: [['owner', 'player', 10]] },
                 notice: 'You talked them down. {owner} likes you a little more.',
               },
             }
@@ -108,7 +109,7 @@ const LAST_ORDERS: Subplot = {
                   { who: 'drunk', text: "Who ashked YOU?! I'm taking my cushtom elshewhere!" },
                   { who: 'owner', text: "Best news I've had all week. Thanks for trying." },
                 ],
-                effects: { ownerLikes: 5 },
+                effects: { feelings: [['owner', 'player', 5]] },
               },
             },
     },
@@ -123,109 +124,9 @@ const LAST_ORDERS: Subplot = {
   blasted: { owner: 'My {PLACE}! Take it, take the money!', drunk: "I'm never drinking again. Ow. Ow. Ow." },
 };
 
-const THE_ONE_THAT_GOT_AWAY: Subplot = {
-  id: 'the-one-that-got-away',
-  setting: 'reserve',
-  cast: [
-    { key: 'wild', kind: 'creature', at: { x: 1, y: 0 } },
-    { key: 'catcher', kind: 'person', name: 'Colin Mapp', occupation: 'Creature catcher (day one)', appearance: { skin: 0xf6d5b8, hair: 0xc98a3a, shirt: 0xc2a36b, legs: 0x6b5a3a, hat: 'cap' }, at: { x: -1, y: 0 } },
-  ],
-  lines: [
-    { who: 'catcher', text: 'Here, {creature}, {creature}, {creature}...' },
-    { who: 'wild', text: '*growls*' },
-    { who: 'catcher', text: 'The book says to look bigger than it. *stands on tiptoes*' },
-    { who: 'wild', text: '*looks bigger back*' },
-    { who: 'catcher', text: 'Would you like a sandwich? It’s egg.' },
-    { who: 'wild', text: '*eats the sandwich, and some of the sleeve*' },
-    { who: 'catcher', text: 'That was my good shirt! Has anyone got chapter two of this book?' },
-    { who: 'catcher', text: "I told my mum I'd have six of these by teatime." },
-  ],
-  ask: 'Colin Mapp has a wild {creature} cornered. Or the other way round.',
-  options: [
-    {
-      id: 'help',
-      label: 'Help Colin catch it',
-      needsFighter: true,
-      then: () => ({
-        fight: {
-          won: {
-            id: 'helped-catch',
-            lines: [
-              { who: 'catcher', text: "It's having a lie-down! Quick, the bag! We did it! I did it! Mostly you!" },
-              { who: 'catcher', text: 'Take these. I packed for injuries. I assumed they’d be mine.' },
-            ],
-            effects: { items: { medicine: 2, revive: 1 } },
-            exits: { wild: 'vanish' },
-            notice: 'Colin gave you 2 medicine and a revive.',
-          },
-          lost: {
-            id: 'help-failed',
-            lines: [{ who: 'catcher', text: 'It’s getting away! Come back! I’ve got more sandwiches!' }],
-            exits: { wild: 'run', catcher: 'run' },
-          },
-        },
-      }),
-    },
-    {
-      id: 'take',
-      label: 'Catch it for yourself',
-      needsFighter: true,
-      then: () => ({
-        fight: {
-          canCatch: true,
-          caught: {
-            id: 'took-the-catch',
-            lines: [
-              { who: 'catcher', text: 'But... I saw it first. I gave it my SANDWICH.' },
-              { who: 'catcher', text: "Fine. I'm going into accounting." },
-            ],
-            effects: { notoriety: 3 },
-            exits: { wild: 'vanish' },
-          },
-          won: {
-            id: 'knocked-it-out',
-            lines: [{ who: 'catcher', text: "You've KNOCKED IT OUT! Now nobody's got one! Are you happy?" }],
-            exits: { wild: 'vanish' },
-          },
-          lost: {
-            id: 'take-failed',
-            lines: [{ who: 'catcher', text: 'Ha! See? It’s harder than it looks!' }],
-            exits: { wild: 'run' },
-          },
-        },
-      }),
-    },
-    {
-      id: 'steal',
-      label: "Pinch Colin's bag while he's busy",
-      then: () => ({
-        ending: {
-          id: 'stole-the-bag',
-          lines: [
-            { who: 'catcher', text: 'Right. Where did I put my... HEY! THIEF!' },
-            { who: 'wild', text: '*looks impressed*' },
-          ],
-          effects: { items: { 'fire-food': 1, 'water-food': 1, 'earth-food': 1, 'air-food': 1 }, notoriety: 8 },
-          exits: { wild: 'run', catcher: 'run' },
-          notice: 'You took 4 creature foods. Your notoriety went up.',
-        },
-      }),
-    },
-  ],
-  ignored: {
-    id: 'ignored',
-    lines: [
-      { who: 'wild', text: '*wanders off with the book*' },
-      { who: 'catcher', text: 'It’s got the BOOK! How will I know what to do about it getting the book?!' },
-    ],
-    exits: { wild: 'run', catcher: 'run' },
-  },
-  blasted: { catcher: 'The book did NOT mention this! Ow!', wild: '*yelps*' },
-};
-
 const TURF_WAR: Subplot = {
   id: 'turf-war',
-  setting: 'street',
+  setting: ['street'],
   cast: [
     { key: 'mavis', kind: 'person', name: 'Mavis Crumb', occupation: 'Boss of the Mothballs', appearance: { skin: 0xf1c27d, hair: 0xd8d8d8, shirt: 0x8a5a8a, legs: 0x4a4a5a }, at: { x: -2, y: 0 } },
     { key: 'reg', kind: 'person', name: 'Reg Tweedy', occupation: 'The Mothballs', appearance: { skin: 0xd19a66, hair: 0xbfbfbf, shirt: 0x8a5a8a, legs: 0x5a4a3a, hat: 'cap' }, at: { x: -3, y: -1 } },
@@ -395,5 +296,5 @@ const TURF_WAR: Subplot = {
   },
 };
 
-/** Every subplot there is. */
-export const SUBPLOTS: readonly Subplot[] = [LAST_ORDERS, THE_ONE_THAT_GOT_AWAY, TURF_WAR];
+/** Every one-scene subplot there is. */
+export const SUBPLOTS: readonly Subplot[] = [LAST_ORDERS, TURF_WAR];

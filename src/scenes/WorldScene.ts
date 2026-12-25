@@ -36,6 +36,8 @@ import { isDone, markDone, newStory, type StoryState } from '../story/storyState
 import { DEFAULT_PLAYER, lookOf, newForm, type MadeCharacter } from '../player/character';
 import { gameStore, type GameStore } from '../save/gameStore';
 import { SUBPLOTS } from '../story/subplotDeck';
+import { afterBeat, dropStaleTale } from '../story/wStory';
+import { W_STORIES } from '../story/wStoryDeck';
 import { applyEffects, foesFor, rememberSubplot, type Fight } from '../story/subplots';
 import { SubplotStage } from './SubplotStage';
 import { deleteSave, loadGame, savedGameLabel, saveGame } from '../save/storage';
@@ -1258,6 +1260,7 @@ export class WorldScene extends Phaser.Scene {
     this.storyStaging.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
     // The main story comes first: a subplot makes way for its scenes.
     if (this.storyStaging.isPlaying) this.subplots.cancel();
+    this.story = dropStaleTale(this.story, W_STORIES, this.world);
     this.subplots.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
     this.walkRivalOff(Math.min(delta, MAX_FRAME_MS));
     this.walkStoryCastOff(Math.min(delta, MAX_FRAME_MS));
@@ -6245,7 +6248,7 @@ export class WorldScene extends Phaser.Scene {
   // --- subplots (story/subplots.ts) ---
 
   private setUpSubplots(): void {
-    this.subplots = new SubplotStage(this, SUBPLOTS, {
+    this.subplots = new SubplotStage(this, SUBPLOTS, W_STORIES, {
       grid: () => this.grid,
       world: () => this.world,
       story: () => this.story,
@@ -6269,6 +6272,14 @@ export class WorldScene extends Phaser.Scene {
         this.ledAway.length === 0,
       isBusy: () => !!this.conversation || !!this.naming || !!this.panicking || !!this.ui.openPopup || this.ui.isNewsOpen,
       goals: () => (this.objective?.targets ?? []).map((t) => ('tile' in t ? t.tile : buildingById(t.buildingId).door)),
+      // (The rival and the rest of the main story's cast have their own parts to play.)
+      maySpare: (id) => id !== RIVAL_ID && id !== RESEARCHER_ID && !STORY_CAST.some((c) => c.id === id) && !NPCS.some((def) => def.id === id),
+      letGo: (npc) => this.stopDrawing(npc),
+      nearestTown: () => {
+        const here = this.playerTile();
+        const far = (b: (typeof WORLD_BUILDINGS)[number]) => Math.hypot(b.door.x - here.x, b.door.y - here.y);
+        return this.townHere() ?? WORLD_BUILDINGS.reduce((best, b) => (far(b) < far(best) ? b : best)).townId;
+      },
       bring: (id, near) => {
         // (Marta and the other hand-written characters belong to the main story.)
         if (NPCS.some((def) => def.id === id)) return null;
@@ -6277,11 +6288,13 @@ export class WorldScene extends Phaser.Scene {
         const npc = drawn();
         return npc && !this.gangVisits.isBusy(npc) && !this.storyStaging.isBusy(npc) ? npc : null;
       },
-      onEnding: (subplot, ending, ownerId, fill) => {
-        this.story = rememberSubplot(this.story, subplot.id, this.world.day, ending.id);
-        const { world, paid } = applyEffects(this.world, ending.effects ?? {}, ownerId);
+      onEnding: (subplot, part, ending, cast, creature, fill) => {
+        this.story = part
+          ? afterBeat(this.story, part.tale, part.beat, ending, cast, creature, this.world.day)
+          : rememberSubplot(this.story, subplot.id, this.world.day, ending.id);
+        const { world, paid } = applyEffects(this.world, ending.effects ?? {}, cast, creature);
         this.world = world;
-        if (ending.notice && !(ending.effects?.ownerPays && paid === 0)) this.ui.showNotice(fill(ending.notice).replaceAll('{paid}', String(paid)), 6000);
+        if (ending.notice && !(ending.effects?.pays && paid === 0)) this.ui.showNotice(fill(ending.notice).replaceAll('{paid}', String(paid)), 6000);
         this.refreshStatus();
         this.saveNow();
       },
@@ -6290,7 +6303,7 @@ export class WorldScene extends Phaser.Scene {
 
   /** The player steps into the subplot in front of them. */
   private stepIntoSubplot(): void {
-    const asked = this.subplots.question(this.playerState.party.some((c) => !isKnockedOut(c)));
+    const asked = this.subplots.question(this.playerState.party.some((c) => !isKnockedOut(c)), savingsOf(this.world, PLAYER_ID));
     if (!asked) return;
     const choices = [...asked.options.map((o) => ({ id: `subplot:${o.id}`, label: o.label })), { id: 'subplot:leave', label: 'Leave them to it' }];
     this.openMenu('story-choice', 'Step in?', asked.line, choices);

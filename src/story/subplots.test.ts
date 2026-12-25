@@ -8,30 +8,41 @@ import { scoreBetween } from '../simulation/relationships';
 import { createWorldState } from '../simulation/world';
 import { newStory, parseStory } from './storyState';
 import { SUBPLOTS } from './subplotDeck';
-import { applyEffects, foesFor, pickSubplot, rememberSubplot, SUBPLOT_RULES, tavernsIn, type Ending, type Fight } from './subplots';
+import { applyEffects, castParts, foesFor, pickSubplot, placesIn, rememberSubplot, SUBPLOT_RULES, type Subplot } from './subplots';
+import { endingsOf } from './subplotsForTests';
+import { W_STORIES } from './wStoryDeck';
 
 // (A new county has no taverns until people open some, so one of its shops becomes one here.)
 const fresh = withPlayer(createWorldState(5));
 const shop = Object.values(fresh.markets).find((m) => m.kind === 'shop' && m.ownerId !== PLAYER_ID)!;
 const world = { ...fresh, markets: { ...fresh.markets, [shop.id]: { ...shop, kind: 'tavern' as const } } };
-const tavern = tavernsIn(world, townOfBuilding(shop.buildingId))[0];
+const tavern = placesIn(world, townOfBuilding(shop.buildingId), 'tavern')[0];
 
-/** Every ending a subplot can come to. */
-function endingsOf(subplot: (typeof SUBPLOTS)[number]): Ending[] {
-  const fromFight = (f: Fight) => [f.won, f.lost, ...(f.caught ? [f.caught] : [])];
-  return [subplot.ignored, ...subplot.options.flatMap((o) => [0, 0.99].flatMap((luck) => { const step = o.then(luck); return 'ending' in step ? [step.ending] : fromFight(step.fight); }))];
-}
+/** Every scene there is, one-scene subplots and the beats of the longer ones alike. */
+const SCENES: readonly Subplot[] = [...SUBPLOTS, ...W_STORIES.flatMap((w) => w.beats)];
+/** Real people for every part in every scene. */
+const everyRole = Object.assign({}, ...SUBPLOTS.map((x) => x.roles ?? {}), ...W_STORIES.map((w) => w.roles));
+const cast = castParts(world, everyRole, { owner: tavern.ownerId }, townOfBuilding(shop.buildingId), () => true, () => 0)!;
 
 describe('the deck', () => {
-  it.each(SUBPLOTS.map((s) => [s.id, s] as const))('%s is complete: everyone who speaks is in it, and every name and creature is real', (_id, subplot) => {
+  it.each(SCENES.map((s) => [s.id, s] as const))('%s is complete: everyone who speaks is in it, and every name and creature is real', (_id, subplot) => {
     const cast = new Set(subplot.cast.map((c) => c.key));
     expect(cast.size).toBe(subplot.cast.length);
     const endings = endingsOf(subplot);
     for (const line of [...subplot.lines, ...endings.flatMap((e) => e.lines)]) {
       expect(cast).toContain(line.who);
       if (line.punches) expect(cast).toContain(line.punches);
-      if (line.text.includes('{owner}')) expect(cast).toContain('owner');
-      if (line.text.includes('{creature}')) expect(cast).toContain('wild');
+    }
+    // Every name to fill in is somebody in it, and since anyone may play a part, nobody is "he" or "she".
+    const texts = [subplot.ask, ...subplot.options.map((o) => o.label), ...subplot.lines.map((l) => l.text), ...Object.values(subplot.blasted), ...endings.flatMap((e) => [...e.lines.map((l) => l.text), e.notice ?? ''])];
+    for (const text of texts) {
+      for (const [, name] of text.matchAll(/\{(\w+)\}/g)) if (!['place', 'PLACE', 'paid'].includes(name)) expect(cast).toContain(name === 'creature' ? 'wild' : name);
+      expect(text).not.toMatch(/\b(he|she|him|his|her|hers)\b/i);
+    }
+    for (const { effects } of endings) {
+      const parts = [...(effects?.feelings ?? []).flatMap(([a, b]) => [a, b]), ...(effects?.pays ?? []).flatMap((x) => [x.from, x.to]), ...(effects?.keeps ? [effects.keeps] : [])];
+      for (const part of parts) if (part !== 'player') expect(cast).toContain(part);
+      if (effects?.keeps) expect(cast).toContain('wild');
     }
     for (const key of [...Object.keys(subplot.blasted), ...endings.flatMap((e) => Object.keys(e.exits ?? {}))]) expect(cast).toContain(key);
     for (const option of subplot.options) {
@@ -42,7 +53,7 @@ describe('the deck', () => {
       else expect(cast).toContain('wild');
     }
     // Someone with no creature fit to fight still has something to do.
-    expect(subplot.options.some((o) => !o.needsFighter)).toBe(true);
+    expect(subplot.options.some((o) => !o.needsFighter && !o.needsCoins && !o.if && !o.unless)).toBe(true);
   });
 });
 
@@ -74,22 +85,23 @@ describe('what stepping in does', () => {
   it("finds taverns somebody runs, but never the player's own or a wrecked one", () => {
     expect(tavern).toBeDefined();
     const town = townOfBuilding(tavern.buildingId);
-    const market = world.markets[tavern.marketId];
-    const ids = (w: typeof world) => tavernsIn(w, town).map((t) => t.marketId);
-    expect(ids(world)).toContain(tavern.marketId);
-    expect(ids({ ...world, markets: { ...world.markets, [market.id]: { ...market, wrecked: true } } })).not.toContain(market.id);
-    expect(ids({ ...world, markets: { ...world.markets, [market.id]: { ...market, ownerId: PLAYER_ID } } })).not.toContain(market.id);
+    const market = world.markets[shop.id];
+    const ids = (w: typeof world) => placesIn(w, town, 'tavern').map((t) => t.buildingId);
+    expect(ids(world)).toContain(tavern.buildingId);
+    expect(ids({ ...world, markets: { ...world.markets, [market.id]: { ...market, wrecked: true } } })).not.toContain(market.buildingId);
+    expect(ids({ ...world, markets: { ...world.markets, [market.id]: { ...market, ownerId: PLAYER_ID } } })).not.toContain(market.buildingId);
   });
 
   it('uses the corner shops where nobody has opened a tavern', () => {
     const town = townOfBuilding(shop.buildingId);
-    expect(tavernsIn(fresh, town).map((t) => t.marketId)).toContain(shop.id);
-    expect(tavernsIn(world, town).map((t) => t.marketId)).toEqual([shop.id]);
+    expect(placesIn(fresh, town, 'tavern').map((t) => t.buildingId)).toContain(shop.buildingId);
+    expect(placesIn(world, town, 'tavern').map((t) => t.buildingId)).toEqual([shop.buildingId]);
   });
 
   it('never makes or loses a coin, whatever the ending, and leaves the world sound', () => {
-    for (const ending of SUBPLOTS.flatMap(endingsOf)) {
-      const after = applyEffects(world, ending.effects ?? {}, tavern.ownerId).world;
+    const creature = { speciesId: 'rhino', level: 9, attack: 9, health: 9 };
+    for (const ending of SCENES.flatMap(endingsOf)) {
+      const after = applyEffects(world, ending.effects ?? {}, cast, creature).world;
       expect(totalMoney(after)).toBe(totalMoney(world));
       expect(checkWorld(after)).toEqual(checkWorld(world));
     }
@@ -97,7 +109,7 @@ describe('what stepping in does', () => {
 
   it('takes only what the owner has, and they remember who helped', () => {
     const had = Math.floor(savingsOf(world, tavern.ownerId));
-    const { world: after, paid } = applyEffects(world, { ownerPays: had + 1000, ownerLikes: 20, notoriety: 8, items: { medicine: 2 } }, tavern.ownerId);
+    const { world: after, paid } = applyEffects(world, { pays: [{ from: 'owner', to: 'player', coins: had + 1000 }], feelings: [['owner', 'player', 20]], notoriety: 8, items: { medicine: 2 } }, cast);
     expect(paid).toBe(had);
     expect(after.people[PLAYER_ID].bank).toBe(world.people[PLAYER_ID].bank + had);
     expect(scoreBetween(after.relationships ?? {}, tavern.ownerId, PLAYER_ID)).toBe(scoreBetween(world.relationships ?? {}, tavern.ownerId, PLAYER_ID) + 20);

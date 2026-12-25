@@ -11,6 +11,7 @@
  */
 
 import { parseSubplots, type SubplotMemory } from './subplots';
+import { parseTale, type TaleState } from './wStory';
 
 /** The storyline's chapters, 1 to 10. */
 export const CHAPTERS = 10;
@@ -24,6 +25,8 @@ export interface StoryState {
   choices: Record<string, string>;
   /** The subplots seen, by id (subplots.ts). Missing: none yet. */
   subplots?: Record<string, SubplotMemory>;
+  /** The W-shaped subplot the player is part-way through (wStory.ts). Missing: none. */
+  tale?: TaleState;
 }
 
 /** The story at the start of a new game. */
@@ -75,5 +78,5 @@ export function parseStory(raw: unknown): StoryState {
     if (typeof option !== 'string') throw new Error(`story.choices.${id} is not a string`);
     choices[id] = option;
   }
-  return { chapter, done: [...done], choices, ...(data.subplots === undefined ? {} : { subplots: parseSubplots(data.subplots) }) };
+  return { chapter, done: [...done], choices, ...(data.subplots === undefined ? {} : { subplots: parseSubplots(data.subplots) }), ...(data.tale === undefined ? {} : { tale: parseTale(data.tale) }) };
 }

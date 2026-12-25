@@ -10,11 +10,13 @@
 
 import { withItem, type ItemId } from '../creatures/items';
 import type { Creature } from '../creatures/creature';
+import { MAX_PARTY_SIZE } from '../player/playerState';
 import { savingsOf } from '../simulation/bankSimulation';
 import { addNotoriety, isJailed } from '../simulation/justiceSimulation';
-import { PLAYER_ID, townOfBuilding } from '../simulation/people';
+import type { BusinessKind } from '../simulation/foodMarketSimulation';
+import { PLAYER_ID, STORY_CHARACTERS, townOfBuilding, type Role } from '../simulation/people';
 import { intoPocket } from '../simulation/playerActions';
-import { changePair } from '../simulation/relationships';
+import { applyChanges } from '../simulation/relationships';
 import type { WorldState } from '../simulation/world';
 import type { CharacterAppearance } from '../world/appearance';
 import type { StoryState } from './storyState';
@@ -31,16 +33,43 @@ export const SUBPLOT_RULES = {
   clearOfGoalTiles: 10,
 } as const;
 
-/** Where a subplot happens: outside a tavern somebody runs (or a shop, in a town without one), in a town's street, or out in a reserve. */
-export type Setting = 'tavern' | 'street' | 'reserve';
+/**
+ * Where a subplot happens: in a town's street, out in a reserve, or outside a business of some kind that somebody runs.
+ * (Where a town has no tavern, one of its shops stands in.)
+ */
+export type Setting = 'street' | 'reserve' | BusinessKind;
 
-/** Someone in a subplot. The tavern's owner is a real person in the world; the rest exist only for the subplot. */
+/**
+ * Who can play a part: people who do one of these for a living, the first kind there's anyone of (in the town first,
+ * then anywhere). Parts are played by real people in the world, never made up for it (the user, 2026-12-24).
+ */
+export type Casting = readonly Role[];
+
+/**
+ * Someone in a subplot. 'real' is a real person, cast by the subplot's `roles`; 'owner' is the real person who runs the
+ * business it happens outside. 'person' exists only for the subplot.
+ */
 export type CastMember =
+  | { key: string; kind: 'real'; at: { x: number; y: number } }
   | { key: string; kind: 'person'; name: string; occupation: string; appearance: CharacterAppearance; at: { x: number; y: number } }
   | { key: 'owner'; kind: 'owner'; at: { x: number; y: number } }
   | { key: 'wild'; kind: 'creature'; at: { x: number; y: number } };
 
-export interface SubplotLine {
+/** The real people in a subplot: their ids, by the part they play. */
+export type Cast = Readonly<Record<string, string>>;
+
+/** Something only said (or offered) if the story came this way: after a beat that ended so, or if none did. */
+export interface Conditional {
+  if?: string;
+  unless?: string;
+}
+
+/** Those that suit how the story has gone (`path`: how each beat so far ended). */
+export function suiting<T extends Conditional>(all: readonly T[], path: readonly string[]): T[] {
+  return all.filter((x) => (!x.if || path.includes(x.if)) && !(x.unless && path.includes(x.unless)));
+}
+
+export interface SubplotLine extends Conditional {
   /** Who says it, by their key in the cast. */
   who: string;
   text: string;
@@ -50,10 +79,12 @@ export interface SubplotLine {
 
 /** What an ending does to the world. */
 export interface Effects {
-  /** How much more (or less) the tavern's owner likes the player. */
-  ownerLikes?: number;
-  /** Coins the owner hands over, out of their own savings (as many as they have). */
-  ownerPays?: number;
+  /** How feelings change between two of the cast, by part ('player' for the player). */
+  feelings?: readonly (readonly [string, string, number])[];
+  /** Coins that change hands, out of the payer's own savings (as many as they have). */
+  pays?: readonly { from: string; to: string; coins: number }[];
+  /** Who the creature in it belongs to from now on (not the player: they win one over in a fight). */
+  keeps?: string;
   notoriety?: number;
   items?: Partial<Record<ItemId, number>>;
 }
@@ -68,6 +99,8 @@ export interface Ending {
   /** How each of the cast leaves; anyone not named walks off. (The owner goes back to their day.) */
   exits?: Readonly<Record<string, Exit>>;
   notice?: string;
+  /** In a W-shaped story (wStory.ts): it ends here, whatever beat this is. */
+  over?: boolean;
 }
 
 export interface Fight {
@@ -85,18 +118,23 @@ export interface Fight {
 
 export type Step = { ending: Ending } | { fight: Fight };
 
-export interface Option {
+export interface Option extends Conditional {
   id: string;
   label: string;
   /** Offered only to a player with a creature that can fight. */
   needsFighter?: boolean;
+  /** Offered only to a player with this many coins. */
+  needsCoins?: number;
   /** What comes of it. `luck` is a number from 0 up to 1. */
   then: (luck: number) => Step;
 }
 
 export interface Subplot {
   id: string;
-  setting: Setting;
+  /** Where it can happen, the best place first. */
+  setting: readonly Setting[];
+  /** Who can play each part. (In a W-shaped story, the story says.) */
+  roles?: Readonly<Record<string, Casting>>;
   cast: readonly CastMember[];
   /** What the player overhears, a line at a time, until they step in. */
   lines: readonly SubplotLine[];
@@ -126,8 +164,8 @@ export function rememberSubplot(story: StoryState, id: string, day: number, endi
  * The next subplot to put on, out of the ones that fit where the player is: one seen least often, so none comes back
  * until the rest have had a turn, and never one seen in the last few days. Null if none will do.
  */
-export function pickSubplot(fitting: readonly Subplot[], story: StoryState, day: number, luck: number): Subplot | null {
-  const seen = (s: Subplot) => story.subplots?.[s.id];
+export function pickSubplot<T extends { id: string }>(fitting: readonly T[], story: StoryState, day: number, luck: number): T | null {
+  const seen = (s: T) => story.subplots?.[s.id];
   const ready = fitting.filter((s) => {
     const memory = seen(s);
     return !memory || day - memory.day >= SUBPLOT_RULES.repeatAfterDays;
@@ -138,18 +176,45 @@ export function pickSubplot(fitting: readonly Subplot[], story: StoryState, day:
   return next[Math.min(next.length - 1, Math.floor(luck * next.length))];
 }
 
-/**
- * The places in a town that a drunk could be thrown out of: open, and run by someone who's about and isn't the player.
- * Its taverns; or, where nobody has opened one (most towns, for the first few months), its corner shops.
- */
-export function tavernsIn(world: WorldState, townId: string): { marketId: string; buildingId: string; ownerId: string }[] {
+/** The businesses of a kind in a town that a subplot could happen outside: open, and run by someone who's about and isn't the player. */
+export function placesIn(world: WorldState, townId: string, kind: BusinessKind): { kind: BusinessKind; buildingId: string; ownerId: string }[] {
   const open = Object.values(world.markets)
     .filter((m) => !m.wrecked && m.ownerId !== PLAYER_ID && townOfBuilding(m.buildingId) === townId)
     .filter((m) => world.people[m.ownerId] && !isJailed(world.people[m.ownerId]));
-  const taverns = open.filter((m) => m.kind === 'tavern');
-  return (taverns.length > 0 ? taverns : open.filter((m) => m.kind === 'shop'))
-    .map((m) => ({ marketId: m.id, buildingId: m.buildingId, ownerId: m.ownerId }))
-    .sort((a, b) => (a.marketId < b.marketId ? -1 : 1));
+  const found = open.filter((m) => m.kind === kind);
+  // Most towns have no tavern for the first few months.
+  return (found.length > 0 || kind !== 'tavern' ? found : open.filter((m) => m.kind === 'shop'))
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
+    .map((m) => ({ kind: m.kind, buildingId: m.buildingId, ownerId: m.ownerId }));
+}
+
+/** Whether someone can play a part now: alive, free, and not the player or one of the main story's people. */
+export function canPlay(world: WorldState, id: string): boolean {
+  const person = world.people[id];
+  return !!person && id !== PLAYER_ID && !STORY_CHARACTERS.has(id) && !isJailed(person);
+}
+
+/**
+ * Finds real people for the parts not yet cast, from the town if possible. Null if there's nobody for one of them.
+ * `mayPlay` rules out anyone else the main story needs. `luck` gives a number from 0 up to 1.
+ */
+export function castParts(world: WorldState, roles: Readonly<Record<string, Casting>>, already: Cast, townId: string, mayPlay: (id: string) => boolean, luck: () => number): Cast | null {
+  const cast: Record<string, string> = { ...already };
+  for (const [part, kinds] of Object.entries(roles)) {
+    if (cast[part]) continue;
+    const taken = new Set(Object.values(cast));
+    const free = Object.keys(world.people).filter((id) => !taken.has(id) && canPlay(world, id) && mayPlay(id)).sort();
+    let found: string[] = [];
+    for (const role of kinds) {
+      const suited = free.filter((id) => world.people[id].role === role);
+      const local = suited.filter((id) => world.people[id].townId === townId);
+      found = local.length > 0 ? local : suited;
+      if (found.length > 0) break;
+    }
+    if (found.length === 0) return null;
+    cast[part] = found[Math.min(found.length - 1, Math.floor(luck() * found.length))];
+  }
+  return cast;
 }
 
 /** The creatures someone in a subplot sends out: a match for the player's best, at whatever level that is. */
@@ -161,21 +226,41 @@ export function foesFor(foes: NonNullable<Fight['foes']>, party: readonly Creatu
   });
 }
 
-/** The world after an ending. The owner pays only what they have, so no money is made or lost. */
-export function applyEffects(world: WorldState, effects: Effects, ownerId: string | null): { world: WorldState; paid: number } {
+/** The world after an ending, and the coins that changed hands. Whoever pays, pays only what they have, so no money is made or lost. */
+export function applyEffects(world: WorldState, effects: Effects, cast: Cast, creature: Creature | null = null): { world: WorldState; paid: number } {
   let next = world;
   let paid = 0;
-  if (ownerId && next.people[ownerId]) {
-    if (effects.ownerPays) {
-      paid = Math.max(0, Math.min(effects.ownerPays, Math.floor(savingsOf(next, ownerId))));
-      if (paid > 0) {
-        next = intoPocket(next, paid, ownerId);
-        const owner = next.people[ownerId];
-        const player = next.people[PLAYER_ID];
-        next = { ...next, people: { ...next.people, [ownerId]: { ...owner, bank: owner.bank - paid }, [PLAYER_ID]: { ...player, bank: player.bank + paid } } };
-      }
-    }
-    if (effects.ownerLikes) next = { ...next, relationships: changePair(next.relationships ?? {}, ownerId, PLAYER_ID, effects.ownerLikes) };
+  /** The person playing a part, if they're still in the world. */
+  const who = (part: string): string | null => {
+    const id = part === 'player' ? PLAYER_ID : cast[part];
+    return id && next.people[id] ? id : null;
+  };
+  for (const { from, to, coins } of effects.pays ?? []) {
+    const payer = who(from);
+    const payee = who(to);
+    if (!payer || !payee || payer === payee) continue;
+    const amount = Math.max(0, Math.min(coins, Math.floor(savingsOf(next, payer))));
+    if (amount === 0) continue;
+    paid += amount;
+    next = intoPocket(next, amount, payer);
+    next = {
+      ...next,
+      people: {
+        ...next.people,
+        [payer]: { ...next.people[payer], bank: next.people[payer].bank - amount },
+        [payee]: { ...next.people[payee], bank: next.people[payee].bank + amount },
+      },
+    };
+  }
+  const changes = (effects.feelings ?? []).flatMap(([a, b, delta]) => {
+    const [one, other] = [who(a), who(b)];
+    return one && other ? [{ a: one, b: other, delta }] : [];
+  });
+  if (changes.length > 0) next = { ...next, relationships: applyChanges(next.relationships ?? {}, changes) };
+  const keeper = effects.keeps ? who(effects.keeps) : null;
+  if (keeper && keeper !== PLAYER_ID && creature) {
+    const had = next.people[keeper].creatures ?? [];
+    if (had.length < MAX_PARTY_SIZE) next = { ...next, people: { ...next.people, [keeper]: { ...next.people[keeper], creatures: [...had, creature] } } };
   }
   let player = next.people[PLAYER_ID];
   if (effects.notoriety) player = addNotoriety(player, effects.notoriety);

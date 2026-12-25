@@ -319,12 +319,23 @@ The single-player campaign is an authored story built on top of the same underly
 
 Small pre-written stories that turn up on the map wherever the player's situation fits one. The player can step in or walk on by; nothing pauses, and a subplot left alone finishes by itself. They run alongside the main story (once Marta's opening is over) and make way for its scenes. A blue arrow marks one nearby; the main story's arrows are yellow.
 
-- **The deck** is `src/story/subplotDeck.ts`: each subplot's setting, cast, lines, choices and endings. **The rules** are `src/story/subplots.ts`; `src/scenes/SubplotStage.ts` acts them out.
+- **The decks** are `src/story/subplotDeck.ts` (one scene each) and `src/story/wStoryDeck.ts` (W-shaped, five scenes): settings, cast, lines, choices and endings. **The rules** are `src/story/subplots.ts`; `src/scenes/SubplotStage.ts` acts them out.
 - **When:** the first about 45 seconds into a session, then 90 seconds after the last one ended, while the player is walking and nothing else is going on. Set up just out of sight within 30 steps, ahead of the player if possible, and never within 10 tiles of the main goal. Everyone gets a turn before any comes back, and the same one waits 4 days.
 - **What it does to the world:** coins only change hands (a real owner pays from their savings), owners' feelings toward the player change, notoriety rises, and small gifts are creature items, not money. Foes match the player's best creature.
 - **Any outside-battle power** that reaches the cast ends it: they limp away (+5 notoriety), on top of the usual wrecking and paying up.
 
-The first three (the user's ideas):
-1. **Last orders** (outside a tavern, or a corner shop where the town has none): Barnaby Slosh punches the owner, who is a real person in the world. Stand up for them, back Barnaby, or calm them down.
-2. **The one that got away** (in a reserve): Colin Mapp fails to catch a wild creature. Help him, catch it yourself, or steal his bag.
-3. **Turf war** (a town's street): the Mothballs and the Disruptors, made up for this, not gangs in the simulation. Calm them, take a side, or fight all six.
+**Real people play the parts** (the user, 2026-12-24: nobody hardcoded). A subplot lists its parts and who could play each, by role, best first (`roles`); anyone alive and out of the cells can be cast, from the town first, but never the player or the main story's people. So the lines name people only by their part (`{catcher}`) and never say "he" or "she" (a test checks). Turf war is the exception: its two comic gangs are still made-up people.
+
+### W-shaped subplots (the user's design, 2026-12-24)
+
+`src/story/wStory.ts`. Five short beats: **start high, fall, rise, lowest, finish high**, in at least two kinds of place.
+- **The same people** (and the same creature) all the way through. If the lead dies the story is over; anyone else is recast.
+- **Choices** change lines, rewards and endings (`if` and `unless` look back at how earlier beats ended), but every way through a beat leads to the same next one. A few endings finish the story early (`over`), such as catching the creature yourself.
+- **Opting out:** a beat left alone ends the story there, and a notice says what became of everyone. A beat the player never came across isn't opting out: it turns up again.
+- **When:** the next beat comes 45 seconds after the last, once a place for it is near, ahead of any other subplot. One W-shaped story at a time. It's saved with the game, and forgotten after 12 days.
+- **To write one:** who's in it and what they disagree about, then one sentence and a place for each beat.
+
+The subplots so far:
+1. **Last orders** (outside a tavern, or a corner shop where the town has none): a drunk punches the owner. Stand up for them, back the drunk, or calm them down.
+2. **Turf war** (a town's street): the Mothballs and the Disruptors, made up for this, not gangs in the simulation. Calm them, take a side, or fight all six.
+3. **The one that got away** (W-shaped): someone catches a creature in a reserve; it eats a neighbour's sofa in the street; it wins a fight by sitting down (at a pit, or in the street); a gangster turns out to have it under contract (outside a tavern, a shop, or in the street); and back in a reserve the player helps decide: home, freedom, the player, or the gang. Whoever ends up with it really owns it.
