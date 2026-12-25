@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import type { NpcSprite } from '../entities/NpcSprite';
 import type { Player } from '../entities/Player';
+import { isNearView } from '../entities/bubblePlacement';
 import { SpeechBubble } from '../entities/SpeechBubble';
 import { findPath } from '../npc/dailyLife';
 import { spotsNear } from '../npc/townsfolk';
@@ -13,7 +14,7 @@ import { buildingById } from '../world/worldMap';
 /** How long each line stays up. A little longer than the gang visits': these are the story's lines, worth reading. */
 const LINE_MS = 3200;
 /** Give up waiting for stragglers after this long, and start without them. */
-const GATHER_TIMEOUT_MS = 15_000;
+const GATHER_TIMEOUT_MS = 3000;
 /**
  * A scene gathers at its building's door when the player is this close to
  * it; otherwise round the player, wherever they are, so its lines are always
@@ -112,7 +113,8 @@ export class StoryStaging {
       // The nearest free spot they can get to: one may be shut off behind the player (a doorway they stand in front of).
       let route: { x: number; y: number }[] | null = null;
       while (!route && spots.length > 0) route = findPath(round, npc.tile, spots.shift()!);
-      if (route) npc.walk(route);
+      // Off screen, they start from just off it, and they hurry: the player shouldn't wait for anyone to speak.
+      if (route) npc.comeOver(route, (tile) => isNearView({ x: (tile.x + 0.5) * TILE_SIZE, y: (tile.y + 0.5) * TILE_SIZE }, this.phaser.cameras.main.worldView, TILE_SIZE));
       else npc.halt();
     }
     this.stage = 'gathering';
@@ -157,12 +159,12 @@ export class StoryStaging {
     }
     if (line.speakerId === PLAYER_ID) {
       const player = this.hooks.player();
-      new SpeechBubble(this.phaser, player, line.text, LINE_MS - 200);
+      new SpeechBubble(this.phaser, player, line.text, LINE_MS - 200, true);
       for (const npc of this.actors) npc.face(directionToward(npc.feetCenter, player.feetCenter));
     }
     const speaker = this.actors.find((npc) => npc.definition.id === line.speakerId);
     if (speaker) {
-      new SpeechBubble(this.phaser, speaker, line.text, LINE_MS - 200);
+      new SpeechBubble(this.phaser, speaker, line.text, LINE_MS - 200, true);
       const others = this.actors.filter((npc) => npc !== speaker);
       for (const npc of others) npc.face(directionToward(npc.feetCenter, speaker.feetCenter));
       if (others.length > 0) {

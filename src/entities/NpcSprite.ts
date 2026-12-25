@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { fromJustOffScreen, gatherPace } from '../npc/gathering';
 import { createNpcState, type NpcDefinition, type NpcState } from '../npc/npc';
 import type { Direction } from '../world/direction';
 import type { Rect } from '../world/interaction';
@@ -15,6 +16,8 @@ export class NpcSprite extends Phaser.Physics.Arcade.Sprite {
 
   /** Walking speed in pixels per second: an unhurried stroll. */
   static readonly SPEED = 40;
+  /** How many times that speed they're walking now (hurrying to a scene). */
+  private pace = 1;
 
   /** Tiles still to walk through, nearest first. */
   private route: { x: number; y: number }[] = [];
@@ -84,6 +87,15 @@ export class NpcSprite extends Phaser.Physics.Arcade.Sprite {
   /** Sets off along a route of tiles (from `findPath`). */
   walk(route: readonly { x: number; y: number }[]): void {
     this.route = [...route];
+    this.pace = 1;
+  }
+
+  /** Hurries along a route to a scene, so nobody is kept waiting: from just off screen, if they're further off than that. */
+  comeOver(route: readonly { x: number; y: number }[], isSeen: (tile: { x: number; y: number }) => boolean): void {
+    const [start, ...rest] = fromJustOffScreen([this.tile, ...route], isSeen);
+    if (rest.length < route.length) (this.body as Phaser.Physics.Arcade.Body).reset((start.x + 0.5) * TILE_SIZE, (start.y + 0.5) * TILE_SIZE);
+    this.walk(rest);
+    this.pace = gatherPace(rest.length, NpcSprite.SPEED / TILE_SIZE);
   }
 
   /**
@@ -98,7 +110,7 @@ export class NpcSprite extends Phaser.Physics.Arcade.Sprite {
     const dx = target.x - this.x;
     const dy = target.y - this.y;
     const distance = Math.hypot(dx, dy);
-    const step = (NpcSprite.SPEED * deltaMs) / 1000;
+    const step = (NpcSprite.SPEED * this.pace * deltaMs) / 1000;
     if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
       this.face(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up');
     }

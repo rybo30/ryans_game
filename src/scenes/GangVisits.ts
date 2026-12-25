@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
 import type { NpcSprite } from '../entities/NpcSprite';
+import { isNearView } from '../entities/bubblePlacement';
 import { SpeechBubble } from '../entities/SpeechBubble';
 import { findPath } from '../npc/dailyLife';
 import type { VisitScript } from '../npc/gangVisits';
@@ -12,7 +13,7 @@ import { buildingById } from '../world/worldMap';
 /** How long each line stays up, and the gap before the next. */
 const LINE_MS = 2600;
 /** Give up waiting for stragglers after this long, and start without them. */
-const GATHER_TIMEOUT_MS = 20_000;
+const GATHER_TIMEOUT_MS = 3000;
 
 type Stage = 'waiting' | 'gathering' | 'talking' | 'done';
 
@@ -130,7 +131,8 @@ export class GangVisits {
       if (npc.isIndoors) npc.comeOutdoors();
       const spot = spots.shift();
       const route = spot && findPath(grid, npc.tile, spot);
-      if (route) npc.walk(route);
+      // Off screen, they start from just off it, and they hurry: the player shouldn't wait for anyone to speak.
+      if (route) npc.comeOver(route, (tile) => isNearView({ x: (tile.x + 0.5) * TILE_SIZE, y: (tile.y + 0.5) * TILE_SIZE }, this.scene.cameras.main.worldView, TILE_SIZE));
       else npc.halt();
     }
     visit.actors = actors;
