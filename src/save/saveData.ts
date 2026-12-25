@@ -1,3 +1,4 @@
+import { parseBadges, type BadgeState } from '../badges/badges';
 import { STORY_KINDS } from '../simulation/townStories';
 import type { ElectionAds } from '../simulation/electionAds';
 import { BUSINESS_NAMES, type SpecialTaxes } from '../simulation/presidentTaxes';
@@ -130,6 +131,8 @@ export interface SaveData {
    * and play on with the old look.
    */
   character?: MadeCharacter;
+  /** The badges earned, and what's being counted towards them (src/badges/badges.ts). Optional, with no version bump. */
+  badges?: BadgeState;
   /**
    * Scorched ground still growing back (src/world/groundHealing.ts), each
    * as [x, y, the tile it was, the day it burnt]. Optional, with no version
@@ -643,6 +646,7 @@ function validate(data: Record<string, unknown>): SaveData {
     npcs,
     world: asWorldState(data.world),
     ...(data.story !== undefined ? { story: withoutLostBuildings(parseStory(data.story)) } : {}),
+    ...(data.badges !== undefined ? { badges: parseBadges(data.badges) } : {}),
     ...(data.character !== undefined ? { character: parseCharacter(data.character, 'character') } : {}),
     ...(data.ground !== undefined ? { ground: asGround(data.ground) } : {}),
   };

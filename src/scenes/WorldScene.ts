@@ -1,3 +1,4 @@
+import { awardBadges, badgePage, flattenedTown, NO_BADGES, tally, tallyEvents, type BadgeCount, type BadgeState } from '../badges/badges';
 import { drawTrace } from '../entities/traceArt';
 import { gossipFrom, hintsIn, REACTIONS } from '../npc/gossip';
 import { paperFor } from '../npc/newspaper';
@@ -522,6 +523,8 @@ const PORTFOLIO_KEYS = new Set(['KeyB']);
 const STATS_KEYS = new Set(['KeyT']);
 /** The gangs (K), and in that panel, a boss's orders (O). */
 const GANG_KEYS = new Set(['KeyK']);
+/** The badges. */
+const BADGE_KEYS = new Set(['KeyJ']);
 const ORDER_KEYS = new Set(['KeyO']);
 /** In the businesses panel: put something up for sale. */
 const SELL_KEYS = new Set(['KeyS']);
@@ -724,6 +727,10 @@ export class WorldScene extends Phaser.Scene {
   private dailyLife!: DailyLife;
   /** Stages the gangs' visits to shops on the street. */
   private gangVisits!: GangVisits;
+  /** The badges earned, and what's being counted towards them (badges/badges.ts). */
+  private badges: BadgeState = NO_BADGES;
+  /** What the player has looked closer at already: looking again doesn't count. */
+  private readonly lookedAt = new Set<string>();
   /** Which page of the news N has open. */
   private newsPage: 'paper' | 'list' = 'paper';
   /** What's lying about in the nearest town (npc/traces.ts), and how it's drawn. */
@@ -931,6 +938,7 @@ export class WorldScene extends Phaser.Scene {
     // The player lives in the world as one more person (added to saves from before they did).
     this.world = withPlayer(save?.world ?? createWorldState(newSeed()));
     this.story = save?.story ?? newStory();
+    this.badges = save?.badges ?? NO_BADGES;
     // The player's life savings, once: a new game, or an older one from before Chapter 1 gave them.
     ({ world: this.world, story: this.story } = giveLifeSavings(this.world, this.story));
     // A new game brings the character just made; a saved one has its own (none for games from before the character screen).
@@ -1213,6 +1221,7 @@ export class WorldScene extends Phaser.Scene {
       },
       world: this.world,
       story: this.story,
+      badges: this.badges,
       character: this.character,
     };
   }
@@ -3811,6 +3820,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private onDaysEnded(events: readonly WorldEvent[], savingsBefore: number): void {
+    this.badges = tallyEvents(this.badges, events, this.world);
+    this.checkBadges();
     this.healTheGround();
     this.rebuildRepairedWalls();
     // The day's wreckings are in the simulation now: the businesses themselves say whether they're wrecked.
@@ -3947,6 +3958,7 @@ export class WorldScene extends Phaser.Scene {
       const hint = listener && gossipFrom(teller.definition.id, hints, this.heard);
       if (!listener || !hint) continue;
       this.heard.add(hint.id);
+      this.countForBadge('overheard');
       this.nextGossipAt = this.time.now + GOSSIP_EVERY_MS * (0.8 + Math.random() * 0.6);
       new SpeechBubble(this, teller, hint.text, GOSSIP_LINE_MS);
       this.time.delayedCall(GOSSIP_LINE_MS + 200, () => {
@@ -4420,6 +4432,7 @@ export class WorldScene extends Phaser.Scene {
           playerHealthTaken: partyHealth - partyAfter.reduce((sum, c) => sum + Math.max(0, c.health), 0),
         });
         this.world = settled.world;
+        if (state.outcome === 'won') this.badges = tally(this.badges, 'pitWins');
         this.playerState = { ...this.playerState, party: partyAfter };
         // The creature fighting at the end learns from all the health the player's team took.
         this.learnFromBattle(state.active, { ...state, party: partyAfter }, foesHealth - foesAfter.reduce((sum, c) => sum + Math.max(0, c.health), 0));
@@ -4427,6 +4440,7 @@ export class WorldScene extends Phaser.Scene {
         this.encounterCooldownUntil = this.game.loop.time + ENCOUNTER_COOLDOWN_MS;
         this.inBattle = false;
         this.scene.resume();
+        this.checkBadges();
         const team = foes.length === 1 ? `${challengerName}'s ${getSpecies(foes[0].speciesId).name}` : `${challengerName}'s team of ${foes.length}`;
         this.ui.showNotice(
           state.outcome === 'won'
@@ -4564,6 +4578,24 @@ export class WorldScene extends Phaser.Scene {
     const stats = Object.values(allTownStats(this.world)).sort((a, b) => a.townId.localeCompare(b.townId));
     const { summary, sections } = townStatsPanel(this.world, stats);
     this.ui.showStats(summary, sections);
+  }
+
+  private showBadges(): void {
+    const { summary, sections } = badgePage(this.badges, this.world, this.story);
+    this.ui.showBadges(summary, sections);
+  }
+
+  /** Something that counts towards a badge has happened. */
+  private countForBadge(what: BadgeCount): void {
+    this.badges = tally(this.badges, what);
+    this.checkBadges();
+  }
+
+  /** Gives the player any badge they've just earned. */
+  private checkBadges(): void {
+    const { badges, won } = awardBadges(this.badges, this.world, this.story);
+    this.badges = badges;
+    for (const badge of won) this.ui.announceBadge(badge.name, badge.won);
   }
 
   /** Every gang in the county, the player's own first (npc/gangPage.ts). */
@@ -4739,6 +4771,7 @@ export class WorldScene extends Phaser.Scene {
         return;
       }
       this.gangVisits.callOff(visit, foes.length > 0 ? 'All right! ALL RIGHT! We were just BROWSING!' : 'We didn’t bring anything with TEETH! Run!');
+      this.badges = tally(this.badges, 'defended');
       this.time.delayedCall(DEFENDED_MS, () => this.afterPlayerAction());
       this.ui.showNotice(`You saw off ${visit.gangName}!${paid > 0 ? ` They paid you ${coinsText(paid)} to stop.` : ''}`, 5000);
     };
@@ -4759,6 +4792,7 @@ export class WorldScene extends Phaser.Scene {
     const finish = (won: boolean, after: readonly Creature[]) => {
       const { world, event } = endRescue(this.world, stolen, won, foes, after);
       this.world = world;
+      if (event) this.badges = tally(this.badges, 'rescued');
       this.afterPlayerAction();
       this.ui.showNotice(event ? this.describeEvent(event) : `They still have your ${it}. It looked embarrassed for you.`, 6000);
     };
@@ -4843,6 +4877,10 @@ export class WorldScene extends Phaser.Scene {
         const trace = this.traceHere();
         if (trace) {
           this.ui.showNotice(trace.look, 6000);
+          if (!this.lookedAt.has(trace.look)) {
+            this.lookedAt.add(trace.look);
+            this.countForBadge('looked');
+          }
           return;
         }
         const plot = this.plotHere();
@@ -4914,7 +4952,10 @@ export class WorldScene extends Phaser.Scene {
     const buzz = people[id] && id !== RIVAL_ID && !NPCS.some((def) => def.id === id) ? goodsLine(id, people[id], gangs, people, markets, day) : null;
     // ...or a bit of gossip about their town, if there's any the player hasn't heard.
     const hint = buzz || !people[id] || id === RIVAL_ID || NPCS.some((def) => def.id === id) ? null : gossipFrom(id, hintsIn(this.world, people[id].townId, this.world.msIntoDay / DAY_LENGTH_MS, this.comingVisits), this.heard);
-    if (hint) this.heard.add(hint.id);
+    if (hint) {
+      this.heard.add(hint.id);
+      this.countForBadge('overheard');
+    }
     const lines = buzz ? [...usual, buzz] : hint ? [...usual, hint.text] : usual;
     this.conversation = {
       kind: 'talk',
@@ -5410,6 +5451,7 @@ export class WorldScene extends Phaser.Scene {
     this.dressTownsfolk();
     // Today now plays out a little differently, so the gangs' visits are planned again.
     this.planTodaysVisits();
+    this.checkBadges();
     this.saveNow();
   }
 
@@ -5625,6 +5667,8 @@ export class WorldScene extends Phaser.Scene {
         this.afterPlayerAction();
       }
     }
+    if (flattenedTown(this.world, result.changes, this.townHere())) this.badges = tally(this.badges, 'townsFlattened');
+    this.checkBadges();
     this.subplots.blast(center, blastRadius(creature));
     this.saveNow();
     if (count > 0) this.panicNearby(blastRadius(creature));
@@ -6533,6 +6577,8 @@ export class WorldScene extends Phaser.Scene {
           : rememberSubplot(this.story, subplot.id, this.world.day, ending.id);
         const { world, paid } = applyEffects(this.world, ending.effects ?? {}, cast, creature);
         this.world = world;
+        if (ending.effects?.settles && ending.id !== 'ignored') this.badges = tally(this.badges, ending.effects.settles === 'gave-in' ? 'gaveIn' : 'heldOut');
+        this.checkBadges();
         if (ending.notice && !(ending.effects?.pays && paid === 0)) this.ui.showNotice(fill(ending.notice).replaceAll('{paid}', String(paid)), 6000);
         this.refreshStatus();
         this.refreshBuildingLabels();
@@ -6919,7 +6965,7 @@ export class WorldScene extends Phaser.Scene {
           this.ui.scrollSheet(SCROLL_KEYS[event.code]);
           return;
         }
-        if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : popup === 'stats' ? STATS_KEYS : popup === 'gangs' ? GANG_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
+        if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : popup === 'stats' ? STATS_KEYS : popup === 'gangs' ? GANG_KEYS : popup === 'badges' ? BADGE_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
         else if (popup === 'gangs' && ORDER_KEYS.has(event.code) && !event.repeat && (gangOf(this.world, PLAYER_ID) || warConcerns(this.world))) {
           this.ui.hidePopup();
           this.onOrdersChoice({ kind: 'menu' });
@@ -6948,7 +6994,7 @@ export class WorldScene extends Phaser.Scene {
         }
         return;
       }
-      if ((MAP_KEYS.has(event.code) || PORTFOLIO_KEYS.has(event.code) || CREATURE_KEYS.has(event.code) || STATS_KEYS.has(event.code) || GANG_KEYS.has(event.code)) && !this.conversation && !this.ui.isNewsOpen && !this.panicking) {
+      if ((MAP_KEYS.has(event.code) || PORTFOLIO_KEYS.has(event.code) || CREATURE_KEYS.has(event.code) || STATS_KEYS.has(event.code) || GANG_KEYS.has(event.code) || BADGE_KEYS.has(event.code)) && !this.conversation && !this.ui.isNewsOpen && !this.panicking) {
         if (event.repeat) return;
         this.player.move(null);
         this.ui.setPrompt(null);
@@ -6963,6 +7009,7 @@ export class WorldScene extends Phaser.Scene {
         }
         else if (STATS_KEYS.has(event.code)) this.showStats();
         else if (GANG_KEYS.has(event.code)) this.showGangs();
+        else if (BADGE_KEYS.has(event.code)) this.showBadges();
         else this.showPortfolio();
         return;
       }

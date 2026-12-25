@@ -13,6 +13,8 @@ const CHOICE_SCREEN_MARGIN = 8;
 const NEWS_WIDTH = 500;
 const NEWS_HEIGHT = 250;
 const PAPER_WIDTH = 560;
+/** How long a new badge is shown. */
+const BADGE_MS = 5000;
 const PAPER_HEIGHT = 312;
 
 /** How long the lines at the top of the screen take to fade out and back in. */
@@ -80,11 +82,12 @@ export class UIScene extends Phaser.Scene {
   private placeTimer?: Phaser.Time.TimerEvent;
   private dayText?: Phaser.GameObjects.Text;
   private newsPanel?: Phaser.GameObjects.Container;
+  private readonly badgeQueue: { name: string; won: string }[] = [];
   private textEntry?: Phaser.GameObjects.Container;
   /** A popup over the game (the world map, or the player's businesses), and which. */
-  private popup?: { kind: 'map' | 'portfolio' | 'creatures' | 'stats' | 'gangs'; container: Phaser.GameObjects.Container };
+  private popup?: { kind: 'map' | 'portfolio' | 'creatures' | 'stats' | 'gangs' | 'badges'; container: Phaser.GameObjects.Container };
   /** The businesses or creatures panel's lines, and the first one shown (it scrolls when it's longer than the screen). */
-  private sheet?: { kind: 'portfolio' | 'creatures' | 'stats' | 'gangs'; title: string; footer: string; rows: SheetRow[]; start: number; more: boolean };
+  private sheet?: { kind: 'portfolio' | 'creatures' | 'stats' | 'gangs' | 'badges'; title: string; footer: string; rows: SheetRow[]; start: number; more: boolean };
 
   constructor() {
     super('UIScene');
@@ -100,7 +103,7 @@ export class UIScene extends Phaser.Scene {
 
     // Two lines, so the controls fit the 640px-wide screen with a margin at each edge.
     const controls = this.add
-      .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · M map\nB businesses · C creatures · G council · K gangs · T town stats · Esc menu', {
+      .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · M map\nB businesses · C creatures · G council · K gangs · T town stats · J badges · Esc menu', {
         fontFamily: GAME_FONT,
         fontSize: '12px',
         color: '#ffffff',
@@ -203,7 +206,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   /** Which popup is open, if any. */
-  get openPopup(): 'map' | 'portfolio' | 'creatures' | 'stats' | 'gangs' | null {
+  get openPopup(): 'map' | 'portfolio' | 'creatures' | 'stats' | 'gangs' | 'badges' | null {
     return this.popup?.kind ?? null;
   }
 
@@ -414,6 +417,44 @@ export class UIScene extends Phaser.Scene {
     this.showSheet('gangs', 'Gangs', footer, summary, sections);
   }
 
+  /** The badges (J): what's been earned, and what there is to go for. */
+  showBadges(summary: readonly string[], sections: readonly { title: string; lines: readonly string[] }[]): void {
+    this.showSheet('badges', 'Badges', 'J close', summary, sections);
+  }
+
+  /** A badge just earned, in a gold box at the top of the screen. Several at once take turns. */
+  announceBadge(name: string, won: string): void {
+    this.badgeQueue.push({ name, won });
+    if (this.badgeQueue.length === 1) this.nextBadge();
+  }
+
+  private nextBadge(): void {
+    const next = this.badgeQueue[0];
+    if (!next) return;
+    const { width } = this.scale;
+    const title = this.add.text(0, 8, `★ ${next.name} ★`, { fontFamily: GAME_FONT, fontSize: '16px', fontStyle: 'bold', color: '#2a1c00' }).setOrigin(0.5, 0);
+    const text = this.add.text(0, 30, next.won, { fontFamily: GAME_FONT, fontSize: '12px', color: '#2a1c00', align: 'center', wordWrap: { width: 300 } }).setOrigin(0.5, 0);
+    const w = Math.max(title.width, text.width) + 28;
+    const h = 30 + text.height + 9;
+    const box = this.add.graphics();
+    box.fillStyle(0xf2c84b).fillRoundedRect(-w / 2, 0, w, h, BOX_RADIUS);
+    box.lineStyle(2, 0x7a5200).strokeRoundedRect(-w / 2, 0, w, h, BOX_RADIUS);
+    const banner = this.add.container(width / 2, -h, [box, title, text]).setDepth(120);
+    this.tweens.add({ targets: banner, y: 12, duration: 350, ease: 'Back.easeOut' });
+    this.time.delayedCall(BADGE_MS, () => {
+      this.tweens.add({
+        targets: banner,
+        y: -h,
+        duration: 250,
+        onComplete: () => {
+          banner.destroy();
+          this.badgeQueue.shift();
+          this.nextBadge();
+        },
+      });
+    });
+  }
+
   /** The player's creatures: the party, the vet and store if there are any here, and what they carry. */
   showCreatures(summary: readonly string[], sections: readonly { title: string; lines: readonly string[] }[], footer: string): void {
     this.showSheet('creatures', 'Your creatures', footer, summary, sections);
@@ -426,7 +467,7 @@ export class UIScene extends Phaser.Scene {
    * its place.
    */
   private showSheet(
-    kind: 'portfolio' | 'creatures' | 'stats' | 'gangs',
+    kind: 'portfolio' | 'creatures' | 'stats' | 'gangs' | 'badges',
     title: string,
     footer: string,
     summary: readonly string[],

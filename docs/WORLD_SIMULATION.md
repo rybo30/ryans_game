@@ -518,6 +518,10 @@ The user: "let the world leave clues". Hints, never announcements; everything in
 - **Gossip** (`npc/gossip.ts`): wars, strikes, boycotts, stolen guards, elections, a gang's visit still to come today, and recent stories, with whereabouts in town. Two people near the player pass one on now and then, and anyone the player talks to may add one. Nobody tells the player the same thing twice in a sitting, or gossips about themselves.
 - **Traces** (`npc/traces.ts`, `entities/traceArt.ts`): flowers, placards, planks, paint, glass, boxes, bunting and more outside the buildings concerned. Space looks closer. People with nothing to do drift over to a strike, an opening, flowers or a wreck (`crowdSpots` in `dailyLife.ts`).
 
+## Badges (2026-12-25)
+
+`src/badges/badges.ts`, J in the game. Side successes, 35 to start with (3 of them secret until earned). Each badge says how far along the player is; most are read straight from the world, and a few count things as they happen (`BadgeCount`: pit wins, wars won as boss, guards' wins and so on). Earned badges are kept for good, in the save beside the story (`badges`, optional). Counting starts when a save first has them. The simulation never reads them. To add one, add an entry to `BADGES`, and a `BadgeCount` if it needs counting.
+
 ## Guards and gang muscle (creatures step 5, 2026-12-04)
 
 `simulation/guardSimulation.ts`, `creatures/fight.ts`. Rules and results in docs/CREATURES.md (step 5).
