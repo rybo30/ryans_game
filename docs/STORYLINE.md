@@ -319,12 +319,12 @@ The single-player campaign is an authored story built on top of the same underly
 
 Small pre-written stories that turn up on the map wherever the player's situation fits one. The player can step in or walk on by; nothing pauses, and a subplot left alone finishes by itself. They run alongside the main story (once Marta's opening is over) and make way for its scenes. A blue arrow marks one nearby; the main story's arrows are yellow.
 
-- **The decks** are `src/story/subplotDeck.ts` (one scene each) and `src/story/wStoryDeck.ts` (W-shaped, five scenes): settings, cast, lines, choices and endings. **The rules** are `src/story/subplots.ts`; `src/scenes/SubplotStage.ts` acts them out.
+- **The decks** are `src/story/subplotDeck.ts` (one scene each) and `src/story/wStories/` (W-shaped, five scenes, one story to a file, listed in `wStoryDeck.ts`): settings, cast, lines, choices and endings. **The rules** are `src/story/subplots.ts`; `src/scenes/SubplotStage.ts` acts them out.
 - **When:** the first about 45 seconds into a session, then 90 seconds after the last one ended, while the player is walking and nothing else is going on. Set up just out of sight within 30 steps, ahead of the player if possible, and never within 10 tiles of the main goal. Everyone gets a turn before any comes back, and the same one waits 4 days.
 - **What it does to the world:** coins only change hands (a real owner pays from their savings), owners' feelings toward the player change, notoriety rises, and small gifts are creature items, not money. Foes match the player's best creature.
 - **Any outside-battle power** that reaches the cast ends it: they limp away (+5 notoriety), on top of the usual wrecking and paying up.
 
-**Real people play the parts** (the user, 2026-12-24: nobody hardcoded). A subplot lists its parts and who could play each, by role, best first (`roles`); anyone alive and out of the cells can be cast, from the town first, but never the player or the main story's people. So the lines name people only by their part (`{catcher}`) and never say "he" or "she" (a test checks). Turf war is the exception: its two comic gangs are still made-up people.
+**Real people play the parts** (the user, 2026-12-24: nobody hardcoded). A subplot lists its parts and who could play each, by role, best first (`roles`); anyone alive and out of the cells can be cast, from the town first, but never the player or the main story's people. So the lines name people only by their part (`{catcher}`) and never say "he" or "she" (a test checks). Besides a role, a part can go to the owner of a kind of business (`owner:barber`), someone who works for another part (`worksFor:boss`), another of their gang (`gangOf:a`) or a rival gang's member (`rivalOf:a`, one they're at war with if there is one). A line can be a list, and one that hasn't been said yet in the scene is picked.
 
 ### W-shaped subplots (the user's design, 2026-12-24)
 
@@ -337,5 +337,15 @@ Small pre-written stories that turn up on the map wherever the player's situatio
 
 The subplots so far:
 1. **Last orders** (outside a tavern, or a corner shop where the town has none): a drunk punches the owner. Stand up for them, back the drunk, or calm them down.
-2. **Turf war** (a town's street): the Mothballs and the Disruptors, made up for this, not gangs in the simulation. Calm them, take a side, or fight all six.
+2. **Turf war** (a town's street): two real gangs trade insults drawn from a pool, so it's different every time (the user, 2026-12-25: made-up gangs were less funny). Calm them, out-insult them, take a side, or fight all four. The player's own gang is never in it.
 3. **The one that got away** (W-shaped): someone catches a creature in a reserve; it eats a neighbour's sofa in the street; it wins a fight by sitting down (at a pit, or in the street); a gangster turns out to have it under contract (outside a tavern, a shop, or in the street); and back in a reserve the player helps decide: home, freedom, the player, or the gang. Whoever ends up with it really owns it.
+
+The user's five premises (2026-12-25), all W-shaped:
+
+4. **Unpaid experience** (a farm or mine): the owner's record profits come from people locked in without pay. Escape, the police, an envelope that loses the paperwork, and the gate. The joke is on the boss, never the workers.
+5. **A bit off the top** (a barber's): a dreadful haircut becomes the fashion, and then a lawsuit.
+6. **The envelope** (a street): two officers fight over a bribe, give refunds, start a rota, and are inspected by someone who wants a share.
+7. **Read all about it** (a newspaper): "LOCAL PERSON MARRIES TURNIP".
+8. **Pay for that** (a clothes shop): a coat thief gets hired by the shop they robbed.
+
+4 can turn up from the first day. 5, 7 and 8 wait until somebody has opened that kind of business (usually within the first month).

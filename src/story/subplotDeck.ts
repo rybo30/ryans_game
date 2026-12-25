@@ -3,7 +3,8 @@
  * W-shaped ones are in wStoryDeck.ts.
  *
  * In any text, a part's key in braces is the first name of whoever is playing it (so {owner}, {drunk}), {place} and
- * {PLACE} are what sort of place it is, and {creature} is the creature's kind. Anyone at all may be playing a part, so
+ * {PLACE} are what sort of place it is, {a.gang} is the name of a's gang ({a.Gang} to start a sentence) and {a.town} their
+ * town, and {creature} is the creature's kind. Anyone at all may be playing a part, so
  * the lines never say "he" or "she". Positions are in tiles from the middle of the scene.
  */
 
@@ -124,119 +125,169 @@ const LAST_ORDERS: Subplot = {
   blasted: { owner: 'My {PLACE}! Take it, take the money!', drunk: "I'm never drinking again. Ow. Ow. Ow." },
 };
 
+/** Insults anybody could throw at anybody. Which come up, and from whom, is different every time. */
+const INSULTS = [
+  'You couldn’t menace a bus queue!',
+  'I’ve been mugged by better dressed pigeons!',
+  'My nan’s knitting group is tougher than you!',
+  'You smell like a wet library!',
+  'Is that your face, or did you lose a bet?',
+  'I’ve seen scarier things in a salad!',
+  'You’d get lost in a corridor!',
+  'Your getaway car has a learner sticker!',
+  'You wrote “thank you” on a ransom note!',
+  'Who does your threats? They need more commas!',
+  'You’ve got the menace of a damp biscuit!',
+  'I heard you wait for the green man on a getaway!',
+  'You robbed a shop and left a TIP!',
+  'You couldn’t find trouble with a map!',
+  'Even your shadow walks a bit behind you!',
+  'Your creature told mine you cry at adverts!',
+  'You brought a packed lunch to a turf war!',
+  'I’ve had tougher yoghurts!',
+  'You’re the reason instructions have pictures!',
+  'Your secret hideout has a WELCOME mat!',
+] as const;
+
+/** Feeble replies. */
+const COMEBACKS = ['That’s... that’s actually quite hurtful.', 'I was going to say that about YOU!', 'You take that back! Or say it slower, I’m writing it down!', 'It was ONE time!', 'Who told you that?!', 'Joke’s on you, I’m into that!', 'My therapist said you’d say that!'] as const;
+
+/** Two of the world's real gangs, at each other's throats. (They were made-up gangs at first; the user, 2026-12-25: funnier if they're real.) */
 const TURF_WAR: Subplot = {
   id: 'turf-war',
   setting: ['street'],
+  roles: { a: ['gang-member'], a2: ['gangOf:a'], b: ['rivalOf:a'], b2: ['gangOf:b'] },
   cast: [
-    { key: 'mavis', kind: 'person', name: 'Mavis Crumb', occupation: 'Boss of the Mothballs', appearance: { skin: 0xf1c27d, hair: 0xd8d8d8, shirt: 0x8a5a8a, legs: 0x4a4a5a }, at: { x: -2, y: 0 } },
-    { key: 'reg', kind: 'person', name: 'Reg Tweedy', occupation: 'The Mothballs', appearance: { skin: 0xd19a66, hair: 0xbfbfbf, shirt: 0x8a5a8a, legs: 0x5a4a3a, hat: 'cap' }, at: { x: -3, y: -1 } },
-    { key: 'doris', kind: 'person', name: 'Doris Pike', occupation: 'The Mothballs', appearance: { skin: 0x9c6640, hair: 0xe8e8e8, shirt: 0x8a5a8a, legs: 0x4a4a5a }, at: { x: -3, y: 1 } },
-    { key: 'chase', kind: 'person', name: 'Chase Sterling', occupation: 'Founder of the Disruptors', appearance: { skin: 0xf6d5b8, hair: 0x3a2a1a, shirt: 0x2a9d8f, legs: 0x1e1e1e }, at: { x: 2, y: 0 } },
-    { key: 'tiff', kind: 'person', name: 'Tiff Banks', occupation: 'The Disruptors', appearance: { skin: 0xd19a66, hair: 0xe36fae, shirt: 0x2a9d8f, legs: 0x1e1e1e }, at: { x: 3, y: -1 } },
-    { key: 'zed', kind: 'person', name: 'Zed Okoro', occupation: 'The Disruptors', appearance: { skin: 0x5c3a21, hair: 0x1c1a19, shirt: 0x2a9d8f, legs: 0x1e1e1e }, at: { x: 3, y: 1 } },
+    { key: 'a', kind: 'real', at: { x: -2, y: 0 } },
+    { key: 'a2', kind: 'real', at: { x: -3, y: 1 } },
+    { key: 'b', kind: 'real', at: { x: 2, y: 0 } },
+    { key: 'b2', kind: 'real', at: { x: 3, y: 1 } },
   ],
   lines: [
-    { who: 'mavis', text: "This is Mothballs turf. Has been since before your mother was born. I know. I was there." },
-    { who: 'chase', text: "Turf is a legacy concept. We're reimagining menace." },
-    { who: 'doris', text: 'You couldn’t menace a bus queue!' },
-    { who: 'tiff', text: 'Okay, wow. That shawl is a choice.' },
-    { who: 'reg', text: 'I KNITTED that shawl!' },
-    { who: 'zed', text: 'We’ve got a mission statement. What have YOU got?' },
-    { who: 'mavis', text: 'A hip that tells me when there’s going to be trouble. And it’s killing me.' },
-    { who: 'chase', text: 'Let’s circle back to that. WITH VIOLENCE.' },
-    { who: 'doris', text: 'Hold my teeth, Reg.' },
+    { who: 'a', text: ['This street belongs to {a.gang}!', 'You’re standing on {a.gang}’s pavement!', 'Nobody told {a.gang} we had visitors!'] },
+    { who: 'b', text: ['{a.Gang}? Is that a gang or a book club?', '{a.Gang}? I thought that was a band!', 'Ooh, {a.gang}. I’m shaking. It’s cold.'] },
+    { who: 'a2', text: ['At least we’re not {b.gang}! Who picked THAT name?', '{b.Gang}! Did you lose a vote?', 'Say “{b.gang}” out loud and try not to laugh!'] },
+    { who: 'b2', text: INSULTS },
+    { who: 'a', text: INSULTS },
+    { who: 'b', text: COMEBACKS },
+    { who: 'a2', text: INSULTS },
+    { who: 'b2', text: INSULTS },
+    { who: 'b', text: ['Right. That’s it. Hold my sandwich.', 'Say that again, but closer!', 'I’ve run out of insults! You know what that means!'] },
   ],
-  ask: 'The Mothballs and the Disruptors are about to go for each other in the middle of the street.',
+  ask: '{a.Gang} and {b.gang} have nearly run out of insults. Then it’ll be creatures.',
   options: [
     {
       id: 'calm',
       label: 'Tell them all to calm down',
-      then: (luck) =>
-        luck < 0.5
-          ? {
-              ending: {
+      then: (luck) => ({
+        ending:
+          luck < 0.5
+            ? {
                 id: 'calmed',
                 lines: [
-                  { who: 'mavis', text: 'Hmph. It IS nearly time for my programme.' },
-                  { who: 'chase', text: 'We’ll call it a strategic partnership. Pending legal.' },
+                  { who: 'a', text: 'Fine. I’ve got a thing at four anyway.' },
+                  { who: 'b', text: 'Same time next week?' },
                 ],
-                effects: { items: { medicine: 1 } },
-                notice: 'Doris slipped you a medicine: “For your nerves, love.”',
-              },
-            }
-          : {
-              ending: {
+                effects: { items: { medicine: 1 }, feelings: [['a', 'b', 5]] },
+                notice: '{a2} slipped you a medicine: “For your nerves.”',
+              }
+            : {
                 id: 'calm-failed',
                 lines: [
-                  { who: 'tiff', text: 'Who even IS this?' },
-                  { who: 'mavis', text: 'First thing we’ve ever agreed on. Come on, this street’s got too many busybodies.' },
-                  { who: 'chase', text: 'Agreed. Same time tomorrow? I’ll send an invite.' },
+                  { who: 'b', text: 'Who even IS this?' },
+                  { who: 'a', text: 'First thing we’ve ever agreed on.' },
                 ],
+                effects: { feelings: [['a', 'b', 5]] },
               },
-            },
+      }),
     },
     {
-      id: 'mothballs',
-      label: 'Side with the Mothballs',
+      id: 'insult',
+      label: 'Insult the lot of them, better',
+      then: (luck) => ({
+        ending:
+          luck < 0.6
+            ? {
+                id: 'out-insulted',
+                lines: [
+                  { who: 'a', text: 'That was... that was BEAUTIFUL.' },
+                  { who: 'b2', text: 'I’m going home to think about my life.' },
+                  { who: 'a2', text: 'Can you write that one down for us?' },
+                ],
+                effects: { feelings: [['a', 'player', 10], ['b', 'player', 10]], items: { revive: 1 } },
+                notice: 'Both gangs respect that. {a} gave you a revive.',
+              }
+            : {
+                id: 'too-far',
+                lines: [
+                  { who: 'b', text: 'Whoa. You can’t say that about somebody’s MUM.' },
+                  { who: 'a', text: 'Too far. We’re all leaving. Together.' },
+                ],
+                effects: { feelings: [['a', 'player', -10], ['b', 'player', -10], ['a', 'b', 10]] },
+                notice: 'You’ve brought them together. They both hate you.',
+              },
+      }),
+    },
+    {
+      id: 'side-a',
+      label: 'Side with {a.gang}',
       needsFighter: true,
       then: () => ({
         fight: {
-          against: 'The Disruptors',
+          against: '{b.Gang}',
           foes: [
-            { speciesId: 'stratoswift', levelShare: 0.6 },
-            { speciesId: 'pyrowasp', levelShare: 0.65 },
-            { speciesId: 'aquacrab', levelShare: 0.7 },
+            { speciesId: 'stratoswift', levelShare: 0.7 },
+            { speciesId: 'pyrowasp', levelShare: 0.75 },
           ],
           won: {
-            id: 'sided-with-mothballs',
+            id: 'won-for-a',
             lines: [
-              { who: 'chase', text: "We're pivoting! To running away!" },
-              { who: 'mavis', text: 'Lovely work. Have a boiled sweet. And this, for the creatures.' },
+              { who: 'b', text: 'We’re not running away! We’re leaving QUICKLY!' },
+              { who: 'a', text: 'Lovely work. Here. Tell people it was us.' },
             ],
-            effects: { items: { medicine: 1, revive: 1 }, notoriety: 5 },
-            exits: { chase: 'limp', tiff: 'limp', zed: 'limp' },
-            notice: 'Mavis gave you a medicine and a revive. Brawling in the street has raised your notoriety.',
+            effects: { items: { medicine: 1, revive: 1 }, notoriety: 5, feelings: [['a', 'player', 15], ['a2', 'player', 10], ['b', 'player', -15], ['b2', 'player', -10]] },
+            exits: { b: 'limp', b2: 'limp' },
+            notice: '{a} gave you a medicine and a revive. Brawling in the street has raised your notoriety.',
           },
           lost: {
-            id: 'lost-to-disruptors',
+            id: 'lost-for-a',
             lines: [
-              { who: 'chase', text: 'And THAT is what we call market fit.' },
-              { who: 'mavis', text: 'Useless. In my day, helpers helped.' },
+              { who: 'b', text: 'And tell your friends! Do you HAVE friends?' },
+              { who: 'a', text: 'We’ve never seen this person before.' },
             ],
-            effects: { notoriety: 5 },
+            effects: { notoriety: 5, feelings: [['b', 'player', -5]] },
           },
         },
       }),
     },
     {
-      id: 'disruptors',
-      label: 'Side with the Disruptors',
+      id: 'side-b',
+      label: 'Side with {b.gang}',
       needsFighter: true,
       then: () => ({
         fight: {
-          against: 'The Mothballs',
+          against: '{a.Gang}',
           foes: [
-            { speciesId: 'terratortoise', levelShare: 0.6 },
-            { speciesId: 'stegobear', levelShare: 0.65 },
-            { speciesId: 'mosacroc', levelShare: 0.7 },
+            { speciesId: 'terratortoise', levelShare: 0.7 },
+            { speciesId: 'mosacroc', levelShare: 0.75 },
           ],
           won: {
-            id: 'sided-with-disruptors',
+            id: 'won-for-b',
             lines: [
-              { who: 'mavis', text: 'My HIP! Retreat! Slowly! Reg, get the car!' },
-              { who: 'chase', text: 'Huge. We’re paying you in exposure. And also this.' },
+              { who: 'a', text: 'Retreat! Slowly! With DIGNITY! Ow!' },
+              { who: 'b', text: 'You’re all right, you. Have these.' },
             ],
-            effects: { items: { medicine: 1, revive: 1 }, notoriety: 5 },
-            exits: { mavis: 'limp', reg: 'limp', doris: 'limp' },
-            notice: 'Chase gave you a medicine and a revive. Brawling in the street has raised your notoriety.',
+            effects: { items: { medicine: 1, revive: 1 }, notoriety: 5, feelings: [['b', 'player', 15], ['b2', 'player', 10], ['a', 'player', -15], ['a2', 'player', -10]] },
+            exits: { a: 'limp', a2: 'limp' },
+            notice: '{b} gave you a medicine and a revive. Brawling in the street has raised your notoriety.',
           },
           lost: {
-            id: 'lost-to-mothballs',
+            id: 'lost-for-b',
             lines: [
-              { who: 'doris', text: 'And stay down, dear.' },
-              { who: 'chase', text: 'We’ll be going in a different direction. That direction. Quickly.' },
+              { who: 'a', text: 'And THAT is why it’s our street.' },
+              { who: 'b', text: 'We were winning until you helped.' },
             ],
-            effects: { notoriety: 5 },
+            effects: { notoriety: 5, feelings: [['a', 'player', -5]] },
           },
         },
       }),
@@ -249,30 +300,28 @@ const TURF_WAR: Subplot = {
         fight: {
           against: 'Both gangs',
           foes: [
-            { speciesId: 'terratortoise', levelShare: 0.45 },
-            { speciesId: 'stratoswift', levelShare: 0.45 },
-            { speciesId: 'stegobear', levelShare: 0.5 },
-            { speciesId: 'pyrowasp', levelShare: 0.5 },
-            { speciesId: 'mosacroc', levelShare: 0.55 },
-            { speciesId: 'aquacrab', levelShare: 0.55 },
+            { speciesId: 'terratortoise', levelShare: 0.5 },
+            { speciesId: 'stratoswift', levelShare: 0.55 },
+            { speciesId: 'pyrowasp', levelShare: 0.6 },
+            { speciesId: 'mosacroc', levelShare: 0.65 },
           ],
           won: {
             id: 'beat-everyone',
             lines: [
-              { who: 'mavis', text: 'All of us?! At ONCE?!' },
-              { who: 'chase', text: 'I’m updating my CV.' },
+              { who: 'a', text: 'All of us?! At ONCE?!' },
+              { who: 'b2', text: 'I’m retraining as a florist.' },
             ],
-            effects: { items: { medicine: 2, revive: 2 }, notoriety: 10 },
-            exits: { mavis: 'limp', reg: 'limp', doris: 'limp', chase: 'limp', tiff: 'limp', zed: 'limp' },
+            effects: { items: { medicine: 2, revive: 2 }, notoriety: 10, feelings: [['a', 'player', -10], ['b', 'player', -10]] },
+            exits: { a: 'limp', a2: 'limp', b: 'limp', b2: 'limp' },
             notice: 'They dropped 2 medicine and 2 revives on the way out. Your notoriety went up.',
           },
           lost: {
             id: 'lost-to-everyone',
             lines: [
-              { who: 'doris', text: 'Ooh, that was fun. We should do this more often.' },
-              { who: 'tiff', text: 'Honestly? Great team bonding.' },
+              { who: 'a2', text: 'That was fun. We should do this more often.' },
+              { who: 'b', text: 'Honestly? Great for morale.' },
             ],
-            effects: { notoriety: 5 },
+            effects: { notoriety: 5, feelings: [['a', 'b', 10]] },
           },
         },
       }),
@@ -281,19 +330,12 @@ const TURF_WAR: Subplot = {
   ignored: {
     id: 'ignored',
     lines: [
-      { who: 'reg', text: 'Mavis. MAVIS. The bus is here.' },
-      { who: 'mavis', text: 'This isn’t over. It’s just the last bus.' },
-      { who: 'chase', text: 'That’s a win. Somebody post that.' },
+      { who: 'a2', text: 'The last bus is here. It’s the LAST BUS.' },
+      { who: 'a', text: 'This isn’t over! It’s just late!' },
+      { who: 'b', text: 'Budge up. We’re on that bus too.' },
     ],
   },
-  blasted: {
-    mavis: 'My other hip!',
-    reg: 'The shawl! NOT THE SHAWL!',
-    doris: 'Where are my teeth?',
-    chase: 'I’d like to unsubscribe!',
-    tiff: 'Ow! Ow! Not the hair!',
-    zed: 'That was NOT in the mission statement!',
-  },
+  blasted: { a: 'My good jacket!', a2: 'I only came for the insults!', b: 'I’d like to go home now!', b2: 'That was NOT in the plan!' },
 };
 
 /** Every one-scene subplot there is. */

@@ -1,5 +1,4 @@
 import * as Phaser from 'phaser';
-import { ensureCharacterTextures } from '../entities/character';
 import { creatureTextureKey } from '../entities/creatureArt';
 import { NpcSprite } from '../entities/NpcSprite';
 import { SpeechBubble } from '../entities/SpeechBubble';
@@ -7,7 +6,7 @@ import { CREATURES, getSpecies } from '../creatures/creatures';
 import type { Creature } from '../creatures/creature';
 import { findPath } from '../npc/dailyLife';
 import type { WorldState } from '../simulation/world';
-import { canPlay, castParts, pickSubplot, placesIn, SUBPLOT_RULES, suiting, type Cast, type Ending, type Exit, type Fight, type Option, type Setting, type Subplot } from '../story/subplots';
+import { canPlay, castParts, gangWith, pickSubplot, placesIn, SUBPLOT_RULES, suiting, type Cast, type Ending, type Exit, type Fight, type Option, type Setting, type Subplot } from '../story/subplots';
 import type { StoryState } from '../story/storyState';
 import { TALE_RULES, type WStory } from '../story/wStory';
 import { knownAs } from '../simulation/people';
@@ -16,7 +15,7 @@ import { directionToward, type Direction } from '../world/direction';
 import { RESERVES } from '../world/reserves';
 import { SOLID_TILES, TILE, TILE_SIZE, type TileId } from '../world/tiles';
 import { wildStats, WILD_LEVELS } from '../world/wildCreatures';
-import { buildingById, RESERVE_LAYOUT } from '../world/worldMap';
+import { buildingById, RESERVE_LAYOUT, TOWNS } from '../world/worldMap';
 
 type Tile = { x: number; y: number };
 type Grid = readonly (readonly TileId[])[];
@@ -38,13 +37,15 @@ const LEAVE_MS = 9000;
 const PACE: Readonly<Record<Exit, number>> = { walk: 1, limp: 0.45, run: 2.5, vanish: 1 };
 
 /** What to call a place, where its kind isn't the word for it. */
-const PLACE_WORDS: Partial<Record<Setting, string>> = { pit: 'fighting pit', creatureStore: 'creature store', cafe: 'café', luxury: 'luxury store', clothing: 'clothes shop', furniture: 'furniture shop', barber: "barber's", vet: "vet's" };
+const PLACE_WORDS: Partial<Record<Setting, string>> = { press: 'newspaper', newsstand: 'newsstand', pit: 'fighting pit', creatureStore: 'creature store', cafe: 'café', luxury: 'luxury store', clothing: 'clothes shop', furniture: 'furniture shop', barber: "barber's", vet: "vet's" };
 
 interface Actor {
   key: string;
   body: NpcSprite | Phaser.GameObjects.Image;
   /** A real person in the world, who goes back to their day afterwards. */
   real: boolean;
+  /** On their own doorstep: they stay there afterwards. */
+  atHome: boolean;
   exit: Exit;
 }
 
@@ -76,6 +77,8 @@ interface Running {
   stage: 'waiting' | 'talking' | 'fighting' | 'ending' | 'leaving';
   since: number;
   line: number;
+  /** Everything said so far, so nobody repeats it. */
+  said: Set<string>;
   ending: Ending | null;
   /** The player has chosen, or said it's none of their business. */
   settled: boolean;
@@ -289,7 +292,7 @@ export class SubplotStage {
     const story = this.hooks.story();
     const next = this.nextBeat();
     if (next) {
-      const place = this.placeFor(next.subplot.setting, near);
+      const place = this.placeFor(next.subplot.setting, near, this.mustBeOutside(next.subplot));
       if (place && this.start(next.subplot, place, next.part)) return;
     }
     // One W-shaped story at a time, so the player can keep track of who's who.
@@ -319,14 +322,17 @@ export class SubplotStage {
     const tale = this.tales.find((t) => t.id === id);
     const single = this.deck.find((s) => s.id === id);
     const found = id === 'next' ? this.nextBeat() : tale ? { subplot: tale.beats[0], part: { tale, beat: 0, path: [] } } : single ? { subplot: single, part: null } : null;
-    const place = found && this.placeFor(found.subplot.setting, tilesWithin(this.hooks.grid(), this.hooks.playerTile(), SUBPLOT_RULES.mostSteps));
+    const place = found && this.placeFor(found.subplot.setting, tilesWithin(this.hooks.grid(), this.hooks.playerTile(), SUBPLOT_RULES.mostSteps), id === 'next' ? this.mustBeOutside(found.subplot) : null);
     return !!found && !!place && this.start(found.subplot, place, found.part);
   }
 
   /** The first of some settings with somewhere to happen near the player, or null. */
-  private placeFor(settings: readonly Setting[], near: readonly Tile[]): Place | null {
+  private placeFor(settings: readonly Setting[], near: readonly Tile[], ownerId: string | null = null): Place | null {
+    // Somebody whose business has closed since has only the street left to do it in.
+    const markets = Object.values(this.hooks.world().markets);
+    if (ownerId && !markets.some((m) => m.ownerId === ownerId && !m.wrecked && settings.includes(m.kind))) return this.openPlace('street', near);
     for (const setting of settings) {
-      const place = setting === 'street' || setting === 'reserve' ? this.openPlace(setting, near) : this.doorstep(setting, near);
+      const place = setting === 'street' || setting === 'reserve' ? this.openPlace(setting, near) : this.doorstep(setting, near, ownerId);
       if (place) return place;
     }
     return null;
@@ -337,14 +343,24 @@ export class SubplotStage {
     return !this.isInView(t, OUT_OF_SIGHT_TILES) && this.hooks.goals().every((g) => Math.hypot(g.x - t.x, g.y - t.y) > SUBPLOT_RULES.clearOfGoalTiles);
   }
 
-  /** In front of a business of some kind in the player's town (people stand below the door). */
-  private doorstep(kind: BusinessKind, near: readonly Tile[]): Place | null {
+  /** Whose business the next beat has to be outside: someone already in the story who's on their own doorstep in it. */
+  private mustBeOutside(subplot: Subplot): string | null {
+    const member = subplot.cast.find((m) => m.kind === 'owner');
+    return (member && this.hooks.story().tale?.cast[member.key]) ?? null;
+  }
+
+  /** In front of a business of some kind in the player's town (a particular person's, if `ownerId` is given): below the door, or above it if it opens that way. */
+  private doorstep(kind: BusinessKind, near: readonly Tile[], ownerId: string | null): Place | null {
     const town = this.hooks.townHere();
     if (!town) return null;
     const reachable = new Set(near.map((t) => `${t.x},${t.y}`));
     const found = placesIn(this.hooks.world(), town, kind)
       .map((p) => ({ place: p, door: buildingById(p.buildingId).door }))
-      .map(({ place, door }): Place => ({ setting: place.kind, ownerId: place.ownerId, center: { x: door.x, y: door.y + 1 } }))
+      .filter(({ place }) => !ownerId || place.ownerId === ownerId)
+      .flatMap(({ place, door }): Place[] => {
+        const step = [[0, 1], [0, -1], [-1, 0], [1, 0]].map(([dx, dy]) => ({ x: door.x + dx, y: door.y + dy })).find((t) => reachable.has(`${t.x},${t.y}`));
+        return step ? [{ setting: place.kind, ownerId: place.ownerId, center: step }] : [];
+      })
       .filter(({ center }) => reachable.has(`${center.x},${center.y}`) && this.isClear(center));
     const nearest = this.ahead(found.map((f) => f.center));
     return nearest ? found.find((f) => f.center === nearest)! : null;
@@ -418,22 +434,16 @@ export class SubplotStage {
           (npc.body as Phaser.Physics.Arcade.Body).reset(pixels.x, pixels.y);
           npc.setDepth(pixels.y);
         }
-        actors.push({ key: member.key, body: npc, real: true, exit: 'walk' });
+        actors.push({ key: member.key, body: npc, real: true, atHome: member.kind === 'owner' && ownerId !== null, exit: 'walk' });
       } else if (member.kind === 'creature') {
         const kept = part && part.beat > 0 ? this.hooks.story().tale?.creature : null;
         wild = kept ? { ...kept, health: kept.level } : wildFor(center);
         const image = this.phaser.add.image(pixels.x, pixels.y, creatureTextureKey(wild.speciesId)).setDepth(pixels.y);
         this.phaser.tweens.add({ targets: image, y: pixels.y - 2, duration: 450, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
-        actors.push({ key: member.key, body: image, real: false, exit: 'walk' });
-      } else {
-        const id = `subplot-${subplot.id}-${member.key}`;
-        ensureCharacterTextures(this.phaser, id, member.appearance);
-        const facing = directionToward(spot, center.x === spot.x && center.y === spot.y ? { x: spot.x, y: spot.y + 1 } : center);
-        const sprite = new NpcSprite(this.phaser, { id, name: member.name, occupation: member.occupation, home: spot, facing, appearance: member.appearance, dialogue: { firstMeeting: [], returning: [] } });
-        actors.push({ key: member.key, body: sprite, real: false, exit: 'walk' });
+        actors.push({ key: member.key, body: image, real: false, atHome: false, exit: 'walk' });
       }
     }
-    this.running = { subplot, part, setting, center, actors, cast, wild, stage: 'waiting', since: this.phaser.time.now, line: 0, ending: null, settled: false };
+    this.running = { subplot, part, setting, center, actors, cast, wild, stage: 'waiting', since: this.phaser.time.now, line: 0, said: new Set(), ending: null, settled: false };
     return true;
   }
 
@@ -448,8 +458,9 @@ export class SubplotStage {
     if (lead && before[lead] && !canPlay(world, before[lead])) return null;
     const still = Object.fromEntries(Object.entries(before).filter(([, id]) => canPlay(world, id)));
     const wanted = Object.fromEntries(Object.entries(roles).filter(([key]) => subplot.cast.some((m) => m.key === key)));
-    const usesOwner = subplot.cast.some((m) => m.kind === 'owner');
-    return castParts(world, wanted, { ...still, ...(usesOwner && ownerId ? { owner: ownerId } : {}) }, this.hooks.nearestTown(), mayPlay, Math.random);
+    const owner = subplot.cast.find((m) => m.kind === 'owner');
+    if (owner && ownerId && (!canPlay(world, ownerId) || !mayPlay(ownerId))) return null;
+    return castParts(world, wanted, { ...still, ...(owner && ownerId ? { [owner.key]: ownerId } : {}) }, this.hooks.nearestTown(), mayPlay, Math.random);
   }
 
   // --- acting it out ---
@@ -460,9 +471,27 @@ export class SubplotStage {
     if (!r) return text;
     const people = this.hooks.world().people;
     let filled = text;
-    for (const [part, id] of Object.entries(r.cast)) if (people[id]) filled = filled.replaceAll(`{${part}}`, knownAs(people[id]));
+    for (const [part, id] of Object.entries(r.cast)) {
+      if (!people[id]) continue;
+      const gang = gangWith(this.hooks.world(), id)?.name ?? 'the gang';
+      filled = filled
+        .replaceAll(`{${part}}`, knownAs(people[id]))
+        .replaceAll(`{${part}.town}`, TOWNS[people[id].townId]?.name ?? 'town')
+        .replaceAll(`{${part}.gang}`, gang)
+        .replaceAll(`{${part}.Gang}`, gang[0].toUpperCase() + gang.slice(1));
+    }
     const place = PLACE_WORDS[r.setting] ?? r.setting;
     return filled.replaceAll('{place}', place).replaceAll('{PLACE}', place.toUpperCase()).replaceAll('{creature}', r.wild ? getSpecies(r.wild.speciesId).name : 'creature');
+  }
+
+  /** What's said: if there are several things it could be, one that hasn't been said yet. */
+  private wordsOf(text: string | readonly string[]): string {
+    if (typeof text === 'string') return text;
+    const said = this.running!.said;
+    const fresh = text.filter((t) => !said.has(t));
+    const words = Phaser.Utils.Array.GetRandom(fresh.length > 0 ? fresh : [...text]);
+    said.add(words);
+    return words;
   }
 
   /** Says the next line; after the last, it ends, or everyone leaves. */
@@ -477,7 +506,7 @@ export class SubplotStage {
     }
     const speaker = r.actors.find((a) => a.key === line.who);
     if (!speaker) return;
-    new SpeechBubble(this.phaser, speaker.body, this.fill(line.text), LINE_MS - 200);
+    new SpeechBubble(this.phaser, speaker.body, this.fill(this.wordsOf(line.text)), LINE_MS - 200);
     for (const other of r.actors) if (other !== speaker && other.body instanceof NpcSprite && !other.body.isWalking) other.body.face(directionToward(other.body.feetCenter, speaker.body));
     const hit = line.punches ? r.actors.find((a) => a.key === line.punches) : undefined;
     if (hit) {
@@ -506,8 +535,8 @@ export class SubplotStage {
     const grid = this.hooks.grid();
     const reach = tilesWithin(grid, r.center, LEAVE_STEPS);
     // (The owner is on their own doorstep already. Everyone else goes.)
-    const actors = r.actors.filter((a) => a.key !== 'owner');
-    for (const a of r.actors) if (a.key === 'owner' && a.body instanceof NpcSprite) a.body.faceIdle();
+    const actors = r.actors.filter((a) => !a.atHome);
+    for (const a of r.actors) if (a.atHome && a.body instanceof NpcSprite) a.body.faceIdle();
     r.actors = actors;
     for (const actor of actors) {
       actor.exit = r.ending?.exits?.[actor.key] ?? 'walk';

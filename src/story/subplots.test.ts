@@ -9,7 +9,7 @@ import { createWorldState } from '../simulation/world';
 import { newStory, parseStory } from './storyState';
 import { SUBPLOTS } from './subplotDeck';
 import { applyEffects, castParts, foesFor, pickSubplot, placesIn, rememberSubplot, SUBPLOT_RULES, type Subplot } from './subplots';
-import { endingsOf } from './subplotsForTests';
+import { endingsOf, grownWorld, wordsIn } from './subplotsForTests';
 import { W_STORIES } from './wStoryDeck';
 
 // (A new county has no taverns until people open some, so one of its shops becomes one here.)
@@ -22,7 +22,8 @@ const tavern = placesIn(world, townOfBuilding(shop.buildingId), 'tavern')[0];
 const SCENES: readonly Subplot[] = [...SUBPLOTS, ...W_STORIES.flatMap((w) => w.beats)];
 /** Real people for every part in every scene. */
 const everyRole = Object.assign({}, ...SUBPLOTS.map((x) => x.roles ?? {}), ...W_STORIES.map((w) => w.roles));
-const cast = castParts(world, everyRole, { owner: tavern.ownerId }, townOfBuilding(shop.buildingId), () => true, () => 0)!;
+const grown = grownWorld(fresh);
+const cast = castParts(grown, everyRole, { owner: placesIn(grown, townOfBuilding(Object.values(grown.markets).find((m) => m.kind === 'tavern')!.buildingId), 'tavern')[0].ownerId }, 'crestview', () => true, () => 0)!;
 
 describe('the deck', () => {
   it.each(SCENES.map((s) => [s.id, s] as const))('%s is complete: everyone who speaks is in it, and every name and creature is real', (_id, subplot) => {
@@ -34,13 +35,14 @@ describe('the deck', () => {
       if (line.punches) expect(cast).toContain(line.punches);
     }
     // Every name to fill in is somebody in it, and since anyone may play a part, nobody is "he" or "she".
-    const texts = [subplot.ask, ...subplot.options.map((o) => o.label), ...subplot.lines.map((l) => l.text), ...Object.values(subplot.blasted), ...endings.flatMap((e) => [...e.lines.map((l) => l.text), e.notice ?? ''])];
+    const texts = [subplot.ask, ...subplot.options.map((o) => o.label), ...subplot.lines.flatMap(wordsIn), ...Object.values(subplot.blasted), ...endings.flatMap((e) => [...e.lines.flatMap(wordsIn), e.notice ?? ''])];
     for (const text of texts) {
-      for (const [, name] of text.matchAll(/\{(\w+)\}/g)) if (!['place', 'PLACE', 'paid'].includes(name)) expect(cast).toContain(name === 'creature' ? 'wild' : name);
+      for (const [, name] of text.matchAll(/\{(\w+)(?:\.(?:town|gang|Gang))?\}/g)) if (!['place', 'PLACE', 'paid'].includes(name)) expect(cast).toContain(name === 'creature' ? 'wild' : name);
+      expect(text.replace(/\{\w+(\.(town|gang|Gang))?\}/g, '')).not.toMatch(/[{}]/);
       expect(text).not.toMatch(/\b(he|she|him|his|her|hers)\b/i);
     }
     for (const { effects } of endings) {
-      const parts = [...(effects?.feelings ?? []).flatMap(([a, b]) => [a, b]), ...(effects?.pays ?? []).flatMap((x) => [x.from, x.to]), ...(effects?.keeps ? [effects.keeps] : [])];
+      const parts = [...(effects?.feelings ?? []).flatMap(([a, b]) => [a, b]), ...(effects?.pays ?? []).flatMap((x) => [x.from, x.to]), ...(effects?.keeps ? [effects.keeps] : []), ...(effects?.disgraces ?? []).map(([a]) => a)];
       for (const part of parts) if (part !== 'player') expect(cast).toContain(part);
       if (effects?.keeps) expect(cast).toContain('wild');
     }
@@ -101,9 +103,9 @@ describe('what stepping in does', () => {
   it('never makes or loses a coin, whatever the ending, and leaves the world sound', () => {
     const creature = { speciesId: 'rhino', level: 9, attack: 9, health: 9 };
     for (const ending of SCENES.flatMap(endingsOf)) {
-      const after = applyEffects(world, ending.effects ?? {}, cast, creature).world;
-      expect(totalMoney(after)).toBe(totalMoney(world));
-      expect(checkWorld(after)).toEqual(checkWorld(world));
+      const after = applyEffects(grown, ending.effects ?? {}, cast, creature).world;
+      expect(totalMoney(after)).toBe(totalMoney(grown));
+      expect(checkWorld(after)).toEqual(checkWorld(grown));
     }
   });
 

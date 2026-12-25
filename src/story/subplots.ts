@@ -16,9 +16,9 @@ import { addNotoriety, isJailed } from '../simulation/justiceSimulation';
 import type { BusinessKind } from '../simulation/foodMarketSimulation';
 import { PLAYER_ID, STORY_CHARACTERS, townOfBuilding, type Role } from '../simulation/people';
 import { intoPocket } from '../simulation/playerActions';
+import { otherSide, sideOf, warOfGang } from '../simulation/gangWars';
 import { applyChanges } from '../simulation/relationships';
 import type { WorldState } from '../simulation/world';
-import type { CharacterAppearance } from '../world/appearance';
 import type { StoryState } from './storyState';
 
 export const SUBPLOT_RULES = {
@@ -40,19 +40,24 @@ export const SUBPLOT_RULES = {
 export type Setting = 'street' | 'reserve' | BusinessKind;
 
 /**
- * Who can play a part: people who do one of these for a living, the first kind there's anyone of (in the town first,
- * then anywhere). Parts are played by real people in the world, never made up for it (the user, 2026-12-24).
+ * A sort of person who could play a part: someone of a role; the owner of a kind of business ('owner:barber'); someone
+ * who works for whoever plays another part ('worksFor:boss'); another of their gang ('gangOf:a'); or a member of a
+ * different gang ('rivalOf:a'), one theirs is at war with if there is one.
  */
-export type Casting = readonly Role[];
+export type Sort = Role | `owner:${BusinessKind}` | `worksFor:${string}` | `gangOf:${string}` | `rivalOf:${string}`;
+
+/**
+ * Who can play a part: the first of these sorts of people there's anyone of (in the town first, then anywhere). Parts
+ * are played by real people in the world, never made up for it (the user, 2026-12-24).
+ */
+export type Casting = readonly Sort[];
 
 /**
  * Someone in a subplot. 'real' is a real person, cast by the subplot's `roles`; 'owner' is the real person who runs the
- * business it happens outside. 'person' exists only for the subplot.
+ * business it happens outside (in a later beat of a story, it happens outside theirs).
  */
 export type CastMember =
-  | { key: string; kind: 'real'; at: { x: number; y: number } }
-  | { key: string; kind: 'person'; name: string; occupation: string; appearance: CharacterAppearance; at: { x: number; y: number } }
-  | { key: 'owner'; kind: 'owner'; at: { x: number; y: number } }
+  | { key: string; kind: 'real' | 'owner'; at: { x: number; y: number } }
   | { key: 'wild'; kind: 'creature'; at: { x: number; y: number } };
 
 /** The real people in a subplot: their ids, by the part they play. */
@@ -72,7 +77,8 @@ export function suiting<T extends Conditional>(all: readonly T[], path: readonly
 export interface SubplotLine extends Conditional {
   /** Who says it, by their key in the cast. */
   who: string;
-  text: string;
+  /** What they say; or, given several, any one of them that hasn't been said yet in the scene. */
+  text: string | readonly string[];
   /** A punch lands on someone as it's said. */
   punches?: string;
 }
@@ -86,6 +92,8 @@ export interface Effects {
   /** Who the creature in it belongs to from now on (not the player: they win one over in a fight). */
   keeps?: string;
   notoriety?: number;
+  /** How much more notorious others in it become, by part: real trouble, since nobody hires the notorious. */
+  disgraces?: readonly (readonly [string, number])[];
   items?: Partial<Record<ItemId, number>>;
 }
 
@@ -194,6 +202,41 @@ export function canPlay(world: WorldState, id: string): boolean {
   return !!person && id !== PLAYER_ID && !STORY_CHARACTERS.has(id) && !isJailed(person);
 }
 
+/** The gang someone is in, or undefined. */
+export const gangWith = (world: WorldState, id: string) => Object.values(world.gangs).find((g) => g.memberIds.includes(id));
+
+/** Tests whether someone is of a sort, given who's playing the other parts. (The player's own gang is left out: they'd be fighting themselves.) */
+function isSort(world: WorldState, sort: Sort, cast: Cast): (id: string) => boolean {
+  const [what, of] = sort.split(':') as [string, string | undefined];
+  const other = of === undefined ? undefined : cast[of];
+  if (what === 'owner') {
+    const owners = new Set(Object.values(world.markets).filter((m) => m.kind === of && !m.wrecked).map((m) => m.ownerId));
+    return (id) => owners.has(id);
+  }
+  if (what === 'worksFor') {
+    const staff = new Set(Object.values(world.markets).filter((m) => m.ownerId === other).flatMap((m) => m.workers.map((w) => w.personId)));
+    return (id) => staff.has(id);
+  }
+  const playable = Object.values(world.gangs).filter((g) => !g.memberIds.includes(PLAYER_ID));
+  if (what === 'gangOf' || what === 'rivalOf') {
+    const theirs = other === undefined ? undefined : gangWith(world, other);
+    if (!theirs) return () => false;
+    if (what === 'gangOf') return (id) => theirs.memberIds.includes(id);
+    // (Somebody with a friend to bring along, since the scene is two against two.)
+    const rivals = playable.filter((g) => g.id !== theirs.id && g.memberIds.length > 1);
+    const war = warOfGang(world, theirs.id);
+    const enemies = war ? new Set(sideOf(world, war.war, otherSide(war.side)).map((g) => g.id)) : new Set<string>();
+    const atWar = rivals.filter((g) => enemies.has(g.id));
+    const members = new Set((atWar.length > 0 ? atWar : rivals).flatMap((g) => g.memberIds));
+    return (id) => members.has(id);
+  }
+  if (what === 'gang-member') {
+    const members = new Set(playable.flatMap((g) => g.memberIds));
+    return (id) => members.has(id);
+  }
+  return (id) => world.people[id].role === what;
+}
+
 /**
  * Finds real people for the parts not yet cast, from the town if possible. Null if there's nobody for one of them.
  * `mayPlay` rules out anyone else the main story needs. `luck` gives a number from 0 up to 1.
@@ -205,8 +248,8 @@ export function castParts(world: WorldState, roles: Readonly<Record<string, Cast
     const taken = new Set(Object.values(cast));
     const free = Object.keys(world.people).filter((id) => !taken.has(id) && canPlay(world, id) && mayPlay(id)).sort();
     let found: string[] = [];
-    for (const role of kinds) {
-      const suited = free.filter((id) => world.people[id].role === role);
+    for (const sort of kinds) {
+      const suited = free.filter(isSort(world, sort, cast));
       const local = suited.filter((id) => world.people[id].townId === townId);
       found = local.length > 0 ? local : suited;
       if (found.length > 0) break;
@@ -261,6 +304,10 @@ export function applyEffects(world: WorldState, effects: Effects, cast: Cast, cr
   if (keeper && keeper !== PLAYER_ID && creature) {
     const had = next.people[keeper].creatures ?? [];
     if (had.length < MAX_PARTY_SIZE) next = { ...next, people: { ...next.people, [keeper]: { ...next.people[keeper], creatures: [...had, creature] } } };
+  }
+  for (const [part, amount] of effects.disgraces ?? []) {
+    const id = who(part);
+    if (id) next = { ...next, people: { ...next.people, [id]: addNotoriety(next.people[id], amount) } };
   }
   let player = next.people[PLAYER_ID];
   if (effects.notoriety) player = addNotoriety(player, effects.notoriety);

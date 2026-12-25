@@ -3,12 +3,12 @@ import { PLAYER_ID } from '../simulation/people';
 import { withPlayer } from '../simulation/playerActions';
 import { createWorldState } from '../simulation/world';
 import { newStory, parseStory, type StoryState } from './storyState';
-import { applyEffects, castParts, suiting } from './subplots';
-import { chosenEndings } from './subplotsForTests';
+import { applyEffects, castParts, gangWith, suiting } from './subplots';
+import { chosenEndings, grownWorld } from './subplotsForTests';
 import { afterBeat, dropStaleTale, TALE_RULES } from './wStory';
 import { W_STORIES } from './wStoryDeck';
 
-const world = withPlayer(createWorldState(5));
+const world = grownWorld(withPlayer(createWorldState(5)));
 const town = Object.values(world.people).find((p) => p.role === 'worker')!.townId;
 const creature = { speciesId: 'rhino', level: 9, attack: 9, health: 9 };
 const everyone = () => true;
@@ -26,7 +26,7 @@ describe.each(W_STORIES.map((w) => [w.id, w] as const))('%s', (_id, tale) => {
     expect(tale.beats).toHaveLength(5);
     expect(new Set(tale.beats.map((b) => b.setting[0])).size).toBeGreaterThanOrEqual(2);
     for (const beat of tale.beats) {
-      const keys = beat.cast.filter((m) => m.kind === 'real').map((m) => m.key);
+      const keys = beat.cast.filter((m) => m.kind !== 'creature').map((m) => m.key);
       expect(keys).toContain(tale.lead);
       for (const key of keys) expect(Object.keys(tale.roles)).toContain(key);
     }
@@ -97,6 +97,31 @@ describe('casting', () => {
     const { a } = castParts(world, { a: ['gang-member', 'worker'] }, {}, town, everyone, () => 0)!;
     expect(world.people[a].role).toBe('gang-member');
     expect(castParts(world, { a: ['worker'] }, {}, town, () => false, () => 0)).toBeNull();
+  });
+});
+
+describe('casting by who people are to each other', () => {
+  const market = Object.values(world.markets).find((m) => m.kind === 'farm')!;
+  const hand = Object.keys(world.people).find((id) => world.people[id].role === 'unemployed')!;
+  const staffed = { ...world, markets: { ...world.markets, [market.id]: { ...market, workers: [{ personId: hand, wage: 5, hiredDay: 1 }] } } };
+
+  it("finds a business's owner and someone who works there", () => {
+    const cast = castParts(staffed, { boss: ['owner:barber'] }, {}, town, everyone, () => 0)!;
+    expect(Object.values(world.markets).find((m) => m.ownerId === cast.boss)!.kind).toBe('barber');
+    expect(castParts(staffed, { hand: ['worksFor:boss'] }, { boss: market.ownerId }, town, everyone, () => 0)!.hand).toBe(hand);
+    expect(castParts(world, { hand: ['worksFor:boss'] }, { boss: market.ownerId }, town, everyone, () => 0)).toBeNull();
+  });
+
+  it('puts two real gangs against each other, never the player’s own', () => {
+    const roles = { a: ['gang-member'], a2: ['gangOf:a'], b: ['rivalOf:a'], b2: ['gangOf:b'] } as const;
+    const cast = castParts(world, roles, {}, town, everyone, () => 0)!;
+    const gang = (key: string) => gangWith(world, cast[key])!.id;
+    expect(gang('a')).toBe(gang('a2'));
+    expect(gang('b')).toBe(gang('b2'));
+    expect(gang('a')).not.toBe(gang('b'));
+    const mine = gangWith(world, cast.b)!;
+    const joined = { ...world, gangs: { ...world.gangs, [mine.id]: { ...mine, memberIds: [...mine.memberIds, PLAYER_ID] } } };
+    for (const luck of [0, 0.5, 0.99]) for (const id of Object.values(castParts(joined, roles, {}, town, everyone, () => luck) ?? {})) expect(gangWith(joined, id)!.id).not.toBe(mine.id);
   });
 });
 
