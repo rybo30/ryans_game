@@ -22,7 +22,7 @@ npm install
 npm run dev
 ```
 
-Then open http://localhost:5173 in your browser. The page reloads automatically when you save a file.
+Then open http://localhost:5173 in your browser. Refresh the page to see changes to the code: it never refreshes by itself, so a game being played isn't interrupted. Saves belong to that exact address, so the server refuses to start on any other port. Only one tab can play at a time; a second one waits until the first is closed.
 
 **Controls:** arrow keys or WASD to walk. Face someone and press Space (or E / Enter) to talk and to advance dialogue. Q uses a creature's power. N opens the town news. T opens the town statistics. G opens your council campaign: stand in your town's next vote, or bribe a gang to supervise it. Esc opens the game menu.
 
