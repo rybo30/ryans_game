@@ -67,8 +67,8 @@ describe('superEffective', () => {
     const plainHit = takeTurn(plain, 'flamethrower', rollsAlways(HIT)).events.find((e) => e.kind === 'attack' && e.side === 'player');
     const boostedHit = takeTurn(boosted, 'flamethrower', rollsAlways(HIT)).events.find((e) => e.kind === 'attack' && e.side === 'player');
     expect(plainHit).toMatchObject({ effectivenessPercent: expect.any(Number) });
-    expect((plainHit as { effectivenessPercent: number }).effectivenessPercent).toBeLessThan(200);
-    expect(boostedHit).toMatchObject({ effectivenessPercent: 200 });
+    expect((plainHit as { effectivenessPercent: number }).effectivenessPercent).toBeLessThan(100);
+    expect(boostedHit).toMatchObject({ effectivenessPercent: 150 });
     expect((boostedHit as { damage: number }).damage).toBeGreaterThan((plainHit as { damage: number }).damage);
   });
 });

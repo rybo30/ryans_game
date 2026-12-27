@@ -223,6 +223,7 @@ import { getSpecies, isLegendary } from '../creatures/creatures';
 import { businessKindFor, canOpenHere, customersFor, isChainKind, isLastLink, missingTills, STOREFRONT_CHAIN_KINDS, storefrontIndustryOf, supplyReady, tooManyShops, tradesToChangeTo, type ChainKind } from './openingRules';
 import type { Crop } from './foodMarketSimulation';
 import { MAX_PARTY_SIZE } from '../player/playerState';
+import { stirUprising, type UprisingState } from './uprising';
 
 /** How long one world day lasts in real time while the game is open. */
 export const DAY_LENGTH_MS = 2 * 60 * 1000;
@@ -248,6 +249,8 @@ export interface WorldState {
   resettling?: Record<string, { from: number; people: number }>;
   /** The gang wars declared or being fought, by id (see gangWars.ts). Missing: none. */
   wars?: Record<string, GangWar>;
+  /** The people are up in arms about how much the player owns (see uprising.ts). Missing: they aren't. */
+  uprising?: UprisingState;
   /** Guards of the player's that gangs have walked off with (see stolenGuards.ts). Missing: none. */
   stolenGuards?: StolenGuard[];
   /** What each town remembers of the last few days (see townStories.ts). Missing: nothing yet. */
@@ -632,6 +635,16 @@ export interface ToxicCloudEvent {
   /** The businesses and buildings the buyer came out of it with. */
   businesses: number;
   buildings: number;
+}
+
+/** The people against the player, who owns too much (see uprising.ts): how it's going, and how many businesses were signed away. */
+export interface UprisingEvent {
+  type: 'uprising';
+  day: number;
+  marketId: null;
+  ownerId: string;
+  act: 'grumbling' | 'calmed' | 'beaten' | 'signed' | 'lost';
+  businesses: number;
 }
 
 export interface JobEvent {
@@ -1347,6 +1360,7 @@ export type WorldEvent =
   | PresidentialElectionEvent
   | SpecialTaxesEvent
   | ToxicCloudEvent
+  | UprisingEvent
   | RentSetEvent
   | BornEvent
   | PassedAwayEvent
@@ -1574,10 +1588,11 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   // Gang wars are fought once everything else is done, on the world as the day left it (gangWars.ts).
   const night = runWars(ended.world);
   const held = keepStolenGuards(runDisputes(night.world));
-  const events = [...night.events, ...held.events];
+  const stirred = stirUprising(held.world);
+  const events = [...night.events, ...held.events, ...stirred.events];
   const all = events.length === 0 ? ended.events : [...ended.events, ...events];
   // Each town remembers the best of it, for its paper and its gossips (townStories.ts).
-  return { ...ended, world: keepStories(dawn, held.world, all), events: all };
+  return { ...ended, world: keepStories(dawn, stirred.world, all), events: all };
 }
 
 /** Everything in a day but the gang wars. */
@@ -5782,6 +5797,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeCouncilElection(event, nameOf);
     case 'toxic-cloud':
       return `A toxic cloud rolled over ${event.townIds.map((t) => TOWNS[t]?.name ?? t).join(' and ')}: ${event.dead} people are dead and ${event.survivors} got out. ${nameOf(event.ownerId)} now ${isYou(nameOf(event.ownerId)) ? 'own' : 'owns'} ${event.businesses} businesses there.`;
+    case 'uprising':
+      return describeUprising(event);
     case 'special-taxes':
       return describeSpecialTaxes(event, nameOf);
     case 'presidential-election':
@@ -6364,4 +6381,13 @@ function describeProtection(event: ProtectionEvent, nameOf: (npcId: string) => s
           ? `They backed down to ${coins(event.nextDemand)}.`
           : 'They left, for now.';
   return `${start} ${who} refused. ${consequence}`;
+}
+
+function describeUprising({ act, businesses }: UprisingEvent): string {
+  const what = `${businesses} ${businesses === 1 ? 'business' : 'businesses'}`;
+  if (act === 'grumbling') return 'People have stopped saying good morning to you. They say you own too much. They have been seen buying torches.';
+  if (act === 'calmed') return 'You own a bit less these days, and people have put their torches back in the shed.';
+  if (act === 'beaten') return 'The people rose up against you, and you beat them. They have gone to fetch more people.';
+  if (act === 'signed') return `You signed ${what} over to the people, for a coin each. Somebody baked you a cake.`;
+  return `The people rose up and won. You signed ${what} over to them, for a coin each, in crayon.`;
 }

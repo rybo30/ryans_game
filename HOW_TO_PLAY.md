@@ -229,6 +229,7 @@ Every building starts out owned by its **town council**. Buy them from the busin
 - A building is worth **30 days of the rent** it brings in.
 - Once it's yours, the rent of everyone living or trading there comes to you, your own business included.
 - **Raise rents** on businesses in your buildings (**B → L**): 100%, 125%, 150%, 200% or 300% of the usual rent. Every rise makes the tenant like you less.
+- **Don't own everything.** At **20%** of all businesses, people start to talk (listen to the gossip, and look at **B**). At **25%** they come for you, 2 days later: sign businesses away for a coin each until you own about 15%, or fight the mob. Lose and you keep about 10%. Win and they're back in 3 days, stronger. Selling up before they arrive calms everyone down.
 - You pay the council a **utility fee**: 1 coin a day for each home, or 25% of the shop's rent for a building with a business in it.
 - Miss 7 loan payments and the bank takes the building. The tenants stay on.
 - Town rents rise when the town is crowded and its shops do well. They fall when people leave, shops struggle or gangs squeeze every shop (down 50% in a town where every shop is squeezed).
@@ -445,7 +446,7 @@ People remember how you treat them, and **it never fades**. Each person's feelin
 
 ### The basics
 - **50 species** across four elements: **fire, water, earth and air**.
-- **Water beats fire, fire beats earth, earth beats water** (double damage one way, half the other). Air has no strengths or weaknesses, but attacks against it miss more often.
+- **Water beats fire, fire beats earth, earth beats water** (half as much damage again one way, a quarter less the other). Air has no strengths or weaknesses, but attacks against it miss more often.
 - **Levels run from 1 to 99.** The winner of a fight gains 30% of the damage it dealt as experience. Going from level L to L+1 takes L experience. Each level adds 1 health and 1 attack.
 
 ### Catching

@@ -675,3 +675,13 @@ Births rise with the population (2026-12-23, the user: "just like real families 
 - **While it's on**, the business takes nothing (its customers go elsewhere) but still pays rent. In a strike the staff aren't paid. Nobody is hired or let go and the wage doesn't drift. Its sign says STRIKE or BOYCOTT.
 - **How it ends:** each night the owner may give in, with a chance of up to 30% depending on their nerve. After 5 days they've held out.
 - **Afterwards**, for 20 days: if they gave in, prices are 20% lower or wages 20% higher; if they held out, prices are 12% higher or wages 12% lower (never under the minimum wage). Then it's back to the going rate. It also ends if the business is sold.
+
+## The uprising (2026-12-28)
+
+`src/simulation/uprising.ts`, numbers in `UPRISING_RULES` (`config/economy.ts`), lines in `src/npc/uprisingLines.ts`. **Decided with the user:** it triggers when the player owns 25% of all businesses, not on wealth. In a real save of 166 days, no townsperson owned more than 7 of 341, though one was richer than the player.
+
+- **Each night** (`stirUprising`, at the end of `endDay`): owning too much starts it (`WorldState.uprising`), owning less again ends it. From 20% there's gossip and a line on the B page.
+- **After 2 days** a mob of four real townsfolk, the player's own workers first, finds the player wherever they are. They bring creatures near the strength of the player's best four.
+- **Sign:** down to 15% of all businesses, and the new owners like the player more. **Lose the fight:** down to 10%. **Win:** back in 3 days with one more creature, all stronger, so it can't be won forever.
+- **Who gets them** (`signOver`): one each, for 1 coin. Someone who works there first, then the poorest in that town, then in that county. Banks can't be signed away. A loan the player can't pay off is written off. No money is made or lost.
+- **Claude's choices:** only the player is judged; the 20%, 15% and 10% marks, the days, and that the mob never comes in the middle of a story scene or the Chapter 9 manhunt.

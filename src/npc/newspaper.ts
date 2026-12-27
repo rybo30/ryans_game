@@ -38,6 +38,10 @@ const MOTTOES = ['All the news we’re allowed', 'Mostly true since Tuesday', 'I
 
 /** Each kind of story, as headline and text. `{Place}` and the rest as in gossip.ts; `{NAME}` and `{CREATURE}` in capitals for headlines. */
 const PRINTED: Record<StoryKind, readonly (readonly [string, string])[]> = {
+  uprising: [
+    ['PEOPLE 1, LANDLORD OF EVERYTHING 0', 'Businesses changed hands for a coin each. Several owners have asked what an owner does.'],
+    ['OUR SHOPS ARE OURS', 'Celebrations went on all night. This morning everyone remembered that somebody has to open up.'],
+  ],
   'boss-killed': [['{NAME} RETIRES SUDDENLY', 'Friends say {name} had “no plans to”. Colleagues from {by} have already divided up the hats.'], ['LOCAL FIGURE NO LONGER FIGURING', '{name} is not expected back. {By} thank everyone for not asking.']],
   'war-declared': [['TWO CLUBS FALL OUT', 'Residents of {town} are advised to stay in “a bit”. {By} say it’s about respect. It’s about money.'], ['PLANK SALES UP 900%', 'Nobody will tell this paper why. {By} suggested we “write about ducks”.']],
   'war-won': [['PEACE! (TERMS APPLY)', '{By} would like it known that everything is fine and always was.'], ['ONE CLUB NOW', 'The disagreement in {town} is over, and so is one of the clubs. {By} are accepting congratulations. In cash.']],

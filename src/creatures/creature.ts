@@ -85,7 +85,7 @@ function glowAfter(move: MoveDefinition, creature: Creature): Creature {
  * the attacker's attack skill, adjusted for type matchup, rounded up.
  *
  * Example: attack 10 using Flamethrower (60%) on a neutral target = 6.
- * The same move on an Earth creature (super effective, 200%) = 12.
+ * The same move on an Earth creature (super effective, 150%) = 9.
  */
 export function moveDamage(attacker: Creature, move: MoveDefinition, defender: Creature, minEffectivenessPercent = 0): number {
   const effectiveness = effectivenessOn(move, defender, minEffectivenessPercent);
@@ -97,7 +97,7 @@ export function moveDamage(attacker: Creature, move: MoveDefinition, defender: C
 export interface MoveOptions {
   /** Never misses: it doesn't roll for the hit. */
   sure?: boolean;
-  /** Damage is at least this type effectiveness, in percent (200 = super effective). */
+  /** Damage is at least this type effectiveness, in percent (150 = super effective). */
   minEffectivenessPercent?: number;
 }
 

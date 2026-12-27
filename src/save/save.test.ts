@@ -268,6 +268,13 @@ describe('parseSave', () => {
     expect(parseSave(validSave())).toEqual({ ok: true, save: validSave() });
   });
 
+  it('keeps an uprising under way, and its news', () => {
+    const save = structuredClone(validSave());
+    save.world.uprising = { comesDay: 9, beaten: 2 };
+    save.world.events.push({ type: 'uprising', day: 3, marketId: null, ownerId: 'player', act: 'signed', businesses: 12 });
+    expect(parseSave(JSON.parse(JSON.stringify(save)))).toEqual({ ok: true, save });
+  });
+
   it('keeps someone in debt, so a world with debts can be saved', () => {
     const save = structuredClone(validSave());
     save.world.people.marta.bank = -40;

@@ -32,7 +32,7 @@ describe('planning the day ahead', () => {
 describe('gang visits', () => {
   it('every shop a gang comes to collect from gets a visit', () => {
     for (const { visits: today, events } of all) {
-      const visited = new Set(events.filter((e) => e.type === 'protection' || e.type === 'police-visit' || e.type === 'guard-fight').map((e) => e.marketId));
+      const visited = new Set(events.filter((e) => e.type === 'protection' || e.type === 'police-visit' || (e.type === 'guard-fight' && !e.atWar && !e.inPerson)).map((e) => e.marketId));
       expect(new Set(today.map((v) => v.marketId))).toEqual(visited);
     }
   });

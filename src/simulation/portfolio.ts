@@ -16,7 +16,8 @@ import { businessWord } from './farmSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { damageOf, priceOf } from './playerActions';
 import { buildingOffersFor, buildingsOwned, buildingWord } from './landlord';
-import { knownAs, PLAYER_ID, townOfBuilding } from './people';
+import { isPlayer, knownAs, PLAYER_ID, townOfBuilding } from './people';
+import { isMurmuring, sharePercent, UPRISING_RULES } from './uprising';
 import { buildingById, TOWNS } from '../world/worldMap';
 import { averageProfit } from './workSimulation';
 import type { WorldState } from './world';
@@ -119,6 +120,8 @@ export interface Portfolio {
   /** What the businesses, shares and buildings are worth, plus savings. */
   totalAssets: number;
   totalOwed: number;
+  /** The share of every business there is that the player owns, once people are talking about it. */
+  talkedAbout?: number;
 }
 
 /** The name of the town a business is in (from its id, if it has closed since). */
@@ -227,7 +230,7 @@ export function portfolioOf(world: WorldState, personId: string = PLAYER_ID): Po
   });
   const propertyValue = [...owned, ...shares].reduce((sum, h) => sum + h.value, 0) + buildings.reduce((sum, b) => sum + b.value, 0);
   const savings = savingsOf(world, personId);
-  return { owned, buildings, shares, loans, offers, buildingOffers, wage, income, payments, dailyCashFlow: income - payments, savings, totalAssets: propertyValue + savings, totalOwed: owed };
+  return { owned, buildings, shares, loans, offers, buildingOffers, wage, income, payments, dailyCashFlow: income - payments, savings, totalAssets: propertyValue + savings, totalOwed: owed, ...(isPlayer(personId) && (world.uprising || isMurmuring(world)) ? { talkedAbout: Math.floor(sharePercent(world)) } : {}) };
 }
 
 const coins = (n: number) => `${n} ${Math.abs(n) === 1 ? 'coin' : 'coins'}`;
@@ -305,6 +308,7 @@ export function portfolioLines(p: Portfolio): { summary: string[]; table: PanelT
     `Net Worth: ${coins(p.totalAssets - p.totalOwed)}`,
     `Total Assets: ${coins(p.totalAssets)}${p.savings > 0 ? ` (${p.savings} in savings)` : ''}`,
     `Total Debt: ${coins(p.totalOwed)}`,
+    ...(p.talkedAbout === undefined ? [] : [`You own ${p.talkedAbout}% of all businesses. People won't stand for ${UPRISING_RULES.triggerPercent}%.`]),
   ];
 
   // The spreadsheet: one row for each business, share and building.

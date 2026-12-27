@@ -148,6 +148,7 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
     case 'presidential-election':
     case 'special-taxes':
     case 'toxic-cloud':
+    case 'uprising':
     case 'share-bought':
     case 'sale-offer':
     case 'building-offer':

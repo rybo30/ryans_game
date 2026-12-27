@@ -660,7 +660,7 @@ function addPartner(world: WorldState, marketId: string): WorldState {
 }
 
 /** Someone who now owns a business leaves the council's staff, if they were on it (the day's council run would let them go anyway). */
-function offCouncilStaff(world: WorldState, personId: string): WorldState {
+export function offCouncilStaff(world: WorldState, personId: string): WorldState {
   const townId = Object.keys(world.councils).find((t) => world.councils[t].staff.some((w) => w.personId === personId));
   if (!townId) return world;
   const council = world.councils[townId];
@@ -998,6 +998,17 @@ function payOffLoan(world: WorldState, marketId: string): { world: WorldState; p
   };
   const event: WorldEvent = { type: 'business-loan', day: world.day, marketId, ownerId: PLAYER_ID, lenderId: loan.lenderId, act: 'repaid', amount: loan.owed, share: loan.share };
   return { world: next, paid: loan.owed, events: [event] };
+}
+
+/** A business has been taken off the player: their loan on it is paid off if they can manage it, and otherwise written off, like a repossession's. */
+export function clearLoan(world: WorldState, marketId: string): WorldState {
+  const id = loanId(PLAYER_ID, marketId);
+  const loan = world.loans?.[id];
+  if (!loan) return world;
+  if (savingsOf(world, PLAYER_ID) >= loan.owed) return payOffLoan(world, marketId).world;
+  const { [id]: _off, ...others } = world.loans!;
+  const { loans: _all, ...rest } = world;
+  return Object.keys(others).length > 0 ? { ...rest, loans: others } : rest;
 }
 
 /**

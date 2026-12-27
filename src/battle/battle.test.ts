@@ -44,9 +44,9 @@ describe('takeTurn', () => {
   it('is won when the wild creature is knocked out, and it does not attack back', () => {
     const state = startBattle(creature('sharky', 5, 5), creature('dragon', 5, 5));
     const { state: after, events } = takeTurn(state, 'bubble-bazooka', rolls(HIT));
-    // 60% of 5 = 3, super effective x2 = 6, more than Dragon's 5 health.
+    // 60% of 5 = 3, super effective x1.5 = 4.5, rounded up to Dragon's 5 health.
     expect(events).toEqual([
-      { kind: 'attack', side: 'player', moveId: 'bubble-bazooka', hit: true, damage: 6, effectivenessPercent: 200 },
+      { kind: 'attack', side: 'player', moveId: 'bubble-bazooka', hit: true, damage: 5, effectivenessPercent: 150 },
       { kind: 'knockout', side: 'wild' },
     ]);
     expect(after.wild.health).toBe(0);
@@ -94,10 +94,10 @@ describe('offerFood', () => {
     const { state: after, events } = offerFood(state, 'scraps', rolls(0.5, 0.9999, HIT));
     expect(events).toEqual([
       { kind: 'food', food: 'scraps', ate: false },
-      { kind: 'attack', side: 'wild', moveId: 'turf-stomp', hit: true, damage: 1, effectivenessPercent: 50 },
+      { kind: 'attack', side: 'wild', moveId: 'turf-stomp', hit: true, damage: 2, effectivenessPercent: 75 },
     ]);
     expect(after.outcome).toBe('ongoing');
-    expect(after.player.health).toBe(4);
+    expect(after.player.health).toBe(3);
   });
 
   it('can lose the battle if the refused creature knocks you out', () => {

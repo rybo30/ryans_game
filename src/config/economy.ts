@@ -1452,3 +1452,32 @@ export const STORY_RULES = {
   /** How many days a story is remembered. */
   keptDays: 3,
 };
+
+/**
+ * The uprising (the user, 2026-12-27): own too much of the county and its people take it back. Judged on the share of
+ * all businesses, not on wealth: in a long-running world no townsperson came near this, but one was richer than the player.
+ */
+export const UPRISING_RULES = {
+  /** From this share of all businesses, people start to talk. */
+  murmurPercent: 20,
+  /** From this share, they come for them... */
+  triggerPercent: 25,
+  /** ...as long as it's at least this many (a quarter of a tiny world is only a shop or two). */
+  minBusinesses: 10,
+  /** Days from the first grumbles to the mob. */
+  graceDays: 2,
+  /** Days until the mob is back after it loses a fight. */
+  returnDays: 3,
+  /** What the player is left with, as a share of all businesses: if they sign without a fight, and if they lose one. */
+  keepIfSigned: 15,
+  keepIfLost: 10,
+  /** What each business is signed away for. */
+  price: 1,
+  /** How much more someone given a business likes whoever signed it over without a fight. */
+  thanks: 20,
+  /** How many people come, and how many creatures they bring; each time they're beaten they bring one more, up to 6, and stronger by this share. */
+  people: 4,
+  creatures: 4,
+  strength: 1.05,
+  strongerEachTime: 0.17,
+} as const;

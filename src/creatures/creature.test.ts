@@ -13,15 +13,15 @@ const ALWAYS_MISS = () => 0.9999;
 
 describe('type matchups', () => {
   it('water beats fire, fire beats earth, earth beats water', () => {
-    expect(typeEffectivenessPercent('water', 'fire')).toBe(200);
-    expect(typeEffectivenessPercent('fire', 'earth')).toBe(200);
-    expect(typeEffectivenessPercent('earth', 'water')).toBe(200);
+    expect(typeEffectivenessPercent('water', 'fire')).toBe(150);
+    expect(typeEffectivenessPercent('fire', 'earth')).toBe(150);
+    expect(typeEffectivenessPercent('earth', 'water')).toBe(150);
   });
 
   it('the reverse matchups are weak', () => {
-    expect(typeEffectivenessPercent('fire', 'water')).toBe(50);
-    expect(typeEffectivenessPercent('earth', 'fire')).toBe(50);
-    expect(typeEffectivenessPercent('water', 'earth')).toBe(50);
+    expect(typeEffectivenessPercent('fire', 'water')).toBe(75);
+    expect(typeEffectivenessPercent('earth', 'fire')).toBe(75);
+    expect(typeEffectivenessPercent('water', 'earth')).toBe(75);
   });
 
   it('same type and air are neutral', () => {
@@ -55,12 +55,12 @@ describe('moveDamage', () => {
     expect(moveDamage(dragon, getMove('fire-slice'), target)).toBe(4); // 3.85
   });
 
-  it('doubles on a super effective hit and halves on a weak one', () => {
+  it('does half as much again on a super effective hit, and a quarter less on a weak one', () => {
     const sharky = creature('sharky', 10, 10);
     const dragon = creature('dragon', 10, 10);
     const rhino = creature('rhino', 10, 10);
-    expect(moveDamage(sharky, getMove('bubble-bazooka'), dragon)).toBe(12); // 6 x 2
-    expect(moveDamage(sharky, getMove('bubble-bazooka'), rhino)).toBe(3); // 6 / 2
+    expect(moveDamage(sharky, getMove('bubble-bazooka'), dragon)).toBe(9); // 6 x 1.5
+    expect(moveDamage(sharky, getMove('bubble-bazooka'), rhino)).toBe(5); // 6 x 0.75 = 4.5
   });
 
   it('always does at least 1 damage', () => {

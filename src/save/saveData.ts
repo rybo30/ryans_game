@@ -1334,6 +1334,7 @@ function asWorldState(value: unknown): WorldState {
             };
           }),
         }),
+    ...(world.uprising === undefined ? {} : { uprising: asUprising(world.uprising, 'world.uprising') }),
     ...(world.resettling === undefined
       ? {}
       : {
@@ -1411,6 +1412,12 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       ...(e.exposed === undefined ? {} : { exposed: asWholeNumber(e.exposed, `${what}.exposed`, 0) }),
       ...adsIn(e.ads, `${what}.ads`),
     };
+  }
+  if (e.type === 'uprising') {
+    const acts = ['grumbling', 'calmed', 'beaten', 'signed', 'lost'] as const;
+    const act = acts.find((a) => a === e.act);
+    if (!act) throw new Error(`${what}.act is not part of an uprising`);
+    return { type: 'uprising', day: asWholeNumber(e.day, `${what}.day`, 1), marketId: null, ownerId: asString(e.ownerId, `${what}.ownerId`), act, businesses: asWholeNumber(e.businesses, `${what}.businesses`, 0) };
   }
   if (e.type === 'toxic-cloud') {
     const count = (key: string) => asWholeNumber(e[key], `${what}.${key}`, 0);
@@ -2226,6 +2233,11 @@ function asInventory(value: unknown, what: string): Inventory {
 function supervisorOf(value: unknown, what: string): { gangId: string; candidateId: string; amount: number } {
   const s = asObject(value, what);
   return { gangId: asString(s.gangId, `${what}.gangId`), candidateId: asString(s.candidateId, `${what}.candidateId`), amount: asWholeNumber(s.amount, `${what}.amount`, 0) };
+}
+
+function asUprising(value: unknown, what: string) {
+  const u = asObject(value, what);
+  return { comesDay: asWholeNumber(u.comesDay, `${what}.comesDay`, 1), beaten: asWholeNumber(u.beaten, `${what}.beaten`, 0) };
 }
 
 function asObject(value: unknown, what: string): Record<string, unknown> {

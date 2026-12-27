@@ -195,6 +195,8 @@ import { LEVEL_LINKS } from '../world/levels';
 import { MINE_LINKS } from '../world/mine';
 import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
+import { beatenLines, beatingLines, demandChoices, demandLine, handoutNotice, signedLines, UPRISING_SCENE, uprisingScene } from '../npc/uprisingLines';
+import { beatMob, isMobOut, mobFrom, mobTeam, signOver } from '../simulation/uprising';
 import { collectorsTeam, endDefence, endRescue, heldBy, recallGuard, rescueTeam, stationGuard, stolenGuards } from '../simulation/stolenGuards';
 import { guardMenu, stationReply } from '../npc/manageMenu';
 import { planVisits, type VisitScript } from '../npc/gangVisits';
@@ -833,6 +835,8 @@ export class WorldScene extends Phaser.Scene {
   /** True while the rival's naming menu is open (the world pauses only from the next frame, so the story mustn't start the scene again meanwhile). */
   private rivalMenuOpen = false;
   /** The business Voss is offering for while the player decides (Chapter 1's end). */
+  /** The people who came for the player, their leader first (npc/uprisingLines.ts). */
+  private mob: string[] = [];
   private storyChoiceMarket: string | null = null;
   /** The trainer who last challenged the player as they walked past: they don't ask again until the player has walked off. */
   /** Duchess Vane and the hostages at the back of Town Hall, and her Terragator (story/townHallChoice.ts). They stand where they're put. */
@@ -1019,7 +1023,7 @@ export class WorldScene extends Phaser.Scene {
       sprites: () => this.npcs,
       grid: () => this.grid,
       staysPut: (npc) => authored.has(npc.definition.id),
-      isTalking: (npc) => this.conversation?.npc === npc || this.storyStaging?.isBusy(npc) || this.subplots?.isInvolved(npc),
+      isTalking: (npc) => this.conversation?.npc === npc || this.mob.includes(npc.definition.id) || this.storyStaging?.isBusy(npc) || this.subplots?.isInvolved(npc),
       isBlocked: (tile) => tile.x === Math.floor(this.player.x / TILE_SIZE) && tile.y === Math.floor(this.player.y / TILE_SIZE),
       bring: (ids, door) => this.bringToVisit(ids, door),
       onStart: (script) => {
@@ -1101,6 +1105,10 @@ export class WorldScene extends Phaser.Scene {
         if (scene.beatId === RIVAL_ASKS_SCENE) {
           this.saveNow();
           this.openRivalMenu();
+          return;
+        }
+        if (scene.beatId === UPRISING_SCENE) {
+          this.askToSign();
           return;
         }
         if (isTownHallScene(scene)) {
@@ -1352,6 +1360,8 @@ export class WorldScene extends Phaser.Scene {
     this.walkPatrols(Math.min(delta, MAX_FRAME_MS));
     this.companionHeals();
     this.walkResearcher(Math.min(delta, MAX_FRAME_MS));
+    // (The mob stands its ground until it has had its say.)
+    if (this.mob.length > 0 && !this.conversation && !this.storyStaging.isPlaying && !this.inBattle) this.mob = [];
     this.warnIfPartyDown();
     this.askWhichSeat();
     this.drawObjectiveArrows();
@@ -1360,7 +1370,7 @@ export class WorldScene extends Phaser.Scene {
     this.dailyLife.update(
       this.time.now,
       Math.min(delta, MAX_FRAME_MS),
-      (npc) => this.conversation?.npc === npc || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc) || this.panicking === npc,
+      (npc) => this.conversation?.npc === npc || this.mob.includes(npc.definition.id) || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc) || this.panicking === npc,
       (tile) => tile.x === playerTile.x && tile.y === playerTile.y,
     );
 
@@ -1738,6 +1748,68 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     this.playTownHallEnding();
+    if (!this.storyStaging.isPlaying && !this.conversation) this.sendMob();
+  }
+
+  // --- the uprising (simulation/uprising.ts) ---
+
+  /** The mob finds the player, wherever they are, unless they're somewhere only the story goes or in the middle of something. */
+  private sendMob(): void {
+    if (!isMobOut(this.world)) return;
+    const here = this.playerTile();
+    const busy = this.subplots.isSpeaking || this.subplots.isFighting || this.panicking || this.naming || this.storyCastSprites.length > 0 || this.patrols.length > 0 || this.ledAway.length > 0 || this.rivalLeaving || isManhunt(this.story);
+    if (busy || isInTownHall(here) || isInCouncil(here) || isAboard(here) || isIslandPatch(here)) return;
+    const town = this.nearestTown();
+    const buildingId = this.nearestBuildingIn(town);
+    const mob = mobFrom(this.world, town, (id) => !NPCS.some((def) => def.id === id) && id !== RIVAL_ID && id !== RESEARCHER_ID);
+    if (!buildingId || mob.length === 0) return;
+    this.mob = mob;
+    this.storyStaging.play(uprisingScene(this.world, mob, buildingId, this.character.name), this.time.now);
+  }
+
+  /** The mob's leader says something, or asks. */
+  private mobSays(lines: string[], choices: ChoiceOption[] = []): void {
+    const leader = this.npcs.find((npc) => npc.definition.id === this.mob[0]) ?? null;
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.conversation = {
+      kind: choices.length > 0 ? 'story-choice' : 'talk',
+      npc: leader,
+      speaker: this.world.people[this.mob[0]]?.name ?? 'The people',
+      subtitle: 'The uprising',
+      dialogue: new Conversation(lines, choices),
+      heals: false,
+    };
+    this.showCurrentLine();
+  }
+
+  private askToSign(): void {
+    // (They may have sold up, or the day may have turned, while everyone was talking.)
+    if (isMobOut(this.world)) this.mobSays([demandLine(this.world, this.character.name)], demandChoices());
+  }
+
+  private onUprisingChoice(answer: string): void {
+    if (answer === 'sign') return this.settleUprising('signed', signedLines());
+    if (!this.playerState.party.some((creature) => !isKnockedOut(creature))) return this.settleUprising('lost', beatingLines(false));
+    const foes = mobTeam(this.world, this.playerState.party).map((creature, index) => ({ kind: 'carried' as const, personId: this.mob[index % this.mob.length], index: 0, creature }));
+    this.fightGang(foes, 'The mob', (won) => {
+      if (!won) return this.settleUprising('lost', beatingLines(true));
+      const { world, event } = beatMob(this.world);
+      this.world = world;
+      this.afterPlayerAction();
+      this.mobSays([...beatenLines(), `(${this.describeEvent(event)})`]);
+    });
+  }
+
+  /** The player signs, one way or the other. */
+  private settleUprising(act: 'signed' | 'lost', lines: string[]): void {
+    const handout = signOver(this.world, act);
+    this.world = handout.world;
+    if (act === 'lost') this.playerState = healParty(this.playerState);
+    this.refreshBuildingLabels();
+    this.refreshGuards();
+    this.afterPlayerAction();
+    this.mobSays([...lines, `(${handoutNotice(this.world, handout)})`]);
   }
 
   /** Chapter 5's opening ends when the player buys one of the wrecks, from the bargains page or from its owner. */
@@ -4014,6 +4086,8 @@ export class WorldScene extends Phaser.Scene {
     this.planTodaysVisits();
     if (this.ui.isNewsOpen) this.showNews();
     else this.ui.showNotice(this.dayNotice(events, savingsBefore));
+    const mood = events.find((e) => e.type === 'uprising');
+    if (mood) this.ui.showNotice(this.describeEvent(mood), 9000);
     for (const event of events) console.info(`[world] Day ${event.day}:`, this.describeEvent(event), event);
     this.saveNow();
   }
@@ -5208,6 +5282,7 @@ export class WorldScene extends Phaser.Scene {
       else if (choice.id.startsWith('fate:')) this.onFateChoice(choice.id.slice('fate:'.length));
       else if (readRaceChoice(choice.id)) this.onRaceChoice(readRaceChoice(choice.id)!);
       else if (choice.id.startsWith('talk:')) this.onTalkAnswer(choice.id.slice('talk:'.length));
+      else if (choice.id.startsWith('uprising:')) this.onUprisingChoice(choice.id.slice('uprising:'.length));
       else if (choice.id.startsWith('subplot:')) this.onSubplotChoice(choice.id.slice('subplot:'.length));
       return;
     }

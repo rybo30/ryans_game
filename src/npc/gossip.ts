@@ -12,6 +12,7 @@ import { electionsOn } from '../simulation/elections';
 import { isPlayer, PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { stolenGuards } from '../simulation/stolenGuards';
 import { pickOne, storiesOf, whereabouts, type StoryKind, type TownStory } from '../simulation/townStories';
+import { isMurmuring } from '../simulation/uprising';
 import type { WorldState } from '../simulation/world';
 import { dayBuildingOf } from './townsfolk';
 
@@ -89,6 +90,9 @@ export function hintsIn(world: WorldState, townId: string, dayFraction: number, 
     return `${isPlayer(m.ownerId) ? 'your' : 'the'} ${businessWord(marketId)} ${whereabouts(m.buildingId)}`;
   };
 
+  // What the player owns, while there's still time to sell some of it (simulation/uprising.ts).
+  if (world.uprising) say(`uprising-${world.uprising.comesDay}`, ['The shop’s sold out of torches. And pitchforks. And, for some reason, crayons.', 'I’m not allowed to say what the meeting’s about. It’s about YOU.', 'We’re just going for a walk later. All of us. With sticks.']);
+  else if (isMurmuring(world)) say('murmurs', ['I work for you, my mum works for you, and my dog works for you. When did THAT happen?', 'I tried to spend a coin somewhere you don’t own. I had to go on a TRAIN.', 'How many shops do you need? There are only so many days to be in them.']);
   for (const war of Object.values(world.wars ?? {})) {
     if (war.townId !== townId) continue;
     if (world.day < war.startsDay) say(`war-soon-${war.id}`, ['My cousin’s boarding up the windows. No reason. It’s just board season.', 'All the shops have sold out of planks. Isn’t that funny? I’m not laughing.', 'I’d get my shopping in, if I were you. LOTS of shopping.']);

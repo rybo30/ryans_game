@@ -1,5 +1,6 @@
 import { effectivenessOn, isKnockedOut, movesOf, useMove, type Creature, type MoveOptions } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
+import { SUPER_EFFECTIVE_PERCENT } from '../creatures/elements';
 import { getMove } from '../creatures/moves';
 import { ITEMS } from '../creatures/items';
 import { willEat, type Food } from '../creatures/recruit';
@@ -76,7 +77,7 @@ export type BattleEvent =
       moveId: string;
       hit: boolean;
       damage: number;
-      /** 200 = super effective, 50 = not very effective, 100 = normal. */
+      /** 150 = super effective, 75 = not very effective, 100 = normal. */
       effectivenessPercent: number;
       /** It landed on a hybrid's glow, which soaked most of it up; `out` if it blew the glow out. */
       glow?: 'lit' | 'out';
@@ -276,7 +277,6 @@ export function chooseWildMove(creature: Creature, random: () => number = Math.r
   return moves[Math.min(Math.floor(random() * moves.length), moves.length - 1)];
 }
 
-const SUPER_EFFECTIVE_PERCENT = 200;
 
 function attack(attacker: Creature, moveId: string, defender: Creature, side: Side, random: () => number, options: MoveOptions = {}) {
   const result = useMove(attacker, moveId, defender, random, options);

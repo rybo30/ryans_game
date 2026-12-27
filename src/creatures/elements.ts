@@ -31,10 +31,10 @@ export const AIR_EVASION_POINTS = 15;
  */
 export const GLOW_PERCENT = 25;
 
-/** Damage multiplier, as a percentage, for super effective moves. */
-export const SUPER_EFFECTIVE_PERCENT = 200;
+/** Damage multiplier, as a percentage, for super effective moves. (It was 200, and 50 the other way, until 2026-12-28: one hit could knock out a Legendary.) */
+export const SUPER_EFFECTIVE_PERCENT = 150;
 /** Damage multiplier, as a percentage, for not very effective moves. */
-export const NOT_VERY_EFFECTIVE_PERCENT = 50;
+export const NOT_VERY_EFFECTIVE_PERCENT = 75;
 
 /**
  * How much of a move's damage lands, as a percentage, when a move of one
