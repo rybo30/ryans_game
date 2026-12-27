@@ -1,0 +1,85 @@
+/**
+ * What a character looks like, as coloured rectangles in drawing order. No
+ * Phaser code, so it can be tested; character.ts turns it into textures.
+ *
+ * The head is x 3 to 8, y 2 to 7. Hair shows gender at a glance (the user,
+ * 2026-12-27): short for men, long for women, a mohawk for non-binary people.
+ */
+
+import type { CharacterAppearance, HatStyle } from '../world/appearance';
+import type { Direction } from '../world/direction';
+
+/** Size of a character sprite in pixels. */
+export const CHARACTER_WIDTH = 12;
+export const CHARACTER_HEIGHT = 16;
+
+export interface CharacterRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  colour: number;
+}
+
+type Shape = readonly [x: number, y: number, width: number, height: number];
+const paint = (colour: number, ...shapes: Shape[]): CharacterRect[] => shapes.map(([x, y, width, height]) => ({ x, y, width, height, colour }));
+
+const EYES: Readonly<Record<Direction, readonly Shape[]>> = {
+  down: [[4, 5, 1, 1], [7, 5, 1, 1]],
+  up: [],
+  left: [[3, 5, 1, 1]],
+  right: [[8, 5, 1, 1]],
+};
+
+const SHORT: Readonly<Record<Direction, readonly Shape[]>> = {
+  down: [[3, 1, 6, 2]],
+  up: [[3, 1, 6, 6]],
+  left: [[3, 1, 6, 2]],
+  right: [[3, 1, 6, 2]],
+};
+/** Down past the shoulders: either side of the face, or down the back. */
+const LONG: Readonly<Record<Direction, readonly Shape[]>> = {
+  down: [[3, 1, 6, 2], [2, 2, 1, 9], [9, 2, 1, 9]],
+  up: [[3, 1, 6, 1], [2, 2, 8, 9]],
+  left: [[3, 1, 6, 2], [6, 3, 3, 3], [7, 6, 3, 5]],
+  right: [[3, 1, 6, 2], [3, 3, 3, 3], [2, 6, 3, 5]],
+};
+/** Shaved at the sides, with a strip over the top: a crest from the front, spikes from the side. */
+const MOHAWK: Readonly<Record<Direction, readonly Shape[]>> = {
+  down: [[5, 0, 2, 4]],
+  up: [[5, 0, 2, 8]],
+  left: [[3, 0, 1, 2], [5, 0, 1, 2], [7, 0, 1, 2], [4, 1, 5, 1], [8, 2, 1, 5]],
+  right: [[8, 0, 1, 2], [6, 0, 1, 2], [4, 0, 1, 2], [3, 1, 5, 1], [3, 2, 1, 5]],
+};
+
+/** Everything to draw for a character facing this way, back to front. */
+export function characterArt(look: CharacterAppearance, dir: Direction): CharacterRect[] {
+  const mohawk = look.hairStyle === 'mohawk';
+  const hair = paint(look.hair, ...(mohawk ? MOHAWK : look.hairStyle === 'long' ? LONG : SHORT)[dir]);
+  return [
+    ...paint(look.legs, [3, 13, 2, 3], [7, 13, 2, 3]),
+    ...paint(look.shirt, [2, 8, 8, 6]),
+    ...paint(look.skin, [3, 2, 6, 6]),
+    ...(mohawk ? [] : hair),
+    ...paint(0x1a1a1a, ...EYES[dir]),
+    ...(look.hat ? hatArt(look.hat, dir) : []),
+    // (No hat can keep a mohawk down.)
+    ...(mohawk ? hair : []),
+  ];
+}
+
+/** A hat over the top of the head. Each style has its own colours. A cap's peak points the way the character faces. */
+function hatArt(hat: HatStyle, dir: Direction): CharacterRect[] {
+  switch (hat) {
+    case 'cap': {
+      const peak: Partial<Record<Direction, Shape>> = { down: [3, 2, 6, 1], left: [1, 1, 3, 1], right: [8, 1, 3, 1] };
+      return [...paint(0x2f5fa8, [3, 0, 6, 2]), ...(peak[dir] ? paint(0x24497f, peak[dir]) : [])];
+    }
+    case 'beanie':
+      return [...paint(0x3a7d44, [3, 0, 6, 2]), ...paint(0x2c6034, [3, 2, 6, 1]), ...paint(0xf2f2f2, [5, 0, 2, 1])];
+    case 'top-hat':
+      return [...paint(0x1e1e1e, [4, 0, 4, 2], [2, 2, 8, 1]), ...paint(0x9e2a2a, [4, 1, 4, 1])];
+    case 'straw-hat':
+      return [...paint(0xe3c878, [4, 0, 4, 2], [1, 2, 10, 1]), ...paint(0x8a5a2b, [4, 1, 4, 1])];
+  }
+}

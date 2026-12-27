@@ -21,7 +21,7 @@ export const TOWN_HALL_GANG = { id: 'story-claw-and-order', name: 'Claw & Order'
 export const CLAW_AND_ORDER: readonly StoryCharacter[] = [
   { id: 'story-claw-biscuit', name: 'Biscuit Malone', occupation: 'Claw & Order', appearance: { skin: 0xf1c27d, hair: 0xb5532a, shirt: 0x5b3a6e, legs: 0x23232b, hat: 'beanie' } },
   { id: 'story-claw-tiny', name: 'Tiny Pruitt', occupation: 'Claw & Order', appearance: { skin: 0x9c6640, hair: 0x1c1a19, shirt: 0x5b3a6e, legs: 0x3a3a44 } },
-  { id: 'story-claw-ottoline', name: 'Ottoline Crabb', occupation: 'Claw & Order', appearance: { skin: 0xd19a66, hair: 0xdddddd, shirt: 0x5b3a6e, legs: 0x23232b, hat: 'cap' } },
+  { id: 'story-claw-ottoline', name: 'Ottoline Crabb', occupation: 'Claw & Order', appearance: { skin: 0xd19a66, hair: 0xdddddd, shirt: 0x5b3a6e, legs: 0x23232b, hat: 'cap', hairStyle: 'long' } },
 ];
 
 const [BISCUIT, TINY, OTTOLINE] = CLAW_AND_ORDER;
@@ -104,7 +104,7 @@ export const DUCHESS: RoadTrainer = {
   id: 'story-claw-duchess',
   name: 'Duchess Vane',
   occupation: 'Boss of Claw & Order',
-  appearance: { skin: 0xf6d5b8, hair: 0xe8e8f0, shirt: 0x3a1f4e, legs: 0x1a1a22, hat: 'top-hat' },
+  appearance: { skin: 0xf6d5b8, hair: 0xe8e8f0, shirt: 0x3a1f4e, legs: 0x1a1a22, hat: 'top-hat', hairStyle: 'long' },
   team: [
     { speciesId: 'vulcanstag', level: 17 },
     { speciesId: 'hydroctopus', level: 17 },

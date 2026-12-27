@@ -3,8 +3,10 @@
  * 2026-12-22): the side taken at Town Hall gave up one Legendary, asleep
  * in a hidden hollow of its reserve (world/legendHollows.ts). A researcher
  * is there checking the creatures: the player's romantic interest, made by
- * the player as the rival was. They speak up as the player comes near, and
- * give the special food that alone can win a Legendary over.
+ * the player as the rival was. They speak up as the player comes near. A
+ * gang guards the Legendary (legendGuards.ts): with them beaten, the
+ * researcher checks its health and gives the special food that alone can
+ * win it over.
  *
  * The Legendary never moves. Beaten, it goes back to sleep, so it can't be
  * lost. Caught, it's gone from the reserve for good: there is only one.
@@ -22,10 +24,12 @@ import { choose, isDone, markDone, type StoryState } from './storyState';
 import { sideTaken, type Side } from './townHallChoice';
 
 /**
- * A Legendary's level and attack (the user: at least 50, and the strongest
- * creature so far). The strongest before it is the Lagoon's guardian, at 75.
+ * The first Legendary's level and attack (the user, 2026-12-27: 50, down
+ * from 80, so ordinary creatures still matter afterwards). Everything the
+ * player fights later is set against this: see
+ * laterFights.test.ts before changing it.
  */
-export const LEGENDARY_LEVEL = 80;
+export const LEGENDARY_LEVEL = 50;
 
 export const RESEARCHER_ID = 'story-researcher';
 const RESEARCHER_KEY = 'ch6-researcher';
@@ -75,7 +79,7 @@ export function withResearcher(story: StoryState, made: MadeCharacter): StorySta
   return choose(story, RESEARCHER_KEY, JSON.stringify(made));
 }
 
-/** Whether the two have met (and the player has the special food). */
+/** Whether the two have met. */
 export const hasMetResearcher = (story: StoryState) => story.choices[FIRST_ANSWER_KEY] !== undefined;
 
 /** The story once they've met, with what the player said. */
@@ -101,5 +105,5 @@ export function chapter6Objective(story: StoryState): Objective | null {
   if (!legend || isFirstCaught(story)) return null;
   const { hollow } = legend;
   if (!hasMetResearcher(story)) return { text: `Goal: the ${legend.element} Legendary sleeps somewhere in the ${legend.reserve}. Go and look.`, targets: [{ tile: hollow.lookout }] };
-  return { text: `Goal: walk up to ${legend.name} and offer it the special food. If your creatures are hurt, go back to ${researcherOf(story)?.name ?? 'the researcher'}.`, targets: [{ tile: { x: hollow.bed.x + 1, y: hollow.bed.y } }] };
+  return { text: `Goal: wear ${legend.name} down by at least a quarter of its health, then offer it the special food. If your creatures are hurt, go back to ${researcherOf(story)?.name ?? 'the researcher'}.`, targets: [{ tile: { x: hollow.bed.x + 1, y: hollow.bed.y } }] };
 }

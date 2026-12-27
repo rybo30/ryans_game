@@ -12,9 +12,11 @@
 import { isPlayer, type PersonState, type Role } from '../simulation/people';
 import type { WorldState } from '../simulation/world';
 import { presidentOf } from '../simulation/presidentialElection';
+import { hairOf } from '../player/character';
 import type { CharacterAppearance } from '../world/appearance';
 import { SOLID_TILES, TILE, type TileId } from '../world/tiles';
 import { buildingById, buildingsIn } from '../world/worldMap';
+import { genderOf } from './gender';
 import type { NewsKind, NpcDefinition } from './npc';
 
 const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac, 0xa0662f];
@@ -38,7 +40,7 @@ function hash(text: string): number {
 
 const pick = <T>(items: readonly T[], id: string, salt: string): T => items[hash(`${salt}:${id}`) % items.length];
 
-/** How someone looks: skin and hair from their id, clothes from their role. */
+/** How someone looks: skin and hair colour from their id, hair style from their gender, clothes from their role. */
 export function appearanceFor(id: string, person: PersonState): CharacterAppearance {
   if (person.look) return person.look;
   const uniform = UNIFORMS[person.role];
@@ -47,6 +49,7 @@ export function appearanceFor(id: string, person: PersonState): CharacterAppeara
     hair: pick(HAIR, id, 'hair'),
     shirt: uniform?.shirt ?? pick(EVERYDAY_SHIRTS, id, 'shirt'),
     legs: uniform?.legs ?? pick(EVERYDAY_LEGS, id, 'legs'),
+    ...hairOf(genderOf(person.name, hash(`gender:${id}`))),
   };
 }
 

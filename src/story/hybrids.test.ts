@@ -110,8 +110,8 @@ describe('the five hybrids', () => {
 
 describe('the battle', () => {
   const TRIES = 200;
-  const legends = [creatureAt('volcanoth', 85), creatureAt('abyssaur', 80), creatureAt('titanolith', 90)];
-  const tempestrix = creatureAt('tempestrix', 95);
+  const legends = [creatureAt('volcanoth', 55), creatureAt('abyssaur', 52), creatureAt('titanolith', 60)];
+  const tempestrix = creatureAt('tempestrix', 65);
   const wins = (party: readonly Creature[]) => {
     const random = seededRandom('hybrids');
     return Array.from({ length: TRIES }, () => playHybrids(party, hybridsLeft(start), random).won).filter(Boolean).length / TRIES;
@@ -119,11 +119,11 @@ describe('the battle', () => {
 
   it('is won with Air, not with strength alone, and never by one creature (without the researcher)', () => {
     // All four Legendaries and a couple of weak Air creatures: nearly always.
-    expect(wins([tempestrix, creatureAt('falcon', 45), creatureAt('aerocondor', 45), ...legends])).toBeGreaterThan(0.9);
+    expect(wins([tempestrix, creatureAt('falcon', 35), creatureAt('aerocondor', 35), ...legends])).toBeGreaterThan(0.9);
     // Just the Legendaries, with Tempestrix leading: usually.
     expect(wins([tempestrix, ...legends])).toBeGreaterThan(0.6);
     // No Air at all, or Tempestrix by itself: hardly ever.
-    expect(wins([...legends, creatureAt('dragon', 60), creatureAt('rhino', 60)])).toBeLessThan(0.1);
+    expect(wins([...legends, creatureAt('dragon', 45), creatureAt('rhino', 45)])).toBeLessThan(0.1);
     expect(wins([tempestrix])).toBeLessThan(0.2);
   });
 

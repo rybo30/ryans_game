@@ -20,8 +20,8 @@ export const MEETING: readonly string[] = [
   "Shh! Don't move. ...Sorry, not you. There's an Aquacrab asleep in my hood.",
   "I'm {researcher}. I check the health of every creature in the reserves. They never say thank you.",
   '{opinion}',
-  'Something enormous is asleep in the hollow behind me. I tried to measure its snore. It broke the machine.',
-  "It's {legend}. A Legendary. There is only one in the whole world, and it is dribbling on my notes.",
+  'Something enormous is asleep in the hollow behind me. I tried to measure its snore from here. It broke the machine.',
+  "It's {legend}. A Legendary. There is only one in the whole world, and it is dribbling on somebody's boots.",
   "If the wrong people find it, it ends up in a cage. So I have to ask. Why are you here?",
 ];
 
@@ -37,15 +37,10 @@ export const ANSWERS = [
   { id: 'blunt', label: 'To catch it first', reply: 'Honest. Terrifying, but honest. I can work with that.' },
 ] as const;
 
-/** After the answer: the special food, and the player's creatures patched up. */
-export const GIFT: readonly string[] = [
-  "Take my special food. It took me four years to get the recipe right. {legend} won't touch anything else.",
-  "Just walk up and offer it. No need to hurt it. It's more stomach than monster, really.",
-  "I've patched up your creatures. Come back any time they're hurt. Or if they're not. I'm usually here.",
-];
+// (What comes after the answer, the gang in the way and then the special food, is in legendGuardLines.ts.)
 
 export const PATCH_UP = 'Oh, you poor things! Not you, {name}. Well, a bit you. There, all better. Try again!';
-export const WAITING = "It's still asleep in the hollow. Walk up and offer my special food. And {name}? Be careful.";
+export const WAITING = "It's still asleep in the hollow. Wear it down by at least a quarter, then offer my special food. And {name}? Be careful.";
 
 /** Straight after the catch. */
 export const CAUGHT: readonly string[] = [

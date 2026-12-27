@@ -64,7 +64,7 @@ export const ROAD_TRAINERS: readonly RoadTrainer[] = [
     id: 'trainer-dot',
     name: 'Dot Pemberton',
     occupation: 'Influencer',
-    appearance: { skin: 0xf6d5b8, hair: 0xe36fae, shirt: 0x8a4fc4, legs: 0x1e1e1e },
+    appearance: { skin: 0xf6d5b8, hair: 0xe36fae, shirt: 0x8a4fc4, legs: 0x1e1e1e, hairStyle: 'long' },
     team: [
       { speciesId: 'pelagipenguin', level: 4 },
       { speciesId: 'quetzalowl', level: 4 },
@@ -92,7 +92,7 @@ export const ROAD_TRAINERS: readonly RoadTrainer[] = [
     id: 'trainer-hettie',
     name: 'Hettie Crane',
     occupation: 'Road warden',
-    appearance: { skin: 0x5e3b25, hair: 0xeeeeee, shirt: 0x3f9a4a, legs: 0x5c3d24, hat: 'straw-hat' },
+    appearance: { skin: 0x5e3b25, hair: 0xeeeeee, shirt: 0x3f9a4a, legs: 0x5c3d24, hat: 'straw-hat', hairStyle: 'long' },
     team: [
       { speciesId: 'plesiosnap', level: 6 },
       { speciesId: 'cinderfox', level: 5 },
@@ -130,7 +130,7 @@ export const MILLWICK_ROAD_TRAINERS: readonly RoadTrainer[] = [
     id: 'trainer-prudence',
     name: 'Prudence Lake',
     occupation: 'Motivational speaker',
-    appearance: { skin: 0xf6d5b8, hair: 0xf2d16b, shirt: 0xe8823a, legs: 0xe8e8e8 },
+    appearance: { skin: 0xf6d5b8, hair: 0xf2d16b, shirt: 0xe8823a, legs: 0xe8e8e8, hairStyle: 'long' },
     team: [
       { speciesId: 'stonepangolin', level: 8 },
       { speciesId: 'embercrow', level: 8 },
@@ -173,7 +173,7 @@ export const MILLWICK_ROAD_TRAINERS: readonly RoadTrainer[] = [
     id: 'trainer-nell',
     name: 'Big Nell Okafor',
     occupation: 'Mill foreman',
-    appearance: { skin: 0x5e3b25, hair: 0x1c1a19, shirt: 0x5a7a3a, legs: 0x3e5c8a, hat: 'beanie' },
+    appearance: { skin: 0x5e3b25, hair: 0x1c1a19, shirt: 0x5a7a3a, legs: 0x3e5c8a, hat: 'beanie', hairStyle: 'long' },
     team: [
       { speciesId: 'mosacroc', level: 11 },
       { speciesId: 'ashlynx', level: 10 },

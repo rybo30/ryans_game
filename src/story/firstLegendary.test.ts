@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { offerFood, startBattle } from '../battle/battle';
-import { createCreature, type Creature } from '../creatures/creature';
+import { offerFood, startBattle, takeTurn } from '../battle/battle';
+import { createCreature, movesOf, type Creature } from '../creatures/creature';
 import { CREATURES, getSpecies, isLegendary, LEGENDARIES } from '../creatures/creatures';
 import { teachableMoves } from '../creatures/teaching';
-import { eatChancePercent } from '../creatures/recruit';
+import { eatChancePercent, eatsAtHealth } from '../creatures/recruit';
 import { findPath } from '../npc/dailyLife';
 import { DEFAULT_PLAYER } from '../player/character';
 import { checkWorld } from '../simulation/healthChecks';
@@ -17,7 +17,6 @@ import { SOLID_TILES, parseAsciiMap, TILE } from '../world/tiles';
 import { WILD_SPAWNS } from '../world/wildCreatures';
 import { ROAMING_AREAS } from '../world/wildRoaming';
 import { gateOf, WORLD_MAP } from '../world/worldMap';
-import { GUARDIAN } from './lagoonGuardian';
 import { caughtFirst, chapter6Objective, firstLegendary, hasMetResearcher, LEGENDARY_LEVEL, legendaryCreature, meetingLines, metResearcher, researcherOf, withResearcher } from './firstLegendary';
 import { newStory, parseStory, type StoryState } from './storyState';
 import { SIDE_KEY, type Side } from './townHallChoice';
@@ -63,9 +62,8 @@ describe('the first Legendary', () => {
     expect(firstLegendary({ ...after('gang'), chapter: 5 })).toBeNull();
   });
 
-  it('is the strongest creature so far, and never an ordinary one', () => {
-    expect(LEGENDARY_LEVEL).toBeGreaterThanOrEqual(50);
-    expect(LEGENDARY_LEVEL).toBeGreaterThan(GUARDIAN.level);
+  it('is level 50, stronger than anything in the wild, and never an ordinary creature', () => {
+    expect(LEGENDARY_LEVEL).toBe(50);
     expect(LEGENDARY_LEVEL).toBeGreaterThan(Math.max(...WILD_SPAWNS.map((s) => s.level.max)));
     const moves = new Set(LEGENDARIES.flatMap((l) => l.moveIds));
     for (const l of LEGENDARIES) {
@@ -75,29 +73,31 @@ describe('the first Legendary', () => {
     expect(teachableMoves().some((m) => moves.has(m.id))).toBe(false);
   });
 
-  it('eats the special food three times in four, however healthy it is', () => {
+  it('never eats until it has lost a quarter of its health, then eats three times in four', () => {
     const legend = legendaryCreature('volcanoth');
-    expect(eatChancePercent(legend, 'special')).toBe(75);
-    expect(eatChancePercent({ ...legend, health: 40 }, 'special')).toBe(75);
+    expect(eatsAtHealth(legend)).toBe(37);
+    for (const health of [50, 45, 38]) expect(eatChancePercent({ ...legend, health }, 'special')).toBe(0);
+    for (const health of [37, 20, 3]) expect(eatChancePercent({ ...legend, health }, 'special')).toBe(75);
   });
 
-  it('is easily won over, even by a small team that only ever offers food', () => {
+  it('is usually won over by a team fresh from Chapter 5 that wears it down first', () => {
     let seed = 1;
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     let won = 0;
     for (let i = 0; i < 600; i++) {
-      const party: Creature[] = ['terragator', 'hydroctopus', 'pterohawk'].map((id) => ({ ...createCreature(getSpecies(id)), level: 15, attack: 15, health: 15 }));
+      const party: Creature[] = ['terragator', 'hydroctopus', 'pterohawk', 'vulcanstag'].map((id) => ({ ...createCreature(getSpecies(id)), level: 20, attack: 20, health: 20 }));
       let s = startBattle(party[0], legendaryCreature(i % 2 ? 'volcanoth' : 'abyssaur'), party);
       while (s.outcome === 'ongoing') {
         if (s.player.health <= 0) {
           const next = s.party.findIndex((c) => c.health > 0);
           s = { ...s, player: s.party[next], active: next };
         }
-        s = offerFood(s, 'special', random).state;
+        const moves = movesOf(s.player);
+        s = s.wild.health <= eatsAtHealth(s.wild) ? offerFood(s, 'special', random).state : takeTurn(s, moves[Math.floor(random() * moves.length)], random).state;
       }
       if (s.outcome === 'recruited') won++;
     }
-    expect(won / 600).toBeGreaterThan(0.95);
+    expect(won / 600).toBeGreaterThan(0.85);
   });
 
   it("can't be sold, or turned out of a kennel, even by a player with nothing", () => {

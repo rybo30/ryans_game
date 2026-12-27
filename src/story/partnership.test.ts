@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { eatsAtHealth } from '../creatures/recruit';
 import { mustSwitch, offerFood, startBattle, switchCreature, takeTurn } from '../battle/battle';
 import { createCreature, movesOf, type Creature } from '../creatures/creature';
 import { CREATURES, getSpecies, isLegendary, LEGENDARIES } from '../creatures/creatures';
@@ -101,9 +102,9 @@ describe('the other three Legendaries', () => {
     const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     let won = 0;
     for (let i = 0; i < 400; i++) {
-      const party = [creature('abyssaur', 80), creature('hydroctopus', 22), creature('pterohawk', 22)];
-      let s = startBattle(party[0], legendaryCreature('titanolith', 95), party, undefined, undefined, companionAlly(start(), true));
-      while (s.outcome === 'ongoing') s = mustSwitch(s) ? switchCreature(s, s.party.findIndex((c) => c.health > 0), random).state : offerFood(s, 'special', random).state;
+      const party = [creature('abyssaur', 50), creature('hydroctopus', 22), creature('pterohawk', 22)];
+      let s = startBattle(party[0], legendaryCreature('titanolith', LEGENDARY_LEVEL + 15), party, undefined, undefined, companionAlly(start(), true));
+      while (s.outcome === 'ongoing') s = mustSwitch(s) ? switchCreature(s, s.party.findIndex((c) => c.health > 0), random).state : s.wild.health <= eatsAtHealth(s.wild) ? offerFood(s, 'special', random).state : takeTurn(s, movesOf(s.player)[1], random).state;
       if (s.outcome === 'recruited') won++;
     }
     expect(won / 400).toBeGreaterThan(0.97);
@@ -158,7 +159,7 @@ describe('fighting side by side', () => {
 
   it("can knock out a trainer's creature, and the next comes out", () => {
     const lead = creature('dragon', 2);
-    const foes = [creature('rhino', 20), creature('falcon', 20)];
+    const foes = [creature('rhino', 12), creature('falcon', 20)];
     const s = startBattle(lead, foes[0], [lead], undefined, foes, companionAlly(start(), false));
     const { state, events } = takeTurn(s, movesOf(lead)[0], hit);
     expect(events.map((e) => e.kind)).toEqual(['attack', 'ally-attack', 'knockout', 'send-out']);

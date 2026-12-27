@@ -10,7 +10,13 @@ export interface CharacterAppearance {
   legs: number;
   /** A hat on top, if any (each style has its own colours; see entities/character.ts). */
   hat?: HatStyle;
+  /** How they wear their hair, which shows their gender at a glance (the user, 2026-12-27). Missing: short. */
+  hairStyle?: HairStyle;
 }
+
+/** Hair that isn't short: women wear it long, and non-binary people wear a mohawk. Men's is short. */
+export const HAIR_STYLES = ['long', 'mohawk'] as const;
+export type HairStyle = (typeof HAIR_STYLES)[number];
 
 /** The hats a character can wear. */
 export const HAT_STYLES = ['cap', 'beanie', 'top-hat', 'straw-hat'] as const;

@@ -246,7 +246,7 @@ import {
   noteChapter5,
 } from '../story/townHall';
 import { HOLLOW_LINKS, withHollows } from '../world/legendHollows';
-import { AFTERWARDS, ANSWERS, CAUGHT, GIFT, PATCH_UP, RESEARCHER_JOB, RESEARCHER_MENU_TITLE, WAITING } from '../story/chapter6Lines';
+import { AFTERWARDS, ANSWERS, CAUGHT, PATCH_UP, RESEARCHER_JOB, RESEARCHER_MENU_TITLE, WAITING } from '../story/chapter6Lines';
 import {
   chapter6Line,
   chapter6Objective,
@@ -274,6 +274,20 @@ import {
   talkDue,
   type Legend,
 } from '../story/partnership';
+import {
+  beatLegendGuard,
+  checkedUp,
+  checkUpLines,
+  gangInTheWayLines,
+  legendGangOf,
+  gangSightedLine,
+  gangStillThereLine,
+  legendGuardsLeft,
+  guardSpots,
+  isCheckedUp,
+  isLegendGuard,
+  legendGuardObjective,
+} from '../story/legendGuards';
 import { PATCHED_UP } from '../story/chapter7Lines';
 import {
   beatSqueezer,
@@ -627,6 +641,8 @@ const TRAINER_SIGHT_TILES = 2;
 const RESEARCHER_SEEN_TILES = 12;
 /** How near, in tiles, a Legendary is when the researcher points it out. */
 const LEGEND_SEEN_TILES = 5;
+/** How near, in tiles, the goal stays on its gang once it's been pointed out. */
+const LEGEND_GOAL_TILES = 12;
 /** How far, in tiles, the player must walk off before a trainer they turned down challenges them again. */
 const TRAINER_FORGET_TILES = 5;
 /** How long each thing said on the way to the van stays up (Chapter 8). */
@@ -948,6 +964,10 @@ export class WorldScene extends Phaser.Scene {
     ({ world: this.world, story: this.story } = giveLifeSavings(this.world, this.story));
     // A new game brings the character just made; a saved one has its own (none for games from before the character screen).
     this.character = save?.character ?? data?.character ?? DEFAULT_PLAYER;
+    // The rival living in a world from before hair showed gender takes theirs from the story.
+    const rival = rivalOf(this.story);
+    const rivalHere = this.world.people[RIVAL_ID];
+    if (rival && rivalHere) this.world = { ...this.world, people: { ...this.world.people, [RIVAL_ID]: { ...rivalHere, look: rival.look } } };
     redrawCharacterTextures(this, PLAYER_ID, this.character.look);
     // A save from before creatures lived in the world kept the party apart: it moves onto the player.
     if (save?.playerState && !this.world.people[PLAYER_ID].creatures) this.playerState = save.playerState;
@@ -1331,6 +1351,7 @@ export class WorldScene extends Phaser.Scene {
     this.walkIsland(Math.min(delta, MAX_FRAME_MS));
     this.walkPatrols(Math.min(delta, MAX_FRAME_MS));
     this.companionHeals();
+    this.walkResearcher(Math.min(delta, MAX_FRAME_MS));
     this.warnIfPartyDown();
     this.askWhichSeat();
     this.drawObjectiveArrows();
@@ -1548,6 +1569,7 @@ export class WorldScene extends Phaser.Scene {
       chapter3Objective(this.world, this.story) ??
       chapter4Objective(this.world, this.story) ??
       chapter5Objective(this.world, this.story, isInTownHall(this.playerTile())) ??
+      this.legendGuardGoal() ??
       chapter6Objective(this.story) ??
       colosseumObjective(this.story) ??
       juiceObjective(this.world, this.story) ??
@@ -2038,6 +2060,7 @@ export class WorldScene extends Phaser.Scene {
     const legend = firstLegendary(this.story);
     if (!legend) return false;
     for (const asleep of legendsAsleep(this.story)) {
+      this.placeLegendGuards(asleep);
       if (this.legends.has(asleep.speciesId)) continue;
       const { bed } = asleep.hollow;
       const middle = { x: (bed.x + bed.width / 2) * TILE_SIZE, y: (bed.y + bed.height / 2) * TILE_SIZE };
@@ -2056,7 +2079,9 @@ export class WorldScene extends Phaser.Scene {
       this.researcher = null;
       return false;
     }
-    const { lookout } = legend.hollow;
+    // With the gang gone they're beside the Legendary, or on their way to it (walkResearcher).
+    const asleep = legendsAsleep(this.story).find((l) => l.speciesId === legend.speciesId);
+    const lookout = asleep && legendGuardsLeft(this.story, asleep).length === 0 ? guardSpots(legend.hollow)[0] : legend.hollow.lookout;
     if (this.researcher) return false;
     const made = researcherOf(this.story);
     if (!made) {
@@ -2109,7 +2134,121 @@ export class WorldScene extends Phaser.Scene {
       this.researcherSays(meetingLines(this.story, this.character.name), ANSWERS.map(({ id, label }) => ({ id: `meet:${id}`, label })));
       return;
     }
+    const legend = this.firstLegendAsleep();
+    if (legend && !partyNeedsHealing(this.playerState) && !isCheckedUp(this.story, legend)) {
+      if (legendGuardsLeft(this.story, legend).length === 0) this.checkUp(legend);
+      else this.researcherSays([gangStillThereLine(this.story, legend, this.character)]);
+      return;
+    }
     this.researcherSays([isFirstCaught(this.story) ? AFTERWARDS : partyNeedsHealing(this.playerState) ? PATCH_UP : WAITING]);
+  }
+
+  // --- the gangs who guard the Legendaries (story/legendGuards.ts) ---
+
+  /** Chapter 6's Legendary, while it's still asleep in its hollow. */
+  private firstLegendAsleep(): Legend | undefined {
+    return this.story.chapter === 6 ? legendsAsleep(this.story)[0] : undefined;
+  }
+
+  /** Puts out the guards round a Legendary who haven't been beaten. They get stronger as the player catches others. */
+  private placeLegendGuards(legend: Legend): void {
+    for (const trainer of legendGuardsLeft(this.story, legend)) {
+      const met = this.trainers.find((t) => t.trainer.id === trainer.id);
+      if (met) {
+        met.trainer = trainer;
+        continue;
+      }
+      ensureCharacterTextures(this, trainer.id, trainer.appearance);
+      const sprite = new NpcSprite(this, {
+        id: trainer.id,
+        name: trainer.name,
+        occupation: trainer.occupation,
+        home: guardSpots(legend.hollow)[legendGangOf(legend).guards.findIndex((g) => g.id === trainer.id)],
+        facing: 'down',
+        appearance: trainer.appearance,
+        dialogue: { firstMeeting: trainer.challenge, returning: [] },
+      });
+      this.trainers.push({ trainer, sprite });
+    }
+  }
+
+  /** The guard of this Legendary to fight next; null once they're all beaten, or before the researcher has had their say. */
+  private nextLegendGuard(legend: Legend): { trainer: RoadTrainer; sprite: NpcSprite } | null {
+    const ready = this.story.chapter >= 7 ? sightingLines(this.story, legend, this.character) === null : hasMetResearcher(this.story);
+    const [next] = legendGuardsLeft(this.story, legend);
+    return (ready && next && this.trainers.find((t) => t.trainer.id === next.id)) || null;
+  }
+
+  /** Whether a trainer may challenge the player now: a Legendary's guards wait their turn. */
+  private mayChallenge(id: string): boolean {
+    return !isLegendGuard(id) || legendsAsleep(this.story).some((l) => this.nextLegendGuard(l)?.trainer.id === id);
+  }
+
+  /** The goal at the Legendary the player is dealing with: Chapter 6's once they've met the researcher, then whichever they're beside. */
+  private legendGuardGoal(): Objective | null {
+    const here = this.playerTile();
+    const legend =
+      this.story.chapter === 6
+        ? hasMetResearcher(this.story) ? this.firstLegendAsleep() : undefined
+        : legendsAsleep(this.story).find((l) => sightingLines(this.story, l, this.character) === null && Math.max(Math.abs(l.hollow.bed.x + 1 - here.x), Math.abs(l.hollow.bed.y - here.y)) <= LEGEND_GOAL_TILES);
+    return legend ? legendGuardObjective(this.story, legend, this.character) : null;
+  }
+
+  /** After a fight with a guard: beaten, they leave for good, everyone is healed, and the next steps up. Losing costs nothing. */
+  private endLegendGuardFight(trainer: RoadTrainer, won: boolean): void {
+    const name = researcherOf(this.story)?.name ?? 'The researcher';
+    const met = this.trainers.find((t) => t.trainer.id === trainer.id);
+    if (!won || !met) {
+      const heal = this.companion ? `${name} heals your creatures.` : `Go to ${name}, who will heal your creatures.`;
+      // (This says how to heal: the usual notice for a knocked-out party would cover it.)
+      this.partyWasDown = true;
+      this.ui.showNotice(`${trainer.name} sees you off. ${heal} Talk to ${trainer.name} for another go: anyone you've beaten stays beaten.`, 10000);
+      return;
+    }
+    this.story = beatLegendGuard(this.story, trainer.id);
+    this.playerState = healParty(this.playerState);
+    this.storyCheckedAt = -Infinity;
+    this.conversation = {
+      kind: 'talk',
+      npc: met.sprite,
+      speaker: trainer.name,
+      subtitle: trainer.occupation,
+      dialogue: new Conversation([...trainer.beaten, `(${name} healed your creatures.)`]),
+      heals: false,
+      then: 'trainer-leaves',
+      trainerId: trainer.id,
+    };
+    this.showCurrentLine();
+  }
+
+  /** With the gang gone, Chapter 6's researcher walks in to the Legendary, and checks it over. */
+  private walkResearcher(deltaMs: number): void {
+    const legend = this.firstLegendAsleep();
+    const sprite = this.researcher;
+    if (!legend || !sprite || this.conversation || this.inBattle || !hasMetResearcher(this.story) || isCheckedUp(this.story, legend) || legendGuardsLeft(this.story, legend).length > 0) return;
+    const spot = guardSpots(legend.hollow)[0];
+    if (sprite.tile.x !== spot.x || sprite.tile.y !== spot.y) {
+      const body = sprite.body as Phaser.Physics.Arcade.Body;
+      if (!sprite.isWalking) {
+        const path = findPath(this.grid, sprite.tile, spot);
+        if (path) sprite.walk(path);
+        // (The path is one tile wide: they squeeze past the player.)
+        body.enable = false;
+      }
+      sprite.stepAlong(deltaMs * 2, () => false);
+      if (sprite.isWalking) return;
+      body.enable = true;
+    }
+    this.checkUp(legend);
+  }
+
+  /** The researcher checks the Legendary's health, and says how to win it over. After this it can be battled. */
+  private checkUp(legend: Legend): void {
+    const lines = checkUpLines(this.story, legend, this.character);
+    this.story = checkedUp(this.story, legend);
+    this.storyCheckedAt = -Infinity;
+    this.researcherSays(lines);
+    this.saveNow();
   }
 
   private researcherSays(lines: readonly string[], choices: ChoiceOption[] = []): void {
@@ -2131,13 +2270,14 @@ export class WorldScene extends Phaser.Scene {
     this.showCurrentLine();
   }
 
-  /** The player answered the researcher: they're friends now, and the special food is the player's. */
+  /** The player answered the researcher: they're friends now, and the researcher explains about the gang. */
   private onResearcherAnswer(answerId: string): void {
     const answer = ANSWERS.find((a) => a.id === answerId);
     if (!answer) return;
     this.story = metResearcher(this.story, answer.id);
     this.storyCheckedAt = -Infinity;
-    this.researcherSays([answer.reply, ...GIFT]);
+    const legend = this.firstLegendAsleep();
+    this.researcherSays([answer.reply, ...(legend ? gangInTheWayLines(this.story, legend, this.character) : [])]);
     this.saveNow();
   }
 
@@ -2147,6 +2287,16 @@ export class WorldScene extends Phaser.Scene {
     if (!legend || this.inBattle || this.conversation || this.game.loop.time < this.encounterCooldownUntil || this.directionInput.current === null) return;
     if (!hasMetResearcher(this.story)) {
       this.talkToResearcher();
+      return;
+    }
+    // Its guards come first, then the researcher's check-up.
+    if (legendGuardsLeft(this.story, legend).length > 0) {
+      const guard = this.nextLegendGuard(legend);
+      if (guard) this.challenge(guard.trainer, guard.sprite);
+      return;
+    }
+    if (!isCheckedUp(this.story, legend)) {
+      this.checkUp(legend);
       return;
     }
     const index = fighterIndex(this.playerState);
@@ -2202,7 +2352,7 @@ export class WorldScene extends Phaser.Scene {
               : `Next: ${rivalName(this.story)} is waiting at the Colosseum.`
         }`;
     } else if (state.outcome === 'won') {
-      this.ui.showNotice(`${name} yawns, lies back down and is asleep again at once. Next time, just offer it the special food.`, 7000);
+      this.ui.showNotice(`${name} yawns, lies back down and is asleep again at once. Knocked out, it can't eat! Next time, stop once it's lost a quarter of its health, and offer the special food.`, 7000);
     } else if (state.outcome === 'lost') {
       this.ui.showNotice(`${name} rolls over and goes back to sleep. ${researcherOf(this.story)?.name ?? 'The researcher'} can patch your creatures up.`, 7000);
     }
@@ -2302,11 +2452,17 @@ export class WorldScene extends Phaser.Scene {
     }
     const here = this.playerTile();
     const near = ({ hollow: { bed } }: Legend) => Math.max(Math.abs(bed.x + 1 - here.x), Math.abs(bed.y - here.y)) <= LEGEND_SEEN_TILES;
-    const seen = legendsAsleep(this.story).find((l) => near(l) && sightingLines(this.story, l, this.character));
-    if (!seen) return;
+    const beside = legendsAsleep(this.story).filter(near);
+    const seen = beside.find((l) => sightingLines(this.story, l, this.character));
+    if (!seen) {
+      // Its gang beaten, the researcher can get close.
+      const free = beside.find((l) => legendGuardsLeft(this.story, l).length === 0 && !isCheckedUp(this.story, l));
+      if (free) this.checkUp(free);
+      return;
+    }
     const lines = sightingLines(this.story, seen, this.character)!;
     this.story = sighted(this.story, seen);
-    this.researcherSays(lines);
+    this.researcherSays(legendGuardsLeft(this.story, seen).length > 0 ? [...lines, gangSightedLine(this.story, seen, this.character)] : lines);
   }
 
   /** The player answered the researcher after a catch. */
@@ -4928,7 +5084,11 @@ export class WorldScene extends Phaser.Scene {
     }
     const trainer = this.trainers.find((t) => t.sprite === npc);
     if (trainer) {
-      this.challenge(trainer.trainer, npc);
+      const legend = legendsAsleep(this.story).find((l) => legendGuardsLeft(this.story, l).some((g) => g.id === trainer.trainer.id));
+      // Whichever of a Legendary's guards the player talks to, it's the next one's turn.
+      const next = legend ? this.nextLegendGuard(legend) : trainer;
+      if (next) this.challenge(next.trainer, next.sprite);
+      else this.talkToResearcher();
       return;
     }
     // Anyone the world knows can be talked to, threatened or mobbed up with; anyone else just talks.
@@ -6722,7 +6882,7 @@ export class WorldScene extends Phaser.Scene {
       if (!met || Math.max(Math.abs(met.sprite.tile.x - here.x), Math.abs(met.sprite.tile.y - here.y)) > TRAINER_FORGET_TILES) this.trainerJustMet = null;
     }
     if (this.conversation || this.inBattle || this.trainerJustMet) return;
-    const near = this.trainers.find(({ sprite }) => Math.max(Math.abs(sprite.tile.x - here.x), Math.abs(sprite.tile.y - here.y)) <= TRAINER_SIGHT_TILES);
+    const near = this.trainers.find(({ trainer, sprite }) => Math.max(Math.abs(sprite.tile.x - here.x), Math.abs(sprite.tile.y - here.y)) <= TRAINER_SIGHT_TILES && this.mayChallenge(trainer.id));
     if (near) this.challenge(near.trainer, near.sprite);
   }
 
@@ -6811,6 +6971,11 @@ export class WorldScene extends Phaser.Scene {
     }
     if (isSqueezeId(trainer.id)) {
       this.endSqueezeFight(trainer, state.outcome === 'won');
+      this.saveNow();
+      return;
+    }
+    if (isLegendGuard(trainer.id)) {
+      this.endLegendGuardFight(trainer, state.outcome === 'won');
       this.saveNow();
       return;
     }

@@ -77,7 +77,7 @@ export const hasCompanion = (story: StoryState) => story.chapter >= 7 && researc
 /** How often they can put a fallen creature back on its feet in one battle. */
 export const REVIVES = 2;
 /** The Aquacrab that sleeps in their hood, and its level. */
-const COMPANION_CREATURE = { speciesId: 'aquacrab', level: 40 } as const;
+const COMPANION_CREATURE = { speciesId: 'aquacrab', level: 30 } as const;
 
 /**
  * The researcher's help in a battle, or undefined when they aren't there.
@@ -121,7 +121,7 @@ export function chapter7Objective(story: StoryState, isInside: (hollow: Hollow) 
   const left = legendsAsleep(story);
   if (left.length === 0) return null;
   return {
-    text: `Goal: catch the other Legendaries (${othersCaught(story)}/3). ${left.map((l) => `${l.name}: ${l.place}`).join('. ')}.`,
+    text: `Goal: get past the gangs and catch the other Legendaries (${othersCaught(story)}/3). ${left.map((l) => `${l.name}: ${l.place}`).join('. ')}.`,
     // To the way in, until the player is there: a cave is nowhere near its mouth.
     targets: left.map(({ hollow }) => ({ tile: isInside(hollow) ? { x: hollow.bed.x + 1, y: hollow.bed.y } : hollow.entrance })),
   };

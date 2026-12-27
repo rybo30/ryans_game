@@ -35,7 +35,7 @@ export const WEIR_WOLVES: readonly RoadTrainer[] = [
     id: 'story-gang-sprocket',
     name: 'Sprocket',
     occupation: 'Weir Wolf',
-    appearance: { skin: 0xf1c27d, hair: 0x2a1d14, shirt: 0x4a5a6a, legs: 0x2b2b3a, hat: 'beanie' },
+    appearance: { skin: 0xf1c27d, hair: 0x2a1d14, shirt: 0x4a5a6a, legs: 0x2b2b3a, hat: 'beanie', hairStyle: 'mohawk' },
     team: [
       { speciesId: 'flarebadger', level: 11 },
       { speciesId: 'aquacrab', level: 11 },
@@ -65,7 +65,7 @@ export const WEIR_WOLVES: readonly RoadTrainer[] = [
     id: 'story-gang-pell',
     name: 'Pell Thatcher',
     occupation: 'Weir Wolf',
-    appearance: { skin: 0x9c6640, hair: 0x1c1a19, shirt: 0x4a5a6a, legs: 0x3e5c8a, hat: 'cap' },
+    appearance: { skin: 0x9c6640, hair: 0x1c1a19, shirt: 0x4a5a6a, legs: 0x3e5c8a, hat: 'cap', hairStyle: 'long' },
     team: [
       { speciesId: 'mosacroc', level: 12 },
       { speciesId: 'embercrow', level: 13 },
@@ -80,7 +80,7 @@ export const WEIR_WOLVES: readonly RoadTrainer[] = [
     id: 'story-gang-fenna',
     name: 'Fenna Grist',
     occupation: 'Leader of the Weir Wolves',
-    appearance: { skin: 0x5e3b25, hair: 0xeeeeee, shirt: 0x2f3f4f, legs: 0x1e1e1e, hat: 'top-hat' },
+    appearance: { skin: 0x5e3b25, hair: 0xeeeeee, shirt: 0x2f3f4f, legs: 0x1e1e1e, hat: 'top-hat', hairStyle: 'long' },
     team: [
       { speciesId: 'vulcanstag', level: 13 },
       { speciesId: 'hydroctopus', level: 14 },

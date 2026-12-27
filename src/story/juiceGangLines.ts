@@ -21,7 +21,7 @@ export const JUICE_GANG_NAME = 'the Squeeze';
 export const JUICE_BAR = "Poppy's Juice Bar";
 
 /** Granny Poppy's last creature: it comes out small, and she juices it in the ring. (Its level in her team is the juiced one.) */
-export const DUMPLING = { speciesId: 'cragwombat', levelBefore: 30, level: 70 } as const;
+export const DUMPLING = { speciesId: 'cragwombat', levelBefore: 30, level: 48 } as const;
 
 /**
  * The Squeeze: a story-only gang, like the Weir Wolves. Fought one after
@@ -33,7 +33,7 @@ export const JUICE_GANG: readonly RoadTrainer[] = [
     id: 'story-squeeze-pip',
     name: 'Pips',
     occupation: 'Junior Squeezer',
-    appearance: { skin: 0xf1c27d, hair: 0xe07a1f, shirt: 0xf2994a, legs: 0x2b2b3a, hat: 'cap' },
+    appearance: { skin: 0xf1c27d, hair: 0xe07a1f, shirt: 0xf2994a, legs: 0x2b2b3a, hat: 'cap', hairStyle: 'mohawk' },
     team: [
       { speciesId: 'aquacrab', level: 24 },
       { speciesId: 'pyrowasp', level: 24 },
@@ -48,7 +48,7 @@ export const JUICE_GANG: readonly RoadTrainer[] = [
     id: 'story-squeeze-zest',
     name: 'Zesty Lemmon',
     occupation: 'Head of Flavour',
-    appearance: { skin: 0x8d5524, hair: 0x1c1a19, shirt: 0xe8d547, legs: 0x3e5c8a, hat: 'beanie' },
+    appearance: { skin: 0x8d5524, hair: 0x1c1a19, shirt: 0xe8d547, legs: 0x3e5c8a, hat: 'beanie', hairStyle: 'long' },
     team: [
       { speciesId: 'aerobat', level: 26 },
       { speciesId: 'hydrodolphin', level: 27 },
@@ -78,7 +78,7 @@ export const JUICE_GANG: readonly RoadTrainer[] = [
     id: 'story-squeeze-poppy',
     name: 'Granny Poppy',
     occupation: 'Boss of the Squeeze',
-    appearance: { skin: 0xf6d5b8, hair: 0xf2f2f2, shirt: 0xe58fb0, legs: 0x6b4a7a },
+    appearance: { skin: 0xf6d5b8, hair: 0xf2f2f2, shirt: 0xe58fb0, legs: 0x6b4a7a, hairStyle: 'long' },
     team: [
       { speciesId: 'zephyralbatross', level: 34 },
       { speciesId: 'pelagicorca', level: 35 },

@@ -67,7 +67,7 @@ describe('the character screen', () => {
   it('finishes only with a name', () => {
     expect(finish(newForm())).toEqual({ ok: false, problem: expect.stringMatching(/name/) });
     const done = finish(cycle(onRow('gender', typed('Ryan ')), 1));
-    expect(done).toEqual({ ok: true, character: { name: 'Ryan', gender: 'woman', look: lookOf(newForm()) } });
+    expect(done).toEqual({ ok: true, character: { name: 'Ryan', gender: 'woman', look: { ...lookOf(newForm()), hairStyle: 'long' } } });
   });
 
   it('turns away names with no letters', () => {

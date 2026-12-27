@@ -1,4 +1,4 @@
-import { HAT_STYLES, type CharacterAppearance, type HatStyle } from '../world/appearance';
+import { HAIR_STYLES, HAT_STYLES, type CharacterAppearance, type HairStyle, type HatStyle } from '../world/appearance';
 
 /**
  * Who a character is, as the player makes them on the character screen:
@@ -26,6 +26,12 @@ export const GENDERS: readonly Option<Gender>[] = [
   { label: 'Woman', value: 'woman' },
   { label: 'Non-binary', value: 'non-binary' },
 ];
+
+/** How each gender's hair is drawn (the user, 2026-12-27), as the part of a look that says so. */
+export function hairOf(gender: Gender): { hairStyle?: HairStyle } {
+  if (gender === 'woman') return { hairStyle: 'long' };
+  return gender === 'non-binary' ? { hairStyle: 'mohawk' } : {};
+}
 
 export const SKIN_TONES: readonly Option<number>[] = [
   { label: 'Light', value: 0xf6d5b8 },
@@ -160,6 +166,7 @@ export function lookOf(form: CharacterForm): CharacterAppearance {
     shirt: SHIRT_COLOURS[form.picks.shirt].value,
     legs: PANTS_COLOURS[form.picks.pants].value,
     ...(hat ? { hat } : {}),
+    ...hairOf(GENDERS[form.picks.gender].value),
   };
 }
 
@@ -174,7 +181,7 @@ export function finish(form: CharacterForm): { ok: true; character: MadeCharacte
 export const DEFAULT_PLAYER: MadeCharacter = {
   name: 'Player',
   gender: 'non-binary',
-  look: { skin: 0xf1c27d, hair: 0x4a2f1b, shirt: 0xd94f3d, legs: 0x2b2b3a },
+  look: { skin: 0xf1c27d, hair: 0x4a2f1b, shirt: 0xd94f3d, legs: 0x2b2b3a, ...hairOf('non-binary') },
 };
 
 /** How to refer to a character in story lines. */
@@ -190,7 +197,10 @@ export function parseCharacter(raw: unknown, what: string): MadeCharacter {
   const data = raw as Record<string, unknown>;
   if (typeof data.name !== 'string' || nameProblem(data.name)) throw new Error(`${what}.name is not a usable name`);
   if (!GENDERS.some((g) => g.value === data.gender)) throw new Error(`${what}.gender is not a known gender`);
-  return { name: data.name.trim(), gender: data.gender as Gender, look: parseLook(data.look, `${what}.look`) };
+  const gender = data.gender as Gender;
+  // (The hair always follows the gender: characters made before 2026-12-27 have none saved.)
+  const { hairStyle: _saved, ...look } = parseLook(data.look, `${what}.look`);
+  return { name: data.name.trim(), gender, look: { ...look, ...hairOf(gender) } };
 }
 
 /** Reads a made look from a save. */
@@ -203,5 +213,6 @@ export function parseLook(lookRaw: unknown, what: string): CharacterAppearance {
     return value;
   };
   if (look.hat !== undefined && !HAT_STYLES.includes(look.hat as HatStyle)) throw new Error(`${what}.hat is not a known hat`);
-  return { skin: colour('skin'), hair: colour('hair'), shirt: colour('shirt'), legs: colour('legs'), ...(look.hat !== undefined ? { hat: look.hat as HatStyle } : {}) };
+  if (look.hairStyle !== undefined && !HAIR_STYLES.includes(look.hairStyle as HairStyle)) throw new Error(`${what}.hairStyle is not a known hair style`);
+  return { skin: colour('skin'), hair: colour('hair'), shirt: colour('shirt'), legs: colour('legs'), ...(look.hat !== undefined ? { hat: look.hat as HatStyle } : {}), ...(look.hairStyle !== undefined ? { hairStyle: look.hairStyle as HairStyle } : {}) };
 }

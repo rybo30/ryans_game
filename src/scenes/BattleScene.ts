@@ -17,7 +17,7 @@ import {
 import { isKnockedOut, movesOf, type Creature } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { getMove } from '../creatures/moves';
-import { eatChancePercent, type Food } from '../creatures/recruit';
+import { eatChancePercent, eatsAtHealth, type Food } from '../creatures/recruit';
 import { FOOD_IDS, ITEMS, type FoodId } from '../creatures/items';
 import { creatureTextureKey, TYPE_COLORS } from '../entities/creatureArt';
 import { createHybridGlow } from '../entities/hybridGlow';
@@ -358,6 +358,12 @@ export class BattleScene extends Phaser.Scene {
       this.queue([{ text: 'Your party is full. There is no room for another creature.', health: before, wildMax: wildBefore.level }]);
       return;
     }
+    if (food === 'special' && this.battle.wild.health > eatsAtHealth(this.battle.wild)) {
+      // It's still too strong to be interested. Doesn't use up the turn either.
+      this.hideMenu();
+      this.queue([{ text: `${getSpecies(this.battle.wild.speciesId).name} sniffs the special food and yawns. It's still full of fight! Wear it down to ${eatsAtHealth(this.battle.wild)} health first.`, health: before, wildMax: wildBefore.level }]);
+      return;
+    }
     if (food && food !== 'scraps' && food !== 'special') {
       this.foods[food] = (this.foods[food] ?? 0) - 1;
       this.foodsUsed.push(food);
@@ -595,7 +601,9 @@ export class BattleScene extends Phaser.Scene {
     }
     if (option === FOOD_MENU) {
       if (!this.canRecruit) return 'Your party is full.';
-      if (this.specialFood) return ['It eats only the special food.', 'If it turns you down, just', 'offer it again.'].join('\n');
+      if (this.specialFood) return this.battle.wild.health > eatsAtHealth(this.battle.wild)
+          ? ['It eats only the special food,', 'and not while it is this strong.', `Wear it down to ${eatsAtHealth(this.battle.wild)} health first,`, "but don't knock it out!"].join('\n')
+          : ['It eats only the special food.', 'If it turns you down, just', 'offer it again.'].join('\n');
       return ['Put out food to win it over.', 'Free scraps, or store food', '(twice as tempting if it matches', "the creature's element)."].join('\n');
     }
     const food = foodOf(option);

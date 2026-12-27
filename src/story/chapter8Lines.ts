@@ -21,14 +21,14 @@ export const TUPPENCE: StoryCharacter = {
   id: 'story-tuppence',
   name: 'Tuppence',
   occupation: 'Lives on the Colosseum steps',
-  appearance: { skin: 0xd19a66, hair: 0x9a9a9a, shirt: 0x7d8f5a, legs: 0x5a4a3a, hat: 'beanie' },
+  appearance: { skin: 0xd19a66, hair: 0x9a9a9a, shirt: 0x7d8f5a, legs: 0x5a4a3a, hat: 'beanie', hairStyle: 'long' },
 };
 
 /** The others below deck. */
 export const PASSENGERS: readonly StoryCharacter[] = [
   { id: 'story-passenger-1', name: 'Old Marmaduke', occupation: 'Passenger', appearance: { skin: 0xf1c27d, hair: 0xdddddd, shirt: 0x6b5a3a, legs: 0x3e3e2e } },
-  { id: 'story-passenger-2', name: 'Birdie', occupation: 'Passenger', appearance: { skin: 0x8d5524, hair: 0x1c1a19, shirt: 0xa35a7a, legs: 0x4a3e5c } },
-  { id: 'story-passenger-3', name: 'Half-Pint', occupation: 'Passenger', appearance: { skin: 0xe0ac69, hair: 0xa8432a, shirt: 0x4a6b8a, legs: 0x2b2b3a, hat: 'cap' } },
+  { id: 'story-passenger-2', name: 'Birdie', occupation: 'Passenger', appearance: { skin: 0x8d5524, hair: 0x1c1a19, shirt: 0xa35a7a, legs: 0x4a3e5c, hairStyle: 'long' } },
+  { id: 'story-passenger-3', name: 'Half-Pint', occupation: 'Passenger', appearance: { skin: 0xe0ac69, hair: 0xa8432a, shirt: 0x4a6b8a, legs: 0x2b2b3a, hat: 'cap', hairStyle: 'mohawk' } },
   { id: 'story-passenger-4', name: 'Gravy', occupation: 'Passenger', appearance: { skin: 0xf6d5b8, hair: 0x3a2618, shirt: 0x8a6f3a, legs: 0x3e3e2e } },
 ];
 
@@ -71,7 +71,7 @@ export const CREW: readonly RoadTrainer[] = [
     id: 'story-crew-captain',
     name: 'Captain Prudence Bilge',
     occupation: 'Captain. Of what, she would rather not say',
-    appearance: { skin: 0xe0ac69, hair: 0xf2f2f2, shirt: 0xf4f4f4, legs: 0x1e2a4a, hat: 'cap' },
+    appearance: { skin: 0xe0ac69, hair: 0xf2f2f2, shirt: 0xf4f4f4, legs: 0x1e2a4a, hat: 'cap', hairStyle: 'long' },
     team: [
       { speciesId: 'narwhalrus', level: 90 },
       { speciesId: 'stegobear', level: 91 },

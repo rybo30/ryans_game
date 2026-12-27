@@ -10,7 +10,7 @@ import {
   backerMenu, backers, boughtFor, buyRaceAds, playerAds, raceAdvertsMenu, rivalAds, chapter10Objective, deskMenu, holdElection, isRaceOn, isStoryOver, letGo, nextChapter10Scene, offerBacker, offersOver, playedChapter10Scene, raceChoiceId, readRaceChoice,
   rivalBid, rivalLimit, startRace, voteMenu, wonElection,
 } from './presidentRace';
-import { RIVAL_ID, withRival } from './rockBottom';
+import { RIVAL_ID, rivalOf, withRival } from './rockBottom';
 import { newStory, type StoryState } from './storyState';
 import { SIDE_KEY } from './townHallChoice';
 
@@ -128,7 +128,7 @@ describe('election night', () => {
     const night = holdElection(world, story);
     expect(night.result.electors).toBe(Object.keys(world.people).length + 1);
     expect(night.world.president?.id).toBe(night.result.winner);
-    expect(night.world.people[RIVAL_ID]).toMatchObject({ name: 'Sid Vicious', bank: 0, homeless: true, townId: 'tin-street', look: rival.look });
+    expect(night.world.people[RIVAL_ID]).toMatchObject({ name: 'Sid Vicious', bank: 0, homeless: true, townId: 'tin-street', look: rivalOf(night.story)?.look });
     expect(night.world.people[PLAYER_ID]).toEqual(world.people[PLAYER_ID]);
     expect(totalMoney(night.world)).toBe(totalMoney(world));
     expect(isRaceOn(night.story)).toBe(false);

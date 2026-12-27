@@ -17,14 +17,14 @@ export const POLICE_CHIEF: StoryCharacter = {
   id: 'story-police-chief',
   name: 'Police Chief Constance Bobbins',
   occupation: 'Police Chief',
-  appearance: { skin: 0xf1c27d, hair: 0x9a9a9a, ...POLICE },
+  appearance: { skin: 0xf1c27d, hair: 0x9a9a9a, ...POLICE, hairStyle: 'long' },
 };
 
 /** All five of the Presidential Council. The first does most of the talking. */
 export const COUNCIL: readonly StoryCharacter[] = [
   ...COUNCILLORS,
   { id: 'story-council-grasp', name: 'Sir Montague Grasp', occupation: 'Presidential Council', appearance: { skin: 0xe0ac69, hair: 0x3a2618, shirt: 0x5a3a1f, legs: 0x1c1c22 } },
-  { id: 'story-council-thorne', name: 'Lady Philippa Thorne', occupation: 'Presidential Council', appearance: { skin: 0xd19a66, hair: 0xa8432a, shirt: 0x5a1f2f, legs: 0x1c1c22 } },
+  { id: 'story-council-thorne', name: 'Lady Philippa Thorne', occupation: 'Presidential Council', appearance: { skin: 0xd19a66, hair: 0xa8432a, shirt: 0x5a1f2f, legs: 0x1c1c22, hairStyle: 'long' } },
   { id: 'story-council-quill', name: 'Dr Erasmus Quill', occupation: 'Presidential Council', appearance: { skin: 0x8d5524, hair: 0xdddddd, shirt: 0x1f4a3a, legs: 0x1c1c22 } },
 ];
 
@@ -94,7 +94,7 @@ export const OFFICERS: readonly RoadTrainer[] = [
     id: 'story-officer-east',
     name: 'Constable Dabney',
     occupation: 'Police artist',
-    appearance: { skin: 0xd19a66, hair: 0x3a2618, ...POLICE },
+    appearance: { skin: 0xd19a66, hair: 0x3a2618, ...POLICE, hairStyle: 'mohawk' },
     team: [{ speciesId: 'pelagiseal', level: 88 }, { speciesId: 'zephyrhawk', level: 89 }],
     challenge: ["Hold still! I drew your poster! I couldn't do hands, but it IS you!"],
     beaten: ["Could you do that face again? I'll fix the poster."],
@@ -105,7 +105,7 @@ export const OFFICERS: readonly RoadTrainer[] = [
     id: 'story-officer-square',
     name: 'Inspector Marrow',
     occupation: 'Has a hunch',
-    appearance: { skin: 0xe0ac69, hair: 0x9a9a9a, ...POLICE },
+    appearance: { skin: 0xe0ac69, hair: 0x9a9a9a, ...POLICE, hairStyle: 'long' },
     team: [{ speciesId: 'ashlynx', level: 90 }, { speciesId: 'pelagicorca', level: 91 }],
     challenge: ['I KNEW you would come here. I have been saying that about everywhere all day.'],
     beaten: ['I had a hunch that would happen.'],
@@ -131,7 +131,7 @@ export const PRESIDENTIAL_GUARDS: readonly RoadTrainer[] = [
     id: 'story-presidential-reception',
     name: 'Mrs Cardigan',
     occupation: 'Reception',
-    appearance: { skin: 0xf6d5b8, hair: 0xdddddd, shirt: 0xc07a9a, legs: 0x4a4a4a },
+    appearance: { skin: 0xf6d5b8, hair: 0xdddddd, shirt: 0xc07a9a, legs: 0x4a4a4a, hairStyle: 'long' },
     team: [{ speciesId: 'cinderfox', level: 91 }, { speciesId: 'aquacrab', level: 92 }, { speciesId: 'cragwombat', level: 93 }],
     challenge: ['Do you have an appointment?', 'Then I have three creatures and a stapler.'],
     beaten: ["I'll put you down as 'walk-in'. Take a biscuit, dear."],
@@ -142,7 +142,7 @@ export const PRESIDENTIAL_GUARDS: readonly RoadTrainer[] = [
     id: 'story-presidential-shredder',
     name: 'Agent Lint',
     occupation: 'Shreds things',
-    appearance: { skin: 0xe0ac69, hair: 0x1c1a19, ...PRESIDENTIAL },
+    appearance: { skin: 0xe0ac69, hair: 0x1c1a19, ...PRESIDENTIAL, hairStyle: 'mohawk' },
     team: [{ speciesId: 'pyrowasp', level: 93 }, { speciesId: 'terragator', level: 94 }, { speciesId: 'zephyralbatross', level: 95 }],
     challenge: ["You can't come in, I'm shredding! It's only maps of the cloud. I mean, birthday cards."],
     beaten: ["You never saw any maps. Neither did I. They're confetti now."],

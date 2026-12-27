@@ -48,8 +48,8 @@ export const startsColosseumFight = (scene: StagedScene) => scene.beatId === COL
 /** The rival's two honest creatures, sent out first, and the penguin. */
 const HONEST = ['pterohawk', 'magmascorpion'] as const;
 export const PENGUIN = 'pelagipenguin';
-/** The honest ones are as strong as the player's strongest, but no stronger than this. */
-const HONEST_LEVEL_CAP = 22;
+/** The honest ones are as strong as the player's strongest, but no stronger than this, so a team with the Legendary always sees the penguin. */
+const HONEST_LEVEL_CAP = 14;
 
 const strongest = (party: readonly Creature[]) => Math.max(1, ...party.map((c) => c.level));
 

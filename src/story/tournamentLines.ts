@@ -31,7 +31,7 @@ export const TOURNAMENT_FIGHTERS: readonly RoadTrainer[] = [
     id: 'story-tournament-nanette',
     name: 'Nanette Thimble',
     occupation: 'Knitting champion',
-    appearance: { skin: 0xf6d5b8, hair: 0xdddddd, shirt: 0x7a5fb0, legs: 0x3e3e5e },
+    appearance: { skin: 0xf6d5b8, hair: 0xdddddd, shirt: 0x7a5fb0, legs: 0x3e3e5e, hairStyle: 'long' },
     team: [
       { speciesId: 'stonecamel', level: 58 },
       { speciesId: 'flarebear', level: 60 },
@@ -62,7 +62,7 @@ export const TOURNAMENT_FIGHTERS: readonly RoadTrainer[] = [
     id: 'story-tournament-doris',
     name: 'Doris the Undefeated',
     occupation: 'Champion, 31 years running',
-    appearance: { skin: 0x8d5524, hair: 0x1c1a19, shirt: 0xc0392b, legs: 0x1e1e1e },
+    appearance: { skin: 0x8d5524, hair: 0x1c1a19, shirt: 0xc0392b, legs: 0x1e1e1e, hairStyle: 'long' },
     team: [
       { speciesId: 'stratojay', level: 96 },
       { speciesId: 'narwhalrus', level: 98 },

@@ -69,7 +69,7 @@ describe('the fight at the Colosseum', () => {
 
   it("the honest creatures are no stronger than the player's best", () => {
     expect(honestLevel([creature('dragon', 9)])).toBe(9);
-    expect(honestLevel([creature('dragon', 80)])).toBe(22);
+    expect(honestLevel([creature('dragon', 80)])).toBe(14);
   });
 });
 

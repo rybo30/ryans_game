@@ -10,7 +10,7 @@ export const NPCS: readonly NpcDefinition[] = [
     // Just outside her shop on Tin Street.
     home: inTown('tin-street', 27, 10),
     facing: 'down',
-    appearance: { skin: 0x8d5524, hair: 0xb8b8b8, shirt: 0x3d7dd9, legs: 0x3a3a48 },
+    appearance: { skin: 0x8d5524, hair: 0xb8b8b8, shirt: 0x3d7dd9, legs: 0x3a3a48, hairStyle: 'long' },
     dialogue: {
       firstMeeting: [
         "Oh! A new face. I'm Marta Quill. I run the corner shop, right behind me.",

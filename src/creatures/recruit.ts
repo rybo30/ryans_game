@@ -14,8 +14,14 @@ export const NEARLY_BEATEN_EAT_PERCENT = 90;
 /** Food of a creature's own element doubles the chance it eats, up to this (the user, 2026-12-04). */
 export const MATCHING_FOOD_CAP_PERCENT = 95;
 
-/** Chance, as a percentage, that a Legendary eats the researcher's special food, however healthy it is (the user, 2026-12-22: super easy). */
+/** Chance, as a percentage, that a Legendary that has been worn down eats the researcher's special food (the user, 2026-12-22: super easy). */
 export const SPECIAL_EAT_PERCENT = 75;
+
+/** A Legendary won't eat until it has lost at least this share of its health, in percent (the user, 2026-12-27: never caught at full strength). */
+export const WEAR_DOWN_PERCENT = 25;
+
+/** The most health a Legendary can have left and still take the special food. */
+export const eatsAtHealth = (creature: Creature) => Math.floor((creature.level * (100 - WEAR_DOWN_PERCENT)) / 100);
 
 /** What the player puts out: free scraps, a food from a creature store, or the researcher's special food (only for a Legendary, story/firstLegendary.ts). */
 export type Food = 'scraps' | 'special' | FoodId;
@@ -31,7 +37,7 @@ export type Food = 'scraps' | 'special' | FoodId;
 export function eatChancePercent(creature: Creature, food: Food = 'scraps'): number {
   if (creature.catchPercent !== undefined) return creature.catchPercent;
   if (creature.health < ALWAYS_EATS_BELOW_HEALTH) return 100;
-  if (food === 'special') return SPECIAL_EAT_PERCENT;
+  if (food === 'special') return creature.health <= eatsAtHealth(creature) ? SPECIAL_EAT_PERCENT : 0;
   const missing = Math.max(0, creature.level - creature.health) / creature.level;
   const base = FULL_HEALTH_EAT_PERCENT + (NEARLY_BEATEN_EAT_PERCENT - FULL_HEALTH_EAT_PERCENT) * missing;
   if (food === 'scraps') return Math.round(base / 2);

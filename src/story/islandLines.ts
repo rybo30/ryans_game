@@ -20,9 +20,9 @@ export const GROUPS: readonly { id: string; where: string; people: readonly Stor
     id: 'kitchen',
     where: 'the villa',
     people: [
-      { id: 'story-island-dot', name: 'Dolly Spoons', occupation: 'Made to cook', appearance: { skin: 0xf6d5b8, hair: 0x9a9a9a, ...APRON } },
-      { id: 'story-island-kit', name: 'Kit', occupation: 'Made to wash up', appearance: { skin: 0x8d5524, hair: 0x1c1a19, ...APRON } },
-      { id: 'story-island-moss', name: 'Moss', occupation: 'Made to wash up', appearance: { skin: 0xe0ac69, hair: 0x3a2618, ...APRON } },
+      { id: 'story-island-dot', name: 'Dolly Spoons', occupation: 'Made to cook', appearance: { skin: 0xf6d5b8, hair: 0x9a9a9a, ...APRON, hairStyle: 'long' } },
+      { id: 'story-island-kit', name: 'Kit', occupation: 'Made to wash up', appearance: { skin: 0x8d5524, hair: 0x1c1a19, ...APRON, hairStyle: 'mohawk' } },
+      { id: 'story-island-moss', name: 'Moss', occupation: 'Made to wash up', appearance: { skin: 0xe0ac69, hair: 0x3a2618, ...APRON, hairStyle: 'mohawk' } },
     ],
     says: ["Tuppence sent you? Oh, bless her. I've made nine hundred tiny sandwiches this week. They only eat the MIDDLES.", 'Come on, you lot. Leave the washing up. LEAVE IT.'],
   },
@@ -30,9 +30,9 @@ export const GROUPS: readonly { id: string; where: string; people: readonly Stor
     id: 'pool',
     where: 'the pool',
     people: [
-      { id: 'story-island-fern', name: 'Fern', occupation: 'Made to hold towels', appearance: { skin: 0xd19a66, hair: 0xa8432a, ...APRON } },
+      { id: 'story-island-fern', name: 'Fern', occupation: 'Made to hold towels', appearance: { skin: 0xd19a66, hair: 0xa8432a, ...APRON, hairStyle: 'long' } },
       { id: 'story-island-bill', name: 'Barge Bill', occupation: 'Made to blow up lilos', appearance: { skin: 0xf1c27d, hair: 0xdddddd, ...APRON } },
-      { id: 'story-island-wick', name: 'Wicket', occupation: 'Made to test the water', appearance: { skin: 0x8d5524, hair: 0x3a2618, ...APRON } },
+      { id: 'story-island-wick', name: 'Wicket', occupation: 'Made to test the water', appearance: { skin: 0x8d5524, hair: 0x3a2618, ...APRON, hairStyle: 'mohawk' } },
     ],
     says: ["I've been holding this towel since March.", "He's a senator. He only paddles. Let's go."],
   },
@@ -42,7 +42,7 @@ export const GROUPS: readonly { id: string; where: string; people: readonly Stor
     people: [
       { id: 'story-island-sal', name: 'Salty', occupation: 'Made to carry golf bags', appearance: { skin: 0xe0ac69, hair: 0x6b4a2f, ...APRON } },
       { id: 'story-island-pea', name: 'Peabody', occupation: 'Made to be the flag', appearance: { skin: 0xf6d5b8, hair: 0xe0c068, ...APRON } },
-      { id: 'story-island-jun', name: 'Juniper', occupation: 'Made to find the balls', appearance: { skin: 0xd19a66, hair: 0x1c1a19, ...APRON } },
+      { id: 'story-island-jun', name: 'Juniper', occupation: 'Made to find the balls', appearance: { skin: 0xd19a66, hair: 0x1c1a19, ...APRON, hairStyle: 'long' } },
     ],
     says: ["Peabody has been the flag for hole seven since Tuesday. You can put your arm down now, Peabody.", "...He can't put his arm down. We'll carry him."],
   },
@@ -50,9 +50,9 @@ export const GROUPS: readonly { id: string; where: string; people: readonly Stor
     id: 'terrace',
     where: 'the champagne terrace',
     people: [
-      { id: 'story-island-ros', name: 'Rosie Lee', occupation: 'Made to pour', appearance: { skin: 0xf1c27d, hair: 0xc0392b, ...APRON } },
+      { id: 'story-island-ros', name: 'Rosie Lee', occupation: 'Made to pour', appearance: { skin: 0xf1c27d, hair: 0xc0392b, ...APRON, hairStyle: 'long' } },
       { id: 'story-island-abe', name: 'Abe', occupation: 'Made to laugh at the jokes', appearance: { skin: 0x8d5524, hair: 0xdddddd, ...APRON } },
-      { id: 'story-island-ivy', name: 'Ivy', occupation: 'Made to clap', appearance: { skin: 0xe0ac69, hair: 0x4a3e5c, ...APRON } },
+      { id: 'story-island-ivy', name: 'Ivy', occupation: 'Made to clap', appearance: { skin: 0xe0ac69, hair: 0x4a3e5c, ...APRON, hairStyle: 'long' } },
     ],
     says: ["Abe's job is laughing at a banker's jokes. Eleven hours a day. Look at his little face.", "Ha. Ha ha. Sorry. It just comes out now. Ha. Let's go."],
   },
@@ -64,7 +64,7 @@ export const ISLAND_GUARDS: readonly RoadTrainer[] = [
     id: 'story-guard-path',
     name: 'Guard Pemberley',
     occupation: 'Guest Happiness Enforcement',
-    appearance: { skin: 0xf1c27d, hair: 0x3a2618, ...BLAZER },
+    appearance: { skin: 0xf1c27d, hair: 0x3a2618, ...BLAZER, hairStyle: 'long' },
     team: [
       { speciesId: 'cragboar', level: 86 },
       { speciesId: 'aerocondor', level: 88 },
@@ -120,7 +120,7 @@ export const ISLAND_GUARDS: readonly RoadTrainer[] = [
     id: 'story-guard-terrace',
     name: 'Guard Fizzwick',
     occupation: 'Champagne security',
-    appearance: { skin: 0xd19a66, hair: 0x6b4a2f, ...BLAZER },
+    appearance: { skin: 0xd19a66, hair: 0x6b4a2f, ...BLAZER, hairStyle: 'mohawk' },
     team: [
       { speciesId: 'cyclomoth', level: 90 },
       { speciesId: 'pyroraptor', level: 92 },
@@ -137,7 +137,7 @@ export const GUESTS: readonly (StoryCharacter & { at: readonly [number, number];
   { id: 'story-guest-gilt', name: 'Lord Fenwick Gilt', occupation: 'Banker', appearance: { skin: 0xf6d5b8, hair: 0xdddddd, shirt: 0x6b2f5a, legs: 0x1e1e1e }, at: [36, 9], says: ['I foreclosed on an orphanage. Laugh, Abe!', 'You there! More ice!'] },
   { id: 'story-guest-bunt', name: 'Senator Bunting', occupation: 'Politician', appearance: { skin: 0xf1c27d, hair: 0x9a9a9a, shirt: 0x2f4a8a, legs: 0x2f4a8a }, at: [31, 19], says: ["I'm at a very important meeting. If anyone asks.", 'Towel!'] },
   { id: 'story-guest-daz', name: 'Chip Dazzle', occupation: 'That man off the telly', appearance: { skin: 0xd19a66, hair: 0xe0c068, shirt: 0xf2c94c, legs: 0xf4f4f4 }, at: [35, 24], says: ["Do you know who I am? No, really, I've forgotten my name badge.", "I'm raising awareness. From this lilo."] },
-  { id: 'story-guest-crust', name: 'Dame Hortensia Crust', occupation: 'Owns all the bread', appearance: { skin: 0xf6d5b8, hair: 0xc0a0d0, shirt: 0xe58fb0, legs: 0x6b4a7a }, at: [23, 6], says: ['Let them eat cake? I put the price of cake UP.', 'These sandwiches have CRUSTS on.'] },
+  { id: 'story-guest-crust', name: 'Dame Hortensia Crust', occupation: 'Owns all the bread', appearance: { skin: 0xf6d5b8, hair: 0xc0a0d0, shirt: 0xe58fb0, legs: 0x6b4a7a, hairStyle: 'long' }, at: [23, 6], says: ['Let them eat cake? I put the price of cake UP.', 'These sandwiches have CRUSTS on.'] },
   { id: 'story-guest-vole', name: 'Judge Vole', occupation: 'Judge', appearance: { skin: 0xe0ac69, hair: 0xf2f2f2, shirt: 0x1c1c22, legs: 0x1c1c22 }, at: [19, 10], says: ['I find everyone here not guilty. Including me.', 'Order! Order! ...The prawns.'] },
   { id: 'story-guest-swing', name: 'Baron Swingle', occupation: 'Landlord', appearance: { skin: 0xf1c27d, hair: 0x3a2618, shirt: 0xeb5757, legs: 0xf4f4f4 }, at: [19, 23], says: ['I put the rent up every time I miss.', 'You! Flag! Stand up straighter!'] },
 ];
@@ -185,7 +185,7 @@ export interface IslandLine {
 
 export const COUNCILLORS: readonly StoryCharacter[] = [
   { id: 'story-council-sneed', name: 'High Councillor Sneed', occupation: 'Presidential Council', appearance: { skin: 0xf6d5b8, hair: 0x9a9a9a, shirt: 0x3a1f4a, legs: 0x1c1c22 } },
-  { id: 'story-council-frost', name: 'Councillor Ottoline Frost', occupation: 'Presidential Council', appearance: { skin: 0xf1c27d, hair: 0xf2f2f2, shirt: 0x1f3a5a, legs: 0x1c1c22 } },
+  { id: 'story-council-frost', name: 'Councillor Ottoline Frost', occupation: 'Presidential Council', appearance: { skin: 0xf1c27d, hair: 0xf2f2f2, shirt: 0x1f3a5a, legs: 0x1c1c22, hairStyle: 'long' } },
 ];
 
 /** On the steps of the Presidential building: the player tells the Council. */

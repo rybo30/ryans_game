@@ -28,7 +28,8 @@ import { companionAlly } from './partnership';
 import { RIVAL_ID, type Objective } from './rockBottom';
 import { isDone, markDone, nextChapter, type StoryState } from './storyState';
 
-export const HYBRID_LEVEL = 70;
+/** Just below the first Legendary (the user: lower than the Legendaries). It was 70 while they were 80 to 95. */
+export const HYBRID_LEVEL = 48;
 
 export const HYBRID_BEATS = { met: 'ch9-hybrids-met', ending: 'ch9-ending' } as const;
 /** Not a beat: it plays each time the player comes back for another go. */
