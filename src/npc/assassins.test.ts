@@ -138,6 +138,29 @@ describe('the deed', () => {
     expect([low.health, high.health, hurt.health, out.health]).toEqual([10, 20, 5, 0]);
   });
 
+  it('leaves no council or port with staff who’ve died or come into money, and passes on a port and building work too', () => {
+    const [port] = Object.values(base.shipping!);
+    const [heir, hand] = Object.keys(base.people).filter((id) => base.people[id].role === 'unemployed' && canBeTarget(base, id)).sort();
+    const working = { wage: 8, hiredDay: 1 };
+    const town = base.people[heir].townId;
+    const people = { ...base.people, [heir]: { ...base.people[heir], role: 'worker' as const }, [hand]: { ...base.people[hand], role: 'worker' as const } };
+    const world: WorldState = {
+      ...base,
+      people,
+      councils: { ...base.councils, [town]: { ...base.councils[town], staff: [...base.councils[town].staff, { personId: heir, ...working }] } },
+      shipping: { ...base.shipping, [port.id]: { ...port, ownerId, staff: [...port.staff, { personId: hand, ...working }] } },
+    };
+    const job = (targetId: string): Contract => ({ ...onPlayer(), hirerId: heir, targetId });
+    const rich = killed(world, job(ownerId)).world;
+    expect(rich.people[heir].role).toBe('shop-owner');
+    expect(rich.councils[town].staff.some((w) => w.personId === heir)).toBe(false);
+    expect(rich.shipping![port.id].ownerId).toBe(heir);
+    healthy(rich);
+    const next = killed(world, job(hand)).world;
+    expect(next.shipping![port.id].staff.some((w) => w.personId === hand)).toBe(false);
+    healthy(next);
+  });
+
   it('gives a dead boss’s gang a new one', () => {
     const found = Object.values(base.gangs).find((g) => g.id !== gangId && g.memberIds.length >= 2)!;
     const rival = { ...found, leaderId: found.memberIds.find((id) => canBeTarget(base, id))! };

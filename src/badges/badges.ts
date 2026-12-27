@@ -52,7 +52,7 @@ export interface Badge {
 }
 
 /** How many of the subplots there are to see (story/subplotDeck.ts and wStoryDeck.ts; checked in the tests). */
-export const SUBPLOTS_TO_SEE = 15;
+export const SUBPLOTS_TO_SEE = 16;
 /** The shortest street that counts as one. */
 const LEAST_STREET = 5;
 const TERRITORY = { wars: 2, towns: 3 };

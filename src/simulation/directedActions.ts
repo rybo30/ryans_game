@@ -312,8 +312,20 @@ export function takeEverything(world: WorldState, victimId: string, takerIds: re
     taken.buildings[buildingId] = toId;
   }
 
-  const next: WorldState = { ...world, people, markets, gangs, officers, councils, property, ...(world.loans ? { loans } : {}) };
+  // What they were having built, and any port or railroad, to the next taker.
+  const sites = world.sites && Object.fromEntries(Object.entries(world.sites).map(([id, site]) => [id, site.developerId === victimId ? { ...site, developerId: nextTaker() } : site]));
+  const shipping = world.shipping && Object.fromEntries(Object.entries(world.shipping).map(([id, hub]) => [id, hub.ownerId === victimId ? { ...hub, ownerId: nextTaker() } : hub]));
+
+  const next = stillWorking({ ...world, people, markets, gangs, officers, councils, property, ...(world.loans ? { loans } : {}), ...(sites ? { sites } : {}), ...(shipping ? { shipping } : {}) });
   return { world: record(next, events), taken };
+}
+
+/** The councils and ports without anyone who's stopped working for them: they've died, or come into a business of their own. */
+function stillWorking(world: WorldState): WorldState {
+  const works = (w: { personId: string }) => world.people[w.personId]?.role === 'worker';
+  const councils = Object.fromEntries(Object.entries(world.councils).map(([id, c]) => [id, c.staff.every(works) ? c : { ...c, staff: c.staff.filter(works) }]));
+  const shipping = world.shipping && Object.fromEntries(Object.entries(world.shipping).map(([id, h]) => [id, h.staff.every(works) ? h : { ...h, staff: h.staff.filter(works) }]));
+  return { ...world, councils, ...(shipping ? { shipping } : {}) };
 }
 
 /**
@@ -378,5 +390,5 @@ export function buildingFallsOn(world: WorldState, victimIds: readonly string[],
       quietly ? [] : [event],
     );
   });
-  return next;
+  return stillWorking(next);
 }
