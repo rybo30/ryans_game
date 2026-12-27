@@ -2,8 +2,8 @@
  * The end of Chapter 6 (docs/STORYLINE.md, decided with the user
  * 2026-12-22): the bottle the rival dropped leads to the gang that sold the
  * juice, the Squeeze, in a basement under a real shop in the capital. The
- * player beats every member, then the boss, Granny Poppy, who says where the
- * other three Legendaries are. That ends the chapter.
+ * player beats every member, then the boss, Granny Poppy, who only sells it:
+ * she says where it's made. The chapter goes on there (ranch.ts).
  *
  * Like the Weir Wolves, the gang exists only in the story: the shop is only
  * read, and nothing in the world changes. The researcher is there to heal
@@ -15,7 +15,7 @@ import type { WorldState } from '../simulation/world';
 import type { MadeCharacter } from '../player/character';
 import { buildingById, TOWNS, WORLD_BUILDINGS } from '../world/worldMap';
 import { COLOSSEUM, COLOSSEUM_BEATS, storyWords } from './colosseum';
-import { firstLegendary, RESEARCHER_ID, researcherOf } from './firstLegendary';
+import { RESEARCHER_ID, researcherOf } from './firstLegendary';
 import {
   AFTER_LOSING,
   BETWEEN_FIGHTS,
@@ -26,13 +26,12 @@ import {
   JUICE_GANG,
   JUICE_GANG_NAME,
   REVEAL,
-  THIRD_LEGENDARY,
   type JuiceLine,
 } from './juiceGangLines';
 import type { StagedScene } from './martaOpening';
 import type { RoadTrainer } from './roadTrainers';
 import type { Objective } from './rockBottom';
-import { choose, isDone, markDone, nextChapter, type StoryState } from './storyState';
+import { choose, isDone, markDone, type StoryState } from './storyState';
 
 export const JUICE_BEATS = { bar: 'ch6-juice-bar', reveal: 'ch6-legendaries-revealed' } as const;
 /** The first scene again, after losing: not a beat, it plays each time the player comes back. */
@@ -41,7 +40,7 @@ export const JUICE_BAR_AGAIN_SCENE = 'ch6-juice-bar-again';
 const BAR_KEY = 'ch6-juice-bar-building';
 
 /** Whether the player is after the gang now. */
-const isHunting = (story: StoryState) => story.chapter === 6 && isDone(story, COLOSSEUM_BEATS.comfort);
+const isHunting = (story: StoryState) => story.chapter === 6 && isDone(story, COLOSSEUM_BEATS.comfort) && !isDone(story, JUICE_BEATS.reveal);
 
 /**
  * The building over the juice bar: the one the story remembers, or else the
@@ -79,8 +78,7 @@ export const beatSqueezer = (story: StoryState, id: string) => markDone(story, s
 // --- the lines ---
 
 function words(line: string, story: StoryState, player: MadeCharacter): string {
-  const uncaught = firstLegendary(story)?.element === 'fire' ? 'water' : 'fire';
-  return storyWords(line.replace('{third}', THIRD_LEGENDARY[uncaught]).replace('{juicebar}', JUICE_BAR), story, player);
+  return storyWords(line.replace('{juicebar}', JUICE_BAR), story, player);
 }
 
 /** What the researcher says after a fight, as they heal everyone. */
@@ -128,11 +126,10 @@ export function nextJuiceScene(
   return staged(again ? JUICE_BAR_AGAIN_SCENE : JUICE_BEATS.bar, [RESEARCHER_ID, ...standing.reverse()], again ? JUICE_BAR_AGAIN : JUICE_BAR_FIRST);
 }
 
-/** The story once one of these scenes has played to the end. The reveal ends Chapter 6. */
+/** The story once one of these scenes has played to the end. After the reveal comes the ranch (ranch.ts). */
 export function playedJuiceScene(story: StoryState, scene: StagedScene): StoryState {
   if (scene.beatId === JUICE_BAR_AGAIN_SCENE) return story;
-  const done = markDone(story, scene.beatId);
-  return scene.beatId === JUICE_BEATS.reveal && done.chapter === 6 ? nextChapter(done) : done;
+  return markDone(story, scene.beatId);
 }
 
 /** The goal: to the juice bar, to beat the gang. Null at any other time. */

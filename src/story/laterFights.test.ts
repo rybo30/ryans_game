@@ -6,6 +6,7 @@ import { seededRandom } from '../world/wildRoaming';
 import { PRESIDENTIAL_GUARDS } from './chapter9Lines';
 import { CREW } from './chapter8Lines';
 import { creatureAt, playHybrids } from './hybridBattle.testkit';
+import { ISLAND_HOSTS } from './islandLines';
 import { GUARD_LEVELS, legendGuardsLeft } from './legendGuards';
 import { LEGEND_GANGS } from './legendGuardLines';
 import { companionAlly, legendsAsleep } from './partnership';
@@ -45,7 +46,7 @@ describe('fights around the Legendaries', () => {
   });
 
   it('the later fights are winnable by a full team, and never by a single Legendary', () => {
-    for (const foe of [...TOURNAMENT_FIGHTERS, ...CREW, ...PRESIDENTIAL_GUARDS]) expect(wins(FULL, teamOf(foe)), foe.name).toBeGreaterThan(0.7);
+    for (const foe of [...TOURNAMENT_FIGHTERS, ...CREW, ...Object.values(ISLAND_HOSTS), ...PRESIDENTIAL_GUARDS]) expect(wins(FULL, teamOf(foe)), foe.name).toBeGreaterThan(0.7);
     for (const boss of [TOURNAMENT_FIGHTERS[2], CREW[2], PRESIDENTIAL_GUARDS[2]]) expect(wins([legends[2]], teamOf(boss)), boss.name).toBeLessThan(0.2);
   });
 });

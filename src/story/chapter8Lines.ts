@@ -89,6 +89,14 @@ export const CREW: readonly RoadTrainer[] = [
   },
 ];
 
+/** What the two Mr Smiths say instead to someone they've already warned, at the ranch (ranch.ts). */
+export const CREW_AGAIN: Readonly<Record<string, readonly string[]>> = {
+  'story-crew-smith': ['You. We did say you would be killed. We were quite clear about it.', 'Gerald is on leave. There are no more pills, since somebody knocked over our ranch. So this will have to be done by hand.'],
+  'story-crew-other-smith': ['I drove you home. I let you choose the radio. And THIS is how you thank me.', 'Nobody goes past the ice machine.'],
+};
+/** The player knows them, at the party. */
+export const SEEN_BEFORE: readonly Ch8Line[] = [{ speaker: 'player', text: "It's THEM. The suits from the ranch!" }];
+
 /** The victory party, on the Colosseum's steps, up to the men in suits. `stays` or `gone`: whether the researcher is there. */
 export const PARTY_OPENS: Readonly<Record<'stays' | 'gone', readonly Ch8Line[]>> = {
   stays: [
@@ -137,7 +145,7 @@ export const SOUP = { won: "Tuppence passes a flask of soup down the corridor. Y
 export const RESCUED: readonly string[] = [
   "It's you! From the party! There's no hot tub, love. There's not even a window.",
   "It isn't only us. This thing goes back and forth to an island. It isn't on any map. Gravy saw a list. There are dozens of people out there already.",
-  "Politicians. Bankers. That man off the telly. They all go there on their holidays, and it's folk like us who carry the drinks. Nobody carries them home again.",
+  "Politicians. Bankers. That man off the telly. They all go there on their holidays. And folk like us get taken there to be sold, and hunted, and bet on. They say please and thank you the whole time. That's the worst bit.",
   "Nobody ever comes looking, you see. We're not the sort that gets looked for.",
   "But you came. So what do you say, champion? You've got a submarine now. Let's go and get the others.",
 ];

@@ -48,6 +48,20 @@ describe('the bidding war', () => {
     expect(backers(worldWith(1000), storyFor('gang')).some((b) => b.gangId)).toBe(true);
   });
 
+  it('has the Squeeze charge by what became of Granny Poppy, and say so', () => {
+    const world = worldWith(100_000);
+    const priced = (fate?: 'spared' | 'finished') => {
+      const story = storyFor('gang');
+      const told = fate ? { ...story, choices: { ...story.choices, 'ch6-granny': fate } } : story;
+      return { times: backers(world, told).find((b) => b.id === 'squeeze')!.priceTimes, menu: JSON.stringify(deskMenu(world, told)), pitch: JSON.stringify(backerMenu(world, told, 'squeeze')) };
+    };
+    expect([priced('spared').times, priced().times, priced('finished').times]).toEqual([1, 2, 4]);
+    expect(priced('finished').menu).toContain('you pay 4 times over');
+    expect(priced().menu).toContain('you pay double');
+    expect(priced('spared').menu).not.toContain('you pay');
+    expect(new Set([priced('spared').pitch, priced().pitch, priced('finished').pitch]).size).toBe(3);
+  });
+
   it('has the rival raise until their limit, then give up; the player pays only when they win, the Squeeze double', () => {
     let world = worldWith(2000);
     let story = startRace(world, storyFor('gang'));

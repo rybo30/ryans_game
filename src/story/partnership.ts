@@ -16,6 +16,7 @@ import { HOLLOWS, type Hollow } from '../world/legendHollows';
 import { CHATTER, SIGHTINGS, WALK_TALKS, type WalkTalk } from './chapter7Lines';
 import { storyWords } from './colosseum';
 import { caughtFirst, firstLegendary, isFirstCaught, LEGENDARY_LEVEL, researcherOf } from './firstLegendary';
+import { JUICE_BEATS } from './juiceGang';
 import type { Objective } from './rockBottom';
 import { choose, isDone, markDone, type StoryState } from './storyState';
 
@@ -44,7 +45,7 @@ const caughtBeat = (speciesId: string) => `ch7-caught-${speciesId}`;
 const sightedBeat = (speciesId: string) => `ch7-sighted-${speciesId}`;
 const talkKey = (index: number) => `ch7-talk-${index + 1}`;
 
-/** The three Granny Poppy told the player about. */
+/** The three on the ranch's map. */
 const others = (story: StoryState) => ALL.filter((l) => l.speciesId !== firstLegendary(story)?.speciesId);
 
 /** How many of those three the player has. */
@@ -71,8 +72,8 @@ export function caughtLegend(story: StoryState, speciesId: string): StoryState {
 /** The story's record of the fight with the rival that ends Chapter 7 (tournament.ts): `won` or `lost`. */
 export const SHOWDOWN_KEY = 'ch7-showdown';
 
-/** Whether the researcher is travelling with the player: from Chapter 7 on, unless losing to the rival sent them away. */
-export const hasCompanion = (story: StoryState) => story.chapter >= 7 && researcherOf(story) !== null && story.choices[SHOWDOWN_KEY] !== 'lost';
+/** Whether the researcher is travelling with the player: from the moment they hear of the ranch, at the end of Chapter 6, unless losing to the rival sent them away. */
+export const hasCompanion = (story: StoryState) => (story.chapter >= 7 || (story.chapter === 6 && isDone(story, JUICE_BEATS.reveal))) && researcherOf(story) !== null && story.choices[SHOWDOWN_KEY] !== 'lost';
 
 /** How often they can put a fallen creature back on its feet in one battle. */
 export const REVIVES = 2;

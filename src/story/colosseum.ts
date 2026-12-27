@@ -61,16 +61,16 @@ function atLevel(speciesId: string, level: number, attack = level): Creature {
 export const honestLevel = (party: readonly Creature[]) => Math.min(HONEST_LEVEL_CAP, strongest(party));
 
 /**
- * The penguin, juiced so that this party can't beat it: more health than
+ * The penguin (or whichever creature), juiced so that this party can't beat it: more health than
  * one of the best hits from every creature in it (rounded up to a round 50),
  * and an attack whose weakest hit knocks any of them out.
  */
-export function juicedCreature(party: readonly Creature[]): Creature {
-  const penguin = atLevel(PENGUIN, 1);
+export function juicedCreature(party: readonly Creature[], speciesId: string = PENGUIN): Creature {
+  const penguin = atLevel(speciesId, 1);
   const hits = party.reduce((sum, c) => sum + Math.max(...movesOf(c).map((id) => moveDamage(c, getMove(id), penguin))), 0);
   // Its weakest hit, in percent of its attack: its weakest move, on a creature that resists it.
   const weakest = Math.min(...movesOf(penguin).map((id) => getMove(id).damagePercent)) / 2;
-  return atLevel(PENGUIN, Math.ceil((hits + 1) / 50) * 50, Math.ceil((strongest(party) * 100) / weakest));
+  return atLevel(speciesId, Math.ceil((hits + 1) / 50) * 50, Math.ceil((strongest(party) * 100) / weakest));
 }
 
 /** The rival's team for this party, in the order they come out. */

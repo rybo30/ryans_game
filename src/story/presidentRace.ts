@@ -37,11 +37,12 @@ import { SeededRandom } from '../simulation/random';
 import { toxicCloud } from '../simulation/toxicCloud';
 import type { ToxicCloudEvent, WorldState } from '../simulation/world';
 import { TOWNS } from '../world/worldMap';
-import { ADVERTS, ADVERTS_BOUGHT, AFTER_LOSS, AFTER_WIN, DESK_AGAIN, DESK_FIRST, LET_GO, OUTBID, PITCHES, PLAYER_WINS, RIVAL_ADVERTS, RIVAL_BROKE, RIVAL_FOLDS, RIVAL_RICH, RIVAL_WINS } from './chapter10Lines';
+import { ADVERTS, ADVERTS_BOUGHT, AFTER_LOSS, AFTER_WIN, DESK_AGAIN, DESK_FIRST, LET_GO, OUTBID, PITCHES, PLAYER_WINS, RIVAL_ADVERTS, RIVAL_BROKE, RIVAL_FOLDS, RIVAL_RICH, RIVAL_WINS, SQUEEZE_REMEMBER } from './chapter10Lines';
 import { POLICE_CHIEF } from './chapter9Lines';
 import { rivalName, storyWords } from './colosseum';
 import { campaignObjective, campaignTowns, campaignVotes, debated, startCampaign, townsLeft } from './campaign';
 import { COUNCIL_BUILDING } from './island';
+import { grannyFate } from './ranch';
 import { usualLimit, WEALTH_KEY } from './raceMoney';
 import type { StagedScene } from './martaOpening';
 import { CHAPTER_2_TOWN, CHAPTER_3_TOWN, RIVAL_ID, rivalOf, type Objective } from './rockBottom';
@@ -91,7 +92,8 @@ export function backers(world: WorldState, story: StoryState): Backer[] {
   return [
     { id: 'wolves', name: 'The Weir Wolves', priceTimes: 1, limitTimesPercent: 100 },
     third,
-    { id: 'squeeze', name: 'The Squeeze', priceTimes: 2, limitTimesPercent: 100 },
+    // (They remember what the player did with Granny Poppy: ranch.ts.)
+    { id: 'squeeze', name: 'The Squeeze', priceTimes: grannyFate(story) === 'spared' ? 1 : grannyFate(story) === 'finished' ? 4 : 2, limitTimesPercent: 100 },
     ...real,
   ];
 }
@@ -235,7 +237,7 @@ export function deskMenu(world: WorldState, story: StoryState, note?: string): M
   return {
     line: `${line}${mine.length > 0 ? ` (Working for you: ${mine.join(', ')}.)` : ''}`,
     choices: [
-      ...open.map((b) => option({ kind: 'backer', id: b.id }, `${b.name}: ${rivalName(story)} offers ${rivalBid(story, b)}${b.priceTimes > 1 ? ' (you pay double)' : ''}`)),
+      ...open.map((b) => option({ kind: 'backer', id: b.id }, `${b.name}: ${rivalName(story)} offers ${rivalBid(story, b)}${b.priceTimes > 1 ? ` (you pay ${b.priceTimes === 2 ? 'double' : `${b.priceTimes} times over`})` : ''}`)),
       option({ kind: 'ads-menu' }, `Buy adverts${playerAds(story) > 0 ? ` (you ${playerAds(story)}, ${rivalName(story)} ${rivalAds(story)})` : ''}`),
       option({ kind: 'ask-vote' }, 'Hold the election'),
       option({ kind: 'leave' }, 'Not yet'),
@@ -248,7 +250,8 @@ export function backerMenu(world: WorldState, story: StoryState, id: string, not
   if (!backer || boughtFor(story, id)) return deskMenu(world, story);
   const have = savingsOf(world, PLAYER_ID);
   const offers = offersOver(story, backer).filter((n) => n * backer.priceTimes <= have);
-  const pitch = note ?? PITCHES[id] ?? `${backer.name}. They work the towns they live in, for whoever pays.`;
+  const granny = grannyFate(story);
+  const pitch = note ?? (id === 'squeeze' && granny ? SQUEEZE_REMEMBER[granny] : PITCHES[id]) ?? `${backer.name}. They work the towns they live in, for whoever pays.`;
   return {
     line: `${pitch} ${rivalName(story)} is offering ${rivalBid(story, backer)}. You have ${have} coins.${offers.length === 0 ? " You can't beat that." : ''}`,
     choices: [

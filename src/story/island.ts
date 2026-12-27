@@ -2,7 +2,8 @@
  * The rest of Chapter 8 (docs/STORYLINE.md, decided with the user
  * 2026-12-22): the player sails to the island and sneaks round the resort,
  * freeing its four groups of prisoners. A guard who spots them has to be
- * fought; the rest never notice. Then the player chooses: one of their
+ * fought. Each group is got away in its own way (islandLines.ts): bid for at
+ * the auction, fought for with a host, or simply told to go. Then the player chooses: one of their
  * creatures uses Baby Nuke on it, or they tell the Presidential Council,
  * who use it themselves. Either way everyone freed is safe, the island is a
  * crater, a toxic cloud rises, and the chapter ends.
@@ -21,7 +22,7 @@ import { WORLD_BUILDINGS } from '../world/worldMap';
 import { TUPPENCE } from './chapter8Lines';
 import { COLOSSEUM, storyWords } from './colosseum';
 import { RESEARCHER_ID } from './firstLegendary';
-import { COUNCILLORS, FATE_PROMPT, GREEN_CLOUD, GROUPS, HOME, ISLAND_GUARDS, TELLING, TOLD, type IslandLine } from './islandLines';
+import { COUNCILLORS, FATE_PROMPT, GREEN_CLOUD, GROUPS, HOME, HOST_IDS, ISLAND_GUARDS, ISLAND_HOSTS, TELLING, TOLD, type IslandLine } from './islandLines';
 import type { StagedScene } from './martaOpening';
 import { hasCompanion } from './partnership';
 import type { Objective } from './rockBottom';
@@ -60,6 +61,13 @@ export const GROUP_SPOTS: Readonly<Record<string, readonly Cell[]>> = {
 };
 const freedBeat = (id: string) => `ch8-freed-${id}`;
 export const groupsLeft = (story: StoryState) => GROUPS.filter((g) => !isDone(story, freedBeat(g.id)));
+/** Whichever of the guests has to be beaten before this group can go. */
+export const hostOf = (id: string): RoadTrainer | null => ISLAND_HOSTS[id] ?? null;
+export const isIslandHost = (id: string) => HOST_IDS.includes(id);
+/** The group a beaten host was holding. */
+export const groupOfHost = (hostId: string) => GROUPS.find((g) => ISLAND_HOSTS[g.id]?.id === hostId)!;
+/** The hosts already beaten: they're not on the island any more. */
+export const hostsBeaten = (story: StoryState) => GROUPS.filter((g) => ISLAND_HOSTS[g.id] && isDone(story, freedBeat(g.id))).map((g) => ISLAND_HOSTS[g.id].id);
 export const freeGroup = (story: StoryState, id: string) => markDone(story, freedBeat(id));
 export const allFreed = (story: StoryState) => groupsLeft(story).length === 0;
 

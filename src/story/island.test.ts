@@ -4,8 +4,8 @@ import { getSpecies } from '../creatures/creatures';
 import { DEFAULT_PLAYER } from '../player/character';
 import { TUPPENCE } from './chapter8Lines';
 import { RESEARCHER_ID, withResearcher } from './firstLegendary';
-import { allFreed, beatGuard, COUNCIL_BUILDING, decideFate, endsChapter8, fateOf, fateQuestion, freeGroup, GROUP_SPOTS, groupsLeft, guardsLeft, isIslandGone, isIslandOpen, isLaunchDue, islandObjective, ISLAND_BEATS, launched, nextIslandScene, nuker, PATROLS, playedIslandScene, withNuker, type Fate } from './island';
-import { ASHORE_WITH, COUNCILLORS, FATE_SURE, GROUPS, GUESTS, ISLAND_GUARDS, NUKE_CAPTIONS } from './islandLines';
+import { allFreed, beatGuard, COUNCIL_BUILDING, decideFate, endsChapter8, fateOf, fateQuestion, freeGroup, GROUP_SPOTS, groupOfHost, groupsLeft, guardsLeft, hostOf, hostsBeaten, isIslandGone, isIslandOpen, isLaunchDue, islandObjective, ISLAND_BEATS, launched, nextIslandScene, nuker, PATROLS, playedIslandScene, withNuker, type Fate } from './island';
+import { ASHORE_WITH, COUNCILLORS, FATE_SURE, AUCTION, BIDS, GROUPS, GUESTS, HOST_IDS, ISLAND_GUARDS, ISLAND_HOSTS, NUKE_CAPTIONS } from './islandLines';
 import { SHOWDOWN_KEY } from './partnership';
 import { withRival } from './rockBottom';
 import { newStory, parseStory, type StoryState } from './storyState';
@@ -46,6 +46,20 @@ describe('the rescue', () => {
     for (const g of ISLAND_GUARDS) expect(PATROLS[g.id].length, g.id).toBeGreaterThan(1);
     const ids = [...GROUPS.flatMap((g) => g.people), ...ISLAND_GUARDS, ...GUESTS, ...COUNCILLORS].map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe('getting the groups away', () => {
+  it('takes a fight for those with a host, who is a guest on the island until beaten', () => {
+    for (const g of GROUPS) expect(hostOf(g.id) !== null, g.id).toBe(g.way === 'fight');
+    for (const id of HOST_IDS) {
+      const { name, occupation } = GUESTS.find((g) => g.id === id)!;
+      expect(ISLAND_HOSTS[groupOfHost(id).id]).toMatchObject({ id, name, occupation });
+      expect(hostsBeaten(start())).not.toContain(id);
+      expect(hostsBeaten(freeGroup(start(), groupOfHost(id).id))).toEqual([id]);
+    }
+    expect(GROUPS.filter((g) => g.way === 'bid').map((g) => g.id)).toEqual(['kitchen']);
+    expect(BIDS.map((b) => b.id)).toEqual(['fifty', 'million', 'later']);
   });
 });
 
@@ -97,7 +111,7 @@ describe('Baby Nuke', () => {
 
   it('leaves no gap in any line', () => {
     const party = [creature('dragon', 20)];
-    const plain = [...GROUPS.flatMap((g) => g.says), ...GUESTS.flatMap((g) => g.says), ...ISLAND_GUARDS.flatMap((g) => [...g.challenge, ...g.beaten, g.notReady]), ...Object.values(FATE_SURE), fateQuestion(party), ...Object.values(NUKE_CAPTIONS).flat().map((l) => withNuker(l, party))];
+    const plain = [...GROUPS.flatMap((g) => g.says), ...GUESTS.flatMap((g) => g.says), AUCTION.opens, AUCTION.outbid, ...AUCTION.sold, ...[...ISLAND_GUARDS, ...Object.values(ISLAND_HOSTS)].flatMap((g) => [...g.challenge, ...g.beaten, g.notReady]), ...Object.values(FATE_SURE), fateQuestion(party), ...Object.values(NUKE_CAPTIONS).flat().map((l) => withNuker(l, party))];
     for (const line of plain) expect(line).not.toMatch(/[{}]|undefined/);
     for (const line of ASHORE_WITH) expect(line.replace('{name}', '')).not.toMatch(/[{}]/);
   });

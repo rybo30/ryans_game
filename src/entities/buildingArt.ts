@@ -205,3 +205,102 @@ export function wreckedBuildingArt(box: TileBox, isWall: (x: number, y: number) 
   }
   return rects;
 }
+
+/** The Colosseum's colours: old stone, with the light coming from above. */
+const STONE = { plaza: 0xcdbf9f, wall: 0xdcc9a0, cornice: 0xf1e3c2, shade: 0xb39b70, arch: 0x4a3a2a, archEdge: 0x8f7a55, rim: 0xe9d9b4, seats: 0xc9b48a, seatsDark: 0xa8916a, sand: 0xe8d49a, sandDark: 0xd6bf83 } as const;
+/** How round its ends are, and how tall each storey of arches is, in pixels. */
+const COLOSSEUM_SHAPE = { corner: 104, storey: 24, storeys: 3, archEvery: 16, stripPx: 2, rim: 5 } as const;
+
+/**
+ * The Colosseum from above (the user's idea, 2026-12-27: archways all round
+ * it, like the one in Rome). It fills the same solid tiles as before: an
+ * oval of stone in a paved square, three storeys of arches along its curved
+ * front, a row of them round the back, and inside, seats going down to the
+ * sand. `door` is the door's tile: the biggest arch stands over it, and the
+ * tile itself is left clear.
+ */
+export function colosseumArt(box: TileBox, door: { x: number; y: number }): ArtRect[] {
+  const S = TILE_SIZE;
+  const [left, top, width, height] = [box.x * S, box.y * S, box.width * S, box.height * S];
+  const { corner, storey, storeys, archEvery, stripPx, rim } = COLOSSEUM_SHAPE;
+  const rects: ArtRect[] = [];
+  const put = (x: number, y: number, w: number, h: number, colour: number) => {
+    if (w > 0 && h > 0) rects.push({ x: left + x, y: top + y, width: w, height: h, colour });
+  };
+  /** How far down the oval's edge comes at this x: 0 along the middle, half its height at either end. */
+  const curve = (x: number, tall: number) => {
+    const from = Math.min(x, width - x);
+    if (from >= corner) return 0;
+    return Math.round((tall / 2) * (1 - Math.sqrt(Math.max(0, 1 - ((corner - from) / corner) ** 2))));
+  };
+  const front = storey * storeys;
+  put(0, 0, width, height, STONE.plaza);
+
+  for (let x = 0; x < width; x += stripPx) {
+    const mid = x + stripPx / 2;
+    const dip = curve(mid, height - front);
+    const roofTop = dip;
+    const roofEnd = height - front - dip;
+    // The wall's front, following the curve: a storey at a time, with a pale ledge on top of each.
+    for (let s = 0; s < storeys; s++) {
+      const y = roofEnd + s * storey;
+      put(x, y, stripPx, storey, STONE.wall);
+      put(x, y, stripPx, 3, STONE.cornice);
+      put(x, y + 3, stripPx, 1, STONE.shade);
+    }
+    put(x, roofEnd + front - 3, stripPx, 3, STONE.shade);
+    // The back wall's arches show over the rim, a storey tall.
+    put(x, roofTop, stripPx, Math.max(0, roofEnd - roofTop), STONE.rim);
+    if (roofEnd - roofTop > storey + 2 * rim) put(x, roofTop, stripPx, storey - 4, STONE.wall);
+  }
+
+  // The seats, going down in rings, and the sand in the middle.
+  const rings: readonly [number, number][] = [[STONE.seatsDark, 0], [STONE.seats, 7], [STONE.seatsDark, 14], [STONE.seats, 21], [STONE.seatsDark, 28], [STONE.sandDark, 35], [STONE.sand, 39]];
+  const bowl = { x: 26, y: storey + rim - 4, width: width - 52, height: height - front - storey - 2 * rim + 4 };
+  for (const [colour, inset] of rings) {
+    const [w, h] = [bowl.width - 2 * inset, bowl.height - 1.7 * inset];
+    if (w <= 0 || h <= 0) continue;
+    const r = h / 2;
+    for (let y = 0; y < h; y += 2) {
+      const cut = r * 1.7 * (1 - Math.sqrt(Math.max(0, 1 - ((y + 1 - r) / r) ** 2)));
+      put(Math.round(bowl.x + inset + cut), Math.round(bowl.y + 0.85 * inset + y), Math.round(w - 2 * cut), 2, colour);
+    }
+  }
+
+  // The arches: dark, round-topped, with a pale edge.
+  const arch = (x: number, y: number, w: number, h: number) => {
+    put(x - 1, y + 2, w + 2, h - 2, STONE.archEdge);
+    put(x + 1, y, w - 2, 2, STONE.archEdge);
+    put(x, y + 3, w, h - 3, STONE.arch);
+    put(x + 1, y + 2, w - 2, 1, STONE.arch);
+    put(x + 2, y + 1, w - 4, 1, STONE.arch);
+  };
+  const doorX = door.x * S - left;
+  for (let x = archEvery / 2; x < width; x += archEvery) {
+    const dip = curve(x, height - front);
+    const roofEnd = height - front - dip;
+    for (let s = 0; s < storeys; s++) arch(x - 4, roofEnd + s * storey + 6, 8, storey - 9);
+    if (roofEnd - dip > storey + 2 * rim && Math.abs(x - doorX - S / 2) > S) arch(x - 4, dip + 4, 8, storey - 10);
+  }
+  // The way in: a gatehouse either side of the door, taller than the wall.
+  put(doorX - 12, 0, 12, storey + 6, STONE.cornice);
+  put(doorX + S, 0, 12, storey + 6, STONE.cornice);
+  put(doorX, S, S, storey + 6 - S, STONE.arch);
+  for (const x of [doorX - 9, doorX + S + 3]) put(x, 5, 6, storey - 6, STONE.shade);
+  const clear = { x: door.x * S, y: door.y * S };
+  // (Nothing over the door's own tile: whoever stands in it can be seen.)
+  return rects.flatMap((r) => cutOut(r, clear, S));
+}
+
+/** A rectangle with a square taken out of it: up to four pieces. */
+function cutOut(r: ArtRect, hole: { x: number; y: number }, size: number): ArtRect[] {
+  const [rx2, ry2, hx2, hy2] = [r.x + r.width, r.y + r.height, hole.x + size, hole.y + size];
+  if (r.x >= hx2 || rx2 <= hole.x || r.y >= hy2 || ry2 <= hole.y) return [r];
+  const [y1, y2] = [Math.max(r.y, hole.y), Math.min(ry2, hy2)];
+  return [
+    { ...r, height: hole.y - r.y },
+    { ...r, y: hy2, height: ry2 - hy2 },
+    { ...r, y: y1, height: y2 - y1, width: hole.x - r.x },
+    { ...r, y: y1, height: y2 - y1, x: hx2, width: rx2 - hx2 },
+  ].filter((p) => p.width > 0 && p.height > 0);
+}

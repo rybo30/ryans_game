@@ -14,49 +14,108 @@ import type { RoadTrainer } from './roadTrainers';
 const APRON = { shirt: 0xf4f4f4, legs: 0x4a4a4a } as const;
 const BLAZER = { shirt: 0x2f6f5f, legs: 0xf4f4f4 } as const;
 
-/** The people made to work at the resort, in four groups. The first of each group does the talking. */
-export const GROUPS: readonly { id: string; where: string; people: readonly StoryCharacter[]; says: readonly string[] }[] = [
+/** How a group is got away: told to go, bought at an auction with money nobody has, or fought for. */
+export type GroupWay = 'free' | 'bid' | 'fight';
+
+/**
+ * The people taken to the island, in four groups. The first of each does the
+ * talking. (The user's design, 2026-12-27: worse than carrying drinks. The
+ * guests sell them, hunt them and bet on them, and are perfectly polite
+ * about it.)
+ */
+export const GROUPS: readonly { id: string; where: string; way: GroupWay; people: readonly StoryCharacter[]; says: readonly string[] }[] = [
   {
     id: 'kitchen',
-    where: 'the villa',
+    where: 'the auction in the villa',
+    way: 'bid',
     people: [
-      { id: 'story-island-dot', name: 'Dolly Spoons', occupation: 'Made to cook', appearance: { skin: 0xf6d5b8, hair: 0x9a9a9a, ...APRON, hairStyle: 'long' } },
-      { id: 'story-island-kit', name: 'Kit', occupation: 'Made to wash up', appearance: { skin: 0x8d5524, hair: 0x1c1a19, ...APRON, hairStyle: 'mohawk' } },
-      { id: 'story-island-moss', name: 'Moss', occupation: 'Made to wash up', appearance: { skin: 0xe0ac69, hair: 0x3a2618, ...APRON, hairStyle: 'mohawk' } },
+      { id: 'story-island-dot', name: 'Dolly Spoons', occupation: 'Lot seven', appearance: { skin: 0xf6d5b8, hair: 0x9a9a9a, ...APRON, hairStyle: 'long' } },
+      { id: 'story-island-kit', name: 'Kit', occupation: 'Lot eight', appearance: { skin: 0x8d5524, hair: 0x1c1a19, ...APRON, hairStyle: 'mohawk' } },
+      { id: 'story-island-moss', name: 'Moss', occupation: 'Lot nine', appearance: { skin: 0xe0ac69, hair: 0x3a2618, ...APRON, hairStyle: 'mohawk' } },
     ],
-    says: ["Tuppence sent you? Oh, bless her. I've made nine hundred tiny sandwiches this week. They only eat the MIDDLES.", 'Come on, you lot. Leave the washing up. LEAVE IT.'],
+    says: ["Tuppence sent you? Oh, bless her. They sell us between the soup and the fish. We're lots seven to nine.", "The last lot went to a man who wanted 'something to shout at'. Please, love. They're starting."],
   },
   {
     id: 'pool',
-    where: 'the pool',
+    where: 'the swimming pool',
+    way: 'fight',
     people: [
-      { id: 'story-island-fern', name: 'Fern', occupation: 'Made to hold towels', appearance: { skin: 0xd19a66, hair: 0xa8432a, ...APRON, hairStyle: 'long' } },
-      { id: 'story-island-bill', name: 'Barge Bill', occupation: 'Made to blow up lilos', appearance: { skin: 0xf1c27d, hair: 0xdddddd, ...APRON } },
-      { id: 'story-island-wick', name: 'Wicket', occupation: 'Made to test the water', appearance: { skin: 0x8d5524, hair: 0x3a2618, ...APRON, hairStyle: 'mohawk' } },
+      { id: 'story-island-fern', name: 'Fern', occupation: 'Odds: four minutes', appearance: { skin: 0xd19a66, hair: 0xa8432a, ...APRON, hairStyle: 'long' } },
+      { id: 'story-island-bill', name: 'Barge Bill', occupation: 'Odds: two minutes', appearance: { skin: 0xf1c27d, hair: 0xdddddd, ...APRON } },
+      { id: 'story-island-wick', name: 'Wicket', occupation: 'Odds: "ooh, not long"', appearance: { skin: 0x8d5524, hair: 0x3a2618, ...APRON, hairStyle: 'mohawk' } },
     ],
-    says: ["I've been holding this towel since March.", "He's a senator. He only paddles. Let's go."],
+    says: ["There's something in the pool. It's green, and it's had the juice. They push us in, and they bet on how long we last.", "The senator had ten thousand on me. He was ever so cross when I climbed out."],
   },
   {
     id: 'golf',
     where: 'the golf course',
+    way: 'fight',
     people: [
-      { id: 'story-island-sal', name: 'Salty', occupation: 'Made to carry golf bags', appearance: { skin: 0xe0ac69, hair: 0x6b4a2f, ...APRON } },
-      { id: 'story-island-pea', name: 'Peabody', occupation: 'Made to be the flag', appearance: { skin: 0xf6d5b8, hair: 0xe0c068, ...APRON } },
-      { id: 'story-island-jun', name: 'Juniper', occupation: 'Made to find the balls', appearance: { skin: 0xd19a66, hair: 0x1c1a19, ...APRON, hairStyle: 'long' } },
+      { id: 'story-island-sal', name: 'Salty', occupation: 'Given a five-minute start', appearance: { skin: 0xe0ac69, hair: 0x6b4a2f, ...APRON } },
+      { id: 'story-island-pea', name: 'Peabody', occupation: 'Given a two-minute start', appearance: { skin: 0xf6d5b8, hair: 0xe0c068, ...APRON } },
+      { id: 'story-island-jun', name: 'Juniper', occupation: 'Has stopped running', appearance: { skin: 0xd19a66, hair: 0x1c1a19, ...APRON, hairStyle: 'long' } },
     ],
-    says: ["Peabody has been the flag for hole seven since Tuesday. You can put your arm down now, Peabody.", "...He can't put his arm down. We'll carry him."],
+    says: ["Shh! Get down! It isn't golf. There's never been any golf. They give us a five-minute start, and then they let the creatures go.", 'There were six of us on Monday.'],
   },
   {
     id: 'terrace',
     where: 'the champagne terrace',
+    way: 'free',
     people: [
-      { id: 'story-island-ros', name: 'Rosie Lee', occupation: 'Made to pour', appearance: { skin: 0xf1c27d, hair: 0xc0392b, ...APRON, hairStyle: 'long' } },
-      { id: 'story-island-abe', name: 'Abe', occupation: 'Made to laugh at the jokes', appearance: { skin: 0x8d5524, hair: 0xdddddd, ...APRON } },
-      { id: 'story-island-ivy', name: 'Ivy', occupation: 'Made to clap', appearance: { skin: 0xe0ac69, hair: 0x4a3e5c, ...APRON, hairStyle: 'long' } },
+      { id: 'story-island-ros', name: 'Rosie Lee', occupation: 'Lamp', appearance: { skin: 0xf1c27d, hair: 0xc0392b, ...APRON, hairStyle: 'long' } },
+      { id: 'story-island-abe', name: 'Abe', occupation: 'Footstool', appearance: { skin: 0x8d5524, hair: 0xdddddd, ...APRON } },
+      { id: 'story-island-ivy', name: 'Ivy', occupation: 'Coat stand', appearance: { skin: 0xe0ac69, hair: 0x4a3e5c, ...APRON, hairStyle: 'long' } },
     ],
-    says: ["Abe's job is laughing at a banker's jokes. Eleven hours a day. Look at his little face.", "Ha. Ha ha. Sorry. It just comes out now. Ha. Let's go."],
+    says: ["Don't look at me. I'm a lamp. Lamps don't talk. The last lamp talked.", "Abe's been a footstool since Tuesday. You can get up now, Abe. ...We'll help him up."],
   },
 ];
+
+/** The two hosts who have to be fought for their groups. Beaten, they're gone for good. */
+export const ISLAND_HOSTS: Readonly<Record<string, RoadTrainer>> = {
+  pool: {
+    id: 'story-guest-daz',
+    name: 'Chip Dazzle',
+    occupation: 'That man off the telly',
+    appearance: { skin: 0xd19a66, hair: 0xe0c068, shirt: 0xf2c94c, legs: 0xf4f4f4 },
+    team: [
+      { speciesId: 'sharky', level: 92 },
+      { speciesId: 'mosacroc', level: 100 },
+    ],
+    challenge: ["Ladies and gentlemen, a LATE entry! Somebody would like to go in INSTEAD of them! How marvellous! How very good of you!", "I'll say three minutes. Any takers? In you go, please. Mind the step."],
+    beaten: ["And we're... we're going to a break. Is somebody filming this? Stop filming this."],
+    notReady: "Do bring something that can stand up. The guests have paid.",
+    prize: 0,
+  },
+  golf: {
+    id: 'story-guest-swing',
+    name: 'Baron Swingle',
+    occupation: 'Landlord. Sportsman, he says',
+    appearance: { skin: 0xf1c27d, hair: 0x3a2618, shirt: 0xeb5757, legs: 0xf4f4f4 },
+    team: [
+      { speciesId: 'pyroraptor', level: 90 },
+      { speciesId: 'aerocondor', level: 91 },
+      { speciesId: 'flarebear', level: 93 },
+    ],
+    challenge: ["I say, do step aside. You're standing between me and the third one.", "No? Splendid. I've never had one that hits back. Release the pack, please, and thank you."],
+    beaten: ['But they were MINE. I had tickets.'],
+    notReady: "I shan't hunt anything lying down. It isn't sporting. The other thing is sporting.",
+    prize: 0,
+  },
+};
+export const HOST_IDS: readonly string[] = Object.values(ISLAND_HOSTS).map((h) => h.id);
+
+/** The auction: only one bid is enough, and nobody asks to see the money. */
+export const AUCTIONEER = 'Judge Vole';
+export const AUCTION = {
+  opens: 'Lots seven, eight and nine. Good teeth, no family. Dame Hortensia bids forty thousand. Do I hear more? Do say please.',
+  outbid: "Dame Hortensia goes higher without looking up from her soup. 'So sorry,' she says to you. 'Better luck with the next batch.'",
+  sold: ["The spoons stop. Somebody puts down a prawn.", "'SOLD! To the very rich person nobody here has met. And how will you be paying?'", "You say, 'Put it on the Council's account.'", "Everybody nods. That's how they all pay."],
+} as const;
+export const BIDS = [
+  { id: 'fifty', label: 'Bid 50,000 coins' },
+  { id: 'million', label: 'Bid a million coins, please' },
+  { id: 'later', label: 'Say nothing' },
+] as const;
 
 /** The resort's guards, each on a patrol. Only one who spots the player has to be fought. */
 export const ISLAND_GUARDS: readonly RoadTrainer[] = [
@@ -132,14 +191,14 @@ export const ISLAND_GUARDS: readonly RoadTrainer[] = [
   },
 ];
 
-/** The guests. They think the player is staff. `at` is on the island. */
+/** The guests, all of them invented. They think the player is staff. `at` is on the island. The last two are hosts (`ISLAND_HOSTS`): beaten, they're gone. */
 export const GUESTS: readonly (StoryCharacter & { at: readonly [number, number]; says: readonly string[] })[] = [
-  { id: 'story-guest-gilt', name: 'Lord Fenwick Gilt', occupation: 'Banker', appearance: { skin: 0xf6d5b8, hair: 0xdddddd, shirt: 0x6b2f5a, legs: 0x1e1e1e }, at: [36, 9], says: ['I foreclosed on an orphanage. Laugh, Abe!', 'You there! More ice!'] },
-  { id: 'story-guest-bunt', name: 'Senator Bunting', occupation: 'Politician', appearance: { skin: 0xf1c27d, hair: 0x9a9a9a, shirt: 0x2f4a8a, legs: 0x2f4a8a }, at: [31, 19], says: ["I'm at a very important meeting. If anyone asks.", 'Towel!'] },
-  { id: 'story-guest-daz', name: 'Chip Dazzle', occupation: 'That man off the telly', appearance: { skin: 0xd19a66, hair: 0xe0c068, shirt: 0xf2c94c, legs: 0xf4f4f4 }, at: [35, 24], says: ["Do you know who I am? No, really, I've forgotten my name badge.", "I'm raising awareness. From this lilo."] },
-  { id: 'story-guest-crust', name: 'Dame Hortensia Crust', occupation: 'Owns all the bread', appearance: { skin: 0xf6d5b8, hair: 0xc0a0d0, shirt: 0xe58fb0, legs: 0x6b4a7a, hairStyle: 'long' }, at: [23, 6], says: ['Let them eat cake? I put the price of cake UP.', 'These sandwiches have CRUSTS on.'] },
-  { id: 'story-guest-vole', name: 'Judge Vole', occupation: 'Judge', appearance: { skin: 0xe0ac69, hair: 0xf2f2f2, shirt: 0x1c1c22, legs: 0x1c1c22 }, at: [19, 10], says: ['I find everyone here not guilty. Including me.', 'Order! Order! ...The prawns.'] },
-  { id: 'story-guest-swing', name: 'Baron Swingle', occupation: 'Landlord', appearance: { skin: 0xf1c27d, hair: 0x3a2618, shirt: 0xeb5757, legs: 0xf4f4f4 }, at: [19, 23], says: ['I put the rent up every time I miss.', 'You! Flag! Stand up straighter!'] },
+  { id: 'story-guest-gilt', name: 'Lord Fenwick Gilt', occupation: 'Banker', appearance: { skin: 0xf6d5b8, hair: 0xdddddd, shirt: 0x6b2f5a, legs: 0x1e1e1e }, at: [36, 9], says: ['Mind the lamp. The last one cried on the rug.', "I don't think of them as people. It's so much kinder that way."] },
+  { id: 'story-guest-bunt', name: 'Senator Bunting', occupation: 'Politician', appearance: { skin: 0xf1c27d, hair: 0x9a9a9a, shirt: 0x2f4a8a, legs: 0x2f4a8a }, at: [31, 19], says: ["Ten thousand on the old boy lasting two minutes. Do push him in gently. We aren't savages.", "I voted to end homelessness. This is how."] },
+  { id: 'story-guest-crust', name: 'Dame Hortensia Crust', occupation: 'Owns all the bread', appearance: { skin: 0xf6d5b8, hair: 0xc0a0d0, shirt: 0xe58fb0, legs: 0x6b4a7a, hairStyle: 'long' }, at: [23, 6], says: ["I bought two last year. I can't think where I put them.", 'Would you pass the salt? And that one. I want that one.'] },
+  { id: 'story-guest-vole', name: 'Judge Vole', occupation: 'Judge, and auctioneer', appearance: { skin: 0xe0ac69, hair: 0xf2f2f2, shirt: 0x1c1c22, legs: 0x1c1c22 }, at: [19, 10], says: ['Going once. Going twice. Gone, and nobody will ever ask where.', "It's only a crime if somebody reports them missing. We check first."] },
+  { id: 'story-guest-daz', name: 'Chip Dazzle', occupation: 'That man off the telly', appearance: { skin: 0xd19a66, hair: 0xe0c068, shirt: 0xf2c94c, legs: 0xf4f4f4 }, at: [35, 24], says: ['Last orders for bets, please! Thank you SO much!', "On the telly I raise money for them. Isn't that funny? I think it's funny."] },
+  { id: 'story-guest-swing', name: 'Baron Swingle', occupation: 'Landlord. Sportsman, he says', appearance: { skin: 0xf1c27d, hair: 0x3a2618, shirt: 0xeb5757, legs: 0xf4f4f4 }, at: [19, 23], says: ['Do be quiet. They hide in the bushes, you know. Clever little things.', "I evict them in the spring, and I hunt them in the summer. It's called joined-up thinking."] },
 ];
 
 export const HELM_PROMPT = 'Set sail for the island';
@@ -148,10 +207,10 @@ export const SAILING_BACK = 'The submarine slips back to the Blue Lagoon.';
 export const ASHORE = 'The island! Stay out of the guards\' sight: a hedge or a wall will hide you. The guests will think you work here.';
 /** The researcher's words on landing, when they're there. */
 export const ASHORE_WITH: readonly string[] = [
-  'Look at it, {name}. Palm trees. Champagne. And everyone holding a tray wants to go home.',
+  'Look at it, {name}. Palm trees. Champagne. And listen. Somebody just screamed, and somebody else said "oh, well played".',
   "The guards can't see through hedges. I checked. I waved at one from behind a hedge. Nothing.",
 ];
-export const FREE_PROMPT = 'Tell them it is time to go home';
+export const FREE_PROMPT: Readonly<Record<GroupWay, string>> = { free: 'Tell them it is time to go home', bid: 'Get them out of the auction', fight: 'Get them out of there' };
 export const JETTY_PROMPT = 'Back to the submarine';
 export const FLASK = { won: "A swig from Tuppence's flask, and your creatures are healed!", lost: "You're marched back to the jetty and told off. Tuppence's flask heals your creatures. Everyone you freed is still free!" } as const;
 export const NO_POWER_YET = 'Not while there are still prisoners on the island!';
@@ -190,7 +249,7 @@ export const COUNCILLORS: readonly StoryCharacter[] = [
 
 /** On the steps of the Presidential building: the player tells the Council. */
 export const TELLING: readonly IslandLine[] = [
-  { speaker: 'player', text: "There's a secret island. They kidnap homeless people and make them work there. We've got witnesses!" },
+  { speaker: 'player', text: "There's a secret island. They kidnap homeless people, and they sell them, and hunt them, and bet on them. We've got witnesses!" },
   { speaker: 'sneed', text: 'Goodness me. How dreadful. And have you told anybody else?' },
   { speaker: 'player', text: 'No. We came straight to you.' },
   { speaker: 'frost', text: 'Oh, GOOD.' },

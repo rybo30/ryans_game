@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildingArt, darken, FACADE_COLOUR, ROOF_COLOURS, WINDOW_COLOUR, WRECK_COLOURS, wreckedBuildingArt } from './buildingArt';
+import { buildingArt, colosseumArt, darken, FACADE_COLOUR, ROOF_COLOURS, WINDOW_COLOUR, WRECK_COLOURS, wreckedBuildingArt } from './buildingArt';
 import { TILE_SIZE } from '../world/tiles';
 
 const S = TILE_SIZE;
@@ -77,5 +77,20 @@ describe('how a wrecked building looks', () => {
 
   it('draws nothing for a building that has been destroyed', () => {
     expect(wreckedBuildingArt(box, () => false, ROOF_COLOURS.shop)).toEqual([]);
+  });
+});
+
+describe("the Colosseum's arches", () => {
+  const box = { x: 222, y: 482, width: 66, height: 14 };
+  const door = { x: 255, y: 482 };
+  const art = colosseumArt(box, door);
+  it('stay inside the building, and leave the door clear', () => {
+    for (const r of art) {
+      expect(r.width > 0 && r.height > 0).toBe(true);
+      expect(r.x >= box.x * 16 && r.x + r.width <= (box.x + box.width) * 16, JSON.stringify(r)).toBe(true);
+      expect(r.y >= box.y * 16 && r.y + r.height <= (box.y + box.height) * 16, JSON.stringify(r)).toBe(true);
+      const overDoor = r.x < (door.x + 1) * 16 && r.x + r.width > door.x * 16 && r.y < (door.y + 1) * 16 && r.y + r.height > door.y * 16;
+      expect(overDoor).toBe(false);
+    }
   });
 });

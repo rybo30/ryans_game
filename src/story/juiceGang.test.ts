@@ -41,7 +41,7 @@ describe('the juice bar', () => {
   });
 });
 
-describe('the end of Chapter 6', () => {
+describe('the Squeeze and their secret', () => {
   it('waits for the Colosseum to be over', () => {
     expect(nextJuiceScene(world, before('gang'), player, at)).toBeNull();
     expect(juiceObjective(world, before('gang'))).toBeNull();
@@ -49,10 +49,7 @@ describe('the end of Chapter 6', () => {
     expect(nextJuiceScene(world, hunting(), player, { ...at, hasCreature: false })).toBeNull();
   });
 
-  it.each([
-    ['gang', 'Abyssaur', 'the Volcano', 'the Blue Lagoon'],
-    ['politicians', 'Volcanoth', 'the Blue Lagoon', 'the Volcano'],
-  ] as const)('siding with the %s: the fights, then the boss gives up the other three, and Chapter 7 begins', (side, mine, third, caught) => {
+  it.each(['gang', 'politicians'] as const)('siding with the %s: the fights, then the boss gives up the ranch', (side) => {
     let story = noteJuiceBar(world, hunting(side));
     const first = nextJuiceScene(world, story, player, at)!;
     expect(first.beatId).toBe(JUICE_BEATS.bar);
@@ -76,14 +73,14 @@ describe('the end of Chapter 6', () => {
     const reveal = nextJuiceScene(world, story, player, at)!;
     expect(reveal.beatId).toBe(JUICE_BEATS.reveal);
     const secret = reveal.lines.map((l) => l.text).join(' ');
-    for (const word of [mine, 'earth one', 'cave in the Great Forest', 'air one', 'ring of trees', third]) expect(secret).toContain(word);
-    expect(secret).not.toContain(caught);
+    for (const word of ['Hollowford', 'sewage museum', 'politicians', 'two voices', 'make a living']) expect(secret).toContain(word);
     said.push(...again.lines.map((l) => l.text), secret);
     for (const line of said) expect(line).not.toMatch(/[{}]|undefined/);
     for (const s of [first, again, reveal]) expect(isJuiceScene(s)).toBe(true);
 
     story = playedJuiceScene(story, reveal);
-    expect(story.chapter).toBe(7);
+    // The chapter isn't over: next is the ranch (ranch.test.ts).
+    expect(story.chapter).toBe(6);
     expect(nextJuiceScene(world, story, player, at)).toBeNull();
     expect(juiceObjective(world, story)).toBeNull();
   });

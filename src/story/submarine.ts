@@ -14,11 +14,12 @@ import type { MadeCharacter } from '../player/character';
 import { PLAYER_ID } from '../simulation/people';
 import { SUBMARINE_DOCK, SUBMARINE_HATCHWAYS, SUBMARINE_PASSENGERS } from '../world/submarineRoom';
 import { TOWNS } from '../world/worldMap';
-import { AT_THE_LAGOON, CREW, PARTY_ENDS, PARTY_GOES_ON, PARTY_OPENS, RESCUED, TUPPENCE, type Ch8Line } from './chapter8Lines';
+import { AT_THE_LAGOON, CREW, CREW_AGAIN, PARTY_ENDS, PARTY_GOES_ON, PARTY_OPENS, RESCUED, SEEN_BEFORE, TUPPENCE, type Ch8Line } from './chapter8Lines';
 import { COLOSSEUM, storyWords } from './colosseum';
 import { RESEARCHER_ID } from './firstLegendary';
 import type { StagedScene } from './martaOpening';
 import { hasCompanion } from './partnership';
+import { metSuits } from './ranch';
 import type { Objective } from './rockBottom';
 import type { RoadTrainer } from './roadTrainers';
 import { isDone, markDone, type StoryState } from './storyState';
@@ -47,7 +48,8 @@ export function nextPartyScene(story: StoryState, player: MadeCharacter, isNear:
     smith: SMITH.id,
     'other-smith': OTHER_SMITH.id,
   };
-  const lines = [...PARTY_OPENS[guest(story)], ...PARTY_GOES_ON, ...PARTY_ENDS[guest(story)]];
+  // (The player has met those two before, if they went to the ranch.)
+  const lines = [...PARTY_OPENS[guest(story)], ...PARTY_GOES_ON, ...(metSuits(story) ? SEEN_BEFORE : []), ...PARTY_ENDS[guest(story)]];
   return {
     beatId: CHAPTER_8_BEATS.party,
     buildingId: COLOSSEUM.id,
@@ -83,7 +85,8 @@ export const beatCrew = (story: StoryState, id: string) => markDone(story, crewB
 /** The crew still standing, nearest the ladder first, and the hatchway each one holds. */
 export function crewAboard(story: StoryState): { guard: RoadTrainer; tile: { x: number; y: number } }[] {
   if (!isSubmarineUp(story)) return [];
-  return CREW.map((guard, i) => ({ guard, tile: SUBMARINE_HATCHWAYS[i] })).filter(({ guard }) => !isDone(story, crewBeat(guard.id)));
+  const met = metSuits(story);
+  return CREW.map((c, i) => ({ guard: met && CREW_AGAIN[c.id] ? { ...c, challenge: [...CREW_AGAIN[c.id]] } : c, tile: SUBMARINE_HATCHWAYS[i] })).filter(({ guard }) => !isDone(story, crewBeat(guard.id)));
 }
 
 /** The researcher's words on seeing the submarine; null when they aren't there. */

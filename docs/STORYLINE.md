@@ -196,6 +196,18 @@ The rival's connections to the conspiracy become increasingly apparent.
 
 **Changed 2026-12-27:** Dumpling is juiced to 48, not 70, to stay below the level 50 Legendary. The honest creatures the rival sends out first at the Colosseum are capped at level 14, not 22, so a team with the Legendary always reaches the penguin.
 
+*The ranch, built 2026-12-27* (`src/story/ranch.ts`, lines in `src/story/ranchLines.ts`, the map in `src/world/ranchMap.ts`, its look in `src/scenes/RanchStage.ts`; replaces the above where they differ). **The user's design:** Granny Poppy only sells the juice. Beaten, she tells the player about a secret ranch outside a rural town, open only to politicians and the insanely wealthy, where a few people live for good and where the hybrids and the black-market goods are made. She asks for her life, and the player chooses. Nobody knows the place exists, because it's hidden and looks like something else. The player fights a great many guards their way through the **inside** of it, learns there are more ranches and a private island, and the unfinished hybrids die when it falls. Then people in suits declare it government property, beat the player with a creature nobody could beat, and warn them that snooping means death. Later the player can destroy the place with one of their out-of-battle powers, but not Baby Nuke, which is for the island.
+
+**Claude's choices to fill the gaps:**
+- From outside it is the **Hollowford Sewage Museum**, which has never been open, down a path in the trees west of Hollowford. Anyone can read its sign at any time. Granny Poppy's juice van drives between it and the juice bar in seconds.
+- **Sparing her** makes the Squeeze's votes the normal price in Chapter 10; **finishing her** makes them four times the price. (They cost double in games that never had the choice.)
+- The researcher joins the player here rather than in Chapter 7. On the ranch they only heal, after every fight: with their help each one was a walkover.
+- **Thirteen fights** in a fixed order: ten guards, two to a gate (levels 35 to 48), then the three who live there: Colonel Tallow, Auntie Treacle and Dr Philippa Splice (up to 53). Anyone beaten stays beaten, and losing costs nothing. A Legendary alone usually can't finish it.
+- The hybrids' glow gutters in the draught from a window, and the doctor says a good gust would put it out: the clue to Chapter 9.
+- The doctor's papers, not Granny Poppy, now give away the other three Legendaries.
+- The suits are **the two Mr Smiths** of Chapter 8. The fight is one against one, the player's strongest against Gerald, a level 999 wasp, so it's over in a turn. They drive the player home, which ends the chapter.
+- **Destroying it:** once both Smiths are beaten on the submarine, the museum is unguarded and the van runs again. Inside, any power but Baby Nuke flattens the lot, and it stays flat. It's never required.
+
 **The original outline:**
 
 - Player enters Thornbury, the capital city.
@@ -233,6 +245,14 @@ The rival's connections to the conspiracy become increasingly apparent.
 *The first part, built 2026-12-22* (`src/story/submarine.ts`, lines in `src/story/chapter8Lines.ts`, the inside in `src/world/submarineRoom.ts`). **Claude's choices to fill the gaps:** the party is on the Colosseum's steps, with confetti. Tuppence, who sleeps there, is told by two men in suits (Mr Smith and the other Mr Smith) that she has won a holiday. The player follows them through the city; they wait if the player falls behind, so they can't be lost. The Lagoon is a five-minute walk away, so the player hides in the back of their van and is there in seconds. The submarine is up at the end of the Lagoon's west road. Inside are three hatchways, held by the two Smiths (levels 70 to 84) and Captain Prudence Bilge (90 to 96). Tuppence's soup heals the player's creatures after every fight, won or lost. She and four others are at the far end, and she says there are dozens more people on an island that isn't on any map. All of them exist only in the story. The submarine is now the player's, to sail to the island.
 
 *The rest, built 2026-12-22* (`src/story/island.ts`, lines in `src/story/islandLines.ts`, the map in `src/world/islandMap.ts`). **Decided with the user:** the rescue is done by sneaking, and only guards who spot the player are fought. Baby Nuke is the creatures' own move (the one that works outside battle), and it leaves a massive crater. **Claude's choices to fill the gaps:** the submarine sails from its wheel in seconds, and back again whenever the player likes. The resort has a villa, a pool, a golf course and a champagne terrace, with three prisoners at each. Five guards (levels 86 to 92) walk set patrols; the ground they can see is lit up, and hedges and walls block their view. A test checks every group can be reached without a fight. A beaten guard is gone for good; losing puts the player back on the jetty, healed, with everyone freed still free. The guests think the player is staff. Once all twelve are out, Tuppence asks what to do about the island. The strongest of the player's creatures that knows Baby Nuke uses it; if none does, Dolly has pinched a jar of Nuclear Material from the villa's cellar and the strongest creature licks it (this once: it doesn't learn the move). Or the player tells High Councillor Sneed and Councillor Ottoline Frost outside the Presidential building, and watches them do it on their telly; they then say they'll blame the player, ready for Chapter 9. Either way the island stays a crater, the smoke turns green, and the chapter ends.
+
+**Changed with the user 2026-12-27, built:** the island is still a resort for the rich, but far more sinister than golf and trays of drinks: the guests sell people, hunt them and bet on them, and are perfectly polite about it. Nothing sexual is said or shown, and every guest is invented. Each group is now got away differently:
+- **The villa:** an auction over dinner, run by Judge Vole. The player bids a million coins they haven't got, "on the Council's account", and nobody checks. No money moves.
+- **The pool:** people are pushed in with a juiced creature while the guests bet. The player goes in instead and fights it (Chip Dazzle, levels 92 and 100).
+- **The golf course:** it has never been golf. The player fights Baron Swingle's hunting pack (90 to 93).
+- **The terrace:** people are used as furniture. They only need telling to go.
+
+A beaten host is gone for good, and losing puts the player back on the jetty, healed. The guards and the choice at the end are unchanged. If the player went to the ranch, they recognise the two Mr Smiths at the party, and the Smiths remember them.
 
 **The outline:**
 

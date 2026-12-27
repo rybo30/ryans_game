@@ -127,21 +127,20 @@ export const BETWEEN_FIGHTS: readonly string[] = [
 ];
 export const AFTER_LOSING = "I've got you, {name}. Everyone's healed. Take a walk, get some air, and come back when you're ready.";
 
-/** Granny Poppy tells all. `{third}` is the uncaught one of fire and water. */
+/** Granny Poppy tells all. Then the player decides what happens to her (ranchLines.ts). */
 export const REVEAL: readonly JuiceLine[] = [
   { speaker: 'researcher', text: 'No more juice, Poppy. Those poor creatures!' },
-  { speaker: GRANNY_ID, text: "Fair's fair, dear. I was retiring anyway. My knees. But you've been so polite, I'll tell you a secret." },
-  { speaker: GRANNY_ID, text: 'My delivery boys go everywhere, and they see everything. There are three more like your {legend}.' },
-  { speaker: GRANNY_ID, text: 'The earth one sleeps in a cave in the Great Forest. We thought it was the cave. It sneezed.' },
-  { speaker: GRANNY_ID, text: 'The air one is in the Great Forest too, inside a ring of trees where nobody can see in. It stole a van.' },
-  { speaker: GRANNY_ID, text: '{third}' },
-  { speaker: 'researcher', text: "Three more! {name}, I'm going to need a bigger notebook." },
-  { speaker: 'researcher', text: "You'll want someone who knows creatures. To come along. With you. For the research." },
-  { speaker: 'player', text: 'For the research.' },
-  { speaker: GRANNY_ID, text: 'Ooh, they fancy each other. Come along, grandchildren. Bring the blender.' },
+  { speaker: GRANNY_ID, text: "I only sell it, dear! I don't MAKE it. I can't even make gravy. It comes from the ranch." },
+  { speaker: 'player', text: 'What ranch?' },
+  { speaker: GRANNY_ID, text: "Exactly, poppet. Nobody knows. It's behind Hollowford. From outside it's a sewage museum, so nobody has ever asked to go in." },
+  { speaker: GRANNY_ID, text: 'Only politicians go, and people with more money than whole towns. Some of them never leave. It gives me the shivers, and I juice wombats.' },
+  { speaker: GRANNY_ID, text: "They're sticking creatures together in there. Two into one. I heard one once. It was crying in two voices." },
+  { speaker: 'researcher', text: "{name}. We're going. I'm coming with you. For the research. And for the shouting." },
+  { speaker: GRANNY_ID, text: "Take my van, then. Only please don't squish me, dear! I'm just an old woman trying to make a living." },
 ];
 
+/** Where the last of fire and water is, as the ranch's papers put it. */
 export const THIRD_LEGENDARY = {
-  fire: 'And the fire one is up in the Volcano, tucked in a corner behind the trees. It toasts our sandwiches.',
-  water: 'And the water one is at the Blue Lagoon, tucked in a corner behind the trees. It drank a boat.',
+  fire: 'The fire one is up in the Volcano, tucked in a corner behind the trees. It toasts our sandwiches.',
+  water: 'The water one is at the Blue Lagoon, tucked in a corner behind the trees. It drank a boat.',
 } as const;

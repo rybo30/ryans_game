@@ -19,6 +19,11 @@ export const PITCHES: Readonly<Record<string, string>> = {
   politicians: "The politicians you rescued. They're endlessly grateful, and also for sale. \"We'd never take a bribe! Call it a gift. A big one.\"",
   squeeze: 'Granny Poppy\'s Squeeze. "You broke my blender, sweetie. For YOU, everything costs double."',
 };
+/** The Squeeze, once the player has decided what happens to Granny Poppy (ranch.ts). */
+export const SQUEEZE_REMEMBER = {
+  spared: 'The Squeeze. Granny Poppy is out in the garden, waving. "You let me go, poppet. For YOU, family prices."',
+  finished: 'The Squeeze. Nobody offers you a biscuit. There is a very small shrine with a blender on it. "For YOU, everything costs four times over."',
+} as const;
 
 export const OUTBID = '{rival} waves a wad of cash. "{offer} coins!" Going once...';
 export const RIVAL_FOLDS = '{rival} turns out {their} pockets, finds a badge, and sulks. {backer} will work for YOU. That cost you {price} coins.';
