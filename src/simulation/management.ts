@@ -137,7 +137,8 @@ function record(world: WorldState, events: readonly WorldEvent[]): WorldState {
 
 function ownBusiness(world: WorldState, marketId: string): FoodMarketState | null {
   const market = world.markets[marketId];
-  return market && market.ownerId === PLAYER_ID ? market : null;
+  // (Nor can one that's frozen be run: see frozenAssets.ts.)
+  return market && market.ownerId === PLAYER_ID && !market.frozen ? market : null;
 }
 
 function withMarket(world: WorldState, market: FoodMarketState): WorldState {

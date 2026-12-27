@@ -1481,3 +1481,13 @@ export const UPRISING_RULES = {
   strength: 1.05,
   strongerEachTime: 0.17,
 } as const;
+
+/** The player's businesses, frozen and fought for at the pits (the user, 2026-12-29; frozenAssets.ts). */
+export const FREEZE_RULES = {
+  /** The most pits the player has to visit. */
+  mostLots: 5,
+  /** The most people who bet on one of these fights. */
+  crowd: 40,
+  /** What the player may put on themselves, in percent of their savings. */
+  stakePercents: [10, 25, 50],
+} as const;

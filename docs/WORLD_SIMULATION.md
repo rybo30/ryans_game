@@ -676,6 +676,14 @@ Births rise with the population (2026-12-23, the user: "just like real families 
 - **How it ends:** each night the owner may give in, with a chance of up to 30% depending on their nerve. After 5 days they've held out.
 - **Afterwards**, for 20 days: if they gave in, prices are 20% lower or wages 20% higher; if they held out, prices are 12% higher or wages 12% lower (never under the minimum wage). Then it's back to the going rate. It also ends if the business is sold.
 
+## Frozen businesses (2026-12-27)
+
+`src/simulation/frozenAssets.ts`, numbers in `FREEZE_RULES` (`config/economy.ts`). For Chapter 9 (`src/story/pitLots.ts`).
+
+- `FoodMarketState.frozen` holds the town whose pit the business is fought for at. It trades as normal, but its profit stays in its till (`settleWithOwner`), and the player can't run it (`management.ts`) or sell it (`playerStake`). They still cover its debts. Banks are never frozen.
+- Won: the flag goes, and the next night the tills pay out. Lost: `handOverBusiness` for nothing to other politicians, richest first, and `clearLoan`.
+- Bets are the townspeople's own money (`crowdBets`, `settleBets`), under the usual pit rules. The pit waives its cut when next to nobody bet on the loser, so a winning bet never loses money.
+
 ## The uprising (2026-12-28)
 
 `src/simulation/uprising.ts`, numbers in `UPRISING_RULES` (`config/economy.ts`), lines in `src/npc/uprisingLines.ts`. **Decided with the user:** it triggers when the player owns 25% of all businesses, not on wealth. In a real save of 166 days, no townsperson owned more than 7 of 341, though one was richer than the player.

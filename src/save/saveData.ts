@@ -849,6 +849,7 @@ function asWorldState(value: unknown): WorldState {
       ...(market.wageLevel === undefined ? {} : { wageLevel: asNonNegative(market.wageLevel, `${what}.wageLevel`) }),
       ...(market.usualRent === undefined ? {} : { usualRent: asWholeNumber(market.usualRent, `${what}.usualRent`, 0) }),
       ...(market.requested === undefined ? {} : { requested: asWholeNumber(market.requested, `${what}.requested`, 0) }),
+      ...(market.frozen === undefined ? {} : { frozen: asString(market.frozen, `${what}.frozen`) }),
       ...(market.setPrice === undefined ? {} : { setPrice: asWholeNumber(market.setPrice, `${what}.setPrice`, 1) }),
       ...(market.cutPercent === undefined ? {} : { cutPercent: asWholeNumber(market.cutPercent, `${what}.cutPercent`, 0) }),
       ...(market.setWage === undefined ? {} : { setWage: asWholeNumber(market.setWage, `${what}.setWage`, 1) }),
@@ -1412,6 +1413,11 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       ...(e.exposed === undefined ? {} : { exposed: asWholeNumber(e.exposed, `${what}.exposed`, 0) }),
       ...adsIn(e.ads, `${what}.ads`),
     };
+  }
+  if (e.type === 'frozen-assets') {
+    const act = (['frozen', 'won', 'lost'] as const).find((a) => a === e.act);
+    if (!act) throw new Error(`${what}.act is not something that happens to frozen businesses`);
+    return { type: 'frozen-assets', day: asWholeNumber(e.day, `${what}.day`, 1), marketId: null, ownerId: asString(e.ownerId, `${what}.ownerId`), act, businesses: asWholeNumber(e.businesses, `${what}.businesses`, 0) };
   }
   if (e.type === 'uprising') {
     const acts = ['grumbling', 'calmed', 'beaten', 'signed', 'lost'] as const;

@@ -647,6 +647,16 @@ export interface UprisingEvent {
   businesses: number;
 }
 
+/** The Council froze the player's businesses, or a lot of them was won back or lost at a pit (see frozenAssets.ts). */
+export interface FrozenAssetsEvent {
+  type: 'frozen-assets';
+  day: number;
+  marketId: null;
+  ownerId: string;
+  act: 'frozen' | 'won' | 'lost';
+  businesses: number;
+}
+
 export interface JobEvent {
   type: 'job';
   day: number;
@@ -1361,6 +1371,7 @@ export type WorldEvent =
   | SpecialTaxesEvent
   | ToxicCloudEvent
   | UprisingEvent
+  | FrozenAssetsEvent
   | RentSetEvent
   | BornEvent
   | PassedAwayEvent
@@ -1534,7 +1545,7 @@ export function handOverBusiness(
   people[sellerId] = { ...seller, bank: seller.bank + price - tax, ...(lostHome ? { homeless: true, homeId: null } : {}) };
   if (tax > 0) councils[town] = { ...(councils[town] ?? createCouncil()), treasury: (councils[town]?.treasury ?? 0) + tax };
   // (The new owner runs it their own way: whatever the old one set by hand goes.)
-  const { partners, setPrice: _price, setWage: _wage, cutPercent: _cut, staffByHand: _byHand, dispute: _dispute, terms: _terms, grudge: _grudge, ...sold } = markets[marketId];
+  const { partners, setPrice: _price, setWage: _wage, cutPercent: _cut, staffByHand: _byHand, dispute: _dispute, terms: _terms, grudge: _grudge, frozen: _frozen, ...sold } = markets[marketId];
   // (The player's guard comes home with them; anyone else's goes with the business.)
   const { guard, ...unguarded } = sold;
   const rest = guard && isPlayer(sellerId) ? unguarded : sold;
@@ -5799,6 +5810,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return `A toxic cloud rolled over ${event.townIds.map((t) => TOWNS[t]?.name ?? t).join(' and ')}: ${event.dead} people are dead and ${event.survivors} got out. ${nameOf(event.ownerId)} now ${isYou(nameOf(event.ownerId)) ? 'own' : 'owns'} ${event.businesses} businesses there.`;
     case 'uprising':
       return describeUprising(event);
+    case 'frozen-assets':
+      return describeFrozen(event);
     case 'special-taxes':
       return describeSpecialTaxes(event, nameOf);
     case 'presidential-election':
@@ -6390,4 +6403,11 @@ function describeUprising({ act, businesses }: UprisingEvent): string {
   if (act === 'beaten') return 'The people rose up against you, and you beat them. They have gone to fetch more people.';
   if (act === 'signed') return `You signed ${what} over to the people, for a coin each. Somebody baked you a cake.`;
   return `The people rose up and won. You signed ${what} over to them, for a coin each, in crayon.`;
+}
+
+function describeFrozen({ act, businesses }: FrozenAssetsEvent): string {
+  const what = `${businesses} ${businesses === 1 ? 'business' : 'businesses'}`;
+  if (act === 'frozen') return `The Presidential Council froze ${what} of yours and put them up at the fighting pits.`;
+  if (act === 'won') return `You fought for ${what} at the pit, and won them back.`;
+  return `You fought for ${what} at the pit, and lost them. Some politicians have got new shops.`;
 }

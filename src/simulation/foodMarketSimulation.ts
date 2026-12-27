@@ -64,6 +64,8 @@ export interface FoodMarketState {
   usualRent?: number;
   /** A wrecked building can't trade until it is repaired. */
   wrecked: boolean;
+  /** Frozen by the Council (frozenAssets.ts): the town whose pit it's fought for at. Its profit stays in the till. Missing: it isn't. */
+  frozen?: string;
   /** The people employed here, oldest hire first. */
   workers: Worker[];
   /** The business's profit on each of the last few days, oldest first (see WORK_RULES). */
@@ -243,7 +245,7 @@ export function settleWithOwner(
 ): { market: FoodMarketState; ownerBank: number; transfer: number } {
   let transfer = 0;
   const spare = market.cash - reserve;
-  if (spare > 0) transfer = spare;
+  if (spare > 0) transfer = market.frozen ? 0 : spare;
   else if (market.cash < 0) {
     // (A plain 0 when nothing is covered, not -0, so saves round-trip exactly.)
     const covered = Math.min(-market.cash, Math.max(0, ownerBank));

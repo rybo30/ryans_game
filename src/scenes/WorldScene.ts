@@ -196,6 +196,9 @@ import { MINE_LINKS } from '../world/mine';
 import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
 import { beatenLines, beatingLines, demandChoices, demandLine, handoutNotice, signedLines, UPRISING_SCENE, uprisingScene } from '../npc/uprisingLines';
+import { crowdBets, freezeBusinesses, ownStakes, settleBets, settleLot, thawAll, type Lot } from '../simulation/frozenAssets';
+import { championTeam, foughtFor, froze, isFreezeDue, isSaleOn, lotsObjective, lotsOpen, nextChampion } from '../story/pitLots';
+import { DOOR_SHUT, DRIVING, FROZEN, PIT_PROMPT, RIDE, RIDE_AGAIN, RIDE_BACK } from '../story/pitLotsLines';
 import { beatMob, isMobOut, mobFrom, mobTeam, signOver } from '../simulation/uprising';
 import { collectorsTeam, endDefence, endRescue, heldBy, recallGuard, rescueTeam, stationGuard, stolenGuards } from '../simulation/stolenGuards';
 import { guardMenu, stationReply } from '../npc/manageMenu';
@@ -835,6 +838,8 @@ export class WorldScene extends Phaser.Scene {
   /** True while the rival's naming menu is open (the world pauses only from the next frame, so the story mustn't start the scene again meanwhile). */
   private rivalMenuOpen = false;
   /** The business Voss is offering for while the player decides (Chapter 1's end). */
+  /** Tuppence has a lift to offer: at the start of a session, and after each fight for a lot (story/pitLots.ts). */
+  private rideDue = true;
   /** The people who came for the player, their leader first (npc/uprisingLines.ts). */
   private mob: string[] = [];
   private storyChoiceMarket: string | null = null;
@@ -1587,6 +1592,7 @@ export class WorldScene extends Phaser.Scene {
       tournamentObjective(this.story, this.character) ??
       chapter8Objective(this.story, { aboard: isAboard(this.playerTile()), ledAwayAt: this.ledAway[1]?.tile ?? null, van: this.vanTile() }) ??
       islandObjective(this.story, { aboard: isAboard(this.playerTile()), ashore: isIslandPatch(this.playerTile()) }) ??
+      lotsObjective(this.world, this.story) ??
       chapter9Objective(this.story, { inside: isInCouncil(this.playerTile()) }) ??
       hybridObjective(this.story, { inside: isInCouncil(this.playerTile()) }) ??
       chapter10Objective(this.world, this.story);
@@ -1748,6 +1754,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     this.playTownHallEnding();
+    this.offerRide();
     if (!this.storyStaging.isPlaying && !this.conversation) this.sendMob();
   }
 
@@ -2913,7 +2920,10 @@ export class WorldScene extends Phaser.Scene {
     const van = vanWaits(this.story) ? this.vanTile() : null;
     if (van && within(van, 2)) return { prompt: VAN_PROMPT, go: () => this.rideVan() };
     if (isSubmarineUp(this.story) && within(SUBMARINE_DOCK, 1)) return { prompt: HATCH_PROMPT, go: () => this.boardSubmarine() };
-    if (isCouncilOpen(this.story) && COUNCIL_BUILDING && within(COUNCIL_BUILDING.door, 1)) return { prompt: COUNCIL_DOOR_PROMPT, go: () => this.enterCouncil() };
+    const lots = lotsOpen(this.world, this.story);
+    if (isCouncilOpen(this.story) && COUNCIL_BUILDING && within(COUNCIL_BUILDING.door, 1)) return { prompt: COUNCIL_DOOR_PROMPT, go: () => (lots.length > 0 ? this.ui.showNotice(DOOR_SHUT, 7000) : this.enterCouncil()) };
+    const lot = lots.find((l) => within(buildingById(this.world.markets[l.pitId].buildingId).door, 1));
+    if (lot) return { prompt: `${PIT_PROMPT} (${lot.marketIds.length})`, go: () => this.askForLot(lot) };
     if (this.electionDesk && within(this.deskTile(), 2)) return { prompt: DESK_PROMPT, go: () => this.openElectionDesk() };
     if (!isIslandOpen(this.story)) return null;
     if (isAboard(here) && within(SUBMARINE_HELM, 2)) return { prompt: HELM_PROMPT, go: () => this.sailToIsland() };
@@ -3355,6 +3365,115 @@ export class WorldScene extends Phaser.Scene {
     );
   }
 
+  // --- Chapter 9: fighting for the player's businesses (story/pitLots.ts) ---
+
+  /** Tuppence says something, or asks. */
+  private tuppenceSays(lines: string[], choices: ChoiceOption[] = []): void {
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.conversation = { kind: choices.length > 0 ? 'story-choice' : 'talk', npc: null, speaker: TUPPENCE.name, subtitle: TUPPENCE.occupation, dialogue: new Conversation(lines, choices), heals: false };
+    this.showCurrentLine();
+  }
+
+  /** The Council freezes everything the player owns. With nothing to freeze, the building is open as ever. */
+  private freezeEverything(): void {
+    this.world = freezeBusinesses(this.world);
+    this.story = froze(this.story);
+    this.afterPlayerAction();
+    this.rideDue = false;
+    if (lotsOpen(this.world, this.story).length > 0) this.tuppenceSays([...FROZEN, RIDE], this.rides());
+  }
+
+  private rides(): ChoiceOption[] {
+    const lots = lotsOpen(this.world, this.story);
+    const back = lots.length === 0 ? [{ id: 'lot:ride:', label: 'To the Presidential building' }] : [];
+    const label = (l: Lot) => `${TOWNS[townOfBuilding(this.world.markets[l.pitId].buildingId)].name} (${l.marketIds.length} ${l.marketIds.length === 1 ? 'business' : 'businesses'})`;
+    return [...lots.map((l) => ({ id: `lot:ride:${l.townId}`, label: label(l) })), ...back, { id: 'lot:walk', label: "I'll walk" }];
+  }
+
+  /** A lift to the next pit, or back to the capital once they've all been fought at. */
+  private offerRide(): void {
+    if (this.storyStaging.isPlaying || this.conversation || this.riding || this.inBattle || isInCouncil(this.playerTile())) return;
+    if (isFreezeDue(this.story)) return this.freezeEverything();
+    if (!this.rideDue || !isSaleOn(this.story)) return;
+    this.rideDue = false;
+    const lots = lotsOpen(this.world, this.story);
+    const here = this.playerTile();
+    // (Already there, or already back.)
+    if (lots.length === 0 ? Math.hypot(here.x - HIDEOUT.x, here.y - HIDEOUT.y) < MANHUNT_TILES : this.storyDoor()) return;
+    this.tuppenceSays([lots.length === 0 ? RIDE_BACK : RIDE_AGAIN], this.rides());
+  }
+
+  private onLotChoice(answer: string): void {
+    const [act, townId, stake] = answer.split(':');
+    const lot = lotsOpen(this.world, this.story).find((l) => l.townId === townId);
+    if (act === 'fight' && lot) this.fightForLot(lot, Number(stake));
+    if (act !== 'ride') return;
+    const to = lot ? buildingById(this.world.markets[lot.pitId].buildingId).door : HIDEOUT;
+    this.travel(DRIVING, () => this.movePlayerTo(to), () => {
+      this.unseenUntil = this.time.now + UNSEEN_MS;
+    });
+  }
+
+  /** The champion at the pit: fight now, with a bet on yourself or without, or come back later. */
+  private askForLot(lot: Lot): void {
+    const { champion } = nextChampion(this.story);
+    const count = lot.marketIds.length;
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.conversation = {
+      kind: 'story-choice',
+      npc: null,
+      speaker: champion.name,
+      subtitle: champion.occupation,
+      dialogue: new Conversation(
+        [champion.challenge, `(Win, and ${count === 1 ? 'your business is' : `your ${count} businesses are`} yours again. Lose, and ${count === 1 ? "it's" : "they're"} gone for good. Your creatures will be healed first.)`],
+        [
+          { id: `lot:fight:${lot.townId}:0`, label: 'Fight' },
+          ...ownStakes(this.world).map((n) => ({ id: `lot:fight:${lot.townId}:${n}`, label: `Fight, with ${coinsText(n)} on yourself` })),
+          { id: 'lot:later', label: 'Not yet' },
+        ],
+      ),
+      heals: false,
+    };
+    this.showCurrentLine();
+  }
+
+  private fightForLot(lot: Lot, stake: number): void {
+    const { champion } = nextChampion(this.story);
+    this.playerState = healParty(this.playerState);
+    if (this.playerState.party.length === 0) return;
+    const foes = championTeam(this.story, this.playerState.party).map((creature, index) => ({ kind: 'carried' as const, personId: champion.id, index, creature }));
+    const bets = crowdBets(this.world, lot.pitId, this.playerState.party, foes.map((f) => f.creature));
+    if (stake > 0) bets.push({ personId: PLAYER_ID, side: 'a', amount: stake });
+    // (In a pit nobody helps: the researcher is in the stands. And there's no backing out.)
+    this.fightGang(foes, champion.name, (won) => {
+      const count = lot.marketIds.length;
+      const paid = settleBets(this.world, lot.pitId, bets, won);
+      const before = savingsOf(paid.world, PLAYER_ID);
+      this.world = settleLot(paid.world, lot.townId, won);
+      const loans = before - savingsOf(this.world, PLAYER_ID);
+      this.story = foughtFor(this.story, lot.townId);
+      this.playerState = healParty(this.playerState);
+      this.rideDue = true;
+      this.refreshBuildingLabels();
+      this.refreshGuards();
+      this.afterPlayerAction();
+      const what = `${count} ${count === 1 ? 'business' : 'businesses'}`;
+      const bet = stake === 0 ? '' : won ? ` Your bet paid ${coinsText(paid.mine)}.` : ` You lost your bet of ${coinsText(stake)}.`;
+      const owed = loans > 0 ? ` The bank took the ${coinsText(loans)} you still owed on them.` : '';
+      this.conversation = {
+        kind: 'talk',
+        npc: null,
+        speaker: champion.name,
+        subtitle: champion.occupation,
+        dialogue: new Conversation([won ? champion.beaten : champion.gloats, won ? `(You won back ${what}, with everything in the tills!${bet})` : `(You lost ${what}. The Council's friends are already changing the signs.${owed}${bet})`]),
+        heals: false,
+      };
+      this.showCurrentLine();
+    }, { arena: this.pitName(lot.pitId), noRetreat: true, ally: undefined });
+  }
+
   /** Moves the view this many tiles up from the player, or back to them (0). */
   private lookUp(tiles: number): void {
     this.tweens.add({ targets: this.cameras.main.followOffset, y: tiles * TILE_SIZE, duration: 500, ease: 'Sine.inOut' });
@@ -3379,6 +3498,8 @@ export class WorldScene extends Phaser.Scene {
   /** The Council has shown its hand. The police are called off: the Council has something bigger, and here it comes. */
   private afterCouncil(): void {
     this.cameras.main.shake(700, 0.008);
+    // (Anything still frozen, because its pits had all closed, is the player's again.)
+    this.world = thawAll(this.world);
     this.placeManhunt();
   }
 
@@ -4904,7 +5025,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /** A battle against gang members' creatures, one after another. `done` hears who won, and how the foes were left. */
-  private fightGang(foes: readonly Defender[], ownerName: string, done: (won: boolean, after: readonly Creature[]) => void): void {
+  private fightGang(foes: readonly Defender[], ownerName: string, done: (won: boolean, after: readonly Creature[]) => void, extra: Partial<BattleSceneData> = {}): void {
     const lead = this.playerState.party.findIndex((c) => !isKnockedOut(c));
     const team = foes.map((f) => f.creature);
     const teamHealth = team.reduce((sum, c) => sum + c.health, 0);
@@ -4933,6 +5054,7 @@ export class WorldScene extends Phaser.Scene {
         this.scene.resume();
         done(state.outcome === 'won', state.foes);
       },
+      ...extra,
     };
     this.scene.pause();
     this.scene.launch('BattleScene', data);
@@ -5282,6 +5404,7 @@ export class WorldScene extends Phaser.Scene {
       else if (choice.id.startsWith('fate:')) this.onFateChoice(choice.id.slice('fate:'.length));
       else if (readRaceChoice(choice.id)) this.onRaceChoice(readRaceChoice(choice.id)!);
       else if (choice.id.startsWith('talk:')) this.onTalkAnswer(choice.id.slice('talk:'.length));
+      else if (choice.id.startsWith('lot:')) this.onLotChoice(choice.id.slice('lot:'.length));
       else if (choice.id.startsWith('uprising:')) this.onUprisingChoice(choice.id.slice('uprising:'.length));
       else if (choice.id.startsWith('subplot:')) this.onSubplotChoice(choice.id.slice('subplot:'.length));
       return;

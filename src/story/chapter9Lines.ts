@@ -53,7 +53,7 @@ export const WANTED_ENDS: readonly Chapter9Line[] = [
 ];
 
 export const GETAWAY = "Tuppence throws a dressing gown over you and puts her foot down. She hasn't driven since 1974. The police lose you at the third hedge.";
-export const HIDEOUT_NOTICE = 'The edge of the city. The police are out looking for you: stay out of their sight, or fight your way through. Get to the Presidential building and warn the Council!';
+export const HIDEOUT_NOTICE = 'The edge of the city. The police are out looking for you: stay out of their sight, or fight your way through.';
 export const POLICE_FLASK = {
   won: "A swig from Tuppence's flask, and your creatures are healed!",
   lost: "Tuppence backs the van over a police hat and gets you away. Her flask heals your creatures. Anyone you've beaten stays beaten!",

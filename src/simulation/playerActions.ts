@@ -946,7 +946,8 @@ export type SellOutcome = { done: true; buyerId: string; price: number; loanPaid
 /** The share of a business the player holds: 100 if they own it, their partner's share, or 0. */
 export function playerStake(world: WorldState, marketId: string): number {
   const market = world.markets[marketId];
-  if (!market) return 0;
+  // (A frozen business isn't theirs to sell.)
+  if (!market || market.frozen) return 0;
   if (market.ownerId === PLAYER_ID) return 100;
   return market.partners?.[PLAYER_ID] ?? 0;
 }
