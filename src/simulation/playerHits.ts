@@ -9,7 +9,7 @@
 
 import { ASSASSIN_RULES } from '../config/economy';
 import { countyOf } from '../world/worldMap';
-import { ambushed, callOff, canBeTarget, contractsIn, feeFor, soured, takeJob, type Contract } from './assassins';
+import { ambushed, callOff, canBeTarget, contractsIn, feeFor, pays, shareOf, soured, takeJob, withContract, type Contract } from './assassins';
 import type { GangState } from './gangSimulation';
 import { isJailed } from './justiceSimulation';
 import { isPlayer, PLAYER_ID, STORY_CHARACTERS } from './people';
@@ -52,6 +52,13 @@ export function jobsGoing(world: WorldState, gang: GangState, townId: string): J
 export function takeOn(world: WorldState, gang: GangState, job: Job, townId: string): WorldState {
   if (playersJob(world) || !jobsGoing(world, gang, townId).some((j) => j.hirerId === job.hirerId && j.targetId === job.targetId)) throw new Error(`${gang.id} has no such job for the player`);
   return takeJob(world, gang.id, job.hirerId, job.targetId, PLAYER_ID, world.day + ASSASSIN_RULES.daysToDoIt);
+}
+
+/** A job from a gang that's only in the story (chapter 3's): a real client pays the player their part, and there's no gang to pay the rest to. */
+export function takeStoryJob(world: WorldState, gangId: string, job: Job): WorldState {
+  const share = Math.max(0, Math.min(shareOf(feeFor(world, job.targetId)), cashFor(world, job.hirerId)));
+  const fee = Math.ceil((share * 100) / ASSASSIN_RULES.sharePercent);
+  return withContract(pays(world, job.hirerId, PLAYER_ID, share), { ...job, gangId, assassinId: PLAYER_ID, fee, why: 'paid', dueDay: world.day + ASSASSIN_RULES.daysToDoIt, waited: 0 });
 }
 
 /** What the target has to fight with, hurt already unless they saw the player coming. */

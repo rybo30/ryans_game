@@ -1519,10 +1519,27 @@ export const ASSASSIN_RULES = {
   /** Whoever lives through one is left alone this many days; the player for longer. */
   safeDays: 20,
   playerSafeDays: 7,
-  /** Whoever has killed for money is known for it from then on: the most notorious there is, wearing off by 1 only every this many days... */
+  /** Whoever has killed for money is known for it from then on: the most notorious there is, wearing off by 1 only every this many days (the player's, by 1 every day: the user, 2026-12-27)... */
   fadesEveryDays: 10,
-  /** ...and a media campaign does this much of what it would for anybody else, in percent. */
-  cleansPercent: 10,
+  playerFadesADay: 1,
+  /** ...and a media campaign always does something, but only this much of what it would for anybody else, in percent. */
+  cleansPercent: 25,
+  /** Somebody this fond of the dead turns on the killer, this much. (Short of `hatred`: only learning who paid sends them to a gang about it. At -40, feuds fed themselves, and killings quadrupled in 200 days.) */
+  fondOf: 30,
+  killedMyFriend: -25,
+  /** The closest this many go looking for them, for this many days, each with this chance a day of finding them, in percent. */
+  mostAvengers: 2,
+  looksForDays: 20,
+  findsPercent: 15,
+  /** How they feel about the player afterwards, on top: having been told who paid, and not having been. */
+  toldMe: 25,
+  wouldntSay: -20,
+  /** An assassin at least this ruthless, whose target turned out to be worth this much, may think a tenth isn't enough, with this chance, in percent, and go back for whoever hired them... */
+  greedyFrom: 0.4,
+  filthyRich: 1500,
+  greedPercent: 50,
+  /** ...this many days later. */
+  greedDays: 2,
   /** An assassin with this many coins saved thinks about leaving the gang, with this chance a day, in percent... */
   movesOnWith: 400,
   movesOnPercent: 10,

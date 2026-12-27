@@ -1425,6 +1425,9 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     if (!act) throw new Error(`${what}.act is not something that happens to frozen businesses`);
     return { type: 'frozen-assets', day: asWholeNumber(e.day, `${what}.day`, 1), marketId: null, ownerId: asString(e.ownerId, `${what}.ownerId`), act, businesses: asWholeNumber(e.businesses, `${what}.businesses`, 0) };
   }
+  if (e.type === 'avenger') {
+    return { type: 'avenger', day: asWholeNumber(e.day, `${what}.day`, 1), marketId: null, ownerId: asString(e.ownerId, `${what}.ownerId`), killerId: asString(e.killerId, `${what}.killerId`), hirerId: asString(e.hirerId, `${what}.hirerId`), victim: asString(e.victim, `${what}.victim`), told: e.told === true };
+  }
   if (e.type === 'assassination') {
     const optional = Object.fromEntries((['officerId', 'savedById', 'townId', 'buildingId'] as const).filter((k) => e[k] !== undefined).map((k) => [k, asString(e[k], `${what}.${k}`)]));
     return {
@@ -1436,7 +1439,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       assassinId: asString(e.assassinId, `${what}.assassinId`),
       gangId: asString(e.gangId, `${what}.gangId`),
       gangName: asString(e.gangName, `${what}.gangName`),
-      why: asOneOf(e.why, ['paid', 'war'], `${what}.why`) as 'paid' | 'war',
+      why: asOneOf(e.why, ['paid', 'war', 'greed'], `${what}.why`) as 'paid' | 'war' | 'greed',
       outcome: asOneOf(e.outcome, ['killed', 'beaten', 'stopped', 'robbed'], `${what}.outcome`) as 'killed' | 'beaten' | 'stopped' | 'robbed',
       named: e.named === true,
       cut: asWholeNumber(e.cut, `${what}.cut`, 0),
@@ -2277,12 +2280,21 @@ function asAssassins(value: unknown, what: string) {
         gangId: asString(c.gangId, `${at}.gangId`),
         assassinId: asString(c.assassinId, `${at}.assassinId`),
         fee: asWholeNumber(c.fee, `${at}.fee`, 0),
-        why: asOneOf(c.why, ['paid', 'war'], `${at}.why`) as 'paid' | 'war',
+        why: asOneOf(c.why, ['paid', 'war', 'greed'], `${at}.why`) as 'paid' | 'war' | 'greed',
         dueDay: asWholeNumber(c.dueDay, `${at}.dueDay`, 1),
         waited: asWholeNumber(c.waited, `${at}.waited`, 0),
       };
     }),
     safeUntil: Object.fromEntries(Object.entries(asObject(a.safeUntil, `${what}.safeUntil`)).map(([id, day]) => [id, asWholeNumber(day, `${what}.safeUntil.${id}`, 1)])),
+    ...(a.avengers === undefined
+      ? {}
+      : {
+          avengers: asArray(a.avengers, `${what}.avengers`).map((raw, i) => {
+            const at = `${what}.avengers[${i}]`;
+            const v = asObject(raw, at);
+            return { id: asString(v.id, `${at}.id`), victim: asString(v.victim, `${at}.victim`), killerId: asString(v.killerId, `${at}.killerId`), hirerId: asString(v.hirerId, `${at}.hirerId`), since: asWholeNumber(v.since, `${at}.since`, 1) };
+          }),
+        }),
   };
 }
 

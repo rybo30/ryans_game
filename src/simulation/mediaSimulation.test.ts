@@ -26,7 +26,7 @@ describe('media companies, on paper', () => {
     expect(cleaned(someone(60)).notoriety).toBe(60 - MEDIA_RULES.notorietyCleaned);
     expect(cleaned(someone(10)).notoriety).toBe(0);
     // People don't forget an assassin, and assassins know it.
-    expect(cleaned({ ...someone(100), hits: 1 }).notoriety).toBe(96);
+    expect(cleaned({ ...someone(100), hits: 1 }).notoriety).toBe(90);
     expect(wantsCleaning({ ...someone(100), hits: 1 })).toBe(false);
   });
 

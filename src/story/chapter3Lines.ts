@@ -121,6 +121,37 @@ export const HIDEOUT_AGAIN: readonly Ch3Line[] = [
   { speaker: 'politician', text: 'Go on, {name}. Finish the job.' },
 ];
 
+/**
+ * On the way there, one of the Weir Wolves has a better offer (the user,
+ * 2026-12-27): kill a real person in Millwick for money. The client they
+ * won't name is the councillor. `{target}`: whoever it is; `{coins}`: the
+ * money now.
+ */
+export const WOLF_JOB: readonly Ch3Line[] = [
+  { speaker: 'story-gang-dimmy', text: 'Psst! Over here! Act natural. Act like a bush.' },
+  { speaker: 'story-gang-dimmy', text: "Has {politician} paid you yet? No? Just 'gratitude'? Thought so. You can't eat gratitude. I've tried." },
+  { speaker: 'story-gang-dimmy', text: "We've got a REAL job. Somebody wants {target} gone. Not 'moved to the seaside' gone. Gone gone." },
+  { speaker: 'player', text: 'Who wants that?' },
+  { speaker: 'story-gang-dimmy', text: "Can't say. Somebody respectable. Lovely shoes." },
+];
+
+/** What the job comes to, with the choice. */
+export const WOLF_JOB_ASK = "{coins} now, and a tenth of whatever {target} leaves behind. But people never forget a killer. My nan's eighty and they still cross the road. Are you in?";
+export const WOLF_JOB_TAKEN: readonly string[] = ["Brilliant! {target} is {where}. You've got five days.", "Walk up when there's no officer about, and say it's nothing personal. Or warn them, if you're soft. Then you give the money back, and Fenna gives me the LOOK."];
+export const WOLF_JOB_REFUSED: readonly string[] = ["No? Good for you. I mean, bad. Bad for you. I'll do it myself. I won't, though. I faint."];
+
+/** What the leader says of it when they're beaten, by how it went. */
+export const WOLF_JOB_AFTER: Readonly<Record<string, readonly Ch3Line[]>> = {
+  done: [{ speaker: 'story-gang-fenna', text: "You killed {target} for money. Did you never wonder whose? Go and see who owns {target}'s things now." }],
+  warned: [{ speaker: 'story-gang-fenna', text: 'You warned {target}. Nobody EVER warns them. Whoever paid for it was so angry they threw a shoe. A lovely shoe.' }],
+  refused: [{ speaker: 'story-gang-fenna', text: 'You turned down good money to kill {target}. So you do have a line. Remember where you left it.' }],
+};
+/** And what the councillor lets slip in the double-cross. */
+export const WOLF_JOB_CLIENT: Readonly<Record<string, readonly Ch3Line[]>> = {
+  done: [{ speaker: 'politician', text: "Oh, and thank you for {target}. That was me! I've already changed the curtains." }],
+  warned: [{ speaker: 'politician', text: 'And you TOLD {target}! That was a PRIVATE murder! I paid for discretion!' }],
+};
+
 /** Scene 3: the leader is beaten, says their piece, and the gang runs off. */
 export const GANG_FLEES: readonly Ch3Line[] = [
   { speaker: 'story-gang-fenna', text: "We're the good guys, {name}." },

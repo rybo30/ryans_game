@@ -202,9 +202,12 @@ import { DOOR_SHUT, DRIVING, FROZEN, PIT_PROMPT, RIDE, RIDE_AGAIN, RIDE_BACK } f
 import { haltChoices, haltLines, inSight, ownedUpLines, POLICE_LINES, watchedLine } from '../npc/officerLines';
 import { afterOfficerFight, caughtDoing, isInPocket, offerBribe, officersTeam, ownUp, type Caught } from '../simulation/playerPolice';
 import { ambushed, ASSASSIN_RULES, carryOut, caughtInTheAct, contractsIn, hire, hitTeam, killed, sawOff, stripPlayer, type Contract } from '../simulation/assassins';
-import { beatenLines as hitmanBeatenLines, confrontMenu, DEED, HIRED_LINES, hitMenu, hitPriceMenu, STREET, strippedLines, takenLines, workMenu } from '../npc/hitmanLines';
+import { beatenLines as hitmanBeatenLines, confrontMenu, DEED, HIRED_LINES, hitMenu, hitPriceMenu, STREET, strippedLines, takenLines, whereToFind, workMenu } from '../npc/hitmanLines';
 import { playersJob, takeOn, targetsTeam, warnTarget } from '../simulation/playerHits';
 import { HitmanStage } from './HitmanStage';
+import { AVENGER_SAYS, avengerMenu } from '../npc/avengerLines';
+import { answerAvenger, avengersIn, type Avenger } from '../simulation/avengers';
+import { AvengerStage } from './AvengerStage';
 import { floatOff } from './floatOff';
 import { beatMob, isMobOut, mobFrom, mobTeam, signOver } from '../simulation/uprising';
 import { collectorsTeam, endDefence, endRescue, heldBy, recallGuard, rescueTeam, stationGuard, stolenGuards } from '../simulation/stolenGuards';
@@ -223,7 +226,11 @@ import {
   isGangId,
   nextChapter3Scene,
   nextGangFighter,
+  answerWolfJob,
   noteChapter3Cast,
+  noteWolfJob,
+  wolfJobQuestion,
+  WOLVES_ID,
   playedChapter3Scene,
 } from '../story/makingConnections';
 import { GANG_NAME, WEIR_WOLVES } from '../story/chapter3Lines';
@@ -696,6 +703,8 @@ const DEFENDED_MS = 2600;
 const HITMAN_WALK_TILES = 30;
 /** From their creature landing on the player's to the fight, and from a killing in the street to the news of it. */
 const HIT_LANDS_MS = 1100;
+/** How far from Chapter 3's councillor the Weir Wolves offer the player a job. */
+const EARSHOT_TILES = 7;
 const HIT_NEWS_MS = 2600;
 /** Gossip in the street: when it first comes, how long between bits of it, and how soon to look again if nobody was about. */
 const GOSSIP_FIRST_MS = 15_000;
@@ -739,7 +748,7 @@ interface ConversationState {
    * Something to do once the last line has been read: ask the player to name a new gang, start a road trainer's
    * battle, or see a beaten trainer off.
    */
-  then?: 'name-gang' | 'trainer-battle' | 'trainer-leaves' | 'gang-fight' | 'squeeze-healing' | 'squeeze-fight' | 'tournament-healing' | 'tournament-round' | 'tournament-leaves' | 'group-leaves';
+  then?: 'name-gang' | 'trainer-battle' | 'trainer-leaves' | 'gang-fight' | 'wolf-leaves' | 'squeeze-healing' | 'squeeze-fight' | 'tournament-healing' | 'tournament-round' | 'tournament-leaves' | 'group-leaves';
   /** The road trainer the conversation is with. */
   trainerId?: string;
 }
@@ -856,6 +865,11 @@ export class WorldScene extends Phaser.Scene {
   private rideDue = true;
   /** Whoever's on their way to do somebody in, near the player (simulation/assassins.ts). */
   private hitman!: HitmanStage;
+  /** Dead people's friends who come for the player, and the one who's asking now. */
+  private avenging!: AvengerStage;
+  private asking: Avenger | null = null;
+  /** Where Chapter 3's councillor said hello: the Weir Wolves wait until the player is out of earshot. */
+  private welcomedAt: { x: number; y: number } | null = null;
   /** The job the player has just called somebody out on. */
   private confronted: Contract | null = null;
   /** The people who came for the player, their leader first (npc/uprisingLines.ts). */
@@ -1043,11 +1057,12 @@ export class WorldScene extends Phaser.Scene {
     for (const npc of this.npcs) if (!authored.has(npc.definition.id)) this.dailyLife.add(npc, this.time.now);
     this.dressTownsfolk();
     this.setUpHitman();
+    this.setUpAvengers();
     this.gangVisits = new GangVisits(this, {
       sprites: () => this.npcs,
       grid: () => this.grid,
       staysPut: (npc) => authored.has(npc.definition.id),
-      isTalking: (npc) => this.hitman.isInvolved(npc) || this.conversation?.npc === npc || this.mob.includes(npc.definition.id) || this.storyStaging?.isBusy(npc) || this.subplots?.isInvolved(npc),
+      isTalking: (npc) => this.hitman.isInvolved(npc) || this.avenging?.isInvolved(npc) || this.conversation?.npc === npc || this.mob.includes(npc.definition.id) || this.storyStaging?.isBusy(npc) || this.subplots?.isInvolved(npc),
       isBlocked: (tile) => tile.x === Math.floor(this.player.x / TILE_SIZE) && tile.y === Math.floor(this.player.y / TILE_SIZE),
       bring: (ids, door) => this.bringToVisit(ids, door),
       onStart: (script) => {
@@ -1378,6 +1393,7 @@ export class WorldScene extends Phaser.Scene {
     this.story = dropStaleTale(this.story, W_STORIES, this.world);
     this.subplots.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
     this.hitman.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
+    this.avenging.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
     this.walkRivalOff(Math.min(delta, MAX_FRAME_MS));
     this.walkStoryCastOff(Math.min(delta, MAX_FRAME_MS));
     this.walkCompanion(Math.min(delta, MAX_FRAME_MS));
@@ -1396,7 +1412,7 @@ export class WorldScene extends Phaser.Scene {
     this.dailyLife.update(
       this.time.now,
       Math.min(delta, MAX_FRAME_MS),
-      (npc) => this.hitman.isInvolved(npc) || this.conversation?.npc === npc || this.mob.includes(npc.definition.id) || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc) || this.panicking === npc,
+      (npc) => this.hitman.isInvolved(npc) || this.avenging?.isInvolved(npc) || this.conversation?.npc === npc || this.mob.includes(npc.definition.id) || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc) || this.panicking === npc,
       (tile) => tile.x === playerTile.x && tile.y === playerTile.y,
     );
 
@@ -1490,7 +1506,7 @@ export class WorldScene extends Phaser.Scene {
       if (npc.active) npc.comeOutdoors();
     }
     for (const npc of [...this.npcs]) {
-      if (authored.has(npc.definition.id) || this.hitman?.isInvolved(npc) || this.conversation?.npc === npc || this.gangVisits?.isBusy(npc) || this.storyStaging?.isBusy(npc) || this.subplots?.isInvolved(npc)) continue;
+      if (authored.has(npc.definition.id) || this.hitman?.isInvolved(npc) || this.avenging?.isInvolved(npc) || this.conversation?.npc === npc || this.gangVisits?.isBusy(npc) || this.storyStaging?.isBusy(npc) || this.subplots?.isInvolved(npc)) continue;
       if (tooFarToDraw(here, npc.tile)) this.stopDrawing(npc);
     }
     const last = this.lastShownFrom;
@@ -1588,7 +1604,7 @@ export class WorldScene extends Phaser.Scene {
     this.story = noteThreats(this.world, this.story);
     this.story = noteArrival(this.world, this.story, this.townHere());
     this.story = noteMillwick(this.world, this.story, this.townHere());
-    this.story = noteChapter3Cast(this.world, this.story);
+    this.story = noteWolfJob(this.world, noteChapter3Cast(this.world, this.story));
     this.story = noteJuiceBar(this.world, this.story);
     // Chapter 4 ends once the player holds a seat and owns enough: Chapter 5 begins at once.
     const before = this.story.chapter;
@@ -1676,6 +1692,7 @@ export class WorldScene extends Phaser.Scene {
       townHere: this.townHere(),
       isNear: (buildingId) => isNear(this.player, buildingById(buildingId).door),
       nearestBuilding: () => this.nearestBuildingIn(CHAPTER_3_TOWN),
+      onTheWay: !this.welcomedAt || Math.hypot(this.welcomedAt.x - this.playerTile().x, this.welcomedAt.y - this.playerTile().y) >= EARSHOT_TILES,
       party: this.playerState.party.every(isKnockedOut) ? 'down' : partyNeedsHealing(this.playerState) ? 'hurt' : 'healed',
       justLost: this.lostToWolves,
     });
@@ -1787,18 +1804,77 @@ export class WorldScene extends Phaser.Scene {
 
   // --- assassins (simulation/assassins.ts) ---
 
+  /** Whether anybody could walk up to the player with a grudge now: nobody talking, no fight, and nothing the main story is doing. */
+  private isStreetQuiet(): boolean {
+    const here = this.playerTile();
+    const busy = this.conversation || this.inBattle || this.naming || this.panicking || this.riding || this.caught || this.mob.length > 0 || this.ui.openPopup || this.ui.isNewsOpen || this.storyStaging.isPlaying || this.subplots.isSpeaking || this.subplots.isFighting;
+    const scene = this.storyCastSprites.length > 0 || this.patrols.length > 0 || this.ledAway.length > 0 || this.rivalLeaving || isManhunt(this.story);
+    return !busy && !scene && !isInTownHall(here) && !isInCouncil(here) && !isAboard(here) && !isIslandPatch(here);
+  }
+
+  /** Dead people's friends (simulation/avengers.ts), looking for the player. */
+  private setUpAvengers(): void {
+    this.avenging = new AvengerStage(this, {
+      world: () => this.world,
+      grid: () => this.grid,
+      playerTile: () => this.playerTile(),
+      isQuiet: () => this.isStreetQuiet() && !!this.townHere() && !this.hitman.isOut,
+      isBlocked: (tile) => tile.x === this.playerTile().x && tile.y === this.playerTile().y,
+      bring: (id, near) => {
+        this.bringHitman(id, near);
+        const npc = this.npcs.find((n) => n.definition.id === id);
+        const taken = npc && (this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc));
+        return npc && !taken && findPath(this.grid, npc.tile, near) ? npc : null;
+      },
+      onFound: (avenger, npc) => {
+        this.asking = avenger;
+        npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
+        const team = this.avengersTeam(avenger);
+        const { lines, choices } = avengerMenu(this.world, avenger, this.canFight() && team.length > 0);
+        this.avengerSays(avenger, [...lines], choices);
+      },
+    });
+  }
+
+  private avengersTeam(avenger: Avenger): Defender[] {
+    return (this.world.people[avenger.id]?.creatures ?? []).flatMap((creature, index) => (creature.health > 0 ? [{ kind: 'carried' as const, personId: avenger.id, index, creature }] : []));
+  }
+
+  private avengerSays(avenger: Avenger, lines: string[], choices: ChoiceOption[] = []): void {
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    const npc = this.npcs.find((n) => n.definition.id === avenger.id) ?? null;
+    this.conversation = { kind: choices.length > 0 ? 'story-choice' : 'talk', npc, speaker: this.world.people[avenger.id]?.name ?? 'Somebody', subtitle: `Friend of the late ${avenger.victim}`, dialogue: new Conversation(lines, choices), heals: false };
+    this.showCurrentLine();
+  }
+
+  private onAvengerChoice(answer: string): void {
+    const avenger = this.asking;
+    this.asking = null;
+    if (!avenger || !avengersIn(this.world).includes(avenger)) return;
+    const over = (how: 'told' | 'silent' | 'beaten-out', lines: readonly string[]) => {
+      this.world = answerAvenger(this.world, avenger, how).world;
+      this.afterPlayerAction();
+      this.avengerSays(avenger, [...lines]);
+    };
+    if (answer === 'told') return over('told', AVENGER_SAYS.told(this.world, avenger));
+    if (answer !== 'fight') return over('silent', AVENGER_SAYS.silent);
+    const team = this.avengersTeam(avenger);
+    this.fightGang(team, this.world.people[avenger.id].name, (won, after) => {
+      team.forEach((d, i) => {
+        this.world = afterDefence(this.world, d, after[i] ?? d.creature, !won, 0);
+      });
+      over(won ? 'silent' : 'beaten-out', won ? AVENGER_SAYS.won : AVENGER_SAYS.beatenOut(this.world, avenger));
+    });
+  }
+
   private setUpHitman(): void {
     this.hitman = new HitmanStage(this, {
       world: () => this.world,
       grid: () => this.grid,
       playerTile: () => this.playerTile(),
       sprites: () => this.npcs,
-      isQuiet: () => {
-        const here = this.playerTile();
-        const busy = this.conversation || this.inBattle || this.naming || this.panicking || this.riding || this.caught || this.mob.length > 0 || this.ui.openPopup || this.ui.isNewsOpen || this.storyStaging.isPlaying || this.subplots.isSpeaking || this.subplots.isFighting;
-        const scene = this.storyCastSprites.length > 0 || this.patrols.length > 0 || this.ledAway.length > 0 || this.rivalLeaving || isManhunt(this.story);
-        return !busy && !scene && !isInTownHall(here) && !isInCouncil(here) && !isAboard(here) && !isIslandPatch(here);
-      },
+      isQuiet: () => this.isStreetQuiet(),
       isTaken: (npc) => this.conversation?.npc === npc || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc),
       bring: (id, near) => this.bringHitman(id, near),
       isWatched: (at) => this.watchingOfficer(at) !== null,
@@ -1928,6 +2004,7 @@ export class WorldScene extends Phaser.Scene {
     const team = targetsTeam(this.world, contract, spotted, Math.random);
     npc.halt();
     const gone = () => {
+      if (contract.gangId === WOLVES_ID) this.story = noteWolfJob(this.world, this.story, 'done');
       settle(killed(this.world, contract));
       floatOff(this, npc, () => this.npcs.includes(npc) && this.stopDrawing(npc));
     };
@@ -5583,6 +5660,7 @@ export class WorldScene extends Phaser.Scene {
     if (then === 'trainer-battle' && trainerId) this.startTrainerBattle(trainerId);
     if (then === 'trainer-leaves' && trainerId) this.seeTrainerOff(trainerId);
     if (then === 'gang-fight') this.startGangFight();
+    if (then === 'wolf-leaves') this.sendStoryCastOff(this.playerTile());
     if (then === 'squeeze-healing') this.squeezeHealing(true);
     if (then === 'squeeze-fight') this.startSqueezeFight();
     if (then === 'tournament-healing') this.tournamentTalk(ANNOUNCER.id, [roundLine(this.story, this.character, true)], { then: 'tournament-round' });
@@ -5615,6 +5693,8 @@ export class WorldScene extends Phaser.Scene {
       else if (choice.id.startsWith('talk:')) this.onTalkAnswer(choice.id.slice('talk:'.length));
       else if (choice.id.startsWith('lot:')) this.onLotChoice(choice.id.slice('lot:'.length));
       else if (choice.id.startsWith('police:')) this.onPoliceChoice(choice.id.slice('police:'.length));
+      else if (choice.id.startsWith('wolf:')) this.onWolfAnswer(choice.id === 'wolf:yes');
+      else if (choice.id.startsWith('avenger:')) this.onAvengerChoice(choice.id.slice('avenger:'.length));
       else if (choice.id.startsWith('hitman:')) this.onHitmanChoice(choice.id.slice('hitman:'.length));
       else if (choice.id.startsWith('uprising:')) this.onUprisingChoice(choice.id.slice('uprising:'.length));
       else if (choice.id.startsWith('subplot:')) this.onSubplotChoice(choice.id.slice('subplot:'.length));
@@ -5766,6 +5846,7 @@ export class WorldScene extends Phaser.Scene {
         reply(takenLines(this.world, choice.job));
         break;
       case 'hit-warn':
+        if (playersJob(this.world)!.gangId === WOLVES_ID) this.story = noteWolfJob(this.world, this.story, 'warned');
         this.world = warnTarget(this.world, playersJob(this.world)!);
         reply([...DEED.warned]);
         break;
@@ -7613,12 +7694,39 @@ export class WorldScene extends Phaser.Scene {
   /** What follows a Chapter 3 scene: the fights after the hideout scene, the gang running off, the end of the chapter. */
   private afterChapter3Scene(scene: StagedScene): void {
     const door = buildingById(scene.buildingId).door;
-    if (scene.beatId === CHAPTER_3_BEATS.hideout || scene.beatId === HIDEOUT_AGAIN_SCENE) this.startGangFight();
+    if (scene.beatId === CHAPTER_3_BEATS.welcome) this.welcomedAt = this.playerTile();
+    else if (scene.beatId === CHAPTER_3_BEATS.wolfJob) this.askWolfJob();
+    else if (scene.beatId === CHAPTER_3_BEATS.hideout || scene.beatId === HIDEOUT_AGAIN_SCENE) this.startGangFight();
     else if (scene.beatId === CHAPTER_3_BEATS.gangFlees) this.sendStoryCastOff(door);
     else if (scene.beatId === CHAPTER_3_BEATS.doubleCross) {
       this.sendRivalOff(door);
       this.ui.showNotice('That ends Chapter 3. Chapter 4: you are on your own now. Win a council seat in Tin Street, Crestview or Millwick and own 3 businesses or buildings, and every roadblock in the county comes down.', 10000);
     }
+  }
+
+  /** One of the Weir Wolves has said their piece: is the player in? */
+  private askWolfJob(): void {
+    const question = wolfJobQuestion(this.world, this.story);
+    if (!question) return this.onWolfAnswer(false);
+    this.wolfSays([question.line], question.choices);
+  }
+
+  private wolfSays(lines: string[], choices: ChoiceOption[]): void {
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    const npc = this.storyCastSprites[0] ?? null;
+    this.conversation = { kind: choices.length > 0 ? 'story-choice' : 'talk', npc, speaker: npc?.definition.name ?? 'Somebody in a bush', subtitle: npc?.definition.occupation ?? '', dialogue: new Conversation(lines, choices), heals: false, ...(choices.length > 0 ? {} : { then: 'wolf-leaves' as const }) };
+    this.showCurrentLine();
+  }
+
+  private onWolfAnswer(yes: boolean): void {
+    const { world, story, lines } = answerWolfJob(this.world, this.story, yes, (id) => whereToFind(this.world, id));
+    this.world = world;
+    this.story = story;
+    this.refreshStatus();
+    this.saveNow();
+    if (lines.length === 0) return this.sendStoryCastOff(this.playerTile());
+    this.wolfSays(lines, []);
   }
 
   /** The next of the gang steps up: a battle once their lines are read, or, if no creature of the player's can fight, a word to come back. */

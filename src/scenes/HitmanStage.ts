@@ -88,6 +88,11 @@ export class HitmanStage {
     return Math.hypot(this.npc.tile.x - here.x, this.npc.tile.y - here.y) <= CONFRONT_WITHIN_TILES && inSight(this.hooks.grid(), here, this.npc.tile) ? { contract: this.contract, npc: this.npc } : null;
   }
 
+  /** Whether there's one on the street now. */
+  get isOut(): boolean {
+    return this.npc !== null;
+  }
+
   /** What's at their heel. */
   get speciesId(): string | null {
     const best = this.contract && [...(this.hooks.world().people[this.contract.assassinId]?.creatures ?? [])].filter((c) => c.health > 0).sort((a, b) => strength(b) - strength(a))[0];

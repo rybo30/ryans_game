@@ -108,6 +108,7 @@ import { blackMarketItem, runBlackMarket } from './blackMarket';
 import { sellJokeGoods, worksIn, type GoodsSold } from './jokeGoods';
 import { payAimedAt, underOrders } from './gangBoss';
 import { runContracts, type AssassinsState } from './assassins';
+import { runAvengers } from './avengers';
 import { assassinsMoveOn } from './hitmenCareers';
 import { runWars, type GangWar, type WarSide } from './gangWars';
 import { buildingFallsOn } from './directedActions';
@@ -645,6 +646,21 @@ export interface ToxicCloudEvent {
 }
 
 /** Somebody was sent to kill somebody (see assassins.ts), and how it went. */
+/** Somebody has found whoever killed their friend (avengers.ts). */
+export interface AvengerEvent {
+  type: 'avenger';
+  day: number;
+  marketId: null;
+  /** Whoever was looking. */
+  ownerId: string;
+  killerId: string;
+  hirerId: string;
+  /** Their friend's name. */
+  victim: string;
+  /** Whether they now know who paid. */
+  told: boolean;
+}
+
 export interface AssassinationEvent {
   type: 'assassination';
   day: number;
@@ -655,7 +671,8 @@ export interface AssassinationEvent {
   assassinId: string;
   gangId: string;
   gangName: string;
-  why: 'paid' | 'war';
+  /** ('greed': the assassin has come back for whoever hired them, so is both.) */
+  why: 'paid' | 'war' | 'greed';
   /** Dead; seen off; stopped by an officer; or, for the player, left with next to nothing. */
   outcome: 'killed' | 'beaten' | 'stopped' | 'robbed';
   /** Whether everybody knows who sent them. */
@@ -1418,6 +1435,7 @@ export type WorldEvent =
   | ToxicCloudEvent
   | UprisingEvent
   | AssassinationEvent
+  | AvengerEvent
   | FrozenAssetsEvent
   | PlayerCaughtEvent
   | RentSetEvent
@@ -1648,10 +1666,11 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const night = runWars(ended.world);
   // Then anybody who's been paid to do away with somebody (assassins.ts).
   const hits = runContracts(night.world);
-  const moved = assassinsMoveOn(hits.world);
+  const found = runAvengers(hits.world);
+  const moved = assassinsMoveOn(found.world);
   const held = keepStolenGuards(runDisputes(moved.world));
   const stirred = stirUprising(held.world);
-  const events = [...night.events, ...hits.events, ...moved.events, ...held.events, ...stirred.events];
+  const events = [...night.events, ...hits.events, ...found.events, ...moved.events, ...held.events, ...stirred.events];
   const all = events.length === 0 ? ended.events : [...ended.events, ...events];
   // Each town remembers the best of it, for its paper and its gossips (townStories.ts).
   return { ...ended, world: keepStories(dawn, stirred.world, all), events: all };
@@ -3746,7 +3765,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       }
       people[id] = { ...people[id], bank };
     }
-    people[id] = fadeNotoriety(people[id], world.day);
+    people[id] = fadeNotoriety(people[id], world.day, isPlayer(id));
   }
 
   // Owners pay what's due on what they're buying, wherever they live: to
@@ -5868,6 +5887,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return `A toxic cloud rolled over ${event.townIds.map((t) => TOWNS[t]?.name ?? t).join(' and ')}: ${event.dead} people are dead and ${event.survivors} got out. ${nameOf(event.ownerId)} now ${isYou(nameOf(event.ownerId)) ? 'own' : 'owns'} ${event.businesses} businesses there.`;
     case 'assassination':
       return describeAssassination(event, nameOf);
+    case 'avenger':
+      return describeAvenger(event, nameOf);
     case 'uprising':
       return describeUprising(event);
     case 'frozen-assets':
@@ -6467,6 +6488,12 @@ function describeAssassination(event: AssassinationEvent, nameOf: (id: string) =
   const hirer = nameOf(event.hirerId);
   const [hunted, sent] = [isPlayer(event.ownerId), isPlayer(event.hirerId)];
   const killer = nameOf(event.assassinId);
+  if (why === 'greed') {
+    if (outcome === 'robbed') return `${killer}, the assassin you hired, worked out what a tenth was, and came back for the other nine. Everything you had is theirs.`;
+    if (outcome === 'killed') return `${killer} did a job for ${target}, thought about the pay all night, and went back for ${target}. ${killer} owns the lot now, and has stopped complaining.`;
+    if (outcome === 'stopped') return `${event.officerId ? nameOf(event.officerId) : 'The police'} caught ${killer} about to do away with ${hunted ? 'you' : target}, who had hired them for something similar. ${killer} said the pay was insulting.`;
+    return `${killer} did a job for ${hunted ? 'you' : target}, didn’t think much of the pay, and came back for everything. It went badly.${event.savedById && isPlayer(event.savedById) ? ' You saw to that.' : ''}`;
+  }
   if (outcome === 'robbed') return `An assassin got the better of you. ${hirer} sent them, and now owns everything you had, down to the teaspoons.`;
   const mine = isPlayer(event.assassinId);
   if (outcome === 'killed' && mine) return `You did it: ${target} is no more. Everything they had belongs to ${hirer}, and ${coins(event.cut)} of it to you. People will never quite forget it.`;
@@ -6479,6 +6506,15 @@ function describeAssassination(event: AssassinationEvent, nameOf: (id: string) =
   if (outcome === 'stopped') return `${event.officerId ? nameOf(event.officerId) : 'The police'} caught ${killer} about to do something terrible to ${hunted ? 'you' : target}.${who}${named ? ' Everybody involved has been fined.' : ''}`;
   if (event.savedById && isPlayer(event.savedById)) return `You stopped ${killer} from assassinating ${target}.${who}`;
   return `${killer} tried to assassinate ${hunted ? 'you' : target}, and lost.${who}`;
+}
+
+function describeAvenger(event: AvengerEvent, nameOf: (id: string) => string): string {
+  const { victim, told } = event;
+  const [friend, killer, hirer] = [nameOf(event.ownerId), nameOf(event.killerId), nameOf(event.hirerId)];
+  if (event.hirerId === event.killerId) return `${friend} tracked down whoever killed ${victim}. It was ${killer}, and nobody had even paid for it.`;
+  const found = isPlayer(event.killerId) ? `${friend} found you, and asked who paid you to kill ${victim}.` : `${friend} tracked down ${killer}, who killed ${victim}.`;
+  if (!told) return `${found} ${isPlayer(event.killerId) ? 'You' : killer} wouldn’t say who paid.`;
+  return `${found} It was ${hirer} who paid, and now ${friend} knows it.`;
 }
 
 function describeUprising({ act, businesses }: UprisingEvent): string {

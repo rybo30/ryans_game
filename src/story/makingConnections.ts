@@ -13,13 +13,16 @@
  * and the hideout are, so they stay the same all chapter.
  */
 
+import { canBeTarget, feeFor, shareOf, worthOf } from '../simulation/assassins';
+import { playersJob, takeStoryJob, type Job } from '../simulation/playerHits';
+import { cashFor } from '../simulation/playerActions';
 import { isJailed } from '../simulation/justiceSimulation';
 import { knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
 import type { WorldState } from '../simulation/world';
 import { buildingById, gateOf, WORLD_BUILDINGS } from '../world/worldMap';
 import type { MadeCharacter } from '../player/character';
 import { fillLine, type LineWords } from './chapter2Lines';
-import { DOUBLE_CROSS, GANG_FLEES, GANG_NAME, HIDEOUT_AGAIN, HIDEOUT_FIRST, MILLWICK_WELCOME, WEIR_WOLVES, type Ch3Line } from './chapter3Lines';
+import { DOUBLE_CROSS, GANG_FLEES, GANG_NAME, HIDEOUT_AGAIN, HIDEOUT_FIRST, MILLWICK_WELCOME, WEIR_WOLVES, WOLF_JOB, WOLF_JOB_AFTER, WOLF_JOB_ASK, WOLF_JOB_CLIENT, WOLF_JOB_REFUSED, WOLF_JOB_TAKEN, type Ch3Line } from './chapter3Lines';
 import type { StagedScene } from './martaOpening';
 import type { RoadTrainer } from './roadTrainers';
 import { CHAPTER_3_TOWN, chapter2Words, RIVAL_ID, type Objective } from './rockBottom';
@@ -28,6 +31,7 @@ import { choose, isDone, markDone, nextChapter, type StoryState } from './storyS
 /** Chapter 3's beats: each scene, marked done once it has played to the end. */
 export const CHAPTER_3_BEATS = {
   welcome: 'millwick-welcome',
+  wolfJob: 'weir-wolves-job',
   hideout: 'millwick-hideout',
   gangFlees: 'weir-wolves-flee',
   doubleCross: 'millwick-double-cross',
@@ -123,6 +127,66 @@ export function isGangId(id: string): boolean {
   return WEIR_WOLVES.some((f) => f.id === id);
 }
 
+// --- the Weir Wolves' job (the user, 2026-12-27): really killing a real person, for the councillor ---
+
+/** The gang's id on the contract: there's no such gang in the world. */
+export const WOLVES_ID = 'weir-wolves';
+/** The story's record of whom the job was, what the player said, and how it ended. */
+const JOB_TARGET = 'ch3-job-target';
+const JOB_ANSWER = 'ch3-job-answer';
+const JOB_ENDING = 'ch3-job-ending';
+const DIMMY = 'story-gang-dimmy';
+
+/** The job: the councillor wants whoever in Millwick has the most worth having, short of the hideout's owner. Null if there's nobody, or no money for it. */
+export function wolfJob(world: WorldState, story: StoryState): Job | null {
+  const hirerId = chapter3Politician(world, story);
+  if (!hirerId || playersJob(world) || cashFor(world, hirerId) <= 0) return null;
+  const hideout = chapter3Hideout(world, story);
+  const owners = [...new Set(Object.values(world.markets).filter((m) => m.kind !== 'bank' && m.kind !== 'pit').map((m) => m.ownerId))]
+    .filter((id) => world.people[id]?.townId === CHAPTER_3_TOWN && id !== PLAYER_ID && id !== hirerId && !world.politicians[id] && canBeTarget(world, id))
+    .filter((id) => !Object.values(world.markets).some((m) => m.ownerId === id && m.buildingId === hideout));
+  const worth = new Map(owners.map((id) => [id, worthOf(world, id)]));
+  const targetId = owners.sort((a, b) => worth.get(b)! - worth.get(a)! || a.localeCompare(b))[0];
+  return targetId ? { hirerId, targetId } : null;
+}
+
+/** How the job went, for the lines that look back on it: 'refused', 'done', 'warned', 'missed', or null. */
+export const wolfJobEnding = (story: StoryState): string | null => (story.choices[JOB_ANSWER] === 'refused' ? 'refused' : (story.choices[JOB_ENDING] ?? null));
+
+/** Whether the player is on the Weir Wolves' job right now. */
+const onWolfJob = (world: WorldState) => playersJob(world)?.gangId === WOLVES_ID;
+
+/** Dimmy's question, once the scene has played. Null if the job has fallen through. */
+export function wolfJobQuestion(world: WorldState, story: StoryState): { line: string; choices: { id: string; label: string }[] } | null {
+  const job = wolfJob(world, story);
+  if (!job) return null;
+  const pay = Math.min(shareOf(feeFor(world, job.targetId)), cashFor(world, job.hirerId));
+  return { line: fillJob(WOLF_JOB_ASK, world.people[job.targetId].name, pay), choices: [{ id: 'wolf:yes', label: 'I’m in' }, { id: 'wolf:no', label: 'I don’t kill people' }] };
+}
+
+const fillJob = (text: string, target: string, coins = 0, where = '') => text.replaceAll('{target}', target).replaceAll('{coins}', `${coins} ${coins === 1 ? 'coin' : 'coins'}`).replaceAll('{where}', where);
+
+/** The player's answer. `where`: where to find the target, for Dimmy to say. */
+export function answerWolfJob(world: WorldState, story: StoryState, yes: boolean, where: (id: string) => string): { world: WorldState; story: StoryState; lines: string[] } {
+  const job = wolfJob(world, story);
+  const asked = markDone(story, CHAPTER_3_BEATS.wolfJob);
+  if (!job) return { world, story: asked, lines: [] };
+  const { name } = world.people[job.targetId];
+  const answered = choose(choose(asked, JOB_TARGET, name), JOB_ANSWER, yes ? 'took' : 'refused');
+  if (!yes) return { world, story: answered, lines: [...WOLF_JOB_REFUSED] };
+  return { world: takeStoryJob(world, WOLVES_ID, job), story: answered, lines: WOLF_JOB_TAKEN.map((l) => fillJob(l, name, 0, where(job.targetId))) };
+}
+
+/** The story once the job is over: `how` it went, or else, if it's simply gone, missed. */
+export function noteWolfJob(world: WorldState, story: StoryState, how?: 'done' | 'warned'): StoryState {
+  if (story.choices[JOB_ANSWER] !== 'took' || story.choices[JOB_ENDING] !== undefined || (!how && onWolfJob(world))) return story;
+  return choose(story, JOB_ENDING, how ?? 'missed');
+}
+
+/** Lines that look back on the job, if there are any for how it went. */
+const lookingBack = (story: StoryState, lines: Readonly<Record<string, readonly Ch3Line[]>>): readonly Ch3Line[] =>
+  (lines[wolfJobEnding(story) ?? ''] ?? []).map((l) => ({ ...l, text: fillJob(l.text, story.choices[JOB_TARGET] ?? 'them') }));
+
 // --- the scenes ---
 
 /** What the player and the scene need to know to start one. */
@@ -132,6 +196,8 @@ export interface Chapter3Context {
   isNear: (buildingId: string) => boolean;
   /** The Millwick building whose door is nearest the player (where the councillor walks up to them). */
   nearestBuilding: () => string | null;
+  /** Whether the player has left the councillor behind, on the way to the hideout, with nobody else's job on the go. */
+  onTheWay?: boolean;
   /** How the player's creatures are: none can fight, some can, or every one is at full health. */
   party: 'down' | 'hurt' | 'healed';
   /**
@@ -174,6 +240,11 @@ export function nextChapter3Scene(world: WorldState, story: StoryState, player: 
     const buildingId = context.nearestBuilding();
     return buildingId ? staged(CHAPTER_3_BEATS.welcome, buildingId, [politicianId], MILLWICK_WELCOME, politicianId, words) : null;
   }
+  if (!isDone(story, CHAPTER_3_BEATS.wolfJob) && !isDone(story, CHAPTER_3_BEATS.gangFlees) && !isDone(story, gangBeat(DIMMY)) && context.onTheWay && context.townHere === CHAPTER_3_TOWN && !context.isNear(hideout)) {
+    const job = wolfJob(world, story);
+    const buildingId = job && context.nearestBuilding();
+    if (job && buildingId) return staged(CHAPTER_3_BEATS.wolfJob, buildingId, [DIMMY], WOLF_JOB.map((l) => ({ ...l, text: fillJob(l.text, world.people[job.targetId].name) })), politicianId, words);
+  }
   if (!context.isNear(hideout)) return null;
   if (nextGangFighter(story)) {
     const first = !isDone(story, CHAPTER_3_BEATS.hideout);
@@ -182,14 +253,15 @@ export function nextChapter3Scene(world: WorldState, story: StoryState, player: 
     const standing = WEIR_WOLVES.filter((f) => !isDone(story, gangBeat(f.id))).map((f) => f.id);
     return staged(first ? CHAPTER_3_BEATS.hideout : HIDEOUT_AGAIN_SCENE, hideout, [politicianId, ...standing], first ? HIDEOUT_FIRST : HIDEOUT_AGAIN, politicianId, words);
   }
-  if (!isDone(story, CHAPTER_3_BEATS.gangFlees)) return staged(CHAPTER_3_BEATS.gangFlees, hideout, [...gangIds, politicianId], GANG_FLEES, politicianId, words);
-  if (!isDone(story, CHAPTER_3_BEATS.doubleCross)) return staged(CHAPTER_3_BEATS.doubleCross, hideout, [politicianId, RIVAL_ID], DOUBLE_CROSS, politicianId, words);
+  if (!isDone(story, CHAPTER_3_BEATS.gangFlees)) return staged(CHAPTER_3_BEATS.gangFlees, hideout, [...gangIds, politicianId], [...lookingBack(story, WOLF_JOB_AFTER), ...GANG_FLEES], politicianId, words);
+  if (!isDone(story, CHAPTER_3_BEATS.doubleCross)) return staged(CHAPTER_3_BEATS.doubleCross, hideout, [politicianId, RIVAL_ID], [...DOUBLE_CROSS.slice(0, 2), ...lookingBack(story, WOLF_JOB_CLIENT), ...DOUBLE_CROSS.slice(2)], politicianId, words);
   return null;
 }
 
 /** The story once a Chapter 3 scene has played to the end. The double-cross ends the chapter. */
 export function playedChapter3Scene(story: StoryState, scene: StagedScene): StoryState {
-  if (scene.beatId === HIDEOUT_AGAIN_SCENE) return story;
+  // (The job is done with once it's answered.)
+  if (scene.beatId === HIDEOUT_AGAIN_SCENE || scene.beatId === CHAPTER_3_BEATS.wolfJob) return story;
   if (scene.beatId === CHAPTER_3_BEATS.doubleCross) return endChapter3(story);
   return markDone(story, scene.beatId);
 }
@@ -219,6 +291,14 @@ export function chapter3Objective(world: WorldState, story: StoryState): Objecti
   const hideout = chapter3Hideout(world, story);
   if (!isDone(story, CHAPTER_3_BEATS.welcome) || !politicianId || !hideout) return { text: "Goal: you've reached Millwick. Someone is hurrying over to meet you.", targets: [] };
   const politician = knownAs(world.people[politicianId]);
+  const job = onWolfJob(world) ? playersJob(world) : null;
+  if (job && world.people[job.targetId]) {
+    const at = Object.values(world.markets).find((m) => m.ownerId === job.targetId && townOfBuilding(m.buildingId) === CHAPTER_3_TOWN);
+    return {
+      text: `Goal: ${GANG_NAME} have paid you to get rid of ${world.people[job.targetId].name} by day ${job.dueDay}. Do it, or warn them. ${politician} is still waiting at the hideout.`,
+      targets: [...(at ? [{ buildingId: at.buildingId, personId: job.targetId }] : []), { buildingId: hideout }],
+    };
+  }
   const market = Object.values(world.markets).find((m) => m.buildingId === hideout);
   const under = market && world.people[market.ownerId] ? ` under ${knownAs(world.people[market.ownerId])}'s shop` : '';
   if (nextGangFighter(story)) {

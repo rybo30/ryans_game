@@ -138,13 +138,14 @@ export const STREET = {
 
 /** The player walks up to an assassin. */
 export function confrontMenu(world: WorldState, contract: Contract, creature: string, canFight: boolean): { lines: string[]; choices: ChoiceOption[] } {
+  const greedy = contract.why === 'greed';
   if (contract.targetId === PLAYER_ID) {
-    return { lines: [`Who, me? I’m just walking my ${creature}. In a circle. Around you.`, 'All right, FINE. You weren’t supposed to look round.'], choices: [canFight ? { id: 'hitman:fight', label: 'Come on, then' } : { id: 'hitman:run', label: 'Run for it' }] };
+    return { lines: greedy ? ['Oh! Boss! Fancy seeing you here! I was just thinking about my tenth.', 'It’s not a lot, is it? A TENTH? I did all the difficult bits! I’ve come for the other nine.'] : [`Who, me? I’m just walking my ${creature}. In a circle. Around you.`, 'All right, FINE. You weren’t supposed to look round.'], choices: [canFight ? { id: 'hitman:fight', label: 'Come on, then' } : { id: 'hitman:run', label: 'Run for it' }] };
   }
   const name = world.people[contract.targetId].name;
   const own = contract.hirerId === PLAYER_ID;
   return {
-    lines: [own ? 'Boss! Go AWAY! We’re not supposed to know each other!' : `I’ve got business with ${name}. The short kind. Walk on, and you never saw me.`],
+    lines: [greedy ? `I did a job for ${name}. They got a FORTUNE and I got a tenth. We’re about to renegotiate.` : own ? 'Boss! Go AWAY! We’re not supposed to know each other!' : `I’ve got business with ${name}. The short kind. Walk on, and you never saw me.`],
     choices: [...(canFight && !own ? [{ id: 'hitman:fight', label: `Leave ${name} alone!` }] : []), { id: 'hitman:leave', label: own ? 'Never seen you before' : 'Walk on' }],
   };
 }
@@ -156,7 +157,7 @@ export function strippedLines(world: WorldState, contract: Contract, lost: Strip
   const list = things.length > 1 ? `${things.slice(0, -1).join(', ')} and ${things.at(-1)}` : things[0];
   return [
     'I’m supposed to finish you off, but I’ve got a bad back. Lie there and look dead.',
-    `${world.people[contract.hirerId].name} sends their regards.${list ? ` And wants your ${list}.` : ''}`,
+    `${contract.why === 'greed' ? 'Nobody sent me. This is a pay rise.' : `${world.people[contract.hirerId].name} sends their regards.`}${list ? ` And wants your ${list}.` : ''}`,
     `I’ve left you ${ASSASSIN_RULES.playerKeeps} coins. For the bus. Your old friends wouldn’t come with me. One of them bit me.`,
   ];
 }
@@ -164,5 +165,6 @@ export function strippedLines(world: WorldState, contract: Contract, lost: Strip
 /** What the player's told, having beaten one. */
 export function beatenLines(world: WorldState, contract: Contract): string[] {
   const hirer = world.people[contract.hirerId]?.name ?? 'Somebody';
+  if (contract.why === 'greed' && contract.targetId === PLAYER_ID) return ['All right! ALL RIGHT! A tenth is FINE! A tenth is very GENEROUS!', 'I’m not good with fractions. I see that now.'];
   return contract.targetId === PLAYER_ID ? [`All right! ALL RIGHT! It was ${hirer}! ${hirer} paid for it! I’ve got a receipt!`, 'I’m going to be a florist. I’ve always wanted to be a florist.'] : [...STREET.fled.slice(1), `(${world.people[contract.targetId]?.name ?? 'They'} will remember this. So will whoever paid.)`];
 }

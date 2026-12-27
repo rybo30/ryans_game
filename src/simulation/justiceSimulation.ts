@@ -35,7 +35,9 @@ export function addNotoriety(person: PersonState, amount: number): PersonState {
 }
 
 /** A day passes: notoriety fades for anyone not in a gang, and hardly at all for anyone who has killed for money (the user, 2026-12-27). */
-export function fadeNotoriety(person: PersonState, day: number): PersonState {
+export function fadeNotoriety(person: PersonState, day: number, isPlayer = false): PersonState {
+  // The player's always goes down a bit, whatever they've done and whoever they run with (the user, 2026-12-27).
+  if (isPlayer && person.notoriety > 0 && (person.hits || person.role === 'gang-member')) return { ...person, notoriety: Math.max(0, person.notoriety - ASSASSIN_RULES.playerFadesADay) };
   if (person.role === 'gang-member' || person.notoriety === 0) return person;
   if (person.hits) return day % ASSASSIN_RULES.fadesEveryDays === 0 ? { ...person, notoriety: person.notoriety - 1 } : person;
   return { ...person, notoriety: Math.max(0, person.notoriety - JUSTICE_RULES.notorietyFadesPerDay) };

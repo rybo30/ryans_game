@@ -72,6 +72,9 @@ describe('reputation', () => {
     for (let day = 1; day <= 365; day++) killer = fadeNotoriety(killer, day);
     expect(killer.notoriety).toBe(64);
     expect(isHireable(killer)).toBe(false);
+    // The player's comes down by 1 every day, even in a gang; and by 5, as ever, if they've killed nobody.
+    expect(fadeNotoriety({ ...someone(0), notoriety: 100, hits: 3 }, 1, true).notoriety).toBe(99);
+    expect(fadeNotoriety({ ...createPerson('You', 'worker', 0, null), notoriety: 50 }, 1, true).notoriety).toBe(45);
   });
 
   it('the starting Tin Street Crew are already known for it', () => {

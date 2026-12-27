@@ -8,6 +8,8 @@ import { declareWar, runWars } from '../simulation/gangWars';
 import { savingsOf } from '../simulation/bankSimulation';
 import { checkWorld, totalMoney } from '../simulation/healthChecks';
 import { PLAYER_ID } from '../simulation/people';
+import { afterPlayer, answerAvenger, avengersIn, runAvengers } from '../simulation/avengers';
+import { avengerMenu } from './avengerLines';
 import { assassinsMoveOn } from '../simulation/hitmenCareers';
 import { jobsGoing, playersJob, takeOn, targetsTeam, warnTarget } from '../simulation/playerHits';
 import { rentLevels, roofRent } from '../simulation/propertySimulation';
@@ -376,9 +378,100 @@ describe('the player for hire', () => {
   });
 });
 
+describe('friends of the dead', () => {
+  let friends: string[];
+  let world: WorldState;
+  const pair = (a: string, b: string) => [a, b].sort().join('|');
+  const feels = (w: WorldState, a: string, b: string) => scoreBetween(w.relationships ?? {}, a, b);
+  beforeAll(() => {
+    friends = Object.keys(base.people).filter((id) => canBeTarget(base, id) && id !== ownerId && !base.gangs[gangId].memberIds.includes(id)).sort().slice(0, 4);
+    const scores = Object.fromEntries(friends.map((id, i) => [pair(id, ownerId), [60, 50, 40, 10][i]]));
+    world = { ...give(base, ownerId, []), relationships: scores };
+  });
+  /** The world once the target is dead, killed by a gang member for the player, or by the player for somebody. */
+  const after = (killerId: string, hirerId: string) => killed(world, { ...onPlayer(), assassinId: killerId, hirerId, targetId: ownerId }).world;
+
+  it('turn on the killer, and the closest two go looking', () => {
+    const next = after(memberId, PLAYER_ID);
+    expect(friends.map((id) => feels(next, id, memberId))).toEqual([...Array(3).fill(ASSASSIN_RULES.killedMyFriend), 0]);
+    // Not enough by itself to go to a gang about: that way killings only ever go up.
+    expect(ASSASSIN_RULES.killedMyFriend).toBeGreaterThan(ASSASSIN_RULES.hatred);
+    expect(avengersIn(next).map((a) => a.id)).toEqual(friends.slice(0, 2));
+    expect(avengersIn(next)[0]).toMatchObject({ victim: base.people[ownerId].name, killerId: memberId, hirerId: PLAYER_ID, since: 60 });
+    healthy(next);
+  });
+
+  it('find an NPC killer in time, and hate whoever paid if they’re told', () => {
+    let next = after(memberId, PLAYER_ID);
+    const news: { told: boolean; ownerId: string }[] = [];
+    for (let i = 1; i <= ASSASSIN_RULES.looksForDays + 1; i++) {
+      const out = runAvengers({ ...next, day: 61 + i });
+      next = out.world;
+      news.push(...(out.events as unknown as typeof news));
+    }
+    expect(avengersIn(next)).toEqual([]);
+    expect(news.length).toBeGreaterThan(0);
+    for (const { told, ownerId: friend } of news) expect(feels(next, friend, PLAYER_ID)).toBe(told ? ASSASSIN_RULES.unforgiven : 0);
+  });
+
+  it('find the player in the street, not overnight, and the player decides what to say', () => {
+    const next = after(PLAYER_ID, friends[3]);
+    expect(afterPlayer(next)).toBeNull();
+    const tomorrow = runAvengers({ ...next, day: 61 }).world;
+    const avenger = afterPlayer(tomorrow)!;
+    expect(avenger.id).toBe(friends[0]);
+    expect(avengerMenu(tomorrow, avenger, false).choices.map((c) => c.id)).toEqual(['avenger:told', 'avenger:silent']);
+    const told = answerAvenger(tomorrow, avenger, 'told').world;
+    expect(feels(told, friends[0], friends[3])).toBe(ASSASSIN_RULES.unforgiven);
+    expect(feels(told, friends[0], PLAYER_ID)).toBe(ASSASSIN_RULES.killedMyFriend + ASSASSIN_RULES.toldMe);
+    expect(feels(told, friends[3], PLAYER_ID)).toBe(ASSASSIN_RULES.spoiltIt);
+    const silent = answerAvenger(tomorrow, avenger, 'silent').world;
+    expect(feels(silent, friends[0], friends[3])).toBe(0);
+    expect(feels(silent, friends[0], PLAYER_ID)).toBe(ASSASSIN_RULES.killedMyFriend + ASSASSIN_RULES.wouldntSay);
+    expect(afterPlayer(silent)?.id).toBe(friends[1]);
+    same(told, world);
+  });
+});
+
+describe('an assassin who thinks a tenth isn’t enough', () => {
+  const job = (day: number, bank: number, ruthlessness = 0.9) => {
+    const rich = give({ ...base, day }, ownerId, [], bank);
+    const w: WorldState = { ...rich, people: { ...rich.people, [memberId]: { ...rich.people[memberId], traits: { ...rich.people[memberId].traits, ruthlessness } } } };
+    return killed(w, { ...onPlayer(), hirerId: PLAYER_ID, targetId: ownerId }).world;
+  };
+  const days = Array.from({ length: 30 }, (_, i) => 60 + i);
+  const back = (w: WorldState) => contractsIn(w).find((c) => c.why === 'greed');
+
+  it('comes back for whoever hired them, if the target was rich and they’re that sort', () => {
+    const turned = days.map((d) => back(job(d, 20_000))).filter((c) => c !== undefined);
+    expect(turned.length).toBeGreaterThan(5);
+    expect(turned.length).toBeLessThan(25);
+    expect(turned[0]).toMatchObject({ hirerId: memberId, assassinId: memberId, targetId: PLAYER_ID, fee: 0 });
+    expect(days.some((d) => back(job(d, 20_000, 0.1)))).toBe(false);
+    const poor = Object.keys(base.people).find((id) => canBeTarget(base, id) && base.people[id].role === 'unemployed')!;
+    expect(days.some((day) => back(killed({ ...base, day }, { ...onPlayer(), hirerId: PLAYER_ID, targetId: poor }).world))).toBe(false);
+  });
+
+  it('gets everything if they win, and says why if they don’t', () => {
+    const w = job(days.find((d) => back(job(d, 20_000)))!, 20_000);
+    const greed = back(w)!;
+    const lost = stripPlayer(w, greed);
+    expect(savingsOf(lost.world, PLAYER_ID)).toBe(100);
+    expect(Object.values(lost.world.markets).some((m) => m.ownerId === PLAYER_ID)).toBe(false);
+    expect(describeWorldEvent(lost.events[0], (id) => (id === PLAYER_ID ? 'you' : id))).toContain('came back for the other nine');
+    same(lost.world, w);
+    healthy(lost.world);
+    const beaten = sawOff(w, greed);
+    expect(describeWorldEvent(beaten.events[0], (id) => (id === PLAYER_ID ? 'you' : id))).toContain('didn’t think much of the pay');
+    const stopped = caughtInTheAct(w, greed, ownerId in w.people ? ownerId : memberId);
+    same(stopped.world, w);
+    expect(confrontMenu(w, greed, 'Pterohawk', true).lines[0]).toContain('my tenth');
+  });
+});
+
 it('survives a save, contracts, news and all', () => {
   const world = killed(paid(), contractsIn(paid())[0]).world;
-  const busy: WorldState = { ...world, assassins: { contracts: [onPlayer()], safeUntil: { [memberId]: 80 } } };
+  const busy: WorldState = { ...world, assassins: { contracts: [onPlayer()], safeUntil: { [memberId]: 80 }, avengers: [{ id: memberId, victim: 'Ivy', killerId: PLAYER_ID, hirerId: gangId, since: 60 }] } };
   const save = { version: SAVE_VERSION, savedAt: '2026-12-27T10:00:00.000Z', mapId: WORLD_MAP_ID, map: [...WORLD_MAP], player: { x: 0, y: 0, facing: 'down' }, npcs: {}, world: busy };
   const read = parseSave(JSON.parse(JSON.stringify(save)));
   if (!read.ok) throw new Error(read.error);
