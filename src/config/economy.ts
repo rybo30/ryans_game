@@ -1502,6 +1502,8 @@ export const WITNESS_RULES = {
   mostPassingPercent: 40,
   /** ...and how much of their time goes on the places on their beat. */
   onBeatPercent: 50,
+  /** The player's fine for each crime, in coins: far more than a gang member's, since nobody goes to jail (the user, 2026-12-27: "it should clean them out"). Anyone with less pays everything they have. */
+  fines: { 'demanded-job': 100, 'demanded-cut': 100, robbed: 200, extorted: 200, 'forced-sale': 300, wrecked: 300 },
   /** What the player must offer an officer to look away, in percent of owning up. */
   bribePercent: 125,
   /** How fast an officer's ruthlessness turns into taking it (see bribeChance). */

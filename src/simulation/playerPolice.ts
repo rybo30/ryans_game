@@ -43,10 +43,12 @@ export function isInPocket(world: WorldState, officerId: string): boolean {
 }
 
 export const lootOf = (caught: Caught) => caught.loot.reduce((sum, l) => sum + l.coins, 0);
+/** The whole fine for what they did. */
+export const fullFine = (caught: Caught) => WITNESS_RULES.fines[caught.act] * caught.crimes;
 /** The fine, as far as the player can pay it once they've handed the money back. */
-export const fineOn = (world: WorldState, caught: Caught) => Math.max(0, Math.min(JUSTICE_RULES.fine * caught.crimes, savingsOf(world, PLAYER_ID) - lootOf(caught)));
+export const fineOn = (world: WorldState, caught: Caught) => Math.max(0, Math.min(fullFine(caught), savingsOf(world, PLAYER_ID) - lootOf(caught)));
 /** What it would take to have the officer look away: more than owning up costs, but no worse name. */
-export const bribeFor = (caught: Caught) => Math.ceil(((JUSTICE_RULES.fine * caught.crimes + lootOf(caught)) * WITNESS_RULES.bribePercent) / 100);
+export const bribeFor = (caught: Caught) => Math.ceil(((fullFine(caught) + lootOf(caught)) * WITNESS_RULES.bribePercent) / 100);
 export const canBribe = (world: WorldState, caught: Caught) => savingsOf(world, PLAYER_ID) >= bribeFor(caught);
 
 const pays = (world: WorldState, coins: number): WorldState => {
@@ -66,7 +68,7 @@ export function ownUp(world: WorldState, caught: Caught): { world: WorldState; r
     next = { ...next, people: { ...next.people, [victimId]: { ...next.people[victimId], bank: next.people[victimId].bank + back } } };
     returned += back;
   }
-  const fine = Math.max(0, Math.min(JUSTICE_RULES.fine * caught.crimes, savingsOf(next, PLAYER_ID)));
+  const fine = Math.max(0, Math.min(fullFine(caught), savingsOf(next, PLAYER_ID)));
   next = pays(next, fine);
   const council = next.councils[caught.townId] ?? createCouncil();
   next = {

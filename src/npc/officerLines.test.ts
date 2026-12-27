@@ -62,13 +62,13 @@ describe('an officer catching the player', () => {
     const caught = caughtDoing(robbed.events, officerId, townId)!;
     expect(caught.loot).toEqual([{ victimId, coins: 80 }]);
     const done = ownUp(robbed.world, caught);
-    expect(done).toMatchObject({ returned: 80, fine: JUSTICE_RULES.fine });
+    expect(done).toMatchObject({ returned: 80, fine: WITNESS_RULES.fines.robbed });
     expect(done.world.people[victimId].bank).toBe(80);
-    expect(done.world.people[PLAYER_ID].bank).toBe(500 - JUSTICE_RULES.fine);
+    expect(done.world.people[PLAYER_ID].bank).toBe(500 - WITNESS_RULES.fines.robbed);
     expect(done.world.people[PLAYER_ID].notoriety).toBeGreaterThanOrEqual(JUSTICE_RULES.notorietyForArrest);
     expect(totalMoney(done.world)).toBe(totalMoney(world));
     expect(checkWorld(done.world)).toEqual(checkWorld(world));
-    expect(describeWorldEvent(done.world.events.at(-1)!, () => 'Officer Hale')).toBe('Officer Hale caught you in the act, and fined you 45 coins.');
+    expect(describeWorldEvent(done.world.events.at(-1)!, () => 'Officer Hale')).toBe('Officer Hale caught you in the act, and fined you 200 coins.');
     expect(ownedUpLines(80, 45)).toContain('You handed back 80 coins and paid a 45-coin fine.');
   });
 
@@ -79,7 +79,7 @@ describe('an officer catching the player', () => {
     const caught = caughtDoing(wrecked.events, officerId, townId)!;
     expect(caught).toMatchObject({ crimes: 3, act: 'wrecked', loot: [] });
     expect(ownUp(wrecked.world, caught).fine).toBe(10);
-    expect(ownUp({ ...wrecked.world, people: { ...wrecked.world.people, [PLAYER_ID]: { ...wrecked.world.people[PLAYER_ID], bank: 900 } } }, caught).fine).toBe(3 * JUSTICE_RULES.fine);
+    expect(ownUp({ ...wrecked.world, people: { ...wrecked.world.people, [PLAYER_ID]: { ...wrecked.world.people[PLAYER_ID], bank: 2000 } } }, caught).fine).toBe(3 * WITNESS_RULES.fines.wrecked);
     for (const line of haltLines(wrecked.world, caught)) expect(line).toMatch(/\S/);
     expect(haltChoices(wrecked.world, caught, true).map((c) => c.id)).toEqual(['police:pay', 'police:fight']);
   });

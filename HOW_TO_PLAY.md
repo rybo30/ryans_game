@@ -137,7 +137,7 @@ After you squeeze someone for money, they have nothing more to give for **3 days
 
 ### The police
 **The police only know what they see.** If an officer (navy uniform and cap) is close by with a clear view when you rob, extort, threaten or wreck, they come running. If nobody saw, nobody comes. The threat menu tells you when one is watching. You can:
-- **Own up:** hand back the coins and pay a **45-coin fine** for each crime (each business, if you wrecked several). **+40 notoriety.** You keep a job, a cut or a business you forced out of someone.
+- **Own up:** hand back the coins and pay a fine: **100 coins** for demanding a job or a cut, **200** for robbing or extorting, **300** for forcing a sale or for each business you wrecked. If you can't afford it, they take all you have. **+40 notoriety.** You keep a job, a cut or a business you forced out of someone.
 - **Slip them some money:** 25% more than owning up. Bent officers take it and your name stays as it was. Honest ones don't.
 - **Fight:** you face their creatures, or the police dog. Win and they leave you alone (**+20 notoriety**). Lose or back out, and you own up.
 
