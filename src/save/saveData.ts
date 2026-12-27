@@ -1353,6 +1353,7 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}),
     ...(Object.keys(repairs).length > 0 ? { repairs } : {}),
     ...(Object.keys(failedLately).length > 0 ? { failedLately } : {}),
+    ...(world.seenToday === undefined ? {} : { seenToday: Object.fromEntries(Object.entries(asObject(world.seenToday, 'world.seenToday')).map(([id, who]) => [id, asString(who, `world.seenToday.${id}`)])) }),
     ...(Object.keys(shipping).length > 0 ? { shipping } : {}),
     events:asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
@@ -1413,6 +1414,9 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       ...(e.exposed === undefined ? {} : { exposed: asWholeNumber(e.exposed, `${what}.exposed`, 0) }),
       ...adsIn(e.ads, `${what}.ads`),
     };
+  }
+  if (e.type === 'player-caught') {
+    return { type: 'player-caught', day: asWholeNumber(e.day, `${what}.day`, 1), marketId: null, ownerId: asString(e.ownerId, `${what}.ownerId`), officerId: asString(e.officerId, `${what}.officerId`), act: asOneOf(e.act, ['fined', 'bribed', 'beaten'], `${what}.act`) as 'fined' | 'bribed' | 'beaten', amount: asWholeNumber(e.amount, `${what}.amount`, 0) };
   }
   if (e.type === 'frozen-assets') {
     const act = (['frozen', 'won', 'lost'] as const).find((a) => a === e.act);

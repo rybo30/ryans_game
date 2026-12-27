@@ -733,7 +733,7 @@ export function giveInChance(person: PersonState): number {
 }
 
 /** A roll of the world's dice, for the player's actions: the number and the world with its dice moved on. */
-function rollDice(world: WorldState): { roll: number; world: WorldState } {
+export function rollDice(world: WorldState): { roll: number; world: WorldState } {
   const random = new SeededRandom(world.rngSeed);
   const roll = random.next();
   return { roll, world: { ...world, rngSeed: random.seed } };

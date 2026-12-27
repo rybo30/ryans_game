@@ -199,6 +199,8 @@ import { beatenLines, beatingLines, demandChoices, demandLine, handoutNotice, si
 import { crowdBets, freezeBusinesses, ownStakes, settleBets, settleLot, thawAll, type Lot } from '../simulation/frozenAssets';
 import { championTeam, foughtFor, froze, isFreezeDue, isSaleOn, lotsObjective, lotsOpen, nextChampion } from '../story/pitLots';
 import { DOOR_SHUT, DRIVING, FROZEN, PIT_PROMPT, RIDE, RIDE_AGAIN, RIDE_BACK } from '../story/pitLotsLines';
+import { haltChoices, haltLines, inSight, ownedUpLines, POLICE_LINES, watchedLine } from '../npc/officerLines';
+import { afterOfficerFight, caughtDoing, isInPocket, offerBribe, officersTeam, ownUp, type Caught } from '../simulation/playerPolice';
 import { beatMob, isMobOut, mobFrom, mobTeam, signOver } from '../simulation/uprising';
 import { collectorsTeam, endDefence, endRescue, heldBy, recallGuard, rescueTeam, stationGuard, stolenGuards } from '../simulation/stolenGuards';
 import { guardMenu, stationReply } from '../npc/manageMenu';
@@ -838,6 +840,8 @@ export class WorldScene extends Phaser.Scene {
   /** True while the rival's naming menu is open (the world pauses only from the next frame, so the story mustn't start the scene again meanwhile). */
   private rivalMenuOpen = false;
   /** The business Voss is offering for while the player decides (Chapter 1's end). */
+  /** What an officer has seen the player do, until it's been dealt with (simulation/playerPolice.ts). */
+  private caught: Caught | null = null;
   /** Tuppence has a lift to offer: at the start of a session, and after each fight for a lot (story/pitLots.ts). */
   private rideDue = true;
   /** The people who came for the player, their leader first (npc/uprisingLines.ts). */
@@ -1033,6 +1037,7 @@ export class WorldScene extends Phaser.Scene {
       bring: (ids, door) => this.bringToVisit(ids, door),
       onStart: (script) => {
         if (!isNear(this.player, buildingById(script.buildingId).door)) return;
+        if (this.officerSeesVisit(script)) return;
         const gang = script.gangName[0].toUpperCase() + script.gangName.slice(1);
         this.ui.showNotice(isPlayer(script.ownerId) ? `${gang} have turned up at your ${businessWord(script.marketId)}!` : `${gang} have turned up at ${this.shortNameOf(script.ownerId)}'s shop.`);
       },
@@ -1754,6 +1759,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     this.playTownHallEnding();
+    this.officerStepsIn();
     this.offerRide();
     if (!this.storyStaging.isPlaying && !this.conversation) this.sendMob();
   }
@@ -5405,6 +5411,7 @@ export class WorldScene extends Phaser.Scene {
       else if (readRaceChoice(choice.id)) this.onRaceChoice(readRaceChoice(choice.id)!);
       else if (choice.id.startsWith('talk:')) this.onTalkAnswer(choice.id.slice('talk:'.length));
       else if (choice.id.startsWith('lot:')) this.onLotChoice(choice.id.slice('lot:'.length));
+      else if (choice.id.startsWith('police:')) this.onPoliceChoice(choice.id.slice('police:'.length));
       else if (choice.id.startsWith('uprising:')) this.onUprisingChoice(choice.id.slice('uprising:'.length));
       else if (choice.id.startsWith('subplot:')) this.onSubplotChoice(choice.id.slice('subplot:'.length));
       return;
@@ -5559,7 +5566,7 @@ export class WorldScene extends Phaser.Scene {
       case 'threaten': {
         const choices = threatChoices(this.world, id);
         if (choices) {
-          this.conversation = { ...conversation, dialogue: new Conversation([THREAT_QUESTION], choices) };
+          this.conversation = { ...conversation, dialogue: new Conversation([this.watchingOfficer() ? `${THREAT_QUESTION} ${watchedLine(this.shortNameOf(this.watchingOfficer()!))}` : THREAT_QUESTION], choices) };
           this.ui.hideChoices();
           this.showCurrentLine();
           return;
@@ -5643,7 +5650,7 @@ export class WorldScene extends Phaser.Scene {
     act: ThreatAct,
     ownerId: string,
     marketId: string | null,
-    attempt: (world: WorldState, beaten: boolean) => { world: WorldState; outcome: O },
+    attempt: (world: WorldState, beaten: boolean) => { world: WorldState; outcome: O; events: readonly WorldEvent[] },
     lines: (outcome: O) => string[],
     refused: (outcome: O) => boolean,
     reply: (lines: string[]) => void,
@@ -5653,10 +5660,12 @@ export class WorldScene extends Phaser.Scene {
       this.story = noteThreats(this.world, this.story);
       reply(said);
     };
+    const officerId = this.watchingOfficer();
     const trial = attempt(this.world, false);
     const defender = refused(trial.outcome) ? null : defenderAgainst(this.world, ownerId, marketId);
     if (!defender) {
       this.world = trial.world;
+      this.seenBy(officerId, trial.events);
       answer(lines(trial.outcome));
       return;
     }
@@ -5695,6 +5704,7 @@ export class WorldScene extends Phaser.Scene {
         if (state.outcome === 'won') {
           const done = attempt(this.world, true);
           this.world = done.world;
+          this.seenBy(officerId, done.events);
           said = lines(done.outcome);
         } else {
           const lost = seenOff(this.world, act, ownerId, marketId, defender.creature, stake);
@@ -6043,7 +6053,10 @@ export class WorldScene extends Phaser.Scene {
         .map((m) => m.id)
         .sort();
       if (hit.length > 0) {
-        this.world = wreckBusinesses(this.world, hit).world;
+        const officerId = this.watchingOfficer();
+        const wrecked = wreckBusinesses(this.world, hit);
+        this.world = wrecked.world;
+        this.seenBy(officerId, wrecked.events);
         const which = hit.map((id) => `${this.shortNameOf(this.world.markets[id].ownerId)}'s ${businessWord(id)}`).join(', ');
         this.ui.showNotice(`${name} used ${move.name}! It wrecked ${which}.`);
         this.afterPlayerAction();
@@ -6090,9 +6103,17 @@ export class WorldScene extends Phaser.Scene {
       (npc.body as Phaser.Physics.Arcade.Body).reset((door.x + 0.5) * TILE_SIZE, (door.y + 1.5) * TILE_SIZE);
     }
     npc.halt();
+    this.dashOver(npc, () => this.panicPays(npc, marketId));
+  }
+
+  /** Someone runs right up to the player. */
+  private dashOver(npc: NpcSprite, arrived: () => void): void {
     // Right up to the player, as fast as their legs will go (straight there: it's an emergency).
     const from = { x: npc.x, y: npc.y };
-    const to = { x: this.player.x, y: this.player.y + TILE_SIZE };
+    // (To whichever side of them is clear, not into a tree.)
+    const here = this.playerTile();
+    const side = [[0, 1], [1, 0], [-1, 0], [0, -1]].find(([dx, dy]) => !SOLID_TILES.includes(this.grid[here.y + dy]?.[here.x + dx] ?? TILE.TREE)) ?? [0, 1];
+    const to = { x: this.player.x + side[0] * TILE_SIZE, y: this.player.y + side[1] * TILE_SIZE };
     npc.face(directionToward(from, to));
     this.tweens.addCounter({
       from: 0,
@@ -6104,8 +6125,100 @@ export class WorldScene extends Phaser.Scene {
         (npc.body as Phaser.Physics.Arcade.Body).reset(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t);
         npc.setDepth(npc.y);
       },
-      onComplete: () => this.panicPays(npc, marketId),
+      onComplete: arrived,
     });
+  }
+
+  // --- the police see the player at it (simulation/playerPolice.ts) ---
+
+  /** An officer who can see this spot (the player's, unless given): out of doors, close by, nothing in the way. The nearest one. */
+  private watchingOfficer(at: { x: number; y: number } = this.playerTile()): string | null {
+    const far = (npc: NpcSprite) => Math.hypot(npc.tile.x - at.x, npc.tile.y - at.y);
+    const watching = this.npcs
+      .filter((npc) => this.world.officers[npc.definition.id] && !npc.isIndoors && !this.storyStaging.isBusy(npc) && inSight(this.grid, npc.tile, at))
+      .sort((a, b) => far(a) - far(b));
+    return watching[0]?.definition.id ?? null;
+  }
+
+  /** The player has just done this with an officer looking on (or nobody: then nobody knows). */
+  private seenBy(officerId: string | null, events: readonly WorldEvent[]): void {
+    if (officerId) this.caught = caughtDoing(events, officerId, this.nearestTown()) ?? this.caught;
+  }
+
+  /** Once everyone has finished speaking, the officer runs over. */
+  private officerStepsIn(): void {
+    if (!this.caught || this.conversation || this.panicking || this.inBattle || this.riding || this.naming || this.storyStaging.isPlaying || this.subplots.isSpeaking) return;
+    const caught = this.caught;
+    const npc = this.npcs.find((n) => n.definition.id === caught.officerId);
+    if (!npc || npc.isIndoors || this.gangVisits.isBusy(npc)) {
+      this.caught = null;
+      return;
+    }
+    this.panicking = npc;
+    this.player.move(null);
+    npc.halt();
+    this.dashOver(npc, () => {
+      this.panicking = null;
+      npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
+      if (isInPocket(this.world, caught.officerId)) return this.officerSays([POLICE_LINES.pocket], true);
+      this.officerSays(haltLines(this.world, caught), false, haltChoices(this.world, caught, this.canFight()));
+    });
+  }
+
+  private canFight(): boolean {
+    return this.playerState.party.some((c) => !isKnockedOut(c));
+  }
+
+  private officerSays(lines: string[], over: boolean, choices: ChoiceOption[] = []): void {
+    const npc = this.npcs.find((n) => n.definition.id === this.caught?.officerId);
+    this.conversation = {
+      kind: choices.length > 0 ? 'story-choice' : 'talk',
+      npc: npc ?? null,
+      speaker: npc?.definition.name ?? 'Officer',
+      subtitle: npc ? this.subtitleFor(npc) : 'Police',
+      dialogue: new Conversation(lines, choices),
+      heals: false,
+    };
+    if (over) this.caught = null;
+    this.ui.setPrompt(null);
+    this.showCurrentLine();
+  }
+
+  private onPoliceChoice(answer: string): void {
+    const { caught } = this;
+    if (!caught) return;
+    if (answer === 'bribe') {
+      const offered = offerBribe(this.world, caught);
+      this.world = offered.world;
+      this.afterPlayerAction();
+      if (offered.taken) return this.officerSays([POLICE_LINES.bribed], true);
+      return this.officerSays([POLICE_LINES.refused], false, haltChoices(this.world, caught, this.canFight(), true));
+    }
+    if (answer !== 'fight') return this.ownUpTo(caught, []);
+    const team = officersTeam(this.world, caught.officerId, this.playerState.party);
+    this.fightGang(team, this.shortNameOf(caught.officerId), (won, after) => {
+      this.world = afterOfficerFight(this.world, caught, won, team, after);
+      if (!won) return this.ownUpTo(caught, [POLICE_LINES.won]);
+      this.afterPlayerAction();
+      this.officerSays([POLICE_LINES.beaten], true);
+    });
+  }
+
+  private ownUpTo(caught: Caught, first: string[]): void {
+    const { world, returned, fine } = ownUp(this.world, caught);
+    this.world = world;
+    this.afterPlayerAction();
+    this.officerSays([...first, ownedUpLines(returned, fine)], true);
+  }
+
+  /** A gang is about to rob or wreck a place with an officer standing in view of its door: they see it, and today plays out again with them there. */
+  private officerSeesVisit(script: VisitScript): boolean {
+    if (!script.lines.some((l) => l.effect) || script.officerId || this.world.seenToday?.[script.marketId]) return false;
+    const officerId = this.watchingOfficer(buildingById(script.buildingId).door);
+    if (!officerId || this.world.people[officerId]?.townId !== buildingById(script.buildingId).townId) return false;
+    this.world = { ...this.world, seenToday: { ...this.world.seenToday, [script.marketId]: officerId } };
+    this.planTodaysVisits();
+    return true;
   }
 
   /** The panicked owner pays up and says so. */
@@ -6114,6 +6227,9 @@ export class WorldScene extends Phaser.Scene {
     npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
     const result = extort(this.world, marketId);
     this.world = result.world;
+    // (Paid because of what an officer saw the player do: that goes back too.)
+    const paid = this.caught && caughtDoing(result.events, this.caught.officerId, this.caught.townId);
+    if (this.caught && paid) this.caught = { ...this.caught, loot: [...this.caught.loot, ...paid.loot] };
     this.conversation = {
       kind: 'talk',
       npc,

@@ -135,6 +135,14 @@ Walk up to anyone and choose **Threaten**:
 
 After you squeeze someone for money, they have nothing more to give for **3 days**.
 
+### The police
+**The police only know what they see.** If an officer (navy uniform and cap) is close by with a clear view when you rob, extort, threaten or wreck, they come running. If nobody saw, nobody comes. The threat menu tells you when one is watching. You can:
+- **Own up:** hand back the coins and pay a **45-coin fine** for each crime (each business, if you wrecked several). **+40 notoriety.** You keep a job, a cut or a business you forced out of someone.
+- **Slip them some money:** 25% more than owning up. Bent officers take it and your name stays as it was. Honest ones don't.
+- **Fight:** you face their creatures, or the police dog. Win and they leave you alone (**+20 notoriety**). Lose or back out, and you own up.
+
+Nobody goes to jail. If your gang pays the officer, they saw nothing.
+
 ### Creature powers (Q)
 Some creatures know a move that works outside battle (Baby Nuke, Tsunami, Earthquake and others). It **wrecks every business within its reach** (+10 notoriety):
 - A wrecked business is shut, with empty shelves, until its owner pays a builder firm to repair it.
@@ -343,7 +351,7 @@ Every **3 days**, two members walk to each shop the gang squeezes. You can watch
 ### The police in the middle
 - Once a gang starts on a shop, the local officer offers the owner **protection** (40 coins a collection).
 - The gang can **bribe the officer** 25% more than the owner pays. A bribed officer pockets the owner's money and lets the gang in anyway. Owners lose trust in an officer who betrays them.
-- When a gang robs or wrecks a shop, the officer investigates. **An honest officer arrests a member about 60% of the time**; a bribed one finds nothing. The arrested pay a **45-coin fine** and gain **40 notoriety**.
+- When a gang robs or wrecks a shop, the police only know if **an officer was close enough to see it** (roughly 4 times in 10; more on an officer's own beat). A perfectly honest officer who sees it arrests one of them **90% of the time**, a bent one far less, and a bribed one looks away. The arrested pay a **45-coin fine** and gain **40 notoriety**.
 - Every crime adds **5 notoriety** to every member who could have taken part.
 
 ### Leaders, loyalty and death

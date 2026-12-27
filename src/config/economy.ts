@@ -495,8 +495,8 @@ export const WEALTH_RULES = {
 // ---------------------------------------------------------------------------
 
 export const JUSTICE_RULES = {
-  /** The chance, in percent, that a perfectly honest officer arrests someone after a robbery or wrecking. */
-  arrestChancePercent: 60,
+  /** The chance, in percent, that a perfectly honest officer arrests someone they saw rob or wreck a place. (60 until 2026-12-27, when every crime was looked into whether anyone saw it or not.) */
+  arrestChancePercent: 90,
   /** The fine for being arrested, in coins. Anyone with less pays everything they have. */
   fine: 45,
   /** How many days people were kept in the cells, for old saves from before jail was removed. */
@@ -1490,4 +1490,24 @@ export const FREEZE_RULES = {
   crowd: 40,
   /** What the player may put on themselves, in percent of their savings. */
   stakePercents: [10, 25, 50],
+} as const;
+
+/** What the police see, and what the player can do about it (the user, 2026-12-29; witness.ts, playerPolice.ts). */
+export const WITNESS_RULES = {
+  /** How far an officer sees, in tiles. */
+  sightTiles: 9,
+  /** Out of the player's sight: how many businesses an officer has in view as they walk about... */
+  placesInSight: 3,
+  /** ...the most likely they are to be passing any one of them, in percent... */
+  mostPassingPercent: 40,
+  /** ...and how much of their time goes on the places on their beat. */
+  onBeatPercent: 50,
+  /** What the player must offer an officer to look away, in percent of owning up. */
+  bribePercent: 125,
+  /** How fast an officer's ruthlessness turns into taking it (see bribeChance). */
+  greed: 10,
+  /** The police dog, for an officer with no creature: its level beside the player's strongest, in percent, and at least this. */
+  dogPercent: 85,
+  dogLeast: 6,
+  notorietyForFighting: 20,
 } as const;

@@ -184,6 +184,7 @@ import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice } from './luxu
 import { advertisingRandom, buyCampaigns, campaignBoost, type AdCampaign } from './advertisingSimulation';
 import { createFactory, createMine, GOODS, industryOf, lineFor } from './industrySimulation';
 import { keepStories, type TownStory } from './townStories';
+import { witnessTo } from './witness';
 import { keepStolenGuards, takenHome, type StolenGuard } from './stolenGuards';
 import { isShut, runDisputes } from './disputes';
 import { TIN_STREET_STORY } from './storySeeds';
@@ -338,6 +339,8 @@ export interface WorldState {
    * Only recent failures are kept. Missing if none.
    */
   failedLately?: Record<string, number>;
+  /** Crimes an officer near the player is there to see today: who, by business (see witness.ts). Gone by tomorrow. */
+  seenToday?: Record<string, string>;
   /** Ports and railroads, by id: privately owned hubs that take the export fees (see shippingSimulation.ts). Missing if none. */
   shipping?: Record<string, ShippingHub>;
   /** Offers people have made for the player's businesses, by offerId (see SaleOffer). Missing if none. */
@@ -647,6 +650,17 @@ export interface UprisingEvent {
   businesses: number;
 }
 
+/** An officer saw the player commit a crime, and stepped in (see playerPolice.ts): how it ended, and the fine or the bribe paid. */
+export interface PlayerCaughtEvent {
+  type: 'player-caught';
+  day: number;
+  marketId: null;
+  ownerId: string;
+  officerId: string;
+  act: 'fined' | 'bribed' | 'beaten';
+  amount: number;
+}
+
 /** The Council froze the player's businesses, or a lot of them was won back or lost at a pit (see frozenAssets.ts). */
 export interface FrozenAssetsEvent {
   type: 'frozen-assets';
@@ -936,7 +950,7 @@ export interface ShopClaimedEvent {
   gangName: string;
 }
 
-/** An officer looked into a gang's robbery or wrecking of a shop. */
+/** An officer saw a gang rob or wreck a shop, and stepped in (or didn't). */
 export interface InvestigationEvent {
   type: 'investigation';
   day: number;
@@ -1372,6 +1386,7 @@ export type WorldEvent =
   | ToxicCloudEvent
   | UprisingEvent
   | FrozenAssetsEvent
+  | PlayerCaughtEvent
   | RentSetEvent
   | BornEvent
   | PassedAwayEvent
@@ -3135,13 +3150,13 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     }
   }
 
-  // After a robbery or a wrecking, the local officer may arrest someone.
+  // An officer who sees a robbery or a wrecking may arrest someone. One nobody saw is never looked into (see witness.ts).
   for (const crime of events.filter((e): e is ProtectionEvent => e.type === 'protection' && e.punishment !== null)) {
-    const result = investigate(crime, { people, gangs, officers, markets }, world.day, roll);
-    if (!result) continue;
+    const result = investigate(crime, { people, gangs, officers, markets }, world.day, roll, world.seenToday);
+    people = result.people;
+    if (!result.event) continue;
     const crimeMarket = markets[crime.marketId];
     payCouncil(crimeMarket ? townOfBuilding(crimeMarket.buildingId) : world.towns[0], result.finePaid);
-    ({ people, gangs } = result);
     events.push(result.event);
   }
 
@@ -4097,7 +4112,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   for (const id of Object.keys(people).sort()) settleAccount(id);
 
   // (Built and sites are left out when there are none, so they mustn't come over from yesterday.)
-  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, playerCampaign: _playerCampaign, presidentialCampaign: _presidentialCampaign, bargains: _bargains, countyFund: _countyFund, resettling: _resettling, stolenGuards: _stolenGuards, ...yesterday } = world;
+  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, playerCampaign: _playerCampaign, presidentialCampaign: _presidentialCampaign, bargains: _bargains, countyFund: _countyFund, resettling: _resettling, stolenGuards: _stolenGuards, seenToday: _seen, ...yesterday } = world;
   // Election days (elections.ts): the towns that vote today, and the county if its Federal election falls today.
   const voting = electionsOn(world.day, world.towns);
   const electors = (townId: string | null) => Object.values(people).filter((p) => p.jailedUntil === null && (townId === null || p.townId === townId)).length;
@@ -4882,8 +4897,8 @@ function officerFor(
 }
 
 /**
- * The local officer looks into a gang's robbery or wrecking. One the gang
- * is paying to look away finds nothing; otherwise the more honest the
+ * An officer who saw a gang's robbery or wrecking steps in. One the gang
+ * is paying looks away; otherwise the more honest the
  * officer, the likelier an arrest. Someone from the gang (not in the cells,
  * in a save from before nobody went there) is arrested and fined, paying
  * what they have if it's less, and goes back to the gang with a worse name.
@@ -4898,11 +4913,19 @@ function investigate(
   },
   day: number,
   roll: () => number,
-): { people: Record<string, PersonState>; gangs: Record<string, GangState>; event: InvestigationEvent; finePaid: number } | null {
+  seenToday?: Readonly<Record<string, string>>,
+): { people: Record<string, PersonState>; event: InvestigationEvent | null; finePaid: number } {
   const market = world.markets[crime.marketId];
   const gang = world.gangs[crime.gangId];
-  const officerId = market && gang ? officerFor(market, world.officers, world.people) : null;
-  if (!officerId) return null;
+  if (!market || !gang) return { people: world.people, event: null, finePaid: 0 };
+  const free = gang.memberIds.filter((id) => !isJailed(world.people[id]));
+  // Every crime makes its suspects notorious, seen or not (the user's call, 2026-12-05: gangs make a name for themselves, and use the media companies sooner).
+  const talked: Record<string, PersonState> = { ...world.people };
+  for (const id of free) talked[id] = addNotoriety(talked[id], JUSTICE_RULES.notorietyForCrime);
+  const townId = townOfBuilding(market.buildingId);
+  const businesses = Object.values(world.markets).filter((m) => townOfBuilding(m.buildingId) === townId).length;
+  const officerId = witnessTo(world, { marketId: market.id, townId, businesses }, day, seenToday);
+  if (!officerId) return { people: talked, event: null, finePaid: 0 };
   const officer = world.people[officerId];
   const paid = world.officers[officerId].beats[market.id]?.bribe?.payerId === gang.id;
   const base = {
@@ -4916,20 +4939,19 @@ function investigate(
     gangName: gang.name,
     crime: crime.punishment === 'wrecked' ? ('wrecking' as const) : ('robbery' as const),
   };
-  const suspects = gang.memberIds.filter((id) => !isJailed(world.people[id]));
-  // Every crime makes its suspects notorious, caught or not (the user's call, 2026-12-05: gangs make a name for themselves, and use the media companies sooner).
-  const talked: Record<string, PersonState> = { ...world.people };
-  for (const id of suspects) talked[id] = addNotoriety(talked[id], JUSTICE_RULES.notorietyForCrime);
+  // (They know who they saw: it's one of those who came.)
+  const came = free.filter((id) => crime.collectorIds.includes(id));
+  const suspects = came.length > 0 ? came : free;
   const caught = suspects.length > 0 && roll() < arrestChance(officer.traits, paid);
   if (!caught) {
     const event: InvestigationEvent = { ...base, arrestedId: null, paidToLookAway: paid, fine: 0, jailed: false };
-    return { people: talked, gangs: world.gangs, event, finePaid: 0 };
+    return { people: talked, event, finePaid: 0 };
   }
   const arrestedId = suspects[Math.min(suspects.length - 1, Math.floor(roll() * suspects.length))];
   const sentenced = sentence(talked[arrestedId]);
   const people = { ...talked, [arrestedId]: sentenced.person };
   const event: InvestigationEvent = { ...base, arrestedId, paidToLookAway: false, fine: sentenced.paid, jailed: false };
-  return { people, gangs: world.gangs, event, finePaid: sentenced.paid };
+  return { people, event, finePaid: sentenced.paid };
 }
 
 /** Makes one record hold exactly what another does. */
@@ -5812,6 +5834,10 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeUprising(event);
     case 'frozen-assets':
       return describeFrozen(event);
+    case 'player-caught':
+      if (event.act === 'fined') return `${nameOf(event.officerId)} caught you in the act${event.amount > 0 ? `, and fined you ${coins(event.amount)}` : ''}.`;
+      if (event.act === 'bribed') return `${nameOf(event.officerId)} caught you in the act, and then forgot all about it for ${coins(event.amount)}.`;
+      return `${nameOf(event.officerId)} caught you in the act. You won the argument.`;
     case 'special-taxes':
       return describeSpecialTaxes(event, nameOf);
     case 'presidential-election':

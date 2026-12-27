@@ -5,7 +5,7 @@
  * the simulation: their role, home and workplace. No Phaser code here.
  *
  * Outfits show roles at a glance: gang members wear black, police officers
- * navy, politicians a grey suit. Everyone else gets everyday colours picked
+ * navy and a cap, politicians a grey suit. Everyone else gets everyday colours picked
  * from their id, so the same person always looks the same.
  */
 
@@ -25,9 +25,10 @@ const EVERYDAY_SHIRTS = [0x3d7dd9, 0x4f9a5a, 0xc9a227, 0x9a4fb0, 0xd9713d, 0x4fa
 const EVERYDAY_LEGS = [0x3a3a48, 0x4a3b2a, 0x2f3f5a, 0x55504a];
 
 /** Clothes that show a role. Roles not listed wear everyday colours. */
-const UNIFORMS: Partial<Record<Role, Pick<CharacterAppearance, 'shirt' | 'legs'>>> = {
+const UNIFORMS: Partial<Record<Role, Pick<CharacterAppearance, 'shirt' | 'legs' | 'hat'>>> = {
   'gang-member': { shirt: 0x161616, legs: 0x0c0c0c },
-  officer: { shirt: 0x23305c, legs: 0x1b2140 },
+  // (The cap shows from every side: the player needs to know when one is watching.)
+  officer: { shirt: 0x23305c, legs: 0x1b2140, hat: 'cap' },
   politician: { shirt: 0x6b6b75, legs: 0x34343c },
 };
 
@@ -49,6 +50,7 @@ export function appearanceFor(id: string, person: PersonState): CharacterAppeara
     hair: pick(HAIR, id, 'hair'),
     shirt: uniform?.shirt ?? pick(EVERYDAY_SHIRTS, id, 'shirt'),
     legs: uniform?.legs ?? pick(EVERYDAY_LEGS, id, 'legs'),
+    ...(uniform?.hat ? { hat: uniform.hat } : {}),
     ...hairOf(genderOf(person.name, hash(`gender:${id}`))),
   };
 }

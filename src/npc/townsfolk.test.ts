@@ -24,7 +24,7 @@ describe('townsfolk', () => {
   it('dresses gang members in black, police in navy, and politicians in a grey suit', () => {
     const look = (id: string) => folk.find((f) => f.id === id)!.appearance;
     expect(look('dace-mercer')).toMatchObject({ shirt: 0x161616, legs: 0x0c0c0c });
-    expect(look('officer-pike')).toMatchObject({ shirt: 0x23305c });
+    expect(look('officer-pike')).toMatchObject({ shirt: 0x23305c, hat: 'cap' });
     expect(look('councillor-voss')).toMatchObject({ shirt: 0x6b6b75 });
   });
 

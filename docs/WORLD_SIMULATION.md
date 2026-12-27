@@ -218,7 +218,7 @@ Every NPC in the simulation is the same kind of thing: a person with money, a ho
 
 **Consequences (built 2026-11-30).** The numbers are in `JUSTICE_RULES` (`src/simulation/justiceSimulation.ts`):
 - Notoriety (0 to 100): +20 for joining a gang, +40 for an arrest, fading 1 a day for anyone not in a gang. Shop owners won't hire anyone at 30 or more, and people who know they can't get hired weigh honest work at 30%.
-- After every robbery or wrecking, the officer who polices that shop (the one already watching it, else the one living in its town) investigates. Arrest chance: 60% × honesty (1 − ruthlessness); 0 if the gang pays that officer to look away.
+- **Only crimes an officer saw are looked into** (since 2026-12-27; see *What the police know* below). An officer who saw one arrests one of those who came: 90% × honesty (1 − ruthlessness); 0 if the gang pays that officer to look away.
 - Someone arrested pays a 15-coin fine, or whatever they have if that's less, and goes back to their gang with a worse name. **Nobody goes to jail** (the user, 2026-12-03: "remove jail from the equation ... reduce the fines so that crime really pays"). Until then the fine was 60, and anyone who couldn't pay spent 10 days in the cells and was dropped by their gang; `jailedUntil` stays so older saves let their prisoners out. A bad name is the real cost now, and a media company sells a way back (see *Media companies*).
 - Bribes: an officer accepts with weight 3 × (offer ÷ fee) × 8 × ruthlessness³, against 3 to refuse. That's about 85% for Pike (0.8) and about 3% for Hale (0.15).
 
@@ -675,6 +675,16 @@ Births rise with the population (2026-12-23, the user: "just like real families 
 - **While it's on**, the business takes nothing (its customers go elsewhere) but still pays rent. In a strike the staff aren't paid. Nobody is hired or let go and the wage doesn't drift. Its sign says STRIKE or BOYCOTT.
 - **How it ends:** each night the owner may give in, with a chance of up to 30% depending on their nerve. After 5 days they've held out.
 - **Afterwards**, for 20 days: if they gave in, prices are 20% lower or wages 20% higher; if they held out, prices are 12% higher or wages 12% lower (never under the minimum wage). Then it's back to the going rate. It also ends if the business is sold.
+
+## What the police know (2026-12-27)
+
+**Decided with the user:** police know only the crimes they directly witness by being near, and then step in. Numbers in `WITNESS_RULES` (`config/economy.ts`).
+
+- **Gangs** (`src/simulation/witness.ts`): each officer living in the town has a chance of being near, from the town's size and whether the business is on their beat. The first who is there is the witness; nobody there, no investigation. The gang's notoriety still rises either way (that's the town talking, not the police).
+- **With the player there**, an officer who can be seen near the door as a robbery starts counts as the witness (`WorldState.seenToday`), and the day is planned again with them in it.
+- **The player** (`src/simulation/playerPolice.ts`, lines in `src/npc/officerLines.ts`): an officer out of doors within 9 tiles and with a clear view (`inSight`) sees robbing, extorting, threats and wrecking, and runs over. Own up, bribe or fight. No jail, no waiting.
+- **Checked** on a copy of a real save (day 166, 40 days): 113 robberies and 48 arrests before; 97, of which 38 were seen, and 22 arrests after. Gang size, population and shop closures stayed about the same.
+- **Not covered yet:** businesses wrecked in gang wars, and assassinations (next). Smugglers are still searched by the old rule.
 
 ## Frozen businesses (2026-12-27)
 
