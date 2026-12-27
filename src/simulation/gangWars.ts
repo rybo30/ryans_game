@@ -24,6 +24,7 @@ import { MAX_PARTY_SIZE } from '../player/playerState';
 import { fight } from '../creatures/fight';
 import { gangBeast, guardReady } from './guardSimulation';
 import { passOnCreatures } from './creatureOwnership';
+import { sendForBoss } from './assassins';
 import { buildingFallsOn } from './directedActions';
 import { free, politicsRoll } from './gangElections';
 import { electLeader } from './gangLeaders';
@@ -248,6 +249,11 @@ function lookForWar(world: WorldState, gang: GangState, roll: () => number): { w
     const war = helped.world.wars![plan.id];
     const chance = sideChance(helped.world, war, 'attack');
     const kept = 1 - war.allies.attack.reduce((sum, a) => sum + a.percent, 0) / 100;
+    // A war they'd lose: they may send somebody after the other boss instead (assassins.ts).
+    if (chance < WAR_RULES.leastChance) {
+      const sent = sendForBoss(world, gang, target, roll);
+      if (sent) return sent;
+    }
     if (chance < WAR_RULES.leastChance || chance * prizeOf(target) * kept <= stakeOf(gang, chance)) continue;
     const declared = declareWar(world, gang.id, target.id);
     let next = declared.world;
@@ -546,6 +552,13 @@ export function runWars(ended: WorldState): { world: WorldState; events: WorldEv
   }
   if (today >= WAR_RULES.notBeforeDay && today % WAR_RULES.lookEveryDays === 0) {
     for (const id of Object.keys(world.gangs).sort()) if (world.gangs[id]) step(lookForWar(world, world.gangs[id], politicsRoll(id, today, 'war')));
+  }
+  // Whoever's likely to lose a war just declared may go for the other boss before it starts (assassins.ts).
+  for (const war of warsOf(world)) {
+    if (war.declaredDay !== today) continue;
+    const weaker: WarSide = sideChance(world, war, 'attack') < 0.5 ? 'attack' : 'defend';
+    const [gang, enemy] = [world.gangs[principal(war, weaker)], world.gangs[principal(war, otherSide(weaker))]];
+    if (gang && enemy && !isPlayer(gang.leaderId ?? '')) step(sendForBoss(world, gang, enemy, politicsRoll(war.id, today, 'hit')));
   }
   // A councillor player hears of the ruins going cheap in their town.
   const seat = world.politicians[PLAYER_ID] ? (playerSeats(world)[0] ?? null) : null;

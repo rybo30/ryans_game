@@ -8,11 +8,10 @@
 
 import { JUSTICE_RULES, WITNESS_RULES } from '../config/economy';
 import type { Creature } from '../creatures/creature';
-import { savingsOf } from './bankSimulation';
 import { createCouncil } from './councilSimulation';
 import { addNotoriety } from './justiceSimulation';
 import { PLAYER_ID } from './people';
-import { gangOf, intoPocket, record, rollDice } from './playerActions';
+import { cashFor, gangOf, intoPocket, record, rollDice } from './playerActions';
 import type { Defender } from './playerFights';
 import { afterDefence } from './playerFights';
 import type { PlayerCaughtEvent, ThreatEvent, WorldEvent, WorldState } from './world';
@@ -46,10 +45,10 @@ export const lootOf = (caught: Caught) => caught.loot.reduce((sum, l) => sum + l
 /** The whole fine for what they did. */
 export const fullFine = (caught: Caught) => WITNESS_RULES.fines[caught.act] * caught.crimes;
 /** The fine, as far as the player can pay it once they've handed the money back. */
-export const fineOn = (world: WorldState, caught: Caught) => Math.max(0, Math.min(fullFine(caught), savingsOf(world, PLAYER_ID) - lootOf(caught)));
+export const fineOn = (world: WorldState, caught: Caught) => Math.max(0, Math.min(fullFine(caught), cashFor(world) - lootOf(caught)));
 /** What it would take to have the officer look away: more than owning up costs, but no worse name. */
 export const bribeFor = (caught: Caught) => Math.ceil(((fullFine(caught) + lootOf(caught)) * WITNESS_RULES.bribePercent) / 100);
-export const canBribe = (world: WorldState, caught: Caught) => savingsOf(world, PLAYER_ID) >= bribeFor(caught);
+export const canBribe = (world: WorldState, caught: Caught) => cashFor(world) >= bribeFor(caught);
 
 const pays = (world: WorldState, coins: number): WorldState => {
   const ready = intoPocket(world, coins);
@@ -62,13 +61,13 @@ export function ownUp(world: WorldState, caught: Caught): { world: WorldState; r
   let next = world;
   let returned = 0;
   for (const { victimId, coins } of caught.loot) {
-    const back = Math.max(0, Math.min(coins, savingsOf(next, PLAYER_ID)));
+    const back = Math.max(0, Math.min(coins, cashFor(next)));
     if (back === 0 || !next.people[victimId]) continue;
     next = pays(next, back);
     next = { ...next, people: { ...next.people, [victimId]: { ...next.people[victimId], bank: next.people[victimId].bank + back } } };
     returned += back;
   }
-  const fine = Math.max(0, Math.min(fullFine(caught), savingsOf(next, PLAYER_ID)));
+  const fine = Math.max(0, Math.min(fullFine(caught), cashFor(next)));
   next = pays(next, fine);
   const council = next.councils[caught.townId] ?? createCouncil();
   next = {

@@ -1493,6 +1493,53 @@ export const FREEZE_RULES = {
 } as const;
 
 /** What the police see, and what the player can do about it (the user, 2026-12-29; witness.ts, playerPolice.ts). */
+export const ASSASSIN_RULES = {
+  /** What a gang asks: this much of all the target has, in percent, and never less than `leastFee` coins. */
+  feePercent: 50,
+  leastFee: 80,
+  /** An NPC pays at most this many coins before it's done, and the rest out of what they get by it. (The player pays it all first.) */
+  mostUpFront: 400,
+  /** The assassin's own cut of what the target had, in percent (the user, 2026-12-29). */
+  cutPercent: 10,
+  /** The chance, in percent, that the target sees them coming, and it's a fair fight... */
+  spottedPercent: 35,
+  /** ...and otherwise how much health the target's creatures start with, in percent, from and to. */
+  ambushHealthPercent: [25, 50],
+  /** The coins the player is left with. */
+  playerKeeps: 100,
+  /** The gang makes sure an assassin sent for the player has at least this many creatures, this strong beside the player's best, in percent. */
+  lentPercent: [105, 100, 100, 95],
+  /** With an officer about they put it off, a day at a time, and give up after this many. */
+  givesUpAfterDays: 6,
+  /** The chance, in percent, that an officer comes round the corner just as they go for it. */
+  caughtPercent: 10,
+  /** The chance, in percent, that a caught or beaten assassin says who sent them (the player's always does). */
+  talksPercent: 50,
+  /** The fine for it, and for having it done, in coins. */
+  fine: 300,
+  /** Whoever lives through one is left alone this many days; the player for longer. */
+  safeDays: 20,
+  playerSafeDays: 30,
+  /** Nobody goes after the player before this day, or takes a grudge to a gang before that one. */
+  playerNotBeforeDay: 40,
+  notBeforeDay: 20,
+  /** Every this many days, people who hate someone this much (see relationships.ts)... */
+  lookEveryDays: 2,
+  hatred: -30,
+  /** ...and are at least this ruthless think about it, with this chance, in percent. */
+  ruthlessness: 0.35,
+  grudgePercent: 40,
+  mostNewANight: 2,
+  /** The chance, in percent, that a boss who'd lose a war sends someone after the other boss instead. */
+  warPercent: 75,
+  /** Someone on these terms with the player is on their list of people they might want gone. */
+  dislikes: -20,
+  /** How feelings change: having had them sent after you, having your life saved, and having your plan spoilt. */
+  unforgiven: -60,
+  savedMyLife: 40,
+  spoiltIt: -30,
+} as const;
+
 export const WITNESS_RULES = {
   /** How far an officer sees, in tiles. */
   sightTiles: 9,

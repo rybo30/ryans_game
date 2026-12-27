@@ -26,6 +26,8 @@ export interface Trace {
 /** What each kind of story leaves, and what there is to see. */
 const LEFT: Partial<Record<StoryKind, { kind: TraceKind; look: readonly string[] }>> = {
   'boss-killed': { kind: 'flowers', look: ['Flowers. The card says: “Sorry about your boss. Not THAT sorry.”', 'Flowers. The card says: “With deepest sympathy, from whoever did it.”'] },
+  assassinated: { kind: 'flowers', look: ['Flowers. The card says: “So sudden! So unexpected! From a friend, who had no idea.”', 'A chalk outline. Somebody has drawn a hat on it. And a smaller outline of a sandwich.'] },
+  'hit-failed': { kind: 'glass', look: ['A pair of dark glasses, snapped in half, and a map with an X on it. The X has a name.', 'A trail of dropped things, getting further apart. The last one’s a shoe.'] },
   'passed-away': { kind: 'flowers', look: ['Flowers. The card says: “You still owe me a ladder. Rest well.”', 'Flowers, and a pie. Somebody has eaten some of the pie.'] },
   wrecked: { kind: 'glass', look: ['Broken glass, and a note: “Next time, PAY.” It’s been spelled wrong, then corrected.', 'Glass everywhere. Somebody has swept it into the shape of a rude word.'] },
   robbed: { kind: 'glass', look: ['An empty cash box. There’s a thank-you card in it.', 'A trail of coins that stops where somebody noticed they were dropping coins.'] },
@@ -82,7 +84,7 @@ export function crowdSpots(world: WorldState, townId: string): string[] {
     .map((m) => m.buildingId);
   for (const s of storiesOf(world, townId)) {
     if (!s.buildingId || !isBuilding(s.buildingId) || s.day < world.day - 1) continue;
-    if (s.kind === 'opened' || s.kind === 'boss-killed' || s.kind === 'passed-away' || s.kind === 'wrecked') spots.push(s.buildingId);
+    if (s.kind === 'opened' || s.kind === 'boss-killed' || s.kind === 'assassinated' || s.kind === 'passed-away' || s.kind === 'wrecked') spots.push(s.buildingId);
   }
   return [...new Set(spots)].sort();
 }

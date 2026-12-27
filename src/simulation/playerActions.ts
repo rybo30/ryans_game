@@ -631,6 +631,11 @@ export function noShare(world: WorldState, marketId: string): BuyRefusal | null 
 }
 
 /** Someone's (the player's, unless said) savings drawn from the banks into their pocket until it holds `amount` (it must, between the two). */
+/** What someone could lay their hands on today: their pocket, and as much of their savings as the banks have in their vaults. */
+export function cashFor(world: WorldState, personId: string = PLAYER_ID): number {
+  return Object.values(world.banks).reduce((sum, b) => sum + Math.max(0, Math.min(b.accounts[personId] ?? 0, b.vault)), world.people[personId]?.bank ?? 0);
+}
+
 export function intoPocket(world: WorldState, amount: number, personId: string = PLAYER_ID): WorldState {
   let pocket = world.people[personId].bank;
   if (pocket >= amount) return world;

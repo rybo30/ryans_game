@@ -107,6 +107,7 @@ import { runShippingHub, startingHubs, type ShippingHub } from './shippingSimula
 import { blackMarketItem, runBlackMarket } from './blackMarket';
 import { sellJokeGoods, worksIn, type GoodsSold } from './jokeGoods';
 import { payAimedAt, underOrders } from './gangBoss';
+import { runContracts, type AssassinsState } from './assassins';
 import { runWars, type GangWar, type WarSide } from './gangWars';
 import { buildingFallsOn } from './directedActions';
 import { coupSucceeds, holdGangVote, nextGangVote, plotterTonight, politicsRoll, throwOut, type GangScene } from './gangElections';
@@ -250,6 +251,8 @@ export interface WorldState {
   resettling?: Record<string, { from: number; people: number }>;
   /** The gang wars declared or being fought, by id (see gangWars.ts). Missing: none. */
   wars?: Record<string, GangWar>;
+  /** Who has been paid to kill whom, and who's safe from it for now (see assassins.ts). Missing: nobody. */
+  assassins?: AssassinsState;
   /** The people are up in arms about how much the player owns (see uprising.ts). Missing: they aren't. */
   uprising?: UprisingState;
   /** Guards of the player's that gangs have walked off with (see stolenGuards.ts). Missing: none. */
@@ -638,6 +641,32 @@ export interface ToxicCloudEvent {
   /** The businesses and buildings the buyer came out of it with. */
   businesses: number;
   buildings: number;
+}
+
+/** Somebody was sent to kill somebody (see assassins.ts), and how it went. */
+export interface AssassinationEvent {
+  type: 'assassination';
+  day: number;
+  marketId: null;
+  /** Whom they were after. */
+  ownerId: string;
+  hirerId: string;
+  assassinId: string;
+  gangId: string;
+  gangName: string;
+  why: 'paid' | 'war';
+  /** Dead; seen off; stopped by an officer; or, for the player, left with next to nothing. */
+  outcome: 'killed' | 'beaten' | 'stopped' | 'robbed';
+  /** Whether everybody knows who sent them. */
+  named: boolean;
+  /** What the assassin made on top. */
+  cut: number;
+  officerId?: string;
+  /** The player stepped in. */
+  savedById?: string;
+  /** Where the dead lived, or worked. */
+  townId?: string;
+  buildingId?: string;
 }
 
 /** The people against the player, who owns too much (see uprising.ts): how it's going, and how many businesses were signed away. */
@@ -1385,6 +1414,7 @@ export type WorldEvent =
   | SpecialTaxesEvent
   | ToxicCloudEvent
   | UprisingEvent
+  | AssassinationEvent
   | FrozenAssetsEvent
   | PlayerCaughtEvent
   | RentSetEvent
@@ -1613,9 +1643,11 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const ended = playOutDay(dawn);
   // Gang wars are fought once everything else is done, on the world as the day left it (gangWars.ts).
   const night = runWars(ended.world);
-  const held = keepStolenGuards(runDisputes(night.world));
+  // Then anybody who's been paid to do away with somebody (assassins.ts).
+  const hits = runContracts(night.world);
+  const held = keepStolenGuards(runDisputes(hits.world));
   const stirred = stirUprising(held.world);
-  const events = [...night.events, ...held.events, ...stirred.events];
+  const events = [...night.events, ...hits.events, ...held.events, ...stirred.events];
   const all = events.length === 0 ? ended.events : [...ended.events, ...events];
   // Each town remembers the best of it, for its paper and its gossips (townStories.ts).
   return { ...ended, world: keepStories(dawn, stirred.world, all), events: all };
@@ -5830,6 +5862,8 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeCouncilElection(event, nameOf);
     case 'toxic-cloud':
       return `A toxic cloud rolled over ${event.townIds.map((t) => TOWNS[t]?.name ?? t).join(' and ')}: ${event.dead} people are dead and ${event.survivors} got out. ${nameOf(event.ownerId)} now ${isYou(nameOf(event.ownerId)) ? 'own' : 'owns'} ${event.businesses} businesses there.`;
+    case 'assassination':
+      return describeAssassination(event, nameOf);
     case 'uprising':
       return describeUprising(event);
     case 'frozen-assets':
@@ -6420,6 +6454,24 @@ function describeProtection(event: ProtectionEvent, nameOf: (npcId: string) => s
           ? `They backed down to ${coins(event.nextDemand)}.`
           : 'They left, for now.';
   return `${start} ${who} refused. ${consequence}`;
+}
+
+function describeAssassination(event: AssassinationEvent, nameOf: (id: string) => string): string {
+  const { outcome, named, why, gangName } = event;
+  const target = nameOf(event.ownerId);
+  const hirer = nameOf(event.hirerId);
+  const [hunted, sent] = [isPlayer(event.ownerId), isPlayer(event.hirerId)];
+  const killer = nameOf(event.assassinId);
+  if (outcome === 'robbed') return `An assassin got the better of you. ${hirer} sent them, and now owns everything you had, down to the teaspoons.`;
+  if (outcome === 'killed') {
+    const start = sent ? `The job is done: ${target} is no more.` : why === 'war' ? `Rather than lose a war, ${gangName} sent somebody round to see ${target}. ${target} is no more.` : [`${target} has been assassinated. Nobody saw a thing, and they all saw it at the same time.`, `Somebody had ${target} assassinated. The police are looking for a person, possibly with an animal.`, `${target} has been assassinated, in the middle of a sandwich.`][event.day % 3];
+    const cut = event.cut > 0 ? ` (${killer} took ${coins(event.cut)} for it.)` : '';
+    return `${start} Everything they had now belongs to ${hirer}${sent ? '' : [', who is being very brave about it', ', who cried for nearly a minute', ', who had already measured the curtains'][(event.day + target.length) % 3]}.${sent ? cut : ''}`;
+  }
+  const who = named ? (sent ? ' They told everybody that YOU sent them.' : ` They said ${hirer} sent them.`) : sent ? ' They kept your name out of it.' : ' They wouldn’t say who sent them.';
+  if (outcome === 'stopped') return `${event.officerId ? nameOf(event.officerId) : 'The police'} caught ${killer} about to do something terrible to ${hunted ? 'you' : target}.${who}${named ? ' Everybody involved has been fined.' : ''}`;
+  if (event.savedById && isPlayer(event.savedById)) return `You stopped ${killer} from assassinating ${target}.${who}`;
+  return `${killer} tried to assassinate ${hunted ? 'you' : target}, and lost.${who}`;
 }
 
 function describeUprising({ act, businesses }: UprisingEvent): string {

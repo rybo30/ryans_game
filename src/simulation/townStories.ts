@@ -17,6 +17,8 @@ import type { WorldEvent, WorldState } from './world';
 export const STORY_KINDS = [
   'uprising',
   'boss-killed',
+  'assassinated',
+  'hit-failed',
   'war-declared',
   'war-won',
   'council-elected',
@@ -99,6 +101,9 @@ export function storyFrom(event: WorldEvent, before: WorldState, after: WorldSta
       if (event.act === 'won') return make('war-won', { townId: event.townId, by: event.side === 'attack' ? event.attackerName : event.defenderName });
       if (event.act === 'night') return make('war-night', { townId: event.townId, by: event.side === 'attack' ? event.attackerName : event.defenderName, ...(event.wrecked?.length ? { buildingId: before.markets[event.wrecked[0]]?.buildingId } : {}) });
       return null;
+    case 'assassination':
+      if (event.outcome === 'killed') return make('assassinated', { by: after.people[event.hirerId]?.name ?? before.people[event.hirerId]?.name, ...(event.townId ? { townId: event.townId } : {}), ...(event.buildingId && townOfBuilding(event.buildingId) === event.townId ? { buildingId: event.buildingId } : {}) });
+      return event.outcome === 'robbed' ? null : make('hit-failed', { by: person(event.assassinId)?.name });
     case 'uprising':
       return event.act === 'signed' || event.act === 'lost' ? make('uprising') : null;
     case 'gang-coup':

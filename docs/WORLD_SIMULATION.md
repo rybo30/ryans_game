@@ -684,7 +684,20 @@ Births rise with the population (2026-12-23, the user: "just like real families 
 - **With the player there**, an officer who can be seen near the door as a robbery starts counts as the witness (`WorldState.seenToday`), and the day is planned again with them in it.
 - **The player** (`src/simulation/playerPolice.ts`, lines in `src/npc/officerLines.ts`): an officer out of doors within 9 tiles and with a clear view (`inSight`) sees robbing, extorting, threats and wrecking, and runs over. Own up, bribe or fight. No jail, no waiting.
 - **Checked** on a copy of a real save (day 166, 40 days): 113 robberies and 48 arrests before; 97, of which 38 were seen, and 22 arrests after. Gang size, population and shop closures stayed about the same.
-- **Not covered yet:** businesses wrecked in gang wars, and assassinations (next). Smugglers are still searched by the old rule.
+- **Not covered yet:** businesses wrecked in gang wars. Smugglers are still searched by the old rule.
+
+## Assassins (2026-12-27)
+
+**Designed with the user.** `src/simulation/assassins.ts`, numbers in `ASSASSIN_RULES` (`config/economy.ts`), lines in `src/npc/hitmanLines.ts`, the street in `src/scenes/HitmanStage.ts`.
+
+- **A contract** (`WorldState.assassins`) has a hirer, a target, a gang and the gang's member with the strongest creature (never the boss). It's made one day, gossiped about, and due the next. An NPC pays up to 400 coins first and owes the gang the rest out of what they get; the player pays it all first.
+- **Who hires:** the player; an NPC on -30 or worse with somebody, ruthless enough and with the money (hatred only comes from real dealings: firings, pay cuts, rent rises, robberies); and, for nothing, the boss of whichever side is likelier to lose a war just declared, or of a gang that wants a war it can't win.
+- **Who can't be a target:** the story's people, the County President, a gang's last member, anyone who lived through one in the last 20 days (the player: 30). The player is safe before day 40, during an uprising, and while the Council has their businesses.
+- **Police:** if an officer is likely to be near (`chanceNear`; on the street, if one can really see), the assassin puts it off a day, and gives up after six. One time in ten an officer turns up anyway: nobody dies, the assassin is fined, and half the time so is whoever they name.
+- **The estate** goes through `buildingFallsOn` and `takeEverything`, so businesses stay open, loans go with them and no money is made or lost. The assassin gets 10% of what it was all worth.
+- **Near the player** it happens on the street, and the player can step in. Everything else is settled as the day ends (`runContracts`, after the gang wars). A contract on the player is only ever settled in person.
+- **For the player** the assassin brings at least four creatures near the level of the player's best. In the battle rules, a full party wins about 99% of fair fights and 65-85% of ambushes.
+- **Checked** on a copy of a real save (day 166, 100 days): 15 killed, 3 beaten and 1 stopped among about 900 people, 4 sent over wars, the player hunted once; population, gangs and shops about the same, and no money made or lost.
 
 ## Frozen businesses (2026-12-27)
 

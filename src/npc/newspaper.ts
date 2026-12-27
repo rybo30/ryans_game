@@ -42,6 +42,8 @@ const PRINTED: Record<StoryKind, readonly (readonly [string, string])[]> = {
     ['PEOPLE 1, LANDLORD OF EVERYTHING 0', 'Businesses changed hands for a coin each. Several owners have asked what an owner does.'],
     ['OUR SHOPS ARE OURS', 'Celebrations went on all night. This morning everyone remembered that somebody has to open up.'],
   ],
+  assassinated: [['{NAME} FALLS ONTO CREATURE', 'Police say it was an accident, and then that it wasn’t, and then to stop asking. {By} has inherited the lot and is “inconsolable, but in a new hat”.'], ['ANIMAL ATTACK “OUT OF NOWHERE”', '{name} had no enemies, say several enemies. {By} spoke movingly at the reading of the will.']],
+  'hit-failed': [['ASSASSIN HAS BAD DAY', '{name} is alive, and would like whoever it was to know that. {By} has asked for their shoe back.']],
   'boss-killed': [['{NAME} RETIRES SUDDENLY', 'Friends say {name} had “no plans to”. Colleagues from {by} have already divided up the hats.'], ['LOCAL FIGURE NO LONGER FIGURING', '{name} is not expected back. {By} thank everyone for not asking.']],
   'war-declared': [['TWO CLUBS FALL OUT', 'Residents of {town} are advised to stay in “a bit”. {By} say it’s about respect. It’s about money.'], ['PLANK SALES UP 900%', 'Nobody will tell this paper why. {By} suggested we “write about ducks”.']],
   'war-won': [['PEACE! (TERMS APPLY)', '{By} would like it known that everything is fine and always was.'], ['ONE CLUB NOW', 'The disagreement in {town} is over, and so is one of the clubs. {By} are accepting congratulations. In cash.']],

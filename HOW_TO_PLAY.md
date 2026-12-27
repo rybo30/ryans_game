@@ -143,6 +143,13 @@ After you squeeze someone for money, they have nothing more to give for **3 days
 
 Nobody goes to jail. If your gang pays the officer, they saw nothing.
 
+### Assassins
+Gangs will kill people for money. Anyone can hire them, for anyone, **including you**.
+- **Hiring one:** talk to a gang member and pick **I need somebody gone**. It costs **half of everything the target owns** (at least 80 coins), up front, one job at a time. The assassin goes the next day, when no police are looking. If it works, **everything the target had is yours**, less **10%** for the assassin. If they're caught or beaten, your money's gone, and they may say your name (**300-coin fine**, **+40 notoriety**, and an enemy for life).
+- **In the street:** an assassin strolls up with their creature at their heel. If the target spots them first, it's a fair fight. If not, the target's creatures start with only **25-50% health**. No creatures means no fight. NPCs who lose are dead. You can step in and save somebody (**Space** when you're near the assassin).
+- **When it's you:** people you've badly wronged may send one, from day 40. Listen to gossip: somebody always talks the day before. **Watch for a stranger walking a creature towards you, and confront them first.** They won't try anything while an officer can see them. Lose, and whoever sent them gets everything except **100 coins, your starter and your Legendaries**. Afterwards you're left alone for 30 days.
+- **Gang bosses** who are about to lose a war may send an assassin after the other boss instead.
+
 ### Creature powers (Q)
 Some creatures know a move that works outside battle (Baby Nuke, Tsunami, Earthquake and others). It **wrecks every business within its reach** (+10 notoriety):
 - A wrecked business is shut, with empty shelves, until its owner pays a builder firm to repair it.

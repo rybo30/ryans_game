@@ -43,6 +43,7 @@ import { blackMarketItem } from '../simulation/blackMarket';
 import { gangOf } from '../simulation/playerActions';
 import { getSpecies } from '../creatures/creatures';
 import { heldBy } from '../simulation/stolenGuards';
+import { readHitChoice, type HitChoice } from './hitmanLines';
 
 export const NEVER_MIND = 'never-mind';
 
@@ -54,6 +55,8 @@ export type PlayerTalkChoice =
   | { kind: 'mob-up' }
   /** Fighting whoever has one of the player's guards, to get it back (simulation/stolenGuards.ts). */
   | { kind: 'take-back' }
+  /** Having somebody done away with, asked of a gang member (npc/hitmanLines.ts). */
+  | HitChoice
   | { kind: 'never-mind' }
   | { kind: 'ask-job'; marketId: string }
   | { kind: 'leave-job'; marketId: string }
@@ -81,6 +84,8 @@ export function readPlayerTalkChoice(id: string): PlayerTalkChoice | null {
     const service = readStorefrontChoice(`storefront|service|${id.slice('service:'.length)}`);
     return service?.kind === 'service' ? { kind: 'service', service: service.service } : null;
   }
+  const hit = readHitChoice(id);
+  if (hit) return hit;
   // A black-market good from a gang member: "buy-good:<sellerId>:<goodId>".
   if (id.startsWith('buy-good:')) {
     const [, sellerId, ...rest] = id.split(':');
@@ -132,7 +137,8 @@ export function approachChoices(world: WorldState, personId: string): ChoiceOpti
   const selling = gangOf(world, personId) && goodsHeld(world.people[personId]).length > 0 ? [{ id: 'goods', label: 'What have you got?' }] : [];
   const [stolen] = heldBy(world, personId);
   const back = stolen ? [{ id: 'take-back', label: `Give me back my ${getSpecies(stolen.creature.speciesId).name}!` }] : [];
-  return [...back, { id: 'talk', label: 'Talk' }, ...services, ...selling, ...jobs, ...offer, { id: 'threaten', label: 'Threaten' }, { id: 'mob-up', label: 'Mob up' }, NEVER_MIND_CHOICE];
+  const hits = gangOf(world, personId) ? [{ id: 'hit-page:0', label: 'I need somebody gone' }] : [];
+  return [...back, { id: 'talk', label: 'Talk' }, ...services, ...selling, ...hits, ...jobs, ...offer, { id: 'threaten', label: 'Threaten' }, { id: 'mob-up', label: 'Mob up' }, NEVER_MIND_CHOICE];
 }
 
 /** What the player can offer to buy from a business owner: each business outright, or a share of it, priced. */

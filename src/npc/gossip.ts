@@ -8,6 +8,7 @@
 
 import { getSpecies } from '../creatures/creatures';
 import { businessWord } from '../simulation/farmSimulation';
+import { contractsIn } from '../simulation/assassins';
 import { electionsOn } from '../simulation/elections';
 import { isPlayer, PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { stolenGuards } from '../simulation/stolenGuards';
@@ -38,6 +39,8 @@ const first = (name: string | undefined) => name?.split(' ')[0] ?? 'Somebody';
 
 /** How each kind of story is told, a day or more on. `{place}` is "the shop on the east side", `{name}` a first name, `{by}` a gang or an officer, `{creature}` a kind of creature. */
 const TOLD: Partial<Record<StoryKind, readonly string[]>> = {
+  assassinated: ['{name}’s gone. In broad daylight! {by} got the lot. {by} brought a tape measure to the funeral.', 'Poor {name}. It’s always the ones with the most furniture.'],
+  'hit-failed': ['Somebody went for {name} with an animal! And MISSED! With an ANIMAL!'],
   'boss-killed': ['Nobody’s saying what happened to {name}. They’re all saying it at once.', '{name} won’t be needing that table by the window any more.'],
   'war-night': ['Did you hear the noise last night? Me neither. I was under the bed.', 'I slept like a baby. I woke up every hour and cried.'],
   'war-won': ['It’s gone quiet. I don’t trust quiet.', '{by} are being very polite. It’s horrible.'],
@@ -93,6 +96,11 @@ export function hintsIn(world: WorldState, townId: string, dayFraction: number, 
   // What the player owns, while there's still time to sell some of it (simulation/uprising.ts).
   if (world.uprising) say(`uprising-${world.uprising.comesDay}`, ['The shop’s sold out of torches. And pitchforks. And, for some reason, crayons.', 'I’m not allowed to say what the meeting’s about. It’s about YOU.', 'We’re just going for a walk later. All of us. With sticks.']);
   else if (isMurmuring(world)) say('murmurs', ['I work for you, my mum works for you, and my dog works for you. When did THAT happen?', 'I tried to spend a coin somewhere you don’t own. I had to go on a TRAIN.', 'How many shops do you need? There are only so many days to be in them.']);
+  // Somebody's been paid to do somebody in: word always gets round first (simulation/assassins.ts).
+  for (const { targetId, hirerId, assassinId } of contractsIn(world)) {
+    if (isPlayer(targetId)) say(`hit-${targetId}-${assassinId}`, ['Somebody was in here asking what you look like. They had a drawing. It was quite good.', 'You’ve got no reason to look behind you. I’d do it anyway.', 'A stranger asked me where you’ll be tomorrow. I said “around”. Was that all right?'], [hirerId, assassinId]);
+    else if (world.people[targetId]?.townId === townId) say(`hit-${targetId}-${assassinId}`, [`Somebody’s been asking where ${first(world.people[targetId].name)} has lunch. They weren’t hungry.`, `I’d not stand next to ${first(world.people[targetId].name)} tomorrow. No reason. Just a feeling. And a rumour.`], [hirerId, assassinId, targetId]);
+  }
   for (const war of Object.values(world.wars ?? {})) {
     if (war.townId !== townId) continue;
     if (world.day < war.startsDay) say(`war-soon-${war.id}`, ['My cousin’s boarding up the windows. No reason. It’s just board season.', 'All the shops have sold out of planks. Isn’t that funny? I’m not laughing.', 'I’d get my shopping in, if I were you. LOTS of shopping.']);

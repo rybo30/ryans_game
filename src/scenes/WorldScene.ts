@@ -182,7 +182,7 @@ import { gangMap } from '../npc/gangMap';
 import { cantFight, helpMenu, joinMenu, targetsMenu, warConcerns, warFightNews, warMenu, type WarChoice } from '../npc/warMenu';
 import { askForHelp, buyOff, concernsPlayer, endWarFight, payToBeSpared, playerDeclares, playerJoins, playersWar, warFoes } from '../simulation/playerWar';
 import { gangLedByPlayer, giveOrders } from '../simulation/gangBoss';
-import { gangOf } from '../simulation/playerActions';
+import { gangOf, rollDice } from '../simulation/playerActions';
 import type { Defender } from '../simulation/playerFights';
 import { allTownStats } from '../simulation/townStats';
 import { buildingArt, ROOF_COLOURS, roofLook, wreckedBuildingArt, type RoofKind } from '../entities/buildingArt';
@@ -201,6 +201,9 @@ import { championTeam, foughtFor, froze, isFreezeDue, isSaleOn, lotsObjective, l
 import { DOOR_SHUT, DRIVING, FROZEN, PIT_PROMPT, RIDE, RIDE_AGAIN, RIDE_BACK } from '../story/pitLotsLines';
 import { haltChoices, haltLines, inSight, ownedUpLines, POLICE_LINES, watchedLine } from '../npc/officerLines';
 import { afterOfficerFight, caughtDoing, isInPocket, offerBribe, officersTeam, ownUp, type Caught } from '../simulation/playerPolice';
+import { ambushed, carryOut, contractsIn, hire, hitTeam, sawOff, stripPlayer, type Contract } from '../simulation/assassins';
+import { beatenLines as hitmanBeatenLines, confrontMenu, HIRED_LINES, hitMenu, hitPriceMenu, STREET, strippedLines } from '../npc/hitmanLines';
+import { HitmanStage } from './HitmanStage';
 import { beatMob, isMobOut, mobFrom, mobTeam, signOver } from '../simulation/uprising';
 import { collectorsTeam, endDefence, endRescue, heldBy, recallGuard, rescueTeam, stationGuard, stolenGuards } from '../simulation/stolenGuards';
 import { guardMenu, stationReply } from '../npc/manageMenu';
@@ -687,6 +690,11 @@ const TRACE_SPOTS = [[-3, 1], [3, 1], [-4, 1], [4, 1], [-3, 2], [3, 2], [-3, -1]
 const DEFEND_WITHIN_TILES = 6;
 /** The beaten gang has its last word before the day is planned again. */
 const DEFENDED_MS = 2600;
+/** An assassin comes on from no further off than this, by the way they'd walk. */
+const HITMAN_WALK_TILES = 30;
+/** From their creature landing on the player's to the fight, and from a killing in the street to the news of it. */
+const HIT_LANDS_MS = 1100;
+const HIT_NEWS_MS = 2600;
 /** Gossip in the street: when it first comes, how long between bits of it, and how soon to look again if nobody was about. */
 const GOSSIP_FIRST_MS = 15_000;
 const GOSSIP_EVERY_MS = 30_000;
@@ -844,6 +852,10 @@ export class WorldScene extends Phaser.Scene {
   private caught: Caught | null = null;
   /** Tuppence has a lift to offer: at the start of a session, and after each fight for a lot (story/pitLots.ts). */
   private rideDue = true;
+  /** Whoever's on their way to do somebody in, near the player (simulation/assassins.ts). */
+  private hitman!: HitmanStage;
+  /** The job the player has just called somebody out on. */
+  private confronted: Contract | null = null;
   /** The people who came for the player, their leader first (npc/uprisingLines.ts). */
   private mob: string[] = [];
   private storyChoiceMarket: string | null = null;
@@ -1028,11 +1040,12 @@ export class WorldScene extends Phaser.Scene {
     );
     for (const npc of this.npcs) if (!authored.has(npc.definition.id)) this.dailyLife.add(npc, this.time.now);
     this.dressTownsfolk();
+    this.setUpHitman();
     this.gangVisits = new GangVisits(this, {
       sprites: () => this.npcs,
       grid: () => this.grid,
       staysPut: (npc) => authored.has(npc.definition.id),
-      isTalking: (npc) => this.conversation?.npc === npc || this.mob.includes(npc.definition.id) || this.storyStaging?.isBusy(npc) || this.subplots?.isInvolved(npc),
+      isTalking: (npc) => this.hitman.isInvolved(npc) || this.conversation?.npc === npc || this.mob.includes(npc.definition.id) || this.storyStaging?.isBusy(npc) || this.subplots?.isInvolved(npc),
       isBlocked: (tile) => tile.x === Math.floor(this.player.x / TILE_SIZE) && tile.y === Math.floor(this.player.y / TILE_SIZE),
       bring: (ids, door) => this.bringToVisit(ids, door),
       onStart: (script) => {
@@ -1362,6 +1375,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.storyStaging.isPlaying) this.subplots.cancel();
     this.story = dropStaleTale(this.story, W_STORIES, this.world);
     this.subplots.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
+    this.hitman.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
     this.walkRivalOff(Math.min(delta, MAX_FRAME_MS));
     this.walkStoryCastOff(Math.min(delta, MAX_FRAME_MS));
     this.walkCompanion(Math.min(delta, MAX_FRAME_MS));
@@ -1380,7 +1394,7 @@ export class WorldScene extends Phaser.Scene {
     this.dailyLife.update(
       this.time.now,
       Math.min(delta, MAX_FRAME_MS),
-      (npc) => this.conversation?.npc === npc || this.mob.includes(npc.definition.id) || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc) || this.panicking === npc,
+      (npc) => this.hitman.isInvolved(npc) || this.conversation?.npc === npc || this.mob.includes(npc.definition.id) || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc) || this.panicking === npc,
       (tile) => tile.x === playerTile.x && tile.y === playerTile.y,
     );
 
@@ -1413,6 +1427,11 @@ export class WorldScene extends Phaser.Scene {
     }
     if (this.gangAtMyDoor()) {
       this.ui.setPrompt('Space  Defend your business');
+      return;
+    }
+    if (this.hitman.inReach) {
+      const species = this.hitman.speciesId;
+      this.ui.setPrompt(`Space  Confront the stranger${species ? ` with the ${getSpecies(species).name}` : ''}`);
       return;
     }
     const target = this.findInteractionTarget();
@@ -1469,7 +1488,7 @@ export class WorldScene extends Phaser.Scene {
       if (npc.active) npc.comeOutdoors();
     }
     for (const npc of [...this.npcs]) {
-      if (authored.has(npc.definition.id) || this.conversation?.npc === npc || this.gangVisits?.isBusy(npc) || this.storyStaging?.isBusy(npc) || this.subplots?.isInvolved(npc)) continue;
+      if (authored.has(npc.definition.id) || this.hitman?.isInvolved(npc) || this.conversation?.npc === npc || this.gangVisits?.isBusy(npc) || this.storyStaging?.isBusy(npc) || this.subplots?.isInvolved(npc)) continue;
       if (tooFarToDraw(here, npc.tile)) this.stopDrawing(npc);
     }
     const last = this.lastShownFrom;
@@ -1762,6 +1781,144 @@ export class WorldScene extends Phaser.Scene {
     this.officerStepsIn();
     this.offerRide();
     if (!this.storyStaging.isPlaying && !this.conversation) this.sendMob();
+  }
+
+  // --- assassins (simulation/assassins.ts) ---
+
+  private setUpHitman(): void {
+    this.hitman = new HitmanStage(this, {
+      world: () => this.world,
+      grid: () => this.grid,
+      playerTile: () => this.playerTile(),
+      sprites: () => this.npcs,
+      isQuiet: () => {
+        const here = this.playerTile();
+        const busy = this.conversation || this.inBattle || this.naming || this.panicking || this.riding || this.caught || this.mob.length > 0 || this.ui.openPopup || this.ui.isNewsOpen || this.storyStaging.isPlaying || this.subplots.isSpeaking || this.subplots.isFighting;
+        const scene = this.storyCastSprites.length > 0 || this.patrols.length > 0 || this.ledAway.length > 0 || this.rivalLeaving || isManhunt(this.story);
+        return !busy && !scene && !isInTownHall(here) && !isInCouncil(here) && !isAboard(here) && !isIslandPatch(here);
+      },
+      isTaken: (npc) => this.conversation?.npc === npc || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc),
+      bring: (id, near) => this.bringHitman(id, near),
+      isWatched: (at) => this.watchingOfficer(at) !== null,
+      isBlocked: (tile) => tile.x === this.playerTile().x && tile.y === this.playerTile().y,
+      onPlayerStruck: (contract) => this.struckByHitman(contract),
+      onStruck: (contract) => {
+        const roll = () => {
+          const dice = rollDice(this.world);
+          this.world = { ...this.world, rngSeed: dice.world.rngSeed };
+          return dice.roll;
+        };
+        const victim = this.npcs.find((n) => n.definition.id === contract.targetId);
+        const { world, events, spotted, fought } = carryOut(this.world, contract, roll);
+        // (The dice were rolled along the way: their seed is the newer one.)
+        this.world = { ...world, rngSeed: this.world.rngSeed };
+        const killed = !this.world.people[contract.targetId];
+        if (killed && victim) victim.once('gone', () => this.npcs.includes(victim) && this.stopDrawing(victim));
+        this.afterPlayerAction();
+        this.time.delayedCall(HIT_NEWS_MS, () => events.forEach((e) => this.ui.showNotice(this.describeEvent(e), 7000)));
+        return { killed, spotted, fought };
+      },
+    });
+  }
+
+  /** The assassin turns up a short walk away, just out of view if there's a way in from there. */
+  private bringHitman(id: string, near: { x: number; y: number }): void {
+    if (this.npcs.some((n) => n.definition.id === id)) return;
+    let best: { x: number; y: number } | null = null;
+    for (let i = 0; i < 24 && !best; i++) {
+      const at = { x: near.x + Math.round(Math.cos((i / 12) * Math.PI) * (i < 12 ? 13 : 8)), y: near.y + Math.round(Math.sin((i / 12) * Math.PI) * (i < 12 ? 10 : 6)) };
+      const tile = this.grid[at.y]?.[at.x];
+      if (tile === undefined || SOLID_TILES.includes(tile)) continue;
+      const route = findPath(this.grid, near, at);
+      if (route && route.length <= HITMAN_WALK_TILES) best = at;
+    }
+    if (best) this.draw([id], () => best!);
+  }
+
+  private hitmanSays(contract: Contract, lines: string[], choices: ChoiceOption[] = []): void {
+    const npc = this.npcs.find((n) => n.definition.id === contract.assassinId) ?? null;
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.conversation = {
+      kind: choices.length > 0 ? 'story-choice' : 'talk',
+      npc,
+      speaker: this.world.people[contract.assassinId]?.name ?? 'The stranger',
+      subtitle: 'Definitely not an assassin',
+      dialogue: new Conversation(lines, choices),
+      heals: false,
+    };
+    this.showCurrentLine();
+  }
+
+  /** The player got to them first: it's a fair fight. */
+  private confrontHitman(contract: Contract, npc: NpcSprite): void {
+    this.confronted = contract;
+    npc.halt();
+    npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
+    const species = this.hitman.speciesId;
+    const { lines, choices } = confrontMenu(this.world, contract, species ? getSpecies(species).name : 'creature', this.canFight());
+    this.hitmanSays(contract, lines, choices);
+  }
+
+  private onHitmanChoice(answer: string): void {
+    const contract = this.confronted;
+    this.confronted = null;
+    if (contract && answer === 'fight' && contractsIn(this.world).includes(contract)) return this.fightHitman(contract);
+    if (contract?.targetId !== PLAYER_ID) this.hitman.wave();
+  }
+
+  /** Their creature got there first: the player's are hurt before the fight begins. */
+  private struckByHitman(contract: Contract): void {
+    this.player.move(null);
+    if (!this.canFight()) return this.loseToHitman(contract);
+    this.playerState = { ...this.playerState, party: ambushed(this.playerState.party, Math.random) };
+    this.panicking = this.npcs.find((n) => n.definition.id === contract.assassinId) ?? null;
+    this.ui.showNotice(`An assassin! ${this.world.people[contract.assassinId].name}’s creature got to yours before you turned round!`, 5000);
+    this.time.delayedCall(HIT_LANDS_MS, () => {
+      this.panicking = null;
+      this.fightHitman(contract);
+    });
+  }
+
+  private fightHitman(contract: Contract): void {
+    const mine = contract.targetId === PLAYER_ID;
+    const team = hitTeam(this.world, contract, this.playerState.party);
+    this.fightGang(
+      team,
+      this.world.people[contract.assassinId].name,
+      (won, after) => {
+        team.forEach((d, i) => {
+          if (d.kind === 'carried' && d.index >= 0) this.world = afterDefence(this.world, d, after[i] ?? d.creature, !won, 0);
+        });
+        if (!won) {
+          if (mine) return this.loseToHitman(contract);
+          // They carry on with what they came for.
+          this.saveNow();
+          this.ui.showNotice(`${this.world.people[contract.assassinId].name} steps over you and gets on with it.`, 5000);
+          return;
+        }
+        const lines = hitmanBeatenLines(this.world, contract);
+        this.world = sawOff(this.world, contract, PLAYER_ID).world;
+        this.hitman.end();
+        const saved = this.npcs.find((n) => n.definition.id === contract.targetId);
+        if (saved && !saved.isIndoors) new SpeechBubble(this, saved, Phaser.Utils.Array.GetRandom([...STREET.thanks]), 4000);
+        this.afterPlayerAction();
+        this.hitmanSays(contract, lines);
+      },
+      { noRetreat: mine },
+    );
+  }
+
+  /** Left for dead: whoever sent them has the lot (`stripPlayer`). */
+  private loseToHitman(contract: Contract): void {
+    const lost = stripPlayer(this.world, contract);
+    const lines = strippedLines(this.world, contract, lost);
+    this.world = lost.world;
+    this.playerState = healParty(this.playerState);
+    this.hitman.end();
+    this.refreshBuildingLabels();
+    this.afterPlayerAction();
+    this.hitmanSays(contract, lines);
   }
 
   // --- the uprising (simulation/uprising.ts) ---
@@ -4207,6 +4364,7 @@ export class WorldScene extends Phaser.Scene {
     this.wreckedToday.clear();
     this.refreshStatus();
     // Creatures heal a little overnight.
+    this.hitman.newDay();
     this.comeAndGo();
     this.refreshNearby(true);
     this.dressTownsfolk();
@@ -4451,6 +4609,7 @@ export class WorldScene extends Phaser.Scene {
         (e) =>
           (e.type === 'job' && e.workerId === PLAYER_ID) ||
           (e.type === 'kicked-out' && e.ownerId === PLAYER_ID) ||
+          (e.type === 'assassination' && [e.ownerId, e.hirerId].includes(PLAYER_ID)) ||
           (e.type === 'gang-coup' && (e.ownerId === PLAYER_ID || e.bossId === PLAYER_ID)) ||
           (e.type === 'gang-vote' && e.tally.some((t) => t.id === PLAYER_ID)) ||
           (e.type === 'gang-war' && concernsPlayer(this.world, e)) ||
@@ -5243,6 +5402,11 @@ export class WorldScene extends Phaser.Scene {
       this.defendBusiness(visit);
       return;
     }
+    const stranger = this.hitman.inReach;
+    if (stranger) {
+      this.confrontHitman(stranger.contract, stranger.npc);
+      return;
+    }
     const npc = this.findInteractionTarget();
     if (!npc && this.atTownHallDoor()) {
       this.enterTownHall();
@@ -5412,6 +5576,7 @@ export class WorldScene extends Phaser.Scene {
       else if (choice.id.startsWith('talk:')) this.onTalkAnswer(choice.id.slice('talk:'.length));
       else if (choice.id.startsWith('lot:')) this.onLotChoice(choice.id.slice('lot:'.length));
       else if (choice.id.startsWith('police:')) this.onPoliceChoice(choice.id.slice('police:'.length));
+      else if (choice.id.startsWith('hitman:')) this.onHitmanChoice(choice.id.slice('hitman:'.length));
       else if (choice.id.startsWith('uprising:')) this.onUprisingChoice(choice.id.slice('uprising:'.length));
       else if (choice.id.startsWith('subplot:')) this.onSubplotChoice(choice.id.slice('subplot:'.length));
       return;
@@ -5542,6 +5707,18 @@ export class WorldScene extends Phaser.Scene {
         reply(goodsReplyLines(result.outcome));
         return;
       }
+      case 'hit':
+      case 'hit-price': {
+        const menu = choice.kind === 'hit' ? hitMenu(this.world, id, this.townHere() ?? this.world.people[id].townId, choice.page) : hitPriceMenu(this.world, id, choice.targetId);
+        this.conversation = { ...conversation, dialogue: new Conversation([menu.line], menu.choices) };
+        this.ui.hideChoices();
+        this.showCurrentLine();
+        return;
+      }
+      case 'hit-hire':
+        this.world = hire(this.world, gangOf(this.world, id)!.id, PLAYER_ID, choice.targetId);
+        reply([...HIRED_LINES]);
+        break;
       case 'talk':
         this.conversation = null;
         this.ui.hideDialogue();

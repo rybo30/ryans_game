@@ -1,0 +1,441 @@
+/**
+ * Assassins (the user, 2026-12-29). A gang will have somebody killed for
+ * money: for the player, for an NPC with a real grudge and the savings, or
+ * for its own boss, who'd rather lose one member than a war. The gang's
+ * best fighter goes the next day but one, when no officer is about.
+ *
+ * If the target sees them first it's a fair fight. If not, the assassin's
+ * creature gets to theirs before the fight, which starts with them badly
+ * hurt; with nothing to defend them, it's over at once. An NPC who loses is
+ * dead, and the player is left with 100 coins, their starter and their
+ * Legendaries. Everything else goes to whoever paid, less the assassin's
+ * tenth. Coins only change hands. No Phaser code here.
+ */
+
+import { ASSASSIN_RULES } from '../config/economy';
+import type { Creature } from '../creatures/creature';
+import { EXPERIENCE_RULES } from '../creatures/experience';
+import { isLegendary, STARTER_IDS } from '../creatures/creatures';
+import { strength, teamFight } from '../creatures/fight';
+import { MAX_PARTY_SIZE } from '../player/playerState';
+import { buildingById, countyOf } from '../world/worldMap';
+import { savingsOf } from './bankSimulation';
+import { createCouncil } from './councilSimulation';
+import { buildingFallsOn, takeEverything } from './directedActions';
+import { politicsRoll } from './gangElections';
+import { replaceLostLeaders } from './gangLeaders';
+import type { GangState } from './gangSimulation';
+import { addNotoriety, isJailed, JUSTICE_RULES } from './justiceSimulation';
+import { isPlayer, PLAYER_ID, STORY_CHARACTERS, townOfBuilding } from './people';
+import { nearestTowns } from './migrationSimulation';
+import { cashFor, gangOf, intoPocket, priceOf, record } from './playerActions';
+import type { Defender } from './playerFights';
+import { sendToKennel } from './playerKennel';
+import { commercialValue, homeValue } from './propertySimulation';
+import { applyChanges, scoreBetween } from './relationships';
+import { pickNumber } from './townStories';
+import { chanceNear } from './witness';
+import type { AssassinationEvent, WorldEvent, WorldState } from './world';
+
+export { ASSASSIN_RULES };
+
+/** Somebody has been paid to kill somebody. */
+export interface Contract {
+  hirerId: string;
+  targetId: string;
+  gangId: string;
+  assassinId: string;
+  /** What the hirer has paid the gang. Nothing, for a boss using their own member. */
+  fee: number;
+  /** What they've still to pay, once it's done, out of what they get by it. */
+  owes: number;
+  why: 'paid' | 'war';
+  /** The day the assassin goes looking. Moves on while there's an officer about. */
+  dueDay: number;
+  /** How many days they've put it off. */
+  waited: number;
+}
+
+export interface AssassinsState {
+  contracts: Contract[];
+  /** Until which day nobody will take money for these people: they've just been through it. */
+  safeUntil: Record<string, number>;
+}
+
+type Out = { world: WorldState; events: WorldEvent[] };
+
+export const contractsIn = (world: Pick<WorldState, 'assassins'>): readonly Contract[] => world.assassins?.contracts ?? [];
+/** Whoever is after the player, if anybody is. */
+export const contractOnPlayer = (world: Pick<WorldState, 'assassins'>): Contract | null => contractsIn(world).find((c) => isPlayer(c.targetId)) ?? null;
+
+function withAssassins(world: WorldState, contracts: readonly Contract[], safeUntil: Record<string, number>): WorldState {
+  const { assassins: _old, ...rest } = world;
+  const safe = Object.fromEntries(Object.entries(safeUntil).filter(([id, day]) => day >= world.day && world.people[id]));
+  return contracts.length === 0 && Object.keys(safe).length === 0 ? rest : { ...rest, assassins: { contracts: [...contracts], safeUntil: safe } };
+}
+/** The contract is over, one way or another, and its target is left alone for a while. */
+const closed = (world: WorldState, contract: Contract): WorldState =>
+  withAssassins(world, contractsIn(world).filter((c) => c.targetId !== contract.targetId), { ...world.assassins?.safeUntil, [contract.targetId]: world.day + (isPlayer(contract.targetId) ? ASSASSIN_RULES.playerSafeDays : ASSASSIN_RULES.safeDays) });
+
+// --- who, and for how much ---
+
+/** What someone has, all told: savings, businesses, shares and buildings. */
+export function worthOf(world: WorldState, id: string): number {
+  let worth = Math.max(0, savingsOf(world, id));
+  for (const m of Object.values(world.markets)) {
+    if (m.ownerId === id) worth += priceOf(world, m.id, id);
+    else if (m.partners?.[id]) worth += Math.round((priceOf(world, m.id, id) * m.partners[id]) / 100);
+  }
+  const rents = new Map(Object.values(world.markets).map((m) => [m.buildingId, m.rent]));
+  for (const [buildingId, p] of Object.entries(world.property)) {
+    if (p.ownerId !== id) continue;
+    const value = buildingById(buildingId).kind === 'home' ? homeValue(townOfBuilding(buildingId)) : commercialValue(rents.get(buildingId) ?? 1);
+    worth += Math.max(0, value - p.owed);
+  }
+  return worth;
+}
+
+/** What a gang asks to kill someone: more, the more they have. */
+export const feeFor = (world: WorldState, targetId: string): number => Math.max(ASSASSIN_RULES.leastFee, Math.round((worthOf(world, targetId) * ASSASSIN_RULES.feePercent) / 100));
+
+/** What of it a hirer has to put down first: all of it, for the player. */
+export const upFront = (world: WorldState, hirerId: string, targetId: string): number => (isPlayer(hirerId) ? feeFor(world, targetId) : Math.min(ASSASSIN_RULES.mostUpFront, feeFor(world, targetId)));
+
+/** Whether the story needs someone alive: its cast, and anyone it made a face for. */
+const isInStory = (world: WorldState, id: string) => STORY_CHARACTERS.has(id) || id.startsWith('story-') || id === 'rival' || (!isPlayer(id) && world.people[id]?.look !== undefined);
+
+/** Whether anybody would take the job. A gang down to one member would die with them, so they're left alone too. */
+export function canBeTarget(world: WorldState, id: string): boolean {
+  if (!world.people[id] || isInStory(world, id) || world.president?.id === id || isJailed(world.people[id])) return false;
+  if ((world.assassins?.safeUntil[id] ?? 0) > world.day || contractsIn(world).some((c) => c.targetId === id || c.assassinId === id)) return false;
+  if ((gangOf(world, id)?.memberIds.length ?? 2) < 2) return false;
+  // The player gets time to find their feet, and is left alone while the whole county (or the Council) is at their throat.
+  return !isPlayer(id) || (world.day >= ASSASSIN_RULES.playerNotBeforeDay && !world.uprising && !Object.values(world.markets).some((m) => m.frozen));
+}
+
+const standing = (world: WorldState, id: string) => (world.people[id]?.creatures ?? []).filter((c) => c.health > 0).sort((a, b) => strength(b) - strength(a));
+
+/** Who the gang would send: whichever of its members has the strongest creature. Never the boss, the player, or anybody in the job already. */
+export function hitmanFor(world: WorldState, gang: GangState, hirerId: string, targetId: string): string | null {
+  const free = gang.memberIds.filter(
+    (id) => !isPlayer(id) && id !== gang.leaderId && id !== hirerId && id !== targetId && !!world.people[id] && !isJailed(world.people[id]) && !isInStory(world, id) && standing(world, id).length > 0 && !contractsIn(world).some((c) => c.assassinId === id || c.targetId === id),
+  );
+  return free.sort((a, b) => strength(standing(world, b)[0]) - strength(standing(world, a)[0]) || a.localeCompare(b))[0] ?? null;
+}
+
+export type HireRefusal = 'not-them' | 'one-of-ours' | 'busy' | 'nobody' | 'cannot-afford';
+
+/** Why a gang won't take the job, or null if it will. */
+export function hireRefusal(world: WorldState, gang: GangState, hirerId: string, targetId: string): HireRefusal | null {
+  if (gang.memberIds.includes(targetId)) return 'one-of-ours';
+  if (hirerId === targetId || !canBeTarget(world, targetId)) return 'not-them';
+  if (contractsIn(world).some((c) => c.hirerId === hirerId)) return 'busy';
+  if (!hitmanFor(world, gang, hirerId, targetId)) return 'nobody';
+  return cashFor(world, hirerId) < upFront(world, hirerId, targetId) ? 'cannot-afford' : null;
+}
+
+/** Somebody pays a gang to have somebody killed. */
+export function hire(world: WorldState, gangId: string, hirerId: string, targetId: string): WorldState {
+  const refusal = hireRefusal(world, world.gangs[gangId], hirerId, targetId);
+  if (refusal) throw new Error(`${gangId} won't take ${hirerId}'s money: ${refusal}`);
+  const fee = upFront(world, hirerId, targetId);
+  const ready = intoPocket(world, fee, hirerId);
+  const paid: WorldState = {
+    ...ready,
+    people: { ...ready.people, [hirerId]: { ...ready.people[hirerId], bank: ready.people[hirerId].bank - fee } },
+    gangs: { ...ready.gangs, [gangId]: { ...ready.gangs[gangId], bank: ready.gangs[gangId].bank + fee } },
+  };
+  return send(paid, paid.gangs[gangId], hirerId, targetId, fee, 'paid', feeFor(world, targetId) - fee);
+}
+
+/** (Somebody always talks the day before: see gossip.ts.) */
+const send = (world: WorldState, gang: GangState, hirerId: string, targetId: string, fee: number, why: Contract['why'], owes = 0): WorldState =>
+  withAssassins(world, [...contractsIn(world), { hirerId, targetId, gangId: gang.id, assassinId: hitmanFor(world, gang, hirerId, targetId)!, fee, owes, why, dueDay: world.day + 1, waited: 0 }], world.assassins?.safeUntil ?? {});
+
+/** A boss who wants a war they'd lose sends somebody after the other boss instead. Null if they don't. */
+export function sendForBoss(world: WorldState, gang: GangState, enemy: GangState, roll: () => number): Out | null {
+  const bossId = gang.leaderId;
+  const targetId = enemy.leaderId;
+  if (!bossId || !targetId || !world.people[bossId] || roll() * 100 >= ASSASSIN_RULES.warPercent) return null;
+  if (contractsIn(world).some((c) => c.hirerId === bossId) || !canBeTarget(world, targetId) || !hitmanFor(world, gang, bossId, targetId)) return null;
+  // (The night belongs to the day before, so there's a day for word to get round.)
+  const sent = send({ ...world, day: world.day + 1 }, gang, bossId, targetId, 0, 'war');
+  return { world: { ...sent, day: world.day }, events: [] };
+}
+
+// --- the deed ---
+
+/** Someone's fine for it, as far as they can pay, to the town's council. */
+function fined(world: WorldState, id: string, townId: string): WorldState {
+  const fine = Math.max(0, Math.min(ASSASSIN_RULES.fine, cashFor(world, id)));
+  const ready = intoPocket(world, fine, id);
+  const council = ready.councils[townId] ?? createCouncil();
+  return {
+    ...ready,
+    people: { ...ready.people, [id]: addNotoriety({ ...ready.people[id], bank: ready.people[id].bank - fine }, JUSTICE_RULES.notorietyForArrest) },
+    councils: { ...ready.councils, [townId]: { ...council, treasury: council.treasury + fine } },
+  };
+}
+
+const newsOf = (world: WorldState, c: Contract, outcome: AssassinationEvent['outcome'], more: Partial<AssassinationEvent> = {}): AssassinationEvent => ({
+  type: 'assassination', day: world.day, marketId: null, ownerId: c.targetId, hirerId: c.hirerId, assassinId: c.assassinId, gangId: c.gangId, gangName: world.gangs[c.gangId]?.name ?? 'a gang', why: c.why, outcome, named: false, cut: 0, ...more,
+});
+
+const finish = (world: WorldState, contract: Contract, event: AssassinationEvent): Out => ({ world: record(closed(world, contract), [event]), events: [event] });
+
+/** The job comes to nothing. A gang that never got to it hands back what it still has of the money. */
+export function callOff(world: WorldState, contract: Contract): Out {
+  const gang = world.gangs[contract.gangId];
+  const back = world.people[contract.hirerId] && gang ? Math.max(0, Math.min(contract.fee, gang.bank)) : 0;
+  let next = closed(world, contract);
+  if (back > 0) next = { ...next, gangs: { ...next.gangs, [gang.id]: { ...gang, bank: gang.bank - back } }, people: { ...next.people, [contract.hirerId]: { ...next.people[contract.hirerId], bank: next.people[contract.hirerId].bank + back } } };
+  return { world: next, events: [] };
+}
+
+/** Whether everybody it takes is still about. */
+export const isOn = (world: WorldState, c: Contract): boolean => [c.hirerId, c.targetId, c.assassinId].every((id) => world.people[id]) && !!world.gangs[c.gangId] && !isJailed(world.people[c.assassinId]);
+
+/** The assassin gives up the name of whoever sent them, or doesn't. */
+const talks = (c: Contract, day: number) => politicsRoll(c.assassinId, day, 'talks')() * 100 < ASSASSIN_RULES.talksPercent;
+const soured = (world: WorldState, a: string, b: string, delta: number): WorldState => (a === b ? world : { ...world, relationships: applyChanges(world.relationships ?? {}, [{ a, b, delta }]) });
+
+/** An officer turned up as the assassin went for it. Nobody dies; the assassin is fined, and so is whoever they name. */
+export function caughtInTheAct(world: WorldState, contract: Contract, officerId: string): Out {
+  const townId = world.people[contract.targetId].townId;
+  const named = talks(contract, world.day);
+  let next = fined(world, contract.assassinId, townId);
+  if (named) next = soured(fined(next, contract.hirerId, townId), contract.targetId, contract.hirerId, ASSASSIN_RULES.unforgiven);
+  return finish(next, contract, newsOf(world, contract, 'stopped', { named, officerId }));
+}
+
+/** The assassin was beaten, by the target or by the player stepping in, and ran for it. */
+export function sawOff(world: WorldState, contract: Contract, byId: string = contract.targetId): Out {
+  const named = isPlayer(contract.targetId) || talks(contract, world.day);
+  let next: WorldState = { ...world, people: { ...world.people, [contract.assassinId]: addNotoriety(world.people[contract.assassinId], JUSTICE_RULES.notorietyForCrime) } };
+  if (named) next = soured(next, contract.targetId, contract.hirerId, ASSASSIN_RULES.unforgiven);
+  if (byId !== contract.targetId) next = soured(soured(next, byId, contract.targetId, ASSASSIN_RULES.savedMyLife), byId, contract.hirerId, ASSASSIN_RULES.spoiltIt);
+  return finish(next, contract, newsOf(world, contract, 'beaten', { named, ...(byId === contract.targetId ? {} : { savedById: byId }) }));
+}
+
+/** Creatures struck before the fight: down to somewhere between a quarter and a half of their health. */
+export function ambushed(team: readonly Creature[], roll: () => number): Creature[] {
+  const [least, most] = ASSASSIN_RULES.ambushHealthPercent;
+  return team.map((c) => (c.health <= 0 ? c : { ...c, health: Math.max(1, Math.min(c.health, Math.round((c.level * (least + roll() * (most - least))) / 100))) }));
+}
+
+const withTeam = (world: WorldState, id: string, creatures: readonly Creature[]): WorldState => ({ ...world, people: { ...world.people, [id]: { ...world.people[id], ...(creatures.length > 0 ? { creatures } : {}) } } });
+
+/** What the target can do about it, and who came out on top. NPCs only: the player fights their own fights. */
+export function carryOut(world: WorldState, contract: Contract, roll: () => number): Out & { spotted: boolean; fought: boolean } {
+  const theirs = world.people[contract.targetId].creatures ?? [];
+  const spotted = roll() * 100 < ASSASSIN_RULES.spottedPercent;
+  if (!theirs.some((c) => c.health > 0)) return { ...killed(world, contract), spotted: false, fought: false };
+  const mine = world.people[contract.assassinId].creatures ?? [];
+  if (!mine.some((c) => c.health > 0)) return { ...callOff(world, contract), spotted: false, fought: false };
+  const order = (team: readonly Creature[]) => team.map((_, i) => i).sort((a, b) => strength(team[b]) - strength(team[a]) || a - b);
+  const [a, b] = [order(mine), order(theirs)];
+  const facing = spotted ? theirs : ambushed(theirs, roll);
+  const result = teamFight(a.map((i) => mine[i]), b.map((i) => facing[i]), roll);
+  let next = withTeam(world, contract.assassinId, mine.map((_, i) => result.a[a.indexOf(i)]));
+  next = withTeam(next, contract.targetId, theirs.map((_, i) => result.b[b.indexOf(i)]));
+  return { ...(result.winner === 'a' ? killed(next, contract) : sawOff(next, contract)), spotted, fought: true };
+}
+
+/** Creatures handed to someone: as many as they can carry, the strongest first. The player's kennel takes the rest; anyone else's run off. */
+function handCreatures(world: WorldState, creatures: readonly Creature[], toId: string): WorldState {
+  let next = world;
+  for (const creature of [...creatures].sort((a, b) => strength(b) - strength(a))) {
+    const has = next.people[toId].creatures ?? [];
+    if (has.length < MAX_PARTY_SIZE) next = withTeam(next, toId, [...has, creature]);
+    else if (isPlayer(toId)) next = sendToKennel(next, creature) ?? next;
+  }
+  return next;
+}
+
+/** The assassin's tenth of all of it, then what's still owed to the gang, from whoever has it all now, as far as their savings go. */
+function payCut(world: WorldState, contract: Contract, worth: number): { world: WorldState; cut: number } {
+  const cut = Math.max(0, Math.min(Math.round((worth * ASSASSIN_RULES.cutPercent) / 100), cashFor(world, contract.hirerId)));
+  const ready = intoPocket(world, cut, contract.hirerId);
+  const people = { ...ready.people, [contract.hirerId]: { ...ready.people[contract.hirerId], bank: ready.people[contract.hirerId].bank - cut } };
+  people[contract.assassinId] = { ...people[contract.assassinId], bank: people[contract.assassinId].bank + cut };
+  const paid: WorldState = { ...ready, people };
+  const gang = paid.gangs[contract.gangId];
+  const rest = gang ? Math.max(0, Math.min(contract.owes, cashFor(paid, contract.hirerId))) : 0;
+  if (rest === 0) return { world: paid, cut };
+  const settled = intoPocket(paid, rest, contract.hirerId);
+  const hirer = settled.people[contract.hirerId];
+  return { world: { ...settled, people: { ...settled.people, [contract.hirerId]: { ...hirer, bank: hirer.bank - rest } }, gangs: { ...settled.gangs, [gang.id]: { ...gang, bank: gang.bank + rest } } }, cut };
+}
+
+/** The target is dead, and whoever paid for it has everything they had. */
+export function killed(world: WorldState, contract: Contract): Out {
+  const { targetId, hirerId } = contract;
+  const target = world.people[targetId];
+  const worth = worthOf(world, targetId);
+  const { creatures = [], kennel, ...rest } = target;
+  let next = handCreatures({ ...world, people: { ...world.people, [targetId]: rest } }, [...creatures, ...(kennel?.creatures ?? [])], hirerId);
+  const gang = world.gangs[contract.gangId];
+  next = buildingFallsOn(next, [targetId], [hirerId], gang, true);
+  next = { ...next, gangs: replaceLostLeaders(next.gangs, next.people, next.markets) };
+  const paid = payCut(next, contract, worth);
+  const business = Object.values(world.markets).find((m) => m.ownerId === targetId);
+  const buildingId = business?.buildingId ?? target.homeId ?? undefined;
+  // (The name goes with the news: by tomorrow there's nobody to look it up on.)
+  return finish(paid.world, contract, newsOf(world, contract, 'killed', { cut: paid.cut, townId: target.townId, ...(buildingId ? { buildingId } : {}) }));
+}
+
+// --- the player ---
+
+const LENT = ['pterohawk', 'vulcanstag', 'mosacroc', 'stonecamel', 'aerocondor', 'flarebear'] as const;
+
+/** What comes at the player: the assassin's own creatures, strongest first, and wherever those are nothing much beside the player's best, something the gang has lent them. */
+export function hitTeam(world: WorldState, contract: Contract, party: readonly Creature[]): Defender[] {
+  const own: Defender[] = (world.people[contract.assassinId]?.creatures ?? [])
+    .flatMap((creature, index) => (creature.health > 0 ? [{ kind: 'carried' as const, personId: contract.assassinId, index, creature }] : []))
+    .sort((a, b) => strength(b.creature) - strength(a.creature));
+  const best = Math.max(1, ...party.map((c) => c.level));
+  const from = pickNumber('lent', contract.assassinId, contract.targetId);
+  const team = ASSASSIN_RULES.lentPercent.map((percent, i): Defender => {
+    const level = Math.min(EXPERIENCE_RULES.maxLevel, Math.max(1, Math.round((best * percent) / 100)));
+    if (own[i] && own[i].creature.level >= level) return own[i];
+    // (Index -1: it's only lent. Their own best is the one the player has seen at their heel, on a very good day.)
+    const speciesId = i === 0 && own[0] ? own[0].creature.speciesId : LENT[(from + i) % LENT.length];
+    return { kind: 'carried', personId: contract.assassinId, index: -1, creature: { speciesId, level, attack: level, health: level } };
+  });
+  return [...team, ...own.slice(team.length)].slice(0, MAX_PARTY_SIZE);
+}
+
+/** What the player is left with: their starter (or their best, if it's long gone) and every Legendary. */
+export function keptCreatures(all: readonly Creature[]): Creature[] {
+  const best = (from: readonly Creature[]) => [...from].sort((a, b) => strength(b) - strength(a))[0];
+  const starter = best(all.filter((c) => STARTER_IDS.includes(c.speciesId))) ?? best(all.filter((c) => !isLegendary(c.speciesId)));
+  return all.filter((c) => c === starter || isLegendary(c.speciesId));
+}
+
+/** What the player lost, for telling them. */
+export interface Stripped extends Out {
+  coins: number;
+  businesses: number;
+  buildings: number;
+  creatures: number;
+}
+
+/** The player loses to an assassin: whoever sent them gets the lot, but for 100 coins, the starter and the Legendaries. */
+export function stripPlayer(world: WorldState, contract: Contract): Stripped {
+  const { hirerId } = contract;
+  const worth = Math.max(0, worthOf(world, PLAYER_ID) - ASSASSIN_RULES.playerKeeps);
+  let next = world;
+  // The 100 comes out of their pocket, then the bank; what's in the bank after that has a new name on it.
+  const coins = Math.max(0, savingsOf(next, PLAYER_ID) - ASSASSIN_RULES.playerKeeps);
+  const wanted = Math.min(ASSASSIN_RULES.playerKeeps, cashFor(next));
+  if (next.people[PLAYER_ID].bank < wanted) next = intoPocket(next, wanted);
+  const keeps = Math.max(0, Math.min(ASSASSIN_RULES.playerKeeps, next.people[PLAYER_ID].bank));
+  const banks = Object.fromEntries(
+    Object.entries(next.banks).map(([id, bank]) => {
+      const { [PLAYER_ID]: held = 0, ...accounts } = bank.accounts;
+      return [id, held === 0 ? bank : { ...bank, accounts: { ...accounts, [hirerId]: (accounts[hirerId] ?? 0) + held } }];
+    }),
+  );
+  next = { ...next, banks };
+  const purse = (w: WorldState, change: number): WorldState => ({ ...w, people: { ...w.people, [PLAYER_ID]: { ...w.people[PLAYER_ID], bank: w.people[PLAYER_ID].bank + change } } });
+  const taken = takeEverything(purse(next, -keeps), PLAYER_ID, [hirerId])!;
+  next = purse(taken.world, keeps);
+  // (After the businesses: the player's guards come home from those when they change hands.)
+  const me = next.people[PLAYER_ID];
+  const all = [...(me.creatures ?? []), ...(me.kennel?.creatures ?? [])];
+  const kept = keptCreatures(all);
+  const lost = all.filter((c) => !kept.includes(c));
+  const { kennel, creatures: _had, ...bare } = me;
+  const boarded = kept.slice(MAX_PARTY_SIZE);
+  next = { ...next, people: { ...next.people, [PLAYER_ID]: { ...bare, ...(kept.length > 0 ? { creatures: kept.slice(0, MAX_PARTY_SIZE) } : {}), ...(boarded.length > 0 ? { kennel: { at: kennel?.at ?? null, creatures: boarded } } : {}) } } };
+  next = handCreatures(next, lost, hirerId);
+  // Nobody can still be bidding for what isn't the player's.
+  const { offers: _offers, buildingOffers: _buildingOffers, ...clean } = next;
+  const paid = payCut(clean, contract, worth);
+  const event = newsOf(world, contract, 'robbed', { named: true, cut: paid.cut });
+  return { ...finish(soured(paid.world, PLAYER_ID, hirerId, ASSASSIN_RULES.unforgiven), contract, event), coins, businesses: Object.keys(taken.taken.businesses).length, buildings: Object.keys(taken.taken.buildings).length, creatures: lost.length };
+}
+
+// --- each night ---
+
+/** Someone who hates somebody enough, and has the money and the stomach, goes to see their local gang. */
+function lookForGrudges(world: WorldState): WorldState {
+  const day = world.day;
+  let next = world;
+  let taken = 0;
+  const scores = world.relationships ?? {};
+  for (const key of Object.keys(scores).filter((k) => scores[k] <= ASSASSIN_RULES.hatred).sort((a, b) => scores[a] - scores[b] || a.localeCompare(b))) {
+    if (taken >= ASSASSIN_RULES.mostNewANight) break;
+    const [a, b] = key.split('|');
+    for (const [hirerId, targetId] of [[a, b], [b, a]]) {
+      const hirer = next.people[hirerId];
+      if (!hirer || isPlayer(hirerId) || !next.people[targetId] || isJailed(hirer) || hirer.role === 'officer' || hirer.traits.ruthlessness < ASSASSIN_RULES.ruthlessness) continue;
+      if (politicsRoll(hirerId, day, 'grudge')() * 100 >= ASSASSIN_RULES.grudgePercent) continue;
+      const gang = localGang(next, hirer.townId, hirerId, targetId);
+      if (!gang) continue;
+      next = hire(next, gang.id, hirerId, targetId);
+      taken++;
+      break;
+    }
+  }
+  return next;
+}
+
+/** The gang someone would go to: their own, or one from their town, or the next one. */
+function localGang(world: WorldState, townId: string, hirerId: string, targetId: string): GangState | null {
+  const own = gangOf(world, hirerId)?.id;
+  const near = [townId, ...nearestTowns(townId, world.towns)].filter((t) => countyOf(t) === countyOf(townId)).slice(0, 2);
+  const base = (g: GangState) => near.indexOf(g.homeId ? townOfBuilding(g.homeId) : (world.people[g.memberIds[0]]?.townId ?? ''));
+  return (
+    Object.values(world.gangs)
+      .filter((g) => (g.id === own || base(g) >= 0) && hireRefusal(world, g, hirerId, targetId) === null)
+      .sort((a, b) => Number(b.id === own) - Number(a.id === own) || base(a) - base(b) || a.id.localeCompare(b.id))[0] ?? null
+  );
+}
+
+/**
+ * The night's part of it: jobs that were due and weren't seen on the street
+ * are done now, and new ones taken. An assassin who'd be seen by an officer
+ * puts it off. The day's own number is `day` (the world's has moved on).
+ * The player's never settled here: they're always there for their own.
+ */
+export function runContracts(ended: WorldState): Out {
+  const today = ended.day - 1;
+  let world: WorldState = { ...ended, day: today };
+  const events: WorldEvent[] = [];
+  const step = (out: Out) => {
+    world = out.world;
+    events.push(...out.events);
+  };
+  for (const contract of contractsIn(world)) {
+    if (!contractsIn(world).includes(contract)) continue;
+    if (!isOn(world, contract)) step(callOff(world, contract));
+    if (!contractsIn(world).includes(contract) || contract.dueDay > today) continue;
+    const roll = politicsRoll(contract.targetId, today, 'assassin');
+    const townId = world.people[contract.targetId].townId;
+    const officers = Object.keys(world.officers).filter((id) => world.people[id]?.townId === townId).sort();
+    const near = chanceNear(Object.values(world.markets).filter((m) => townOfBuilding(m.buildingId) === townId).length, { onIt: false, size: 1 });
+    const officerId = officers.find(() => roll() < near);
+    const putOff = isPlayer(contract.targetId) || officerId !== undefined;
+    if (putOff && contract.waited >= ASSASSIN_RULES.givesUpAfterDays) step(callOff(world, contract));
+    else if (putOff) world = withAssassins(world, contractsIn(world).map((c) => (c === contract ? { ...c, dueDay: today + 1, waited: c.waited + 1 } : c)), world.assassins!.safeUntil);
+    // They looked, and the coast was clear. Then somebody came round the corner.
+    else if (officers.length > 0 && roll() * 100 < ASSASSIN_RULES.caughtPercent) step(caughtInTheAct(world, contract, officers[0]));
+    else step(carryOut(world, contract, roll));
+  }
+  world = { ...world, day: ended.day };
+  if (today >= ASSASSIN_RULES.notBeforeDay && today % ASSASSIN_RULES.lookEveryDays === 0) world = lookForGrudges(world);
+  return { world, events };
+}
+
+/** People the player might want gone, for the gang's menu: whoever they're on the worst terms with, then rival bosses, then the richest in town. */
+export function peopleWorthKilling(world: WorldState, townId: string, gang: GangState): string[] {
+  const love = (id: string) => scoreBetween(world.relationships ?? {}, PLAYER_ID, id);
+  const bosses = new Set(Object.values(world.gangs).map((g) => g.leaderId).filter((id): id is string => !!id));
+  const owners = new Set(Object.values(world.markets).filter((m) => townOfBuilding(m.buildingId) === townId).map((m) => m.ownerId));
+  const near = new Set([townId, ...nearestTowns(townId, world.towns).slice(0, 2)]);
+  const rank = (id: string) => (love(id) <= ASSASSIN_RULES.dislikes ? 0 : bosses.has(id) ? 1 : 2);
+  const listed = Object.keys(world.people).filter((id) => !isPlayer(id) && !gang.memberIds.includes(id) && (love(id) <= ASSASSIN_RULES.dislikes || owners.has(id) || (bosses.has(id) && near.has(world.people[id].townId))) && canBeTarget(world, id));
+  const worth = new Map(listed.map((id) => [id, worthOf(world, id)]));
+  return listed.sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? love(a) - love(b) : 0) || worth.get(b)! - worth.get(a)! || a.localeCompare(b));
+}
