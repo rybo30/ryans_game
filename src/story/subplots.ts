@@ -16,6 +16,7 @@ import { addNotoriety, isJailed } from '../simulation/justiceSimulation';
 import { canDispute, settleDispute, startDispute, type DisputeKind, type DisputeOutcome } from '../simulation/disputes';
 import type { BusinessKind } from '../simulation/foodMarketSimulation';
 import { PLAYER_ID, STORY_CHARACTERS, townOfBuilding, type Role } from '../simulation/people';
+import { canBeTarget, killed } from '../simulation/assassins';
 import { intoPocket } from '../simulation/playerActions';
 import { otherSide, sideOf, warOfGang, warsOf, type WarSide } from '../simulation/gangWars';
 import { applyChanges } from '../simulation/relationships';
@@ -102,9 +103,12 @@ export interface Effects {
   /** How much more notorious others in it become, by part: real trouble, since nobody hires the notorious. */
   disgraces?: readonly (readonly [string, number])[];
   items?: Partial<Record<ItemId, number>>;
+  /** Somebody in it is really killed, for somebody who gets everything they had, by a gang member (see simulation/assassins.ts). By part. Only where '@can-be-killed'. */
+  kills?: { target: string; hirer: string; by: string };
 }
 
-export type Exit = 'walk' | 'limp' | 'run' | 'vanish';
+/** ('ghost': they've been killed, and float off.) */
+export type Exit = 'walk' | 'limp' | 'run' | 'vanish' | 'ghost';
 
 export interface Ending {
   /** Remembered in the save. */
@@ -351,6 +355,11 @@ export function applyEffects(world: WorldState, effects: Effects, cast: Cast, cr
   if (effects.notoriety) player = addNotoriety(player, effects.notoriety);
   for (const [item, count] of Object.entries(effects.items ?? {})) player = { ...player, items: withItem(player.items, item as ItemId, count) };
   if (player !== next.people[PLAYER_ID]) next = { ...next, people: { ...next.people, [PLAYER_ID]: player } };
+  if (effects.kills) {
+    const [targetId, hirerId, assassinId] = [who(effects.kills.target), who(effects.kills.hirer), who(effects.kills.by)];
+    const gang = assassinId && gangWith(next, assassinId);
+    if (targetId && hirerId && gang && canBeTarget(next, targetId)) next = killed(next, { hirerId, targetId, gangId: gang.id, assassinId, fee: 0, why: 'paid', dueDay: next.day, waited: 0 }).world;
+  }
   return { world: next, paid };
 }
 

@@ -19,7 +19,7 @@
  */
 
 import type { PersonState, Traits } from './people';
-import { JUSTICE_RULES } from '../config/economy';
+import { ASSASSIN_RULES, JUSTICE_RULES } from '../config/economy';
 export { JUSTICE_RULES };
 
 /** How likely an officer is to arrest someone after a gang's robbery or wrecking (0 to 1). */
@@ -34,9 +34,10 @@ export function addNotoriety(person: PersonState, amount: number): PersonState {
   return { ...person, notoriety: Math.min(JUSTICE_RULES.maxNotoriety, person.notoriety + amount) };
 }
 
-/** A day passes: notoriety fades for anyone not in a gang. */
-export function fadeNotoriety(person: PersonState): PersonState {
+/** A day passes: notoriety fades for anyone not in a gang, and hardly at all for anyone who has killed for money (the user, 2026-12-27). */
+export function fadeNotoriety(person: PersonState, day: number): PersonState {
   if (person.role === 'gang-member' || person.notoriety === 0) return person;
+  if (person.hits) return day % ASSASSIN_RULES.fadesEveryDays === 0 ? { ...person, notoriety: person.notoriety - 1 } : person;
   return { ...person, notoriety: Math.max(0, person.notoriety - JUSTICE_RULES.notorietyFadesPerDay) };
 }
 

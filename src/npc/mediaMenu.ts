@@ -6,7 +6,7 @@
 
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { JUSTICE_RULES } from '../simulation/justiceSimulation';
-import { MEDIA_RULES } from '../simulation/mediaSimulation';
+import { cleanedBy } from '../simulation/mediaSimulation';
 import { knownAs, PLAYER_ID } from '../simulation/people';
 import { mediaCompaniesNear, type CleanOutcome } from '../simulation/playerMedia';
 import { townNameOf } from '../simulation/portfolio';
@@ -44,7 +44,7 @@ export function mediaMenu(world: WorldState, townId: string): { line: string; ch
       ? 'Your name is spotless. For now.'
       : `Your notoriety is ${notoriety}${notoriety >= JUSTICE_RULES.unhireableFrom ? ', and nobody will hire you' : ''}.`;
   return {
-    line: `${standing} A campaign takes ${MEDIA_RULES.notorietyCleaned} off. Who should polish it?`,
+    line: `${standing} A campaign takes ${cleanedBy(world.people[PLAYER_ID])} off.${world.people[PLAYER_ID].hits ? ' (It’d be more, but people do remember an assassin.)' : ''} Who should polish it?`,
     choices: [
       ...ids.map((id) => ({
         id: `${PREFIX}${id}`,

@@ -690,14 +690,18 @@ Births rise with the population (2026-12-23, the user: "just like real families 
 
 **Designed with the user.** `src/simulation/assassins.ts`, numbers in `ASSASSIN_RULES` (`config/economy.ts`), lines in `src/npc/hitmanLines.ts`, the street in `src/scenes/HitmanStage.ts`.
 
-- **A contract** (`WorldState.assassins`) has a hirer, a target, a gang and the gang's member with the strongest creature (never the boss). It's made one day, gossiped about, and due the next. An NPC pays up to 400 coins first and owes the gang the rest out of what they get; the player pays it all first.
+- **A contract** (`WorldState.assassins`) has a hirer, a target, a gang and the gang's member with the strongest creature (never the boss). It's made one day, gossiped about, and due the next. The price is 60 days of a room's rent in the target's town, whoever they are (the user: about what it costs in real life). Half goes to the assassin and half to the gang, first, and comes back if the job never happens.
 - **Who hires:** the player; an NPC on -30 or worse with somebody, ruthless enough and with the money (hatred only comes from real dealings: firings, pay cuts, rent rises, robberies); and, for nothing, the boss of whichever side is likelier to lose a war just declared, or of a gang that wants a war it can't win.
-- **Who can't be a target:** the story's people, the County President, a gang's last member, anyone who lived through one in the last 20 days (the player: 30). The player is safe before day 40, during an uprising, and while the Council has their businesses.
+- **Who can't be a target:** the story's people, the County President, a gang's last member, anyone who lived through one in the last 20 days (the player: 7). The player is safe before day 40, during an uprising, and while the Council has their businesses.
 - **Police:** if an officer is likely to be near (`chanceNear`; on the street, if one can really see), the assassin puts it off a day, and gives up after six. One time in ten an officer turns up anyway: nobody dies, the assassin is fined, and half the time so is whoever they name.
-- **The estate** goes through `buildingFallsOn` and `takeEverything`, so businesses stay open, loans go with them and no money is made or lost. The assassin gets 10% of what it was all worth.
+- **The estate** goes through `buildingFallsOn` and `takeEverything`, so businesses stay open, loans go with them and no money is made or lost. The assassin gets 10% of what it was all worth, on top of their half of the price.
 - **Near the player** it happens on the street, and the player can step in. Everything else is settled as the day ends (`runContracts`, after the gang wars). A contract on the player is only ever settled in person.
 - **For the player** the assassin brings at least four creatures near the level of the player's best. In the battle rules, a full party wins about 99% of fair fights and 65-85% of ambushes.
-- **Checked** on a copy of a real save (day 166, 100 days): 15 killed, 3 beaten and 1 stopped among about 900 people, 4 sent over wars, the player hunted once; population, gangs and shops about the same, and no money made or lost.
+- **Killers are marked** (`PersonState.hits`): notoriety 100, down by 1 every 10 days once they're out of a gang, and a media campaign does a tenth of what it does for others.
+- **What becomes of them** (`hitmenCareers.ts`): with 400 coins saved, the ruthless take two friends and start a gang in the nearest town with businesses nobody squeezes, and the rest retire from the gang.
+- **The player for hire** (`playerHits.ts`): a gang offers jobs from pairs of people in the county on -20 or worse, where the more ruthless one can pay. It's an ordinary contract with the player as the assassin, never settled overnight, and given up after 5 days.
+- **A subplot can kill for real:** an ending's `kills` goes through the same code (the story "Wrong place, wrong time").
+- **Checked** on a copy of a real save (day 166, 100 days): 21 killed, 2 beaten and 1 stopped among about 900 people, 3 sent over wars, the player hunted three times, one assassin retired and one started a gang; an assassin made about 165 coins a job from the cut, plus 60 to 90 from the price; population, gangs and shops about the same, and no money made or lost.
 
 ## Frozen businesses (2026-12-27)
 

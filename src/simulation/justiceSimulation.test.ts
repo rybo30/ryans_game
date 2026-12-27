@@ -10,7 +10,7 @@ import {
   JUSTICE_RULES,
   sentence,
 } from './justiceSimulation';
-import { createPerson, createStartingPeople, type Traits } from './people';
+import { createPerson, createStartingPeople, type PersonState, type Traits } from './people';
 import { endDay, type InvestigationEvent, type WorldEvent, type WorldState } from './world';
 import { tutorialWorld } from './tutorialWorld';
 
@@ -62,9 +62,16 @@ describe('reputation', () => {
 
   it("fades a little each day for anyone out of the gangs, but not for gang members", () => {
     const known = addNotoriety(createPerson('Ivy Marsh', 'unemployed', 0, null), 10);
-    expect(fadeNotoriety(known).notoriety).toBe(10 - JUSTICE_RULES.notorietyFadesPerDay);
-    expect(fadeNotoriety(addNotoriety(someone(0), 10)).notoriety).toBe(10);
-    expect(fadeNotoriety(createPerson('Ivy Marsh', 'unemployed', 0, null)).notoriety).toBe(0);
+    expect(fadeNotoriety(known, 1).notoriety).toBe(10 - JUSTICE_RULES.notorietyFadesPerDay);
+    expect(fadeNotoriety(addNotoriety(someone(0), 10), 1).notoriety).toBe(10);
+    expect(fadeNotoriety(createPerson('Ivy Marsh', 'unemployed', 0, null), 1).notoriety).toBe(0);
+  });
+
+  it('hardly fades at all for someone who has killed for money: years, not weeks', () => {
+    let killer: PersonState = { ...addNotoriety(createPerson('Ivy Marsh', 'unemployed', 0, null), 100), hits: 1 };
+    for (let day = 1; day <= 365; day++) killer = fadeNotoriety(killer, day);
+    expect(killer.notoriety).toBe(64);
+    expect(isHireable(killer)).toBe(false);
   });
 
   it('the starting Tin Street Crew are already known for it', () => {

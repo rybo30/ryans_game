@@ -24,6 +24,7 @@
  * - Each campaign pays the council its sales tax, as any sale does.
  */
 
+import { ASSASSIN_RULES } from '../config/economy';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import { JUSTICE_RULES } from './justiceSimulation';
 import type { PersonState } from './people';
@@ -88,9 +89,9 @@ export function campaignsToday(company: FoodMarketState): number {
   return company.wrecked ? 0 : (company.workers.length + 1) * MEDIA_RULES.campaignsPerHand;
 }
 
-/** Whether someone wants their name cleaned: too notorious to be hired. */
+/** Whether someone wants their name cleaned: too notorious to be hired. (A known assassin doesn't throw good money after it.) */
 export function wantsCleaning(person: PersonState): boolean {
-  return person.notoriety >= MEDIA_RULES.wantsCleaningFrom;
+  return !person.hits && person.notoriety >= MEDIA_RULES.wantsCleaningFrom;
 }
 
 /** What each member of a group campaign pays, for a group of this size (the user's call, 2026-12-05: the bigger the group, the cheaper each one's share). */
@@ -99,14 +100,17 @@ export function groupPriceFor(price: number, size: number): number {
   return Math.max(1, Math.ceil((price * (100 - discount)) / 100));
 }
 
+/** What a campaign that takes `amount` off a name takes off this one: next to nothing, for someone who has killed for money. */
+export const cleanedBy = (person: PersonState, amount: number = MEDIA_RULES.notorietyCleaned): number => (person.hits ? Math.round((amount * ASSASSIN_RULES.cleansPercent) / 100) : amount);
+
 /** Someone's name after a group campaign. */
 export function groupCleaned(person: PersonState): PersonState {
-  return { ...person, notoriety: Math.max(0, person.notoriety - MEDIA_RULES.groupNotorietyCleaned) };
+  return { ...person, notoriety: Math.max(0, person.notoriety - cleanedBy(person, MEDIA_RULES.groupNotorietyCleaned)) };
 }
 
 /** Someone's name after a campaign. */
 export function cleaned(person: PersonState): PersonState {
-  return { ...person, notoriety: Math.max(0, person.notoriety - MEDIA_RULES.notorietyCleaned) };
+  return { ...person, notoriety: Math.max(0, person.notoriety - cleanedBy(person, MEDIA_RULES.notorietyCleaned)) };
 }
 
 /**

@@ -11,6 +11,7 @@ import { isPlayer } from '../simulation/people';
 import type { WorldState } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { TILE_SIZE, type TileId } from '../world/tiles';
+import { floatOff } from './floatOff';
 
 type Cell = { x: number; y: number };
 
@@ -160,7 +161,7 @@ export class HitmanStage {
     const world = this.hooks.world();
     const here = this.hooks.playerTile();
     for (const contract of contractsIn(world)) {
-      if (contract.dueDay > world.day || this.gaveUp.has(contract.targetId) || !world.people[contract.assassinId]) continue;
+      if (isPlayer(contract.assassinId) || contract.dueDay > world.day || this.gaveUp.has(contract.targetId) || !world.people[contract.assassinId]) continue;
       const at = this.targetTile(contract);
       if (!at || Math.hypot(at.x - here.x, at.y - here.y) > SEEN_WITHIN_TILES) continue;
       this.hooks.bring(contract.assassinId, at);
@@ -228,25 +229,7 @@ export class HitmanStage {
     this.scene.time.delayedCall(fought ? LANDED_MS + 400 : LANDED_MS / 2, () => {
       scuffle.stop();
       over();
-      if (killed && victim.active) this.floatOff(victim);
-    });
-  }
-
-  /** The dead go up, with a halo on. The scene stops drawing them once they've gone. */
-  private floatOff(victim: NpcSprite): void {
-    const ghost = this.scene.add.image(victim.x, victim.y, victim.texture.key).setAlpha(0.8).setDepth(victim.y + 4 * TILE_SIZE);
-    const halo = this.scene.add.ellipse(victim.x, victim.y - TILE_SIZE, 9, 3).setStrokeStyle(1, 0xffe066).setDepth(ghost.depth);
-    victim.setVisible(false);
-    this.scene.tweens.add({
-      targets: [ghost, halo],
-      y: `-=${3 * TILE_SIZE}`,
-      alpha: 0,
-      duration: 2600,
-      onComplete: () => {
-        ghost.destroy();
-        halo.destroy();
-        victim.emit('gone');
-      },
+      if (killed && victim.active) floatOff(this.scene, victim, () => victim.emit('gone'));
     });
   }
 }

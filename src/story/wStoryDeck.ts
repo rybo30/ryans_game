@@ -20,6 +20,7 @@ import { READ_ALL_ABOUT_IT } from './wStories/readAllAboutIt';
 import { THE_ENVELOPE } from './wStories/theEnvelope';
 import { THE_ONE_THAT_GOT_AWAY } from './wStories/theOneThatGotAway';
 import { UNPAID_EXPERIENCE } from './wStories/unpaidExperience';
+import { WRONG_PLACE_WRONG_TIME } from './wStories/wrongPlaceWrongTime';
 
 /** Every W-shaped subplot there is. */
 export const W_STORIES: readonly WStory[] = [
@@ -33,6 +34,7 @@ export const W_STORIES: readonly WStory[] = [
   LUNCH_MONEY,
   DAYLIGHT_ROBBERY,
   ALL_OUT,
+  WRONG_PLACE_WRONG_TIME,
   // Only in a town at war.
   LOYALTY_SCHEME,
   ACROSS_THE_LINES,

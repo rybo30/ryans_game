@@ -12,6 +12,7 @@
  */
 
 import type { ChoiceOption } from '../dialogue/Conversation';
+import { playersJob } from '../simulation/playerHits';
 import { doorServices, readStorefrontChoice, type DoorService } from './storefrontMenu';
 import { businessWord } from '../simulation/farmSimulation';
 import { PLAYER_ID } from '../simulation/people';
@@ -137,8 +138,9 @@ export function approachChoices(world: WorldState, personId: string): ChoiceOpti
   const selling = gangOf(world, personId) && goodsHeld(world.people[personId]).length > 0 ? [{ id: 'goods', label: 'What have you got?' }] : [];
   const [stolen] = heldBy(world, personId);
   const back = stolen ? [{ id: 'take-back', label: `Give me back my ${getSpecies(stolen.creature.speciesId).name}!` }] : [];
-  const hits = gangOf(world, personId) ? [{ id: 'hit-page:0', label: 'I need somebody gone' }] : [];
-  return [...back, { id: 'talk', label: 'Talk' }, ...services, ...selling, ...hits, ...jobs, ...offer, { id: 'threaten', label: 'Threaten' }, { id: 'mob-up', label: 'Mob up' }, NEVER_MIND_CHOICE];
+  const hits = gangOf(world, personId) ? [{ id: 'hit-page:0', label: 'I need somebody gone' }, { id: 'hit-work', label: 'Got any work for me?' }] : [];
+  const job = playersJob(world)?.targetId === personId ? [{ id: 'hit-do', label: 'It’s nothing personal...' }, { id: 'hit-warn', label: 'Somebody’s paid me to kill you' }] : [];
+  return [...job, ...back, { id: 'talk', label: 'Talk' }, ...services, ...selling, ...hits, ...jobs, ...offer, { id: 'threaten', label: 'Threaten' }, { id: 'mob-up', label: 'Mob up' }, NEVER_MIND_CHOICE];
 }
 
 /** What the player can offer to buy from a business owner: each business outright, or a share of it, priced. */

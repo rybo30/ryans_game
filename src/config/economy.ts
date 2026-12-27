@@ -1494,12 +1494,11 @@ export const FREEZE_RULES = {
 
 /** What the police see, and what the player can do about it (the user, 2026-12-29; witness.ts, playerPolice.ts). */
 export const ASSASSIN_RULES = {
-  /** What a gang asks: this much of all the target has, in percent, and never less than `leastFee` coins. */
-  feePercent: 50,
-  leastFee: 80,
-  /** An NPC pays at most this many coins before it's done, and the rest out of what they get by it. (The player pays it all first.) */
-  mostUpFront: 400,
-  /** The assassin's own cut of what the target had, in percent (the user, 2026-12-29). */
+  /** What a gang asks: this many days of a room's rent where the target lives, whoever they are (the user, 2026-12-27: about what it costs in real life). */
+  rentDays: 60,
+  /** The assassin's part of that, in percent, paid first. The gang keeps the rest. */
+  sharePercent: 50,
+  /** The assassin's cut of what the target had, in percent, on top of their part of the price (the user, 2026-12-27). */
   cutPercent: 10,
   /** The chance, in percent, that the target sees them coming, and it's a fair fight... */
   spottedPercent: 35,
@@ -1519,7 +1518,18 @@ export const ASSASSIN_RULES = {
   fine: 300,
   /** Whoever lives through one is left alone this many days; the player for longer. */
   safeDays: 20,
-  playerSafeDays: 30,
+  playerSafeDays: 7,
+  /** Whoever has killed for money is known for it from then on: the most notorious there is, wearing off by 1 only every this many days... */
+  fadesEveryDays: 10,
+  /** ...and a media campaign does this much of what it would for anybody else, in percent. */
+  cleansPercent: 10,
+  /** An assassin with this many coins saved thinks about leaving the gang, with this chance a day, in percent... */
+  movesOnWith: 400,
+  movesOnPercent: 10,
+  /** ...the ones at least this ruthless to start a gang of their own, and the rest to go straight. */
+  ownGangRuthlessness: 0.5,
+  /** Somebody starting their own takes friends along, and only from a gang that still has this many left. */
+  leavesBehind: 3,
   /** Nobody goes after the player before this day, or takes a grudge to a gang before that one. */
   playerNotBeforeDay: 40,
   notBeforeDay: 20,
@@ -1532,6 +1542,11 @@ export const ASSASSIN_RULES = {
   mostNewANight: 2,
   /** The chance, in percent, that a boss who'd lose a war sends someone after the other boss instead. */
   warPercent: 75,
+  /** The player's offered work from people who hate somebody this much, and has this many days to do it. */
+  wouldPay: -20,
+  daysToDoIt: 5,
+  /** How a client feels about a player who took the money and never got round to it. */
+  neverDidIt: -15,
   /** Someone on these terms with the player is on their list of people they might want gone. */
   dislikes: -20,
   /** How feelings change: having had them sent after you, having your life saved, and having your plan spoilt. */

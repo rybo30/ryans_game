@@ -20,10 +20,11 @@ const tavern = placesIn(world, townOfBuilding(shop.buildingId), 'tavern')[0];
 
 /** Every scene there is, one-scene subplots and the beats of the longer ones alike. */
 const SCENES: readonly Subplot[] = [...SUBPLOTS, ...W_STORIES.flatMap((w) => w.beats)];
-/** Real people for every part in every scene. */
-const everyRole = Object.assign({}, ...SUBPLOTS.map((x) => x.roles ?? {}), ...W_STORIES.map((w) => w.roles));
 const grown = grownWorld(fresh);
-const cast = castParts(grown, everyRole, { owner: placesIn(grown, townOfBuilding(Object.values(grown.markets).find((m) => m.kind === 'tavern')!.buildingId), 'tavern')[0].ownerId }, 'crestview', () => true, () => 0)!;
+/** Real people for every part, a story at a time. (There aren't enough gang members in a new county for all of them at once.) */
+const castOf = (roles: NonNullable<Subplot['roles']> = {}) =>
+  castParts(grown, roles, { owner: placesIn(grown, townOfBuilding(Object.values(grown.markets).find((m) => m.kind === 'tavern')!.buildingId), 'tavern')[0].ownerId }, 'crestview', () => true, () => 0)!;
+const STAGED = [...SUBPLOTS.map((x) => ({ scenes: [x], cast: castOf(x.roles) })), ...W_STORIES.map((w) => ({ scenes: w.beats, cast: castOf(w.roles) }))];
 
 describe('the deck', () => {
   it.each(SCENES.map((s) => [s.id, s] as const))('%s is complete: everyone who speaks is in it, and every name and creature is real', (_id, subplot) => {
@@ -103,16 +104,20 @@ describe('what stepping in does', () => {
 
   it('never makes or loses a coin, whatever the ending, and leaves the world sound', () => {
     const creature = { speciesId: 'rhino', level: 9, attack: 9, health: 9 };
-    for (const ending of SCENES.flatMap(endingsOf)) {
-      const after = applyEffects(grown, ending.effects ?? {}, cast, creature).world;
-      expect(totalMoney(after)).toBe(totalMoney(grown));
-      expect(checkWorld(after)).toEqual(checkWorld(grown));
+    const [coins, known] = [totalMoney(grown), checkWorld(grown)];
+    for (const { scenes, cast } of STAGED) {
+      expect(cast).not.toBeNull();
+      for (const ending of scenes.flatMap(endingsOf)) {
+        const after = applyEffects(grown, ending.effects ?? {}, cast, creature).world;
+        expect(totalMoney(after)).toBe(coins);
+        expect(checkWorld(after)).toEqual(known);
+      }
     }
   });
 
   it('takes only what the owner has, and they remember who helped', () => {
     const had = Math.floor(savingsOf(world, tavern.ownerId));
-    const { world: after, paid } = applyEffects(world, { pays: [{ from: 'owner', to: 'player', coins: had + 1000 }], feelings: [['owner', 'player', 20]], notoriety: 8, items: { medicine: 2 } }, cast);
+    const { world: after, paid } = applyEffects(world, { pays: [{ from: 'owner', to: 'player', coins: had + 1000 }], feelings: [['owner', 'player', 20]], notoriety: 8, items: { medicine: 2 } }, castOf());
     expect(paid).toBe(had);
     expect(after.people[PLAYER_ID].bank).toBe(world.people[PLAYER_ID].bank + had);
     expect(scoreBetween(after.relationships ?? {}, tavern.ownerId, PLAYER_ID)).toBe(scoreBetween(world.relationships ?? {}, tavern.ownerId, PLAYER_ID) + 20);

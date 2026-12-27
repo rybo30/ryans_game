@@ -1,13 +1,16 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { hintsIn } from './gossip';
-import { confrontMenu, hitMenu, hitPriceMenu, readHitChoice, strippedLines } from './hitmanLines';
+import { confrontMenu, hitMenu, hitPriceMenu, readHitChoice, strippedLines, takenLines, workMenu } from './hitmanLines';
 import { approachChoices, readPlayerTalkChoice } from './playerTalk';
 import type { Creature } from '../creatures/creature';
-import { ambushed, ASSASSIN_RULES, canBeTarget, carryOut, caughtInTheAct, contractsIn, feeFor, hire, hireRefusal, hitTeam, keptCreatures, killed, peopleWorthKilling, runContracts, sawOff, stripPlayer, worthOf, type Contract } from '../simulation/assassins';
+import { ambushed, ASSASSIN_RULES, callOff, canBeTarget, carryOut, caughtInTheAct, contractsIn, feeFor, hire, hireRefusal, hitTeam, keptCreatures, killed, peopleWorthKilling, runContracts, sawOff, stripPlayer, worthOf, type Contract } from '../simulation/assassins';
 import { declareWar, runWars } from '../simulation/gangWars';
 import { savingsOf } from '../simulation/bankSimulation';
 import { checkWorld, totalMoney } from '../simulation/healthChecks';
 import { PLAYER_ID } from '../simulation/people';
+import { assassinsMoveOn } from '../simulation/hitmenCareers';
+import { jobsGoing, playersJob, takeOn, targetsTeam, warnTarget } from '../simulation/playerHits';
+import { rentLevels, roofRent } from '../simulation/propertySimulation';
 import { ownUp } from '../simulation/playerPolice';
 import { withPlayer } from '../simulation/playerActions';
 import { scoreBetween } from '../simulation/relationships';
@@ -39,15 +42,22 @@ beforeAll(() => {
 });
 const healthy = (world: WorldState) => expect(checkWorld(world).filter((p) => !known.has(p))).toEqual([]);
 const paid = () => hire(base, gangId, PLAYER_ID, ownerId);
-const onPlayer = (): Contract => ({ hirerId: ownerId, targetId: PLAYER_ID, gangId, assassinId: memberId, fee: 0, owes: 0, why: 'paid', dueDay: 60, waited: 0 });
+const onPlayer = (): Contract => ({ hirerId: ownerId, targetId: PLAYER_ID, gangId, assassinId: memberId, fee: 0, why: 'paid', dueDay: 60, waited: 0 });
 
 describe('paying for it', () => {
-  it('costs a share of what the target has, into the gang’s kitty, and is due tomorrow', () => {
+  it('costs 60 days’ rent whoever it is, half to the assassin and half to the gang, and is due tomorrow', () => {
     const fee = feeFor(base, ownerId);
-    expect(fee).toBe(Math.max(ASSASSIN_RULES.leastFee, Math.round((worthOf(base, ownerId) * ASSASSIN_RULES.feePercent) / 100)));
+    const rents = rentLevels(base.towns, base.people, base.markets, base.gangs);
+    expect(fee).toBe(roofRent(rents.get(base.people[ownerId].townId)) * 60);
+    expect(feeFor(give(base, ownerId, [], 90_000), ownerId)).toBe(fee);
     const world = paid();
     same(world, base);
-    expect(world.gangs[gangId].bank).toBe(base.gangs[gangId].bank + fee);
+    expect(savingsOf(world, PLAYER_ID)).toBe(savingsOf(base, PLAYER_ID) - fee);
+    expect(world.gangs[gangId].bank).toBe(base.gangs[gangId].bank + fee / 2);
+    expect(world.people[memberId].bank).toBe(base.people[memberId].bank + fee / 2);
+    const off = callOff(world, contractsIn(world)[0]).world;
+    expect(savingsOf(off, PLAYER_ID)).toBe(savingsOf(base, PLAYER_ID));
+    same(off, base);
     expect(contractsIn(world)).toMatchObject([{ hirerId: PLAYER_ID, targetId: ownerId, assassinId: memberId, dueDay: 61 }]);
   });
 
@@ -93,6 +103,7 @@ describe('the deed', () => {
     expect(out.world.people[ownerId]).toBeUndefined();
     for (const id of owned) expect(out.world.markets[id].ownerId).toBe(PLAYER_ID);
     expect(out.world.people[memberId].bank).toBe(world.people[memberId].bank + Math.round(worth / 10));
+    expect(out.world.people[memberId]).toMatchObject({ hits: 1, notoriety: 100 });
     expect(contractsIn(out.world)).toEqual([]);
     same(out.world, world);
     healthy(out.world);
@@ -234,6 +245,114 @@ describe('the player', () => {
   });
 });
 
+describe('an assassin with money put by', () => {
+  const veteran = (ruthlessness: number, bank = 5_000): WorldState => {
+    const gang = base.gangs[gangId];
+    const extra = Object.keys(base.people).filter((id) => base.people[id].role === 'unemployed' && canBeTarget(base, id)).sort().slice(0, 5);
+    const people = { ...base.people, [memberId]: { ...base.people[memberId], bank, hits: 2, notoriety: 100, traits: { ...base.people[memberId].traits, ruthlessness } } };
+    for (const id of extra) people[id] = { ...people[id], role: 'gang-member' };
+    return { ...base, people, gangs: { ...base.gangs, [gangId]: { ...gang, memberIds: [...gang.memberIds, ...extra], lastProvided: { ...gang.lastProvided, ...Object.fromEntries(extra.map((id) => [id, 60])) } } } };
+  };
+  const settled = (world: WorldState) => Array.from({ length: 60 }, (_, i) => assassinsMoveOn({ ...world, day: 61 + i })).find((o) => o.events.length > 0);
+
+  it('goes straight, if they’re not the ruthless sort', () => {
+    const out = settled(veteran(0.2))!;
+    expect(out.events).toMatchObject([{ type: 'left-gang', ownerId: memberId, retired: true }]);
+    expect(out.world.people[memberId]).toMatchObject({ role: 'unemployed', notoriety: 100, bank: 5_000 });
+    expect(out.world.gangs[gangId].memberIds).not.toContain(memberId);
+    healthy({ ...out.world, day: 60 });
+  });
+
+  it('starts a gang of their own, if they are, and leaves the old one enough to go on with', () => {
+    const world = veteran(0.9);
+    const out = settled(world)!;
+    const formed = out.events[0] as { type: string; gangId: string };
+    expect(formed.type).toBe('gang-formed');
+    const gang = out.world.gangs[formed.gangId];
+    expect(gang).toMatchObject({ leaderId: memberId });
+    expect(gang.memberIds).toHaveLength(3);
+    expect(gang.homeId).not.toBe(base.gangs[gangId].homeId);
+    expect(out.world.gangs[gangId].memberIds).toHaveLength(world.gangs[gangId].memberIds.length - 3);
+    same(out.world, world);
+    healthy({ ...out.world, day: 60 });
+  });
+
+  it('stays put while they’ve nothing saved', () => {
+    expect(settled(veteran(0.2, 50))).toBeUndefined();
+  });
+});
+
+describe('the player for hire', () => {
+  let hirerId: string;
+  let world: WorldState;
+  beforeAll(() => {
+    const town = base.people[ownerId].townId;
+    hirerId = Object.keys(base.people).find((id) => id !== ownerId && id !== PLAYER_ID && canBeTarget(base, id) && base.people[id].role !== 'officer' && base.people[id].townId === town && !base.gangs[gangId].memberIds.includes(id))!;
+    const ruthless = (w: WorldState, id: string, ruthlessness: number) => ({ ...w, people: { ...w.people, [id]: { ...w.people[id], traits: { ...w.people[id].traits, ruthlessness } } } });
+    world = ruthless(ruthless(give(give(base, hirerId, [], 2_000), ownerId, [beast(8), beast(6)]), hirerId, 0.9), ownerId, 0.1);
+    world = { ...world, relationships: { [[hirerId, ownerId].sort().join('|')]: -25 } };
+  });
+  const job = () => ({ hirerId, targetId: ownerId });
+  const town = () => base.people[ownerId].townId;
+  const taken = () => takeOn(world, world.gangs[gangId], job(), town());
+
+  it('is offered work only from real people who hate somebody and can pay', () => {
+    expect(jobsGoing(world, world.gangs[gangId], town())).toEqual([job()]);
+    expect(jobsGoing({ ...world, relationships: {} }, world.gangs[gangId], town())).toEqual([]);
+    expect(jobsGoing(give(world, hirerId, [], 5), world.gangs[gangId], town())).toEqual([]);
+    const menu = workMenu(world, memberId, town());
+    expect(readPlayerTalkChoice(menu.choices[0].id)).toEqual({ kind: 'hit-take', job: job() });
+    expect(menu.choices[0].label).toContain(world.people[ownerId].name);
+    expect(takenLines(world, job())[0]).toContain(world.people[ownerId].name);
+  });
+
+  it('gets half the price now, one job at a time, and the choice of telling the target', () => {
+    const on = taken();
+    const fee = feeFor(world, ownerId);
+    expect(playersJob(on)).toMatchObject({ assassinId: PLAYER_ID, targetId: ownerId, dueDay: 60 + ASSASSIN_RULES.daysToDoIt });
+    expect(savingsOf(on, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) + fee / 2);
+    same(on, world);
+    expect(() => takeOn(on, on.gangs[gangId], job(), town())).toThrow();
+    expect(approachChoices(on, ownerId).slice(0, 2).map((c) => c.id)).toEqual(['hit-do', 'hit-warn']);
+    expect(approachChoices(on, hirerId).some((c) => c.id === 'hit-do')).toBe(false);
+  });
+
+  it('who does it gets a tenth of the lot, and is known for it for good', () => {
+    const on = taken();
+    expect(targetsTeam(on, playersJob(on)!, true, () => 0).map((d) => d.creature.health)).toEqual([8, 6]);
+    expect(targetsTeam(on, playersJob(on)!, false, () => 0).map((d) => d.creature.health)).toEqual([2, 2]);
+    const worth = worthOf(on, ownerId);
+    const done = killed(on, playersJob(on)!);
+    expect(done.world.people[PLAYER_ID]).toMatchObject({ hits: 1, notoriety: 100 });
+    expect(savingsOf(done.world, PLAYER_ID)).toBe(savingsOf(on, PLAYER_ID) + Math.min(Math.round(worth / 10), done.events[0].type === 'assassination' ? done.events[0].cut : 0));
+    expect(Object.values(done.world.markets).some((m) => m.ownerId === hirerId)).toBe(true);
+    expect(describeWorldEvent(done.events[0], (id) => (id === PLAYER_ID ? 'you' : id))).toContain('You did it');
+    same(done.world, on);
+    healthy(done.world);
+  });
+
+  it('who warns the target gives the money back, and makes a friend and an enemy', () => {
+    const on = taken();
+    const told = warnTarget(on, playersJob(on)!);
+    same(told, world);
+    expect(savingsOf(told, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID));
+    expect(playersJob(told)).toBeNull();
+    expect(scoreBetween(told.relationships ?? {}, PLAYER_ID, ownerId)).toBe(ASSASSIN_RULES.savedMyLife);
+    expect(scoreBetween(told.relationships ?? {}, PLAYER_ID, hirerId)).toBe(ASSASSIN_RULES.spoiltIt);
+  });
+
+  it('is never done for them overnight, and has to be given up after a few days', () => {
+    let on = { ...taken(), relationships: {} as Record<string, number> };
+    for (let i = 1; i <= ASSASSIN_RULES.daysToDoIt; i++) on = runContracts({ ...on, day: 60 + i }).world as typeof on;
+    expect(playersJob(on)).not.toBeNull();
+    const over = runContracts({ ...on, day: on.day + 1 }).world;
+    expect(playersJob(over)).toBeNull();
+    expect(over.people[ownerId]).toBeDefined();
+    expect(scoreBetween(over.relationships ?? {}, PLAYER_ID, hirerId)).toBe(ASSASSIN_RULES.neverDidIt);
+    same(over, world);
+  });
+});
+
 it('survives a save, contracts, news and all', () => {
   const world = killed(paid(), contractsIn(paid())[0]).world;
   const busy: WorldState = { ...world, assassins: { contracts: [onPlayer()], safeUntil: { [memberId]: 80 } } };
@@ -242,6 +361,7 @@ it('survives a save, contracts, news and all', () => {
   if (!read.ok) throw new Error(read.error);
   expect(read.save.world.assassins).toEqual(busy.assassins);
   expect(read.save.world.events.at(-1)).toEqual(busy.events.at(-1));
+  expect(read.save.world.people[memberId].hits).toBe(1);
 });
 
 it('is carried out as the day ends, and the town remembers it', () => {

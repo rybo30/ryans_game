@@ -785,6 +785,7 @@ function asWorldState(value: unknown): WorldState {
       townId: asTown(person.townId, `world.people.${id}.townId`),
       traits: asTraits(person.traits, `world.people.${id}.traits`),
       notoriety: asWholeNumber(person.notoriety, `world.people.${id}.notoriety`, 0),
+      ...(person.hits === undefined ? {} : { hits: asWholeNumber(person.hits, `world.people.${id}.hits`, 1) }),
       ...(person.goods === undefined ? {} : { goods: asGoods(person.goods, `world.people.${id}.goods`) }),
       jailedUntil: person.jailedUntil === null ? null : asWholeNumber(person.jailedUntil, `world.people.${id}.jailedUntil`, 1),
       ...(person.threatenedDay === undefined ? {} : { threatenedDay: asWholeNumber(person.threatenedDay, `world.people.${id}.threatenedDay`, 1) }),
@@ -1695,7 +1696,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       gangName: asString(e.gangName, `${what}.gangName`),
     };
     if (e.type === 'killed') return { type: 'killed', ...common, ...(e.heirId === undefined ? {} : { heirId: asString(e.heirId, `${what}.heirId`) }), ...(e.overthrown === true ? { overthrown: true } : {}), ...(e.townHall === true ? { townHall: true } : {}) };
-    if (e.type === 'kicked-out' || e.type === 'left-gang') return { type: e.type, ...common };
+    if (e.type === 'kicked-out' || e.type === 'left-gang') return { type: e.type, ...common, ...(e.type === 'left-gang' && e.retired === true ? { retired: true as const } : {}) };
     return { type: 'gang-disbanded', ...common, memberIds: asStringList(e.memberIds, `${what}.memberIds`) };
   }
   if (e.type === 'moved' || e.type === 'came-of-age' || e.type === 'born' || e.type === 'passed-away') {
@@ -2276,7 +2277,6 @@ function asAssassins(value: unknown, what: string) {
         gangId: asString(c.gangId, `${at}.gangId`),
         assassinId: asString(c.assassinId, `${at}.assassinId`),
         fee: asWholeNumber(c.fee, `${at}.fee`, 0),
-        owes: asWholeNumber(c.owes, `${at}.owes`, 0),
         why: asOneOf(c.why, ['paid', 'war'], `${at}.why`) as 'paid' | 'war',
         dueDay: asWholeNumber(c.dueDay, `${at}.dueDay`, 1),
         waited: asWholeNumber(c.waited, `${at}.waited`, 0),

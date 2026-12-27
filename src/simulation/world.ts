@@ -108,6 +108,7 @@ import { blackMarketItem, runBlackMarket } from './blackMarket';
 import { sellJokeGoods, worksIn, type GoodsSold } from './jokeGoods';
 import { payAimedAt, underOrders } from './gangBoss';
 import { runContracts, type AssassinsState } from './assassins';
+import { assassinsMoveOn } from './hitmenCareers';
 import { runWars, type GangWar, type WarSide } from './gangWars';
 import { buildingFallsOn } from './directedActions';
 import { coupSucceeds, holdGangVote, nextGangVote, plotterTonight, politicsRoll, throwOut, type GangScene } from './gangElections';
@@ -953,6 +954,8 @@ export interface LeftGangEvent {
   ownerId: string;
   gangId: string;
   gangName: string;
+  /** They've made their money killing people (hitmenCareers.ts). Missing: honest work pays better. */
+  retired?: true;
 }
 
 /** People who turned to crime together started a gang of their own. */
@@ -1645,9 +1648,10 @@ export function endDay(dawn: WorldState): { world: WorldState; events: WorldEven
   const night = runWars(ended.world);
   // Then anybody who's been paid to do away with somebody (assassins.ts).
   const hits = runContracts(night.world);
-  const held = keepStolenGuards(runDisputes(hits.world));
+  const moved = assassinsMoveOn(hits.world);
+  const held = keepStolenGuards(runDisputes(moved.world));
   const stirred = stirUprising(held.world);
-  const events = [...night.events, ...hits.events, ...held.events, ...stirred.events];
+  const events = [...night.events, ...hits.events, ...moved.events, ...held.events, ...stirred.events];
   const all = events.length === 0 ? ended.events : [...ended.events, ...events];
   // Each town remembers the best of it, for its paper and its gossips (townStories.ts).
   return { ...ended, world: keepStories(dawn, stirred.world, all), events: all };
@@ -3742,7 +3746,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       }
       people[id] = { ...people[id], bank };
     }
-    people[id] = fadeNotoriety(people[id]);
+    people[id] = fadeNotoriety(people[id], world.day);
   }
 
   // Owners pay what's due on what they're buying, wherever they live: to
@@ -6004,6 +6008,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     case 'changed-trade':
       return `Nobody needs another food shop, so ${nameOf(event.ownerId)} painted over the sign: it's a ${businessWord(event.marketId)} now.`;
     case 'left-gang':
+      if (event.retired) return `${nameOf(event.ownerId)} has retired from ${event.gangName}, with a bag of coins and no further questions.`;
       return `${nameOf(event.ownerId)} left ${event.gangName} to go straight: honest work pays better.`;
     case 'kicked-out':
       return `${capitalise(event.gangName)} threw ${nameOf(event.ownerId)} out: nothing brought in for a month.`;
@@ -6463,12 +6468,14 @@ function describeAssassination(event: AssassinationEvent, nameOf: (id: string) =
   const [hunted, sent] = [isPlayer(event.ownerId), isPlayer(event.hirerId)];
   const killer = nameOf(event.assassinId);
   if (outcome === 'robbed') return `An assassin got the better of you. ${hirer} sent them, and now owns everything you had, down to the teaspoons.`;
+  const mine = isPlayer(event.assassinId);
+  if (outcome === 'killed' && mine) return `You did it: ${target} is no more. Everything they had belongs to ${hirer}, and ${coins(event.cut)} of it to you. People will never quite forget it.`;
   if (outcome === 'killed') {
     const start = sent ? `The job is done: ${target} is no more.` : why === 'war' ? `Rather than lose a war, ${gangName} sent somebody round to see ${target}. ${target} is no more.` : [`${target} has been assassinated. Nobody saw a thing, and they all saw it at the same time.`, `Somebody had ${target} assassinated. The police are looking for a person, possibly with an animal.`, `${target} has been assassinated, in the middle of a sandwich.`][event.day % 3];
     const cut = event.cut > 0 ? ` (${killer} took ${coins(event.cut)} for it.)` : '';
     return `${start} Everything they had now belongs to ${hirer}${sent ? '' : [', who is being very brave about it', ', who cried for nearly a minute', ', who had already measured the curtains'][(event.day + target.length) % 3]}.${sent ? cut : ''}`;
   }
-  const who = named ? (sent ? ' They told everybody that YOU sent them.' : ` They said ${hirer} sent them.`) : sent ? ' They kept your name out of it.' : ' They wouldn’t say who sent them.';
+  const who = mine ? (named ? ` You blurted out that ${hirer} sent you.` : ' You didn’t say who sent you.') : named ? (sent ? ' They told everybody that YOU sent them.' : ` They said ${hirer} sent them.`) : sent ? ' They kept your name out of it.' : ' They wouldn’t say who sent them.';
   if (outcome === 'stopped') return `${event.officerId ? nameOf(event.officerId) : 'The police'} caught ${killer} about to do something terrible to ${hunted ? 'you' : target}.${who}${named ? ' Everybody involved has been fined.' : ''}`;
   if (event.savedById && isPlayer(event.savedById)) return `You stopped ${killer} from assassinating ${target}.${who}`;
   return `${killer} tried to assassinate ${hunted ? 'you' : target}, and lost.${who}`;

@@ -375,4 +375,8 @@ Only in a town with a gang war:
 14. **Across the lines**: two members of the warring gangs are secretly in love, and pass notes during shakedowns.
 15. **Business is booming**: a builder is suspiciously cheerful about the damage. If the player owns a building firm, it's one of their own.
 
+With the assassins (2026-12-27), in any town:
+
+16. **Wrong place, wrong time** (a street, a tavern, a cafe): the player walks in on an assassin at work and picks a side. The assassin ends up friends with the target. The last choice is the player's: spare them, expose the client, or nod, and the target is **really** killed and the client really gets everything.
+
 4 can turn up from the first day. 5, 7 and 8 wait until somebody has opened that kind of business (usually within the first month).

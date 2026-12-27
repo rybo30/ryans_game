@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { PLAYER_ID } from '../simulation/people';
 import { withPlayer } from '../simulation/playerActions';
 import { createWorldState } from '../simulation/world';
+import { checkWorld, totalMoney } from '../simulation/healthChecks';
 import { newStory, parseStory, type StoryState } from './storyState';
 import { applyEffects, castParts, gangWith, suiting } from './subplots';
 import { chosenEndings, endingsOf, grownWorld } from './subplotsForTests';
@@ -127,6 +128,30 @@ describe('the builder who is cheerful about the war', () => {
     }
     const theirs = castParts(world, { builder: tale.roles.builder }, {}, town, everyone, () => 0)!;
     expect(factsFor(world, theirs, town)).not.toContain('@your-firm');
+  });
+});
+
+describe('the assassin the player walks in on', () => {
+  const tale = W_STORIES.find((t) => t.id === 'wrong-place-wrong-time')!;
+  const cast = castParts(world, tale.roles, {}, town, everyone, () => 0.5)!;
+  const ending = (id: string) => chosenEndings(tale.beats[4]).find((e) => e.id === id)!;
+
+  it('really kills the target if the player lets them, and the client gets the lot', () => {
+    expect(factsFor(world, cast, town)).toContain('@can-be-killed');
+    const { world: after } = applyEffects(world, ending('nodded').effects!, cast);
+    expect(after.people[cast.target]).toBeUndefined();
+    expect(after.people[cast.killer]).toMatchObject({ hits: 1, notoriety: 100 });
+    for (const m of Object.values(world.markets)) if (m.ownerId === cast.target) expect(after.markets[m.id].ownerId).toBe(cast.client);
+    expect(totalMoney(after)).toBe(totalMoney(world));
+    const known = checkWorld(world);
+    expect(checkWorld(after).filter((p) => !known.includes(p))).toEqual([]);
+  });
+
+  it('spares them any other way, and never offers it for someone who can’t be killed', () => {
+    for (const id of ['spared', 'named-client']) expect(applyEffects(world, ending(id).effects!, cast).world.people[cast.target]).toBeDefined();
+    const safe = { ...world, assassins: { contracts: [], safeUntil: { [cast.target]: world.day + 5 } } };
+    expect(factsFor(safe, cast, town)).not.toContain('@can-be-killed');
+    expect(applyEffects(safe, ending('nodded').effects!, cast).world.people[cast.target]).toBeDefined();
   });
 });
 

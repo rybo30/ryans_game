@@ -4,10 +4,11 @@
  */
 
 import { canDispute } from '../simulation/disputes';
+import { canBeTarget } from '../simulation/assassins';
 import { warsOf } from '../simulation/gangWars';
 import { PLAYER_ID } from '../simulation/people';
 import type { WorldState } from '../simulation/world';
-import type { Cast } from './subplots';
+import { gangWith, type Cast } from './subplots';
 
 export type Fact =
   /** There's a gang war in the town the player is in. */
@@ -20,7 +21,9 @@ export type Fact =
   /** The strike or boycott at the business of the part called `owner` is over; and how it went. */
   | '@settled'
   | '@gave-in'
-  | '@held-out';
+  | '@held-out'
+  /** The part called `target` could really be killed by the part called `killer`, for the part called `client`. */
+  | '@can-be-killed';
 
 export function factsFor(world: WorldState, cast: Cast, townId: string): Fact[] {
   const facts: Fact[] = [];
@@ -37,5 +40,7 @@ export function factsFor(world: WorldState, cast: Cast, townId: string): Fact[] 
       if (terms) facts.push(`@${terms.outcome}`);
     }
   }
+  const { target, killer, client } = cast;
+  if (target && killer && client && world.people[client] && gangWith(world, killer) && canBeTarget(world, target)) facts.push('@can-be-killed');
   return facts;
 }

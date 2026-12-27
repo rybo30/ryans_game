@@ -17,6 +17,7 @@ import { directionToward, type Direction } from '../world/direction';
 import { RESERVES } from '../world/reserves';
 import { SOLID_TILES, TILE, TILE_SIZE, type TileId } from '../world/tiles';
 import { wildStats, WILD_LEVELS } from '../world/wildCreatures';
+import { floatOff } from './floatOff';
 import { buildingById, RESERVE_LAYOUT, TOWNS } from '../world/worldMap';
 
 type Tile = { x: number; y: number };
@@ -37,7 +38,7 @@ const OUT_OF_SIGHT_TILES = 2;
 const LEAVE_STEPS = 12;
 const LEAVE_MS = 9000;
 /** (A run is slow enough to watch: at 2.5 people were off the screen before the player saw them go, 2026-12-25.) */
-const PACE: Readonly<Record<Exit, number>> = { walk: 1, limp: 0.45, run: 1.4, vanish: 1 };
+const PACE: Readonly<Record<Exit, number>> = { walk: 1, limp: 0.45, run: 1.4, vanish: 1, ghost: 1 };
 
 /** What to call a place, where its kind isn't the word for it. */
 const PLACE_WORDS: Partial<Record<Setting, string>> = { press: 'newspaper', newsstand: 'newsstand', pit: 'fighting pit', creatureStore: 'creature store', cafe: 'café', luxury: 'luxury store', clothing: 'clothes shop', furniture: 'furniture shop', barber: "barber's", vet: "vet's" };
@@ -557,6 +558,9 @@ export class SubplotStage {
     // Let whoever is mid-sentence finish.
     r.since = this.phaser.time.now + (r.line > 0 && ending.id === 'ignored' ? 0 : 300);
     r.line = 0;
+    // (Somebody has died of it: up they go, before the rest have finished talking.)
+    const dead = r.actors.find((a) => ending.exits?.[a.key] === 'ghost')?.body;
+    if (dead instanceof NpcSprite) this.phaser.time.delayedCall(LINE_MS, () => dead.active && floatOff(this.phaser, dead));
     this.hooks.onEnding(r.subplot, r.part, ending, r.cast, r.wild, (text) => this.fill(text));
   }
 
@@ -583,7 +587,7 @@ export class SubplotStage {
         this.sendCreatureOff(actor.body, actor.exit === 'run' ? (route ?? []) : []);
         continue;
       }
-      if (actor.exit === 'vanish') continue;
+      if (actor.exit === 'vanish' || actor.exit === 'ghost') continue;
       if (route) actor.body.walk(route);
     }
   }

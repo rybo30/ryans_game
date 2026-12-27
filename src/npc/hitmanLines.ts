@@ -5,21 +5,30 @@
  */
 
 import type { ChoiceOption } from '../dialogue/Conversation';
-import { ASSASSIN_RULES, contractsIn, feeFor, hireRefusal, peopleWorthKilling, type Contract, type HireRefusal, type Stripped } from '../simulation/assassins';
+import { ASSASSIN_RULES, contractsIn, feeFor, shareOf, hireRefusal, peopleWorthKilling, type Contract, type HireRefusal, type Stripped } from '../simulation/assassins';
 import { businessWord } from '../simulation/farmSimulation';
 import { PLAYER_ID } from '../simulation/people';
 import { gangOf } from '../simulation/playerActions';
+import { jobsGoing, playersJob, type Job } from '../simulation/playerHits';
+import { whereabouts } from '../simulation/townStories';
+import { dayBuildingOf } from './townsfolk';
 import { scoreBetween } from '../simulation/relationships';
+import { TOWNS } from '../world/worldMap';
 import type { WorldState } from '../simulation/world';
 
 const PER_PAGE = 5;
 const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
 const NEVER_MIND: ChoiceOption = { id: 'never-mind', label: 'Never mind' };
 
-export type HitChoice = { kind: 'hit'; page: number } | { kind: 'hit-price'; targetId: string } | { kind: 'hit-hire'; targetId: string };
+export type HitChoice = { kind: 'hit-work' } | { kind: 'hit-take'; job: Job } | { kind: 'hit-do' } | { kind: 'hit-warn' } | { kind: 'hit'; page: number } | { kind: 'hit-price'; targetId: string } | { kind: 'hit-hire'; targetId: string };
 
 /** What a choice id from the gang's menu means, or null if it isn't one of these. */
 export function readHitChoice(id: string): HitChoice | null {
+  if (id === 'hit-work' || id === 'hit-do' || id === 'hit-warn') return { kind: id };
+  if (id.startsWith('hit-take:')) {
+    const [hirerId, targetId] = id.slice('hit-take:'.length).split('|');
+    return { kind: 'hit-take', job: { hirerId, targetId } };
+  }
   if (id.startsWith('hit-page:')) return { kind: 'hit', page: Number(id.slice('hit-page:'.length)) || 0 };
   if (id.startsWith('hit-price:')) return { kind: 'hit-price', targetId: id.slice('hit-price:'.length) };
   return id.startsWith('hit-hire:') ? { kind: 'hit-hire', targetId: id.slice('hit-hire:'.length) } : null;
@@ -75,6 +84,42 @@ export function hitPriceMenu(world: WorldState, memberId: string, targetId: stri
 }
 
 export const HIRED_LINES: readonly string[] = ['Lovely doing business. It’ll be tomorrow, if there’s no police about.', 'If they get caught, they might say your name. They’re good, but they’re chatty.'];
+
+// --- the player's own work (simulation/playerHits.ts) ---
+
+/** Where somebody can be found, as a gang member would put it. */
+export function whereToFind(world: WorldState, id: string): string {
+  const person = world.people[id];
+  const buildingId = dayBuildingOf(id, world) ?? person.homeId;
+  return `${buildingId ? `${whereabouts(buildingId)}, ` : 'somewhere '}in ${TOWNS[person.townId]?.name ?? 'town'}`.replace('of town, in', 'of').replace('side, in', 'side of');
+}
+
+/** "Got any work for me?" What people around here would pay to have done. */
+export function workMenu(world: WorldState, memberId: string, townId: string): Menu {
+  const gang = gangOf(world, memberId);
+  const mine = playersJob(world);
+  if (!gang) return { line: 'I don’t know what you mean. I sell buttons.', choices: [NEVER_MIND] };
+  if (mine) return { line: `You’ve GOT one! ${world.people[mine.targetId]?.name ?? 'You know who'}, ${world.people[mine.targetId] ? whereToFind(world, mine.targetId) : 'somewhere'}. By day ${mine.dueDay}, or we want the money back.`, choices: [NEVER_MIND] };
+  const jobs = jobsGoing(world, gang, townId).slice(0, PER_PAGE);
+  if (jobs.length === 0) return { line: 'Nobody round here hates anybody enough. Not with money, anyway. Try next week.', choices: [NEVER_MIND] };
+  return {
+    line: `There’s always somebody. You’d get half now, and ${ASSASSIN_RULES.cutPercent}% of whatever they’ve got. But people don’t FORGET, you know. They never forget a killer. Who’ll it be?`,
+    choices: [...jobs.map((j) => ({ id: `hit-take:${j.hirerId}|${j.targetId}`, label: `${world.people[j.targetId].name} in ${TOWNS[world.people[j.targetId].townId]?.name ?? 'town'}, for ${world.people[j.hirerId].name} (${coins(shareOf(feeFor(world, j.targetId)))})` })), NEVER_MIND],
+  };
+}
+
+/** The player has said yes. */
+export const takenLines = (world: WorldState, job: Job): string[] => [
+  `Good. ${world.people[job.targetId].name} is ${whereToFind(world, job.targetId)}. You’ve got ${ASSASSIN_RULES.daysToDoIt} days.`,
+  'Walk up, say it’s nothing personal, and do it where no officer can see. Or go soft and warn them. People do. We call those people “poor”.',
+];
+
+export const DEED = {
+  watched: 'Not here. There’s an officer looking right at you.',
+  unarmed: 'You’ll need a creature on its feet for this.',
+  warned: ['WHAT? Who? No, don’t tell me. Tell me. I KNEW it!', 'You could have... and you didn’t. I’ll never forget this. I’m going home the long way.'],
+  lost: ['Was that... were you trying to ASSASSINATE me? You came up and SAID so!', 'It felt pretty personal!'],
+} as const;
 
 // --- in the street ---
 

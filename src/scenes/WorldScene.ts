@@ -201,9 +201,11 @@ import { championTeam, foughtFor, froze, isFreezeDue, isSaleOn, lotsObjective, l
 import { DOOR_SHUT, DRIVING, FROZEN, PIT_PROMPT, RIDE, RIDE_AGAIN, RIDE_BACK } from '../story/pitLotsLines';
 import { haltChoices, haltLines, inSight, ownedUpLines, POLICE_LINES, watchedLine } from '../npc/officerLines';
 import { afterOfficerFight, caughtDoing, isInPocket, offerBribe, officersTeam, ownUp, type Caught } from '../simulation/playerPolice';
-import { ambushed, carryOut, contractsIn, hire, hitTeam, sawOff, stripPlayer, type Contract } from '../simulation/assassins';
-import { beatenLines as hitmanBeatenLines, confrontMenu, HIRED_LINES, hitMenu, hitPriceMenu, STREET, strippedLines } from '../npc/hitmanLines';
+import { ambushed, ASSASSIN_RULES, carryOut, caughtInTheAct, contractsIn, hire, hitTeam, killed, sawOff, stripPlayer, type Contract } from '../simulation/assassins';
+import { beatenLines as hitmanBeatenLines, confrontMenu, DEED, HIRED_LINES, hitMenu, hitPriceMenu, STREET, strippedLines, takenLines, workMenu } from '../npc/hitmanLines';
+import { playersJob, takeOn, targetsTeam, warnTarget } from '../simulation/playerHits';
 import { HitmanStage } from './HitmanStage';
+import { floatOff } from './floatOff';
 import { beatMob, isMobOut, mobFrom, mobTeam, signOver } from '../simulation/uprising';
 import { collectorsTeam, endDefence, endRescue, heldBy, recallGuard, rescueTeam, stationGuard, stolenGuards } from '../simulation/stolenGuards';
 import { guardMenu, stationReply } from '../npc/manageMenu';
@@ -1907,6 +1909,41 @@ export class WorldScene extends Phaser.Scene {
       },
       { noRetreat: mine },
     );
+  }
+
+  /** The player's the one who's been paid (simulation/playerHits.ts). */
+  private doTheJob(contract: Contract, npc: NpcSprite): void {
+    if (this.watchingOfficer()) return this.ui.showNotice(DEED.watched, 4000);
+    if (!this.canFight()) return this.ui.showNotice(DEED.unarmed, 4000);
+    const { name, townId } = this.world.people[contract.targetId];
+    const settle = ({ world, events }: { world: WorldState; events: readonly WorldEvent[] }) => {
+      this.world = world;
+      this.afterPlayerAction();
+      this.time.delayedCall(HIT_NEWS_MS, () => events.forEach((e) => this.ui.showNotice(this.describeEvent(e), 8000)));
+    };
+    const officerId = Object.keys(this.world.officers).filter((id) => this.world.people[id]?.townId === townId).sort()[0];
+    // The coast was clear. Then somebody came round the corner, as they do for anybody else.
+    if (officerId && Math.random() * 100 < ASSASSIN_RULES.caughtPercent) return settle(caughtInTheAct(this.world, contract, officerId));
+    const spotted = Math.random() * 100 < ASSASSIN_RULES.spottedPercent;
+    const team = targetsTeam(this.world, contract, spotted, Math.random);
+    npc.halt();
+    const gone = () => {
+      settle(killed(this.world, contract));
+      floatOff(this, npc, () => this.npcs.includes(npc) && this.stopDrawing(npc));
+    };
+    if (team.length === 0) {
+      this.cameras.main.shake(200, 0.006);
+      return gone();
+    }
+    this.ui.showNotice(spotted ? `${name} saw you coming!` : `${name} never saw it coming.`, 4000);
+    this.fightGang(team, name, (won, after) => {
+      team.forEach((d, i) => {
+        if (d.kind === 'carried') this.world = afterDefence(this.world, d, after[i] ?? d.creature, !won, 0);
+      });
+      if (won) return gone();
+      settle(sawOff(this.world, contract));
+      new SpeechBubble(this, npc, Phaser.Utils.Array.GetRandom([...DEED.lost]), 4000);
+    });
   }
 
   /** Left for dead: whoever sent them has the lot (`stripPlayer`). */
@@ -4656,8 +4693,10 @@ export class WorldScene extends Phaser.Scene {
     const notoriety = this.world.people[PLAYER_ID]?.notoriety ?? 0;
     const holdings = portfolioOf(this.world);
     const invested = holdings.owned.length + holdings.shares.length > 0 || holdings.loans.length > 0;
+    const hit = playersJob(this.world);
+    const target = hit && this.world.people[hit.targetId] ? ` · to see: ${this.world.people[hit.targetId].name}, by day ${hit.dueDay}` : '';
     const partner = invested ? ` · ${holdings.dailyCashFlow >= 0 ? '+' : ''}${holdings.dailyCashFlow} a day (B)` : '';
-    this.ui.setStatus(`Day ${this.world.day} · ${savingsOf(this.world, PLAYER_ID)} coins · ${work}${partner}${notoriety > 0 ? ` · notoriety ${notoriety}` : ''}`);
+    this.ui.setStatus(`Day ${this.world.day} · ${savingsOf(this.world, PLAYER_ID)} coins · ${work}${partner}${notoriety > 0 ? ` · notoriety ${notoriety}` : ''}${target}`);
   }
 
   private describeEvent(event: WorldEvent): string {
@@ -5715,6 +5754,26 @@ export class WorldScene extends Phaser.Scene {
         this.showCurrentLine();
         return;
       }
+      case 'hit-work': {
+        const menu = workMenu(this.world, id, this.townHere() ?? this.world.people[id].townId);
+        this.conversation = { ...conversation, dialogue: new Conversation([menu.line], menu.choices) };
+        this.ui.hideChoices();
+        this.showCurrentLine();
+        return;
+      }
+      case 'hit-take':
+        this.world = takeOn(this.world, gangOf(this.world, id)!, choice.job, this.townHere() ?? this.world.people[id].townId);
+        reply(takenLines(this.world, choice.job));
+        break;
+      case 'hit-warn':
+        this.world = warnTarget(this.world, playersJob(this.world)!);
+        reply([...DEED.warned]);
+        break;
+      case 'hit-do':
+        this.conversation = null;
+        this.ui.hideDialogue();
+        this.doTheJob(playersJob(this.world)!, npc);
+        return;
       case 'hit-hire':
         this.world = hire(this.world, gangOf(this.world, id)!.id, PLAYER_ID, choice.targetId);
         reply([...HIRED_LINES]);
@@ -7251,10 +7310,12 @@ export class WorldScene extends Phaser.Scene {
           ? afterBeat(this.story, part.tale, part.beat, ending, cast, creature, this.world.day)
           : rememberSubplot(this.story, subplot.id, this.world.day, ending.id);
         const { world, paid } = applyEffects(this.world, ending.effects ?? {}, cast, creature);
+        // (Read first: somebody named in it may not be about afterwards.)
+        const notice = ending.notice && fill(ending.notice);
         this.world = world;
         if (ending.effects?.settles && ending.id !== 'ignored') this.badges = tally(this.badges, ending.effects.settles === 'gave-in' ? 'gaveIn' : 'heldOut');
         this.checkBadges();
-        if (ending.notice && !(ending.effects?.pays && paid === 0)) this.ui.showNotice(fill(ending.notice).replaceAll('{paid}', String(paid)), 6000);
+        if (notice && !(ending.effects?.pays && paid === 0)) this.ui.showNotice(notice.replaceAll('{paid}', String(paid)), 6000);
         this.refreshStatus();
         this.refreshBuildingLabels();
         this.saveNow();

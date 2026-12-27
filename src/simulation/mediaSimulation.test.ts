@@ -25,6 +25,9 @@ describe('media companies, on paper', () => {
   it('a campaign takes a chunk off a name, never below spotless', () => {
     expect(cleaned(someone(60)).notoriety).toBe(60 - MEDIA_RULES.notorietyCleaned);
     expect(cleaned(someone(10)).notoriety).toBe(0);
+    // People don't forget an assassin, and assassins know it.
+    expect(cleaned({ ...someone(100), hits: 1 }).notoriety).toBe(96);
+    expect(wantsCleaning({ ...someone(100), hits: 1 })).toBe(false);
   });
 
   it('each hand runs a couple of campaigns a day, and a wrecked company runs none', () => {
