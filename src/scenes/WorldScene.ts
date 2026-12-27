@@ -204,6 +204,7 @@ import { StoryStaging } from './StoryStaging';
 import {
   beatGangMember,
   CHAPTER_3_BEATS,
+  chapter3Hideout,
   chapter3Objective,
   HIDEOUT_AGAIN_SCENE,
   isChapter3Scene,
@@ -677,6 +678,8 @@ const NEXT_FIGHT_MS = 1800;
 
 /** While playing, the game also saves this often, so walking around isn't lost. */
 const AUTOSAVE_INTERVAL_MS = 5000;
+/** An automatic copy is kept this often, so there's an earlier point to go back to. */
+const AUTO_COPY_INTERVAL_MS = 5 * 60 * 1000;
 
 /** How often to check who should be drawn near the player. */
 const NEARBY_CHECK_MS = 500;
@@ -773,6 +776,8 @@ export class WorldScene extends Phaser.Scene {
   private companionChats = 0;
   /** The player has backed out of the Colosseum fight, and is still at its door. */
   private colosseumBackedDown = false;
+  /** The player has lost to the Weir Wolves (with creatures hurt or not), and hasn't left the hideout since. */
+  private lostToWolves: 'hurt' | 'unhurt' | null = null;
   /** The player has lost to the Squeeze, and is still at the juice bar's door. */
   private lostToSqueeze = false;
   /** The player has lost a round of the tournament, and is still at the Colosseum's door. */
@@ -1047,7 +1052,7 @@ export class WorldScene extends Phaser.Scene {
           this.refreshStatus();
           this.refreshBuildingLabels();
           this.planTodaysVisits();
-          // Chapter 3 has begun: its trainers take their places on the road east to Millwick, and Crestview's roads open.
+          // Chapter 3 has begun: its trainers take their places on the road east to Millwick, and Crestview's east gate opens.
           this.placeTrainers();
           this.syncRoadblocks();
           this.saveNow();
@@ -1070,6 +1075,8 @@ export class WorldScene extends Phaser.Scene {
         this.saveNow();
       },
       onDone: (scene) => {
+        // If another scene follows on from this one, it starts at once, leaving no moment to act in between.
+        this.storyCheckedAt = -Infinity;
         // Chapter 2: "Do you remember me?" is asked; the player makes the rival before the scene goes on.
         if (scene.beatId === RIVAL_ASKS_SCENE) {
           this.saveNow();
@@ -1232,6 +1239,15 @@ export class WorldScene extends Phaser.Scene {
     if (!saveGame(this.store, this.buildSave())) this.warnSaveFailed();
   }
 
+  /** Keeps an automatic copy, and says so at once if this game couldn't be loaded again: while it can still be put right. */
+  private async keepAutoCopy(): Promise<void> {
+    if (!this.store || this.savingDisabled || this.storageBusy) return;
+    const { unreadable } = await this.store.autoCopy(this.buildSave());
+    if (unreadable === undefined) return;
+    console.error('This game could not be loaded again:', unreadable);
+    this.ui.showNotice(`Warning: this game wouldn't load again if you closed it (${unreadable}). Keep it open, press Esc to export a backup file, and report this.`, 30000);
+  }
+
   /** Says once that saving isn't working. */
   private warnSaveFailed(): void {
     if (this.warnedSaveFailed || this.savingDisabled) return;
@@ -1271,6 +1287,7 @@ export class WorldScene extends Phaser.Scene {
 
   private setUpAutosave(): void {
     this.time.addEvent({ delay: AUTOSAVE_INTERVAL_MS, loop: true, callback: () => this.saveNow() });
+    this.time.addEvent({ delay: AUTO_COPY_INTERVAL_MS, loop: true, callback: () => void this.keepAutoCopy() });
     // Also save when the tab is hidden or closed.
     const onHide = () => {
       if (document.visibilityState === 'hidden') this.saveNow();
@@ -1331,6 +1348,7 @@ export class WorldScene extends Phaser.Scene {
 
     // The player stands still while a story scene plays, so everyone in it stays on screen.
     if (this.conversation || this.naming || this.panicking || this.ui.isNewsOpen || this.ui.openPopup || this.storyStaging.isPlaying || this.riding) {
+      if (this.storyStaging.isPlaying) this.ui.setPrompt(null);
       this.player.move(null);
       return;
     }
@@ -1500,6 +1518,8 @@ export class WorldScene extends Phaser.Scene {
   private playStory(): void {
     // The goal makes way for a scene's speech bubbles, and comes back after it.
     if (this.storyStaging.isPlaying) this.ui.setObjective(null);
+    // (Nor behind an open panel: the player may be in the middle of something there.)
+    if (this.ui.openPopup || this.ui.isNewsOpen) return;
     if (this.storyStaging.isPlaying || this.rivalMenuOpen || this.conversation || this.inBattle || this.riding || this.time.now - this.storyCheckedAt < STORY_CHECK_MS) return;
     this.storyCheckedAt = this.time.now;
     // Chapter 2: remember the Crestview owners the player has threatened (they hire the rival later).
@@ -1586,10 +1606,14 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     // Chapter 3: Millwick's councillor, the Weir Wolves' hideout, and the double-cross.
+    const hideout = this.story.chapter === 3 ? chapter3Hideout(this.world, this.story) : null;
+    if (!hideout || !isNear(this.player, buildingById(hideout).door)) this.lostToWolves = null;
     const chapter3 = nextChapter3Scene(this.world, this.story, this.character, {
       townHere: this.townHere(),
       isNear: (buildingId) => isNear(this.player, buildingById(buildingId).door),
       nearestBuilding: () => this.nearestBuildingIn(CHAPTER_3_TOWN),
+      party: this.playerState.party.every(isKnockedOut) ? 'down' : partyNeedsHealing(this.playerState) ? 'hurt' : 'healed',
+      justLost: this.lostToWolves,
     });
     if (chapter3) {
       this.storyStaging.play(chapter3, this.time.now);
@@ -6909,7 +6933,12 @@ export class WorldScene extends Phaser.Scene {
   private endGangFight(fighter: RoadTrainer, won: boolean): void {
     const sprite = this.storyCastSprites.find((g) => g.definition.id === fighter.id) ?? null;
     if (!won) {
-      this.ui.showNotice(`${GANG_NAME[0].toUpperCase()}${GANG_NAME.slice(1)} laugh you out of the basement. Heal your creatures and come back: the ones you've beaten stay beaten.`, 8000);
+      const hurt = partyNeedsHealing(this.playerState);
+      this.lostToWolves = hurt ? 'hurt' : 'unhurt';
+      // (This notice says how to heal: the usual one for a knocked-out party would cover it.)
+      this.partyWasDown = true;
+      const what = hurt ? 'Take your time. Press C, then V, to heal: once all your creatures are well, the fight is back on.' : 'Walk away, and come back when you want another go.';
+      this.ui.showNotice(`${GANG_NAME[0].toUpperCase()}${GANG_NAME.slice(1)} laugh you out of the basement. ${what} The ones you've beaten stay beaten.`, 12000);
       return;
     }
     this.story = beatGangMember(this.story, fighter.id);
@@ -6955,6 +6984,12 @@ export class WorldScene extends Phaser.Scene {
       // While naming a gang, every key goes into the name.
       if (this.naming) {
         this.onNamingKey(event);
+        return;
+      }
+      // While a story scene plays, the player can only watch (2026-12-25: they could talk to Marta, and buy her out,
+      // while she was being threatened). A walking key held down still counts once it's over.
+      if (this.storyStaging.isPlaying && !this.conversation && !this.ui.openPopup && !this.ui.isNewsOpen) {
+        if (INTERACT_KEYS.has(event.code) || this.directionInput.press(event.code)) event.preventDefault();
         return;
       }
       // While a popup is open, only its own key (or Escape) does anything: it closes it.

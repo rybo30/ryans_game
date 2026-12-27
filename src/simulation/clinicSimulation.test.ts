@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseSave, SAVE_VERSION } from '../save/saveData';
 import { buildingsInWorld } from '../world/worldMap';
 import { COUNCIL_RULES, DEFAULT_POLICIES, type CouncilState } from './councilSimulation';
 import { councilClinicId, councilClinics } from './clinicSimulation';
@@ -28,6 +29,15 @@ describe('a council clinic', () => {
     expect(clinic).toMatchObject({ kind: 'vet', buildingId: municipal!.id });
     expect(after.people[clinic.ownerId]).toMatchObject({ role: 'shop-owner', townId });
     expect(events).toContainEqual(expect.objectContaining({ type: 'shop-opened', marketId: councilClinicId(townId), ownerId: clinic.ownerId }));
+  });
+
+  it("can be saved and loaded again (2026-12-25: a clinic in the town hall made the player's whole save unreadable)", () => {
+    const { world, townId } = townWith(1000, true);
+    const open = councilClinics(world).world;
+    expect(open.markets[councilClinicId(townId)]).toBeDefined();
+    const save = { version: SAVE_VERSION, savedAt: '2026-12-25T12:00:00.000Z', mapId: 'test-map', map: ['.=_', '#%~'], player: { x: 40, y: 72, facing: 'left' }, npcs: {}, world: open };
+    const result = parseSave(JSON.parse(JSON.stringify(save)));
+    expect(result.ok ? '' : result.error).toBe('');
   });
 
   it('does not open without the policy, without the money for the reserve, or where there is already a vet', () => {

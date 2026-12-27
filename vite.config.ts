@@ -2,6 +2,11 @@
 import { defineConfig } from 'vite';
 
 export default defineConfig({
+  server: {
+    // Never refresh a game being played because its code was edited (2026-12-25: that lost Ryan's game).
+    // Refresh the page yourself to play with the changes.
+    hmr: false,
+  },
   build: {
     // Phaser alone is ~1.3 MB minified, and the game's own code adds the rest
     // (1.6 MB together by 2026-12-03); warn only if it grows well past that.

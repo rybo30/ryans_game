@@ -33,9 +33,9 @@ function inMillwick(): { world: WorldState; story: StoryState } {
   return { world, story };
 }
 
-function context(world: WorldState, story: StoryState, nearHideout: boolean, townHere = 'millwick'): Chapter3Context {
+function context(world: WorldState, story: StoryState, nearHideout: boolean, townHere = 'millwick', after: Partial<Chapter3Context> = {}): Chapter3Context {
   const hideout = chapter3Hideout(world, story);
-  return { townHere, isNear: (id) => nearHideout && id === hideout, nearestBuilding: () => 'millwick/building-10-10' };
+  return { townHere, isNear: (id) => nearHideout && id === hideout, nearestBuilding: () => 'millwick/building-10-10', party: 'healed', justLost: null, ...after };
 }
 
 /** The story with every one of the gang beaten. */
@@ -123,6 +123,22 @@ describe('Chapter 3: the scenes, in order', () => {
     expect(again.beatId).toBe(HIDEOUT_AGAIN_SCENE);
     expect(again.actorIds).not.toContain(WEIR_WOLVES[0].id);
     expect(playedChapter3Scene(story, again)).toBe(story);
+  });
+
+  it('after a lost fight, leaves the player alone to heal, then starts again without them having to walk off', () => {
+    const { world } = inMillwick();
+    let { story } = inMillwick();
+    story = playedChapter3Scene(story, nextChapter3Scene(world, story, player, context(world, story, false))!);
+    story = playedChapter3Scene(story, nextChapter3Scene(world, story, player, context(world, story, true))!);
+    const scene = (after: Partial<Chapter3Context>) => nextChapter3Scene(world, story, player, context(world, story, true, 'millwick', after))?.beatId;
+    expect(scene({ party: 'down', justLost: 'hurt' })).toBeUndefined();
+    expect(scene({ party: 'hurt', justLost: 'hurt' })).toBeUndefined();
+    expect(scene({ party: 'healed', justLost: 'hurt' })).toBe(HIDEOUT_AGAIN_SCENE);
+    // Given up with nobody hurt: not dragged straight back in.
+    expect(scene({ party: 'healed', justLost: 'unhurt' })).toBeUndefined();
+    // Walked away and back (or loaded the game): anyone who can fight will do, but nobody is dragged in with none.
+    expect(scene({ party: 'hurt', justLost: null })).toBe(HIDEOUT_AGAIN_SCENE);
+    expect(scene({ party: 'down', justLost: null })).toBeUndefined();
   });
 
   it('once all are beaten, the gang runs off; then the councillor and the rival, and Chapter 3 ends', () => {

@@ -7,11 +7,16 @@ import type { SaveData } from './saveData';
 
 /** Downloads the save as a .json file the player can keep as a backup. */
 export function downloadSave(save: SaveData): void {
-  const blob = new Blob([JSON.stringify(save, null, 2)], { type: 'application/json' });
+  downloadText(JSON.stringify(save, null, 2), `ryans-game-save-${localDate(new Date(save.savedAt))}.json`);
+}
+
+/** Downloads text as a .json file. */
+export function downloadText(text: string, fileName: string): void {
+  const blob = new Blob([text], { type: 'application/json' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `ryans-game-save-${localDate(new Date(save.savedAt))}.json`;
+  link.download = fileName;
   document.body.appendChild(link);
   link.click();
   link.remove();

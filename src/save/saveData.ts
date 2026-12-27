@@ -827,7 +827,8 @@ function asWorldState(value: unknown): WorldState {
       id,
       kind,
       ownerId: asString(market.ownerId, `${what}.ownerId`),
-      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront', pit: ['storefront', 'arena'], mill: 'storefront', workshop: 'storefront', clothing: 'storefront', brewery: 'storefront', tavern: 'storefront', barber: 'storefront', sawmill: 'storefront', joinery: 'storefront', furniture: 'storefront', papermill: 'storefront', press: 'storefront', newsstand: 'storefront', roaster: 'storefront', cafe: 'storefront' } as const)[kind]),
+      // (A council's clinic is a vet in the town hall: clinicSimulation.ts.)
+      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: ['storefront', 'municipal'], creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront', pit: ['storefront', 'arena'], mill: 'storefront', workshop: 'storefront', clothing: 'storefront', brewery: 'storefront', tavern: 'storefront', barber: 'storefront', sawmill: 'storefront', joinery: 'storefront', furniture: 'storefront', papermill: 'storefront', press: 'storefront', newsstand: 'storefront', roaster: 'storefront', cafe: 'storefront' } as const)[kind]),
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),

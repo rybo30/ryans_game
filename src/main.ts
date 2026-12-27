@@ -5,7 +5,8 @@ import { CharacterScene } from './scenes/CharacterScene';
 import { UIScene } from './scenes/UIScene';
 import { WorldScene } from './scenes/WorldScene';
 import { loadGameFont } from './config/font';
-import { areSavesUnreachable, openGameStore } from './save/gameStore';
+import { areSavesUnreachable, gameStore, openGameStore } from './save/gameStore';
+import { saveIsReady, showRecoveryPage } from './save/recovery';
 
 // Low internal resolution scaled up with crisp pixels, for a retro handheld feel.
 const config: Phaser.Types.Core.GameConfig = {
@@ -29,13 +30,21 @@ const config: Phaser.Types.Core.GameConfig = {
 };
 
 // The game starts once its saves are open and its font is ready, so text never flashes in a fallback font.
-void Promise.all([loadGameFont(), openGameStore()]).then(() => {
+void Promise.all([loadGameFont(), openGameStore()]).then(async () => {
   // Rather than start a new game over a player who has one, say what's wrong.
   if (areSavesUnreachable()) {
     const message = document.createElement('p');
     message.textContent = "Your browser couldn't open your saved games just now. Close any other tabs with the game in them and reload the page.";
     message.style.cssText = 'color:#fff;font:18px sans-serif;max-width:32em;margin:20vh auto;padding:0 1em;text-align:center';
     document.getElementById('game')?.replaceChildren(message);
+    document.body.dataset.started = 'yes';
+    return;
+  }
+  // Nor start one that isn't saved, over a save that can't be loaded: ask the player.
+  const store = gameStore();
+  const parent = document.getElementById('game');
+  if (store && parent && !(await saveIsReady(store))) {
+    await showRecoveryPage(store, parent);
     document.body.dataset.started = 'yes';
     return;
   }

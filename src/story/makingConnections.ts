@@ -132,6 +132,13 @@ export interface Chapter3Context {
   isNear: (buildingId: string) => boolean;
   /** The Millwick building whose door is nearest the player (where the councillor walks up to them). */
   nearestBuilding: () => string | null;
+  /** How the player's creatures are: none can fight, some can, or every one is at full health. */
+  party: 'down' | 'hurt' | 'healed';
+  /**
+   * The player has lost to the gang and hasn't left the hideout since: with
+   * creatures to heal ('hurt'), or having given up with none hurt ('unhurt').
+   */
+  justLost: 'hurt' | 'unhurt' | null;
 }
 
 /** The words Chapter 3's lines are filled with. */
@@ -149,6 +156,11 @@ function staged(beatId: string, buildingId: string, actorIds: string[], lines: r
  * the player as soon as they're in Millwick; then, at the hideout's door,
  * the gang (the fights follow that scene); once all are beaten, the gang
  * runs off; then the double-cross. Null while waiting.
+ *
+ * After a lost fight the gang waits (the user, 2026-12-25: it used to start
+ * again at once, before the player could heal). They're ready again as soon as
+ * every creature is healed, so there's no need to wander off into Millwick;
+ * or, with only some healed (or if they gave up unhurt), once the player walks away and comes back.
  */
 export function nextChapter3Scene(world: WorldState, story: StoryState, player: MadeCharacter, context: Chapter3Context): StagedScene | null {
   if (story.chapter !== 3 || story.choices[REACHED_MILLWICK] === undefined) return null;
@@ -165,6 +177,8 @@ export function nextChapter3Scene(world: WorldState, story: StoryState, player: 
   if (!context.isNear(hideout)) return null;
   if (nextGangFighter(story)) {
     const first = !isDone(story, CHAPTER_3_BEATS.hideout);
+    const stillWaiting = context.justLost === 'unhurt' || (context.justLost === 'hurt' && context.party !== 'healed');
+    if (!first && (context.party === 'down' || stillWaiting)) return null;
     const standing = WEIR_WOLVES.filter((f) => !isDone(story, gangBeat(f.id))).map((f) => f.id);
     return staged(first ? CHAPTER_3_BEATS.hideout : HIDEOUT_AGAIN_SCENE, hideout, [politicianId, ...standing], first ? HIDEOUT_FIRST : HIDEOUT_AGAIN, politicianId, words);
   }

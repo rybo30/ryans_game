@@ -10,8 +10,11 @@
  * - **One town at a time** (the user, 2026-12-23). Crestview opens when
  *   Chapter 1 ends and Millwick when Chapter 2 does (`TOWN_OPENS_IN`);
  *   before then their gates are closed like any other town's.
- * - **No leaving early.** Tin Street's gates are shut in Chapter 1, and
- *   Millwick's roads onward in Chapters 3 and 4 (`shutGates`).
+ * - **No leaving early.** Tin Street's gates are shut in Chapter 1,
+ *   Crestview's east gate in Chapter 2 (until the owners have robbed the
+ *   player: the pit is right beside that gate, so they'd walk out of town
+ *   before the robbery could start), and Millwick's roads onward in
+ *   Chapters 3 and 4 (`shutGates`).
  * - **A road once open stays open** (the user, 2026-12-24). No roadblock
  *   between the three open towns ever comes back: from Chapter 2 the player
  *   goes freely between Tin Street and Crestview, and from Chapter 3
@@ -35,7 +38,8 @@ import { MINE_LINKS } from '../world/mine';
 import { SOLID_TILES, type TileId } from '../world/tiles';
 import { inTown, TOWNS } from '../world/worldMap';
 import { isMapOpen } from './lagoonGuardian';
-import type { StoryState } from './storyState';
+import { ROCK_BOTTOM_BEATS } from './rockBottom';
+import { isDone, type StoryState } from './storyState';
 
 /** The towns open until Chapter 4 ends. */
 export const OPEN_TOWNS: readonly string[] = ['tin-street', 'crestview', 'millwick'];
@@ -68,6 +72,8 @@ export function gateTiles(townId: string, gate: Gate): Cell[] {
 
 const CLOSED_LINE = "Road's closed. Council orders. No, I can't tell you why. Yes, it's a lovely day for it.";
 const TIN_STREET_LINE = "Nobody leaves Tin Street today. You've got savings and there's an empty shop. The Council calls that an opportunity.";
+const CRESTVIEW_LINE = "Road east's closed. You've only just got here. Make a name for yourself in Crestview first. Everyone regrets it eventually.";
+const CRESTVIEW_WALK_LINE = "Road east's closed. Take a walk round town instead, over on the west side. Nobody's waiting for you there. Why would I say that?";
 const MILLWICK_GANG_LINE = "Road's closed while there's a gang about. You can go back to Crestview if you must. Nobody ever wants to.";
 const MILLWICK_LINE = "Only people who matter go past Millwick. Win a council seat and own three places, and I'll lift the barrier myself. And salute.";
 
@@ -170,6 +176,8 @@ function shutTown(story: StoryState): { townId: string; says: string; openSides:
   switch (story.chapter) {
     case 1:
       return { townId: 'tin-street', says: TIN_STREET_LINE, openSides: [] };
+    case 2:
+      return { townId: 'crestview', says: isDone(story, ROCK_BOTTOM_BEATS.rival) ? CRESTVIEW_WALK_LINE : CRESTVIEW_LINE, openSides: ['south'] };
     case 3:
       return { townId: 'millwick', says: MILLWICK_GANG_LINE, openSides: ['west'] };
     case 4:

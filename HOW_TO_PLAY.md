@@ -41,7 +41,7 @@ As you walk about, you'll come across people in the middle of something: a row o
 - Leave them alone and they sort it out themselves.
 
 ### Saving
-The game saves itself in your browser. From the **Esc** menu you can export a backup file, import one, or start a new game. Clearing your browser's data for the site erases your save, so export a backup now and then.
+The game saves itself in your browser. From the **Esc** menu you can export a backup file, import one, or start a new game. Clearing your browser's data for the site erases your save, so export a backup now and then. While you play, the game also keeps an automatic copy every 5 minutes (the newest 5), under **Load a saved game**. If a save ever can't be loaded, the game stops and asks what to do instead of starting over, and the save is kept.
 
 ---
 

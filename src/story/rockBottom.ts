@@ -146,7 +146,7 @@ export function chapter2Objective(world: WorldState, story: StoryState): Objecti
     // (Pit fights can be started from anywhere in town: back to the pit, where the rival walks up.)
     const buildingId = story.choices[FIRST_WIN_BUILDING];
     if (isDone(story, ROCK_BOTTOM_BEATS.rival)) {
-      return { text: "Goal: you're making a name in Crestview's pits. Take a walk round Crestview.", targets: [] };
+      return { text: "Goal: you're making a name in Crestview's pits. Take a walk round Crestview, well away from the pit.", targets: [] };
     }
     if (!buildingId) return null;
     return { text: 'Goal: you won! Someone is waiting for you outside the pit.', targets: [{ buildingId }] };

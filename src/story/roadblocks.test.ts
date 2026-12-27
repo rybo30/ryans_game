@@ -7,6 +7,7 @@ import { gateOf, inTown, PLAYER_SPAWN, TOWNS, WORLD_MAP } from '../world/worldMa
 import { caughtGuardian, guardianStands } from './lagoonGuardian';
 import { blast } from '../world/destruction';
 import { closedTownRoadblocks, edgesHold, laterTownRoadblocks, onTownEdge, OPEN_TOWNS, roadblocksStanding, shutGates, TOWN_OPENS_IN, type Roadblock } from './roadblocks';
+import { endChapter2, metRival } from './rockBottom';
 import { newStory, type StoryState } from './storyState';
 
 const GRID = parseAsciiMap(WORLD_MAP);
@@ -103,10 +104,24 @@ describe('one town at a time (the user, 2026-12-23)', () => {
   });
 
   it('Chapter 2: the road between Tin Street and Crestview is open both ways, and Millwick is still closed', () => {
+    expect(shutGates(inChapter(2), 'tin-street')).toEqual([]);
     for (const town of ['tin-street', 'crestview']) {
-      expect(shutGates(inChapter(2), town)).toEqual([]);
       expect(townsReached(2, town, town).sort()).toEqual(['crestview', 'tin-street']);
     }
+  });
+
+  it("Chapter 2: Crestview's east gate stays shut until the robbery ends the chapter, before and after meeting the rival", () => {
+    const before = inChapter(2);
+    const after = metRival(before, 5);
+    for (const story of [before, after]) {
+      const shut = shutGates(story, 'crestview');
+      expect(shut.map((b) => [b.side, b.keeps])).toEqual([['east', 'in']]);
+      const gate = shut[0].tiles[0];
+      expect(reachable(GRID, inside('crestview'), roadblocksStanding(story, ALL, 'crestview')).has(`${gate.x + 1},${gate.y}`)).toBe(false);
+    }
+    // Once they've met the rival, the officer sends them off for the walk the robbery needs.
+    expect(shutGates(after, 'crestview')[0].says).toContain('walk');
+    expect(shutGates(endChapter2(after), 'crestview')).toEqual([]);
   });
 
   it('Chapter 3: Millwick opens, and once inside only the road back to Crestview is open, to train', () => {

@@ -90,6 +90,33 @@ function loadParts(store: KeyValueStore, meta: Json & { parts: string[]; world: 
   return dropped.size > 0 ? { status: 'loaded', save: result.save, salvaged: [...dropped] } : { status: 'loaded', save: result.save };
 }
 
+/** The stored save as one piece of text, whether or not it can be loaded; null if there is none. Parts that aren't readable text are kept as they are. */
+export function rawSave(store: KeyValueStore): string | null {
+  const text = store.getItem(SAVE_KEY);
+  if (text === null) return null;
+  let meta: unknown;
+  try {
+    meta = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (!isSplitSave(meta)) return text;
+  const parts: Record<string, Json> = {};
+  const damaged: Record<string, string | null> = {};
+  for (const name of meta.parts) {
+    const part = store.getItem(PART_KEY_PREFIX + name);
+    try {
+      const value: unknown = JSON.parse(part ?? '');
+      if (!isCollection(value)) throw new Error('Not a collection');
+      parts[name] = value;
+    } catch {
+      damaged[name] = part;
+    }
+  }
+  const { parts: _list, ...whole } = assembleSave(meta, parts, new Set(Object.keys(damaged))) as Json;
+  return JSON.stringify(Object.keys(damaged).length > 0 ? { ...whole, damaged } : whole);
+}
+
 /**
  * Copies an unreadable save to BROKEN_SAVE_KEY. The original stays where it was (2026-12-09), so a later version that
  * can read it still finds it. The game must not save over it (see WorldScene.create).
@@ -157,6 +184,10 @@ export interface SavedGameInfo {
   id: string;
   label: string;
   savedAt: string;
+  /** Kept by the game itself as you play: only the newest few are. */
+  auto?: true;
+  /** A save that couldn't be loaded when it was kept. A later version may be able to. */
+  unreadable?: true;
 }
 
 /** A short name for a snapshot, e.g. "Ryan · Day 12, 5/12/2026, 14:03" (no name for games from before the character screen). */

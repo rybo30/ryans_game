@@ -48,7 +48,7 @@ Then open http://localhost:5173 in your browser. The page reloads automatically 
 
 | Command             | What it does                                         |
 | ------------------- | ---------------------------------------------------- |
-| `npm run dev`       | Start the local development server                   |
+| `npm run dev`       | Start the local development server (refresh the page yourself to see code changes: it never refreshes a game being played) |
 | `npm run typecheck` | Check the TypeScript code for type errors            |
 | `npm test`          | Run the automated tests once                         |
 | `npm run test:watch`| Re-run tests automatically as files change           |

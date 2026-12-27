@@ -35,9 +35,27 @@ export interface GameStore extends KeyValueStore {
   listCopies(): Promise<SavedGameInfo[]>;
   /** Keeps a copy of a game. Null if the browser refused, in which case nothing was changed. */
   keepCopy(save: SaveData): Promise<SavedGameInfo | null>;
+  /**
+   * Keeps an automatic copy, once it's sure the copy can be loaded again, and drops the oldest automatic ones. Copies
+   * the player kept are never dropped. If this game couldn't be loaded again, nothing changes and `unreadable` says why.
+   */
+  autoCopy(save: SaveData): Promise<AutoCopyResult>;
+  /** Keeps a save that can't be loaded, as text. False if the browser refused. */
+  keepUnreadable(text: string): Promise<boolean>;
   readCopy(id: string): Promise<LoadResult>;
   /** False if the browser refused. */
   deleteCopy(id: string): Promise<boolean>;
+}
+
+export type AutoCopyResult = { kept: boolean; unreadable?: string };
+
+/** How many automatic copies are kept. */
+export const AUTO_COPIES = 5;
+
+/** Why a game about to be stored couldn't be loaded again, or null if it could. */
+function whyUnreadable(text: string): string | null {
+  const result = parseSave(JSON.parse(text));
+  return result.ok ? null : result.error;
 }
 
 // --- the database, as little of it as the game needs (tests use one in memory) ---
@@ -155,6 +173,34 @@ export class DatabaseStore implements GameStore {
     }
   }
 
+  async autoCopy(save: SaveData): Promise<AutoCopyResult> {
+    const text = JSON.stringify(save);
+    const unreadable = whyUnreadable(text);
+    if (unreadable !== null) return { kept: false, unreadable };
+    try {
+      const copies = await this.listCopies();
+      const named = newSavedGame(save, new Set(copies.map((c) => c.id)));
+      const info: SavedGameInfo = { ...named, label: `Automatic: ${named.label}`, auto: true };
+      const old = copies.filter((c) => c.auto).slice(AUTO_COPIES - 1);
+      await this.db.write([...copyChanges(info, await packed(text)), ...old.flatMap((c) => copyChanges(c, undefined))]);
+      return { kept: true };
+    } catch {
+      return { kept: false };
+    }
+  }
+
+  async keepUnreadable(text: string): Promise<boolean> {
+    try {
+      const savedAt = new Date();
+      const id = `${savedAt.getTime()}-unreadable`;
+      const info: SavedGameInfo = { id, label: `Couldn't be loaded, kept ${savedAt.toLocaleString()}`, savedAt: savedAt.toISOString(), unreadable: true };
+      await this.db.write(copyChanges(info, await packed(text)));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async readCopy(id: string): Promise<LoadResult> {
     try {
       const stored = await this.db.get('copies', id);
@@ -220,6 +266,19 @@ export class LocalStore implements GameStore {
   flush = async () => true;
   listCopies = async () => listSavedGames(this.store);
   keepCopy = async (save: SaveData) => archiveGame(this.store, save);
+  // (There's no room for automatic copies here, but the game is still checked.)
+  autoCopy = async (save: SaveData) => {
+    const unreadable = whyUnreadable(JSON.stringify(save));
+    return { kept: false, ...(unreadable !== null ? { unreadable } : {}) };
+  };
+  keepUnreadable = async (text: string) => {
+    try {
+      this.store.setItem(`${KEY_PREFIX}unreadable-save/${Date.now()}`, text);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   readCopy = async (id: string) => readSavedGame(this.store, id);
   deleteCopy = async (id: string) => {
     deleteSavedGame(this.store, id);
