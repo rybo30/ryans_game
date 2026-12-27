@@ -48,11 +48,16 @@ const LEAST_COUNTED = 0.85;
 /** The champion's creatures, measured against the player's best four (so bringing one giant and three babies fools nobody). */
 export function championTeam(story: StoryState, party: readonly Creature[]): Creature[] {
   const { champion, strength } = nextChampion(story);
+  const level = levelAgainst(party, strength);
+  return champion.team.map((speciesId) => ({ speciesId, level, attack: level, health: level }));
+}
+
+/** The level that's this many times the average of the player's best four. */
+export function levelAgainst(party: readonly Creature[], strength: number): number {
   const levels = party.map((c) => c.level).sort((a, b) => b - a);
   const strongest = levels[0] ?? 1;
   const best = [0, 1, 2, 3].map((i) => Math.max(levels[i] ?? 0, strongest * LEAST_COUNTED));
-  const level = Math.max(3, Math.round((best.reduce((sum, n) => sum + n, 0) / best.length) * strength));
-  return champion.team.map((speciesId) => ({ speciesId, level, attack: level, health: level }));
+  return Math.max(3, Math.round((best.reduce((sum, n) => sum + n, 0) / best.length) * strength));
 }
 
 export function lotsObjective(world: WorldState, story: StoryState): Objective | null {

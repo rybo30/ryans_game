@@ -6,6 +6,7 @@ import { PLAYER_ID } from '../simulation/people';
 import { withPlayer } from '../simulation/playerActions';
 import { changePair, type Relationships } from '../simulation/relationships';
 import { createWorldState, type WorldState } from '../simulation/world';
+import { campaignTowns } from './campaign';
 import {
   backerMenu, backers, boughtFor, buyRaceAds, playerAds, raceAdvertsMenu, rivalAds, chapter10Objective, deskMenu, holdElection, isRaceOn, isStoryOver, letGo, nextChapter10Scene, offerBacker, offersOver, playedChapter10Scene, raceChoiceId, readRaceChoice,
   rivalBid, rivalLimit, startRace, voteMenu, wonElection,
@@ -32,6 +33,12 @@ function buy(world: WorldState, story: StoryState, id: string) {
   }
   throw new Error(`never won ${id}`);
 }
+
+/** The story with the campaign over: this many of the six towns won and the rest the rival's, and this many right in the debate. */
+const campaigned = (story: StoryState, towns: number, right: number): StoryState => ({
+  ...story,
+  choices: { ...story.choices, ...Object.fromEntries(campaignTowns(story).map((t, i) => [`ch10-town:${t}`, i < towns ? 'won' : 'taken'])), 'ch10-debate': String(right) },
+});
 
 describe('the bidding war', () => {
   it('has the Weir Wolves, the Squeeze, and Claw & Order or the rescued politicians', () => {
@@ -74,13 +81,15 @@ describe('the bidding war', () => {
     const story = startRace(world, storyFor('gang'));
     const all = [...deskMenu(world, story).choices, ...raceAdvertsMenu(world, story, me).choices, ...backers(world, story).flatMap((b) => backerMenu(world, story, b.id).choices), ...voteMenu(world, story, [{ id: 'crestview', name: 'Crestview' }]).choices];
     for (const c of all) expect(raceChoiceId(readRaceChoice(c.id)!)).toBe(c.id);
-    expect(chapter10Objective(world, story)?.text).toContain('0 of');
+    expect(chapter10Objective(world, story)?.text).toContain('win over the towns');
+    expect(voteMenu(world, story, [{ id: 'crestview', name: 'Crestview' }]).line).toContain('6 towns nobody has won yet');
+    expect(chapter10Objective(world, campaigned(story, 6, 3))?.text).toContain('0 of');
   });
 });
 
 describe('election night', () => {
   /** Out of 10 elections, how many the player wins. */
-  const wins = (bought: readonly string[], friends = 0, enemies = 0, adverts = 0) => {
+  const wins = (bought: readonly string[], friends = 0, enemies = 0, adverts = 0, towns = 3, right = 2) => {
     let won = 0;
     for (let seed = 1; seed <= 10; seed++) {
       let world = worldWith(5000, seed);
@@ -89,7 +98,7 @@ describe('election night', () => {
       others.slice(0, friends).forEach((id) => (feelings = changePair(feelings, id, PLAYER_ID, 30)));
       others.slice(friends, friends + enemies).forEach((id) => (feelings = changePair(feelings, id, PLAYER_ID, -30)));
       world = { ...world, relationships: feelings };
-      let story = startRace(world, storyFor('gang'));
+      let story = campaigned(startRace(world, storyFor('gang')), towns, right);
       for (const id of bought) ({ world, story } = buy(world, story, id));
       if (adverts > 0) ({ world, story } = buyRaceAds(world, story, me, adverts));
       if (wonElection(holdElection(world, story).story)) won++;
@@ -97,11 +106,17 @@ describe('election night', () => {
     return won;
   };
 
-  it('goes to whoever bought the backers when nobody feels strongly', () => {
-    expect(wins([])).toBe(0);
-    expect(wins(['wolves', 'claw', 'squeeze'])).toBe(10);
-    expect(wins(['wolves', 'claw'])).toBeGreaterThanOrEqual(8);
-    expect(wins(['wolves'])).toBeLessThanOrEqual(2);
+  it('takes a campaign and some backers: money can’t do it alone, and a perfect campaign nearly can', () => {
+    const all = ['wolves', 'claw', 'squeeze'];
+    // Half the towns and the debate: neck and neck, for the backers to settle.
+    expect(wins([])).toBeLessThanOrEqual(4);
+    expect(wins(['wolves', 'claw'])).toBeGreaterThanOrEqual(9);
+    expect(wins(all)).toBe(10);
+    // Every backer and no campaign.
+    expect(wins(all, 0, 0, 0, 0, 0)).toBeLessThanOrEqual(1);
+    // Every town and the debate, and not a coin in bribes; and all that thrown away on the debate.
+    expect(wins([], 0, 0, 0, 6, 3)).toBeGreaterThanOrEqual(9);
+    expect(wins([], 0, 0, 0, 6, 0)).toBeLessThanOrEqual(1);
   });
 
   it('can be swung by adverts, which the rival answers and which are paid for on the spot', () => {
@@ -114,7 +129,7 @@ describe('election night', () => {
     expect(rivalAds(ran.story)).toBe(300);
     expect(ran.line).not.toMatch(/[{}]/);
     expect(buyRaceAds(world, story, me, 9000).story).toBe(story);
-    expect(wins(['wolves'], 0, 0, 2500)).toBeGreaterThan(wins(['wolves']));
+    expect(wins([], 0, 0, 2500)).toBeGreaterThan(wins([]));
   });
 
   it('can be won on friends, and lost on enemies, whatever was bought', () => {

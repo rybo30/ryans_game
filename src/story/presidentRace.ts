@@ -12,6 +12,8 @@
  * - **Who's on the list:** the Weir Wolves; the Squeeze, who charge the
  *   player double; and Claw & Order if the player sided with them, or else
  *   the politicians the player rescued, who are also for sale.
+ * - **The campaign** (campaign.ts): six towns to win over, one by one, and a
+ *   debate in the capital.
  * - **The vote** is the simulation's own (presidentialElection.ts), with the
  *   story's gangs each telling a share of the county how to vote. The rival
  *   has copied the player's policies, so everyone else goes by feelings:
@@ -38,7 +40,9 @@ import { TOWNS } from '../world/worldMap';
 import { ADVERTS, ADVERTS_BOUGHT, AFTER_LOSS, AFTER_WIN, DESK_AGAIN, DESK_FIRST, LET_GO, OUTBID, PITCHES, PLAYER_WINS, RIVAL_ADVERTS, RIVAL_BROKE, RIVAL_FOLDS, RIVAL_RICH, RIVAL_WINS } from './chapter10Lines';
 import { POLICE_CHIEF } from './chapter9Lines';
 import { rivalName, storyWords } from './colosseum';
+import { campaignObjective, campaignTowns, campaignVotes, debated, startCampaign, townsLeft } from './campaign';
 import { COUNCIL_BUILDING } from './island';
+import { usualLimit, WEALTH_KEY } from './raceMoney';
 import type { StagedScene } from './martaOpening';
 import { CHAPTER_2_TOWN, CHAPTER_3_TOWN, RIVAL_ID, rivalOf, type Objective } from './rockBottom';
 import { isDone, markDone, type StoryState } from './storyState';
@@ -46,19 +50,15 @@ import { sideTaken } from './townHallChoice';
 
 export const CHAPTER_10_BEATS = { desk: 'ch10-desk', voted: 'ch10-voted', ending: 'ch10-ending' } as const;
 const RESULT_KEY = 'ch10-result';
-const WEALTH_KEY = 'ch10-wealth';
 
 export const RACE_RULES = {
-  /** The most the rival pays for a backer: this percentage of what the player had when the race began (at least `leastLimit`). */
-  limitPercent: 10,
-  leastLimit: 60,
   /** What the rival starts at, in percent of their limit, and how much they raise the player by, in percent. */
   opensAtPercent: 40,
   raisePercent: 15,
   /** The rival's adverts: this percentage of the player's, up to their usual limit for a backer. */
   rivalAdsPercent: 50,
-  /** The share of the county's voters each of the story's backers brings, in percent. */
-  storyBackerPercent: 12,
+  /** The share of the county's voters each of the story's backers brings, in percent. (It was 12 before the campaign: money alone shouldn't win it.) */
+  storyBackerPercent: 7,
 } as const;
 
 /** Someone on the list. */
@@ -108,7 +108,6 @@ export function boughtFor(story: StoryState, id: string): { byPlayer: boolean; p
   return note === 'rival' ? { byPlayer: false, paid: 0 } : { byPlayer: true, paid: Number(note) };
 }
 
-const usualLimit = (story: StoryState): number => Math.max(RACE_RULES.leastLimit, (Number(story.choices[WEALTH_KEY] ?? 0) * RACE_RULES.limitPercent) / 100);
 export function rivalLimit(story: StoryState, backer: Backer): number {
   return Math.max(1, Math.round((usualLimit(story) * backer.limitTimesPercent) / 100));
 }
@@ -125,7 +124,7 @@ export function offersOver(story: StoryState, backer: Backer): number[] {
 /** The player sits down at the desk: the race begins, and what they're worth now sets how far the rival will go. */
 export function startRace(world: WorldState, story: StoryState): StoryState {
   if (!isRaceOn(story) || isDone(story, CHAPTER_10_BEATS.desk)) return story;
-  return markDone(withNote(story, WEALTH_KEY, String(Math.max(0, savingsOf(world, PLAYER_ID)))), CHAPTER_10_BEATS.desk);
+  return startCampaign(world, markDone(withNote(story, WEALTH_KEY, String(Math.max(0, savingsOf(world, PLAYER_ID)))), CHAPTER_10_BEATS.desk));
 }
 
 const words = (text: string, story: StoryState, player: MadeCharacter, more: Readonly<Record<string, string | number>> = {}) =>
@@ -274,13 +273,20 @@ export function raceAdvertsMenu(world: WorldState, story: StoryState, player: Ma
   };
 }
 
+/** What's left of the campaign, for the warning. */
+function stillToWin(story: StoryState): string {
+  const left = townsLeft(story).length;
+  if (left > 0) return ` So do the ${left === 1 ? 'town' : `${left} towns`} nobody has won yet, and the capital.`;
+  return campaignTowns(story).length > 0 && debated(story) === null ? " So does the capital: you haven't had your debate." : '';
+}
+
 /** The warning before the vote: what losing means, the player's own property included. */
 export function voteMenu(world: WorldState, story: StoryState, towns: readonly { id: string; name: string }[]): Menu {
   const open = backers(world, story).filter((b) => !boughtFor(story, b.id)).length;
   const mine = Object.values(world.markets).filter((m) => m.ownerId === PLAYER_ID && towns.some((t) => m.buildingId.startsWith(`${t.id}/`))).length;
   const names = towns.map((t) => t.name).join(' and ');
   return {
-    line: `There's no going back after this.${open > 0 ? ` Everyone still on the list goes to ${rivalName(story)}.` : ''} If you lose, the cloud reaches ${names}, and everything there is wrecked${mine > 0 ? `, including the ${mine === 1 ? 'business' : `${mine} businesses`} you own there` : ''}. Hold the election now?`,
+    line: `There's no going back after this.${open > 0 ? ` Everyone still on the list goes to ${rivalName(story)}.` : ''}${stillToWin(story)} If you lose, the cloud reaches ${names}, and everything there is wrecked${mine > 0 ? `, including the ${mine === 1 ? 'business' : `${mine} businesses`} you own there` : ''}. Hold the election now?`,
     choices: [option({ kind: 'vote' }, 'Hold the election!'), option({ kind: 'list' }, 'Wait, not yet')],
   };
 }
@@ -321,6 +327,7 @@ export function holdElection(world: WorldState, story: StoryState): { world: Wor
   const workingFor = (b: Backer) => (boughtFor(story, b.id)?.byPlayer ? PLAYER_ID : RIVAL_ID);
   const storyBackers = list.filter((b) => !b.gangId);
   storyBackers.forEach((b, i) => voters.slice(i * share, (i + 1) * share).forEach((id) => (told[id] = workingFor(b))));
+  Object.assign(told, campaignVotes(world, story, told));
   const price = (b: Backer) => Math.max(1, boughtFor(story, b.id)?.paid || rivalBid(story, b));
   const companyId = mediaCompany(world) ?? 'printers';
   const { result: counted } = runPresidentialElection({
@@ -413,6 +420,8 @@ export function chapter10Objective(world: WorldState, story: StoryState): Object
   if (!COUNCIL_BUILDING || story.chapter !== 10 || isStoryOver(story)) return null;
   if (!isRaceOn(story)) return { text: 'Goal: hear the result at the election desk.', targets: [{ buildingId: COUNCIL_BUILDING.id }] };
   const begun = isDone(story, CHAPTER_10_BEATS.desk);
+  const campaign = campaignObjective(world, story);
+  if (begun && campaign) return campaign;
   const list = backers(world, story);
   const mine = list.filter((b) => boughtFor(story, b.id)?.byPlayer).length;
   return {

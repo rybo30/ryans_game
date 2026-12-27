@@ -445,6 +445,7 @@ import {
   holdElection,
   inCloudRuins,
   isChapter10Scene,
+  CHAPTER_10_BEATS,
   isRaceOn,
   isStoryOver,
   letCloudThrough,
@@ -458,6 +459,34 @@ import {
   voteMenu,
   type RaceChoice,
 } from '../story/presidentRace';
+import {
+  answerDebate,
+  CAPITAL,
+  debateMenu,
+  decide,
+  decisionMenu,
+  endDebate,
+  foughtHeavies,
+  gangTeam,
+  heaviesMenu,
+  heaviesTeam,
+  heaviesWait,
+  isCampaignScene,
+  isDebateDue,
+  isDebateScene,
+  isHeardScene,
+  isHeaviesScene,
+  nextCampaignScene,
+  playedCampaignScene,
+  rideMenu,
+  rideTo,
+  skipEmptyTowns,
+  startCampaign,
+  townToDecide,
+  townUnderWay,
+  type CampaignContext,
+} from '../story/campaign';
+import { CAMPAIGN_DRIVING, HEAVIES, HEAVIES_BEATEN, HEAVIES_PROMPT, HEAVIES_WON, SETTLE_PROMPT, type AnswerKind } from '../story/campaignLines';
 import { CLOUD_OUT_TO_SEA, CLOUD_OVER, COUNTING, DESK_PROMPT } from '../story/chapter10Lines';
 import { createHybridGlow } from '../entities/hybridGlow';
 import { COUNCIL_ENTRANCE, COUNCIL_EXIT, COUNCIL_PETS, COUNCIL_RIVAL, COUNCIL_SEATS, isInChamber, isInCouncil, withCouncilRoom } from '../world/councilRoom';
@@ -474,6 +503,7 @@ import {
   nextColosseumScene,
   playedColosseumScene,
   rivalName,
+  storyWords,
   rivalTeam,
   startsColosseumFight,
 } from '../story/colosseum';
@@ -482,7 +512,7 @@ import { isAtTownHallBack, isInTownHall, TOWN_HALL_BEAST, TOWN_HALL_BOSS, TOWN_H
 /** Every story-only character a scene can draw (the rival aside): Chapter 3's gang, Chapter 4's old catcher, Chapter 5's and 6's gangs and Chapter 7's tournament. */
 /** How far the view pulls back to see the cloud over a town. */
 const CLOUD_ZOOM = 0.55;
-const STORY_CAST = [...WEIR_WOLVES, ...JUICE_GANG, ANNOUNCER, ...TOURNAMENT_FIGHTERS, TUPPENCE, ...CREW, ...COUNCIL, POLICE_CHIEF, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN];
+const STORY_CAST = [...WEIR_WOLVES, ...JUICE_GANG, ANNOUNCER, ...TOURNAMENT_FIGHTERS, TUPPENCE, ...CREW, ...COUNCIL, POLICE_CHIEF, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN, ...HEAVIES];
 import { applyEffect, nextOpeningScene, OPENING_BEATS, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
 import {
@@ -863,6 +893,8 @@ export class WorldScene extends Phaser.Scene {
   private caught: Caught | null = null;
   /** Tuppence has a lift to offer: at the start of a session, and after each fight for a lot (story/pitLots.ts). */
   private rideDue = true;
+  /** Chapter 10: the town whose heavies have said their piece, so they don't say it again until the player goes away and comes back. */
+  private heaviesMet: string | null = null;
   /** Whoever's on their way to do somebody in, near the player (simulation/assassins.ts). */
   private hitman!: HitmanStage;
   /** Dead people's friends who come for the player, and the one who's asking now. */
@@ -1094,10 +1126,10 @@ export class WorldScene extends Phaser.Scene {
     this.syncRoadblocks();
     this.objectiveArrows = this.add.graphics().setDepth(OBJECTIVE_ARROW_DEPTH);
     this.storyStaging = new StoryStaging(this, {
-      sprites: () => [...this.hallCast, ...this.npcs, ...(this.rivalSprite ? [this.rivalSprite] : []), ...this.storyCastSprites],
+      sprites: () => [...this.hallCast, ...this.deskChief(), ...this.npcs, ...(this.rivalSprite ? [this.rivalSprite] : []), ...this.storyCastSprites],
       player: () => this.player,
       grid: () => this.grid,
-      staysPut: (npc) => authored.has(npc.definition.id) || this.hallCast.includes(npc),
+      staysPut: (npc) => authored.has(npc.definition.id) || this.hallCast.includes(npc) || this.deskChief().includes(npc),
       isBlocked: (tile) => tile.x === Math.floor(this.player.x / TILE_SIZE) && tile.y === Math.floor(this.player.y / TILE_SIZE),
       bring: (ids, door) => this.bringForStory(ids, door),
       onEffect: (scene, effect) => {
@@ -1169,6 +1201,10 @@ export class WorldScene extends Phaser.Scene {
           else this.afterCouncil();
           this.storyCheckedAt = -Infinity;
           this.saveNow();
+          return;
+        }
+        if (isCampaignScene(scene)) {
+          this.afterCampaignScene(scene);
           return;
         }
         if (isChapter10Scene(scene)) {
@@ -1564,7 +1600,7 @@ export class WorldScene extends Phaser.Scene {
     const near = this.walkFrom(door, STORY_APPROACH_TILES);
     if (ids.includes(RIVAL_ID) && !this.hallCast.some((npc) => npc.definition.id === RIVAL_ID)) this.showRival(near);
     if (ids.includes(RESEARCHER_ID)) this.showResearcherInTown(near);
-    this.showStoryCast(ids.filter((id) => STORY_CAST.some((c) => c.id === id) && !this.hallCast.some((npc) => npc.definition.id === id)), near);
+    this.showStoryCast(ids.filter((id) => STORY_CAST.some((c) => c.id === id) && ![...this.hallCast, ...this.deskChief()].some((npc) => npc.definition.id === id)), near);
     this.draw(missing, (_id, usual) => (Math.hypot(usual.x - door.x, usual.y - door.y) > STORY_APPROACH_TILES ? near : usual));
   }
 
@@ -1770,7 +1806,18 @@ export class WorldScene extends Phaser.Scene {
       this.storyStaging.play(pets, this.time.now);
       return;
     }
-    // Chapter 10: the votes are in.
+    // Chapter 10: the campaign, one town at a time, and then the debate.
+    if (isRaceOn(this.story) && isDone(this.story, CHAPTER_10_BEATS.desk)) {
+      this.story = skipEmptyTowns(this.world, startCampaign(this.world, this.story));
+      const town = this.townHere();
+      if (this.heaviesMet && this.heaviesMet !== town) this.dropHeavies();
+      const stop = nextCampaignScene(this.world, this.story, this.character, this.campaignContext(), town !== null && this.heaviesMet === town);
+      if (stop && !this.storyCastLeaving && !this.rivalLeaving && !this.riding) {
+        this.storyStaging.play(stop, this.time.now);
+        return;
+      }
+    }
+    // The votes are in.
     const result = nextChapter10Scene(this.story, this.character);
     if (result && !this.storyCastLeaving && !this.rivalLeaving && isNear(this.player, buildingById(result.buildingId).door)) {
       this.storyStaging.play(result, this.time.now);
@@ -3201,6 +3248,15 @@ export class WorldScene extends Phaser.Scene {
     if (isCouncilOpen(this.story) && COUNCIL_BUILDING && within(COUNCIL_BUILDING.door, 1)) return { prompt: COUNCIL_DOOR_PROMPT, go: () => (lots.length > 0 ? this.ui.showNotice(DOOR_SHUT, 7000) : this.enterCouncil()) };
     const lot = lots.find((l) => within(buildingById(this.world.markets[l.pitId].buildingId).door, 1));
     if (lot) return { prompt: `${PIT_PROMPT} (${lot.marketIds.length})`, go: () => this.askForLot(lot) };
+    if (isRaceOn(this.story)) {
+      const town = this.townHere();
+      if (town && this.heaviesMet === town && heaviesWait(this.story, town)) {
+        const at = rideTo(this.world, this.story, town);
+        if (at && within(buildingById(at).door, 3)) return { prompt: HEAVIES_PROMPT, go: () => this.askHeavies(town) };
+      }
+      const undecided = townToDecide(this.world, this.story, this.campaignContext());
+      if (undecided) return { prompt: SETTLE_PROMPT, go: () => this.askTown(undecided) };
+    }
     if (this.electionDesk && within(this.deskTile(), 2)) return { prompt: DESK_PROMPT, go: () => this.openElectionDesk() };
     if (!isIslandOpen(this.story)) return null;
     if (isAboard(here) && within(SUBMARINE_HELM, 2)) return { prompt: HELM_PROMPT, go: () => this.sailToIsland() };
@@ -3672,6 +3728,7 @@ export class WorldScene extends Phaser.Scene {
   private offerRide(): void {
     if (this.storyStaging.isPlaying || this.conversation || this.riding || this.inBattle || isInCouncil(this.playerTile())) return;
     if (isFreezeDue(this.story)) return this.freezeEverything();
+    if (this.rideDue && isRaceOn(this.story) && isDone(this.story, CHAPTER_10_BEATS.desk)) return this.offerCampaignRide();
     if (!this.rideDue || !isSaleOn(this.story)) return;
     this.rideDue = false;
     const lots = lotsOpen(this.world, this.story);
@@ -3889,12 +3946,142 @@ export class WorldScene extends Phaser.Scene {
     this.electionDesk = [this.storyPerson(POLICE_CHIEF, tile, 'down'), desk];
   }
 
+  /** The Police Chief at the desk, if it's out. */
+  private deskChief(): NpcSprite[] {
+    return (this.electionDesk ?? []).filter((d): d is NpcSprite => d instanceof NpcSprite);
+  }
+
   private openElectionDesk(note?: string): void {
     // The first time, the Chief says how it works before the race counts as begun.
     const menu = deskMenu(this.world, startRace(this.world, this.story), note ?? deskMenu(this.world, this.story).line);
     this.story = startRace(this.world, this.story);
     this.storyCheckedAt = -Infinity;
+    const ride = rideMenu(this.world, this.story, this.character);
+    const first: ChoiceOption[] = isDebateDue(this.story) ? [{ id: 'camp:debate', label: `Debate ${rivalName(this.story)}` }] : ride ? [{ id: 'camp:rides', label: 'Go and win over the towns' }] : [];
+    this.openMenu('story-choice', POLICE_CHIEF.name, menu.line, [...first, ...menu.choices]);
+  }
+
+  // --- the campaign (story/campaign.ts) ---
+
+  private campaignContext(): CampaignContext {
+    return { townHere: this.townHere(), isNear: (buildingId) => isNear(this.player, buildingById(buildingId).door) };
+  }
+
+  /** Tuppence offers a lift to the next town, or to the debate. */
+  private offerCampaignRide(): void {
+    this.rideDue = false;
+    // (Already there.)
+    if (isDebateDue(this.story) && this.electionDesk && this.townHere() === CAPITAL) return;
+    const under = townUnderWay(this.story);
+    if (under && this.townHere() === under) return;
+    const menu = rideMenu(this.world, this.story, this.character);
+    if (menu) this.tuppenceSays([...(menu.before ? [menu.before] : []), menu.line], menu.choices);
+  }
+
+  private afterCampaignScene(scene: StagedScene): void {
+    ({ world: this.world, story: this.story } = playedCampaignScene(this.world, this.story, scene));
+    this.afterPlayerAction();
+    this.storyCheckedAt = -Infinity;
+    const town = this.townHere();
+    if (isDebateScene(scene)) this.askDebate(0, 0);
+    else if (isHeaviesScene(scene) && town) {
+      this.heaviesMet = town;
+      this.askHeavies(town);
+    } else if (isHeardScene(scene) && town) this.askTown(town);
+  }
+
+  /** The player has gone elsewhere: the heavies aren't left standing about. */
+  private dropHeavies(): void {
+    this.heaviesMet = null;
+    const [gone, rest] = [this.storyCastSprites.filter((s) => HEAVIES.some((h) => h.id === s.definition.id)), this.storyCastSprites.filter((s) => !HEAVIES.some((h) => h.id === s.definition.id))];
+    for (const sprite of gone) sprite.destroy();
+    this.storyCastSprites = rest;
+  }
+
+  private askHeavies(townId: string): void {
+    const menu = heaviesMenu(this.world, this.story, this.character, townId);
+    this.openMenu('story-choice', HEAVIES[0].name, menu.line, menu.choices);
+  }
+
+  private askTown(townId: string): void {
+    const menu = decisionMenu(this.world, this.story, this.character, townId, this.playerState.party.length > 0);
+    if (menu) this.openMenu('story-choice', TOWNS[townId].name, menu.line, menu.choices);
+  }
+
+  private askDebate(index: number, right: number, said?: string): void {
+    const menu = debateMenu(this.world, this.story, index, right, said);
     this.openMenu('story-choice', POLICE_CHIEF.name, menu.line, menu.choices);
+  }
+
+  /** Somebody has the last word, and then whatever's next: the news, and a lift. */
+  private lastWord(speaker: string, lines: string[]): void {
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.rideDue = true;
+    this.storyCheckedAt = -Infinity;
+    this.afterPlayerAction();
+    this.saveNow();
+    this.conversation = { kind: 'talk', npc: null, speaker, subtitle: '', dialogue: new Conversation(lines), heals: false };
+    this.showCurrentLine();
+  }
+
+  /** The player's creatures, healed first, against somebody's in the campaign. */
+  private campaignFight(name: string, team: readonly Creature[], done: (won: boolean) => void): void {
+    this.playerState = healParty(this.playerState);
+    this.fightGang(team.map((creature, index) => ({ kind: 'carried' as const, personId: 'campaign', index, creature })), name, (won) => {
+      this.playerState = healParty(this.playerState);
+      done(won);
+      // (The researcher stays out of it, as at the pits: with their help one creature could beat anybody.)
+    }, { noRetreat: true, ally: undefined });
+  }
+
+  private onCampaignChoice(answer: string): void {
+    const [act, townId, ...rest] = answer.split(':');
+    const filled = (text: string) => storyWords(text.replaceAll('{town}', TOWNS[townId]?.name ?? ''), this.story, this.character);
+    if (act === 'rides') {
+      const menu = rideMenu(this.world, this.story, this.character);
+      this.rideDue = false;
+      if (menu) this.tuppenceSays([...(menu.before ? [menu.before] : []), menu.line], menu.choices);
+    } else if (act === 'ride') {
+      const to = rideTo(this.world, this.story, townId);
+      if (!to) return;
+      this.rideDue = false;
+      this.travel(CAMPAIGN_DRIVING, () => {
+        this.dropHeavies();
+        this.movePlayerTo(buildingById(to).door);
+      }, () => (this.storyCheckedAt = -Infinity));
+    } else if (act === 'heavies') {
+      if (this.playerState.party.length === 0) return;
+      this.campaignFight(`${HEAVIES[0].name} and ${HEAVIES[1].name}`, heaviesTeam(this.story, this.playerState.party), (won) => {
+        this.story = foughtHeavies(this.world, this.story, townId, won);
+        this.heaviesMet = null;
+        this.sendStoryCastOff(this.playerTile());
+        this.lastWord(HEAVIES[0].name, [filled(won ? HEAVIES_BEATEN : HEAVIES_WON)]);
+        // (With the town still to win, there's no call for a lift.)
+        if (won) this.rideDue = false;
+      });
+    } else if (act === 'answer') {
+      const kind = rest[0] as AnswerKind;
+      if (kind === 'fight') this.campaignFight('The gang', gangTeam(this.playerState.party), (won) => this.decideTown(townId, kind, won));
+      else this.decideTown(townId, kind);
+    } else if (act === 'debate') {
+      if (rest.length === 0) return this.askDebate(0, 0);
+      const [index, right, option] = [Number(townId), Number(rest[0]), Number(rest[1])];
+      const heard = answerDebate(this.world, this.story, this.character, index, right, option);
+      if (index < 2) return this.askDebate(index + 1, heard.right, heard.said);
+      const over = endDebate(this.world, this.story, this.character, heard.right);
+      this.story = over.story;
+      if (COUNCIL_BUILDING) this.sendRivalOff(COUNCIL_BUILDING.door);
+      this.sendStoryCastOff(this.playerTile());
+      this.lastWord(POLICE_CHIEF.name, [heard.said, over.line, 'Come to the desk when you want to buy some backers, or hold the vote.']);
+    }
+  }
+
+  private decideTown(townId: string, kind: AnswerKind, wonFight = false): void {
+    const done = decide(this.world, this.story, this.character, townId, kind, wonFight);
+    if (!done) return this.ui.showNotice("That can't be done just now.", 4000);
+    ({ world: this.world, story: this.story } = done);
+    this.lastWord(done.speaker, [done.line, ...done.notices.map((n) => `(${n})`)]);
   }
 
   private onRaceChoice(choice: RaceChoice): void {
@@ -5691,6 +5878,7 @@ export class WorldScene extends Phaser.Scene {
       else if (choice.id.startsWith('fate:')) this.onFateChoice(choice.id.slice('fate:'.length));
       else if (readRaceChoice(choice.id)) this.onRaceChoice(readRaceChoice(choice.id)!);
       else if (choice.id.startsWith('talk:')) this.onTalkAnswer(choice.id.slice('talk:'.length));
+      else if (choice.id.startsWith('camp:')) this.onCampaignChoice(choice.id.slice('camp:'.length));
       else if (choice.id.startsWith('lot:')) this.onLotChoice(choice.id.slice('lot:'.length));
       else if (choice.id.startsWith('police:')) this.onPoliceChoice(choice.id.slice('police:'.length));
       else if (choice.id.startsWith('wolf:')) this.onWolfAnswer(choice.id === 'wolf:yes');
