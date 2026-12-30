@@ -10,6 +10,7 @@
  * person in it could take, so the world runs the same with or without it.
  */
 
+import type { Creature } from '../creatures/creature';
 import { parseSubplots, type SubplotMemory } from './subplots';
 import { parseTale, type TaleState } from './wStory';
 
@@ -27,6 +28,8 @@ export interface StoryState {
   subplots?: Record<string, SubplotMemory>;
   /** The W-shaped subplot the player is part-way through (wStory.ts). Missing: none. */
   tale?: TaleState;
+  /** The creature the men in suits kept, and the hybrid it's part of (ranchPrice.ts), until it's given back. Missing: none. */
+  taken?: { creature: Creature; hybridId: string };
 }
 
 /** The story at the start of a new game. */
@@ -58,7 +61,8 @@ export function nextChapter(story: StoryState): StoryState {
 /**
  * Reads a story record from a save. Missing (a save from before the story
  * existed) gives a new story. Throws on anything malformed, with what was
- * wrong, like the rest of the save checks.
+ * wrong, like the rest of the save checks. (`taken` is read by saveData.ts,
+ * which knows how to check a creature.)
  */
 export function parseStory(raw: unknown): StoryState {
   if (raw === undefined) return newStory();

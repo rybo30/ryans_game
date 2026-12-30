@@ -85,9 +85,9 @@ export class UIScene extends Phaser.Scene {
   private readonly badgeQueue: { name: string; won: string }[] = [];
   private textEntry?: Phaser.GameObjects.Container;
   /** A popup over the game (the world map, or the player's businesses), and which. */
-  private popup?: { kind: 'map' | 'portfolio' | 'creatures' | 'stats' | 'gangs' | 'badges'; container: Phaser.GameObjects.Container };
+  private popup?: { kind: 'map' | 'portfolio' | 'creatures' | 'stats' | 'gangs' | 'badges' | 'relationships'; container: Phaser.GameObjects.Container };
   /** The businesses or creatures panel's lines, and the first one shown (it scrolls when it's longer than the screen). */
-  private sheet?: { kind: 'portfolio' | 'creatures' | 'stats' | 'gangs' | 'badges'; title: string; footer: string; rows: SheetRow[]; start: number; more: boolean };
+  private sheet?: { kind: 'portfolio' | 'creatures' | 'stats' | 'gangs' | 'badges' | 'relationships'; title: string; footer: string; rows: SheetRow[]; start: number; more: boolean };
 
   constructor() {
     super('UIScene');
@@ -103,7 +103,7 @@ export class UIScene extends Phaser.Scene {
 
     // Two lines, so the controls fit the 640px-wide screen with a margin at each edge.
     const controls = this.add
-      .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · M map\nB businesses · C creatures · G council · K gangs · T town stats · J badges · Esc menu', {
+      .text(8, 8, 'Arrows/WASD move · Space talk · Q power · N news · M map · R relationships\nB businesses · C creatures · G council · K gangs · T town stats · J badges · Esc menu', {
         fontFamily: GAME_FONT,
         fontSize: '12px',
         color: '#ffffff',
@@ -206,7 +206,7 @@ export class UIScene extends Phaser.Scene {
   }
 
   /** Which popup is open, if any. */
-  get openPopup(): 'map' | 'portfolio' | 'creatures' | 'stats' | 'gangs' | 'badges' | null {
+  get openPopup(): 'map' | 'portfolio' | 'creatures' | 'stats' | 'gangs' | 'badges' | 'relationships' | null {
     return this.popup?.kind ?? null;
   }
 
@@ -417,6 +417,11 @@ export class UIScene extends Phaser.Scene {
     this.showSheet('gangs', 'Gangs', footer, summary, sections);
   }
 
+  /** The relationships (R): who hates and likes the player, and who hates each other, and why. */
+  showRelationships(summary: readonly string[], sections: readonly { title: string; lines: readonly string[] }[]): void {
+    this.showSheet('relationships', 'Relationships', 'R close  ·  ↑↓ scroll', summary, sections);
+  }
+
   /** The badges (J): what's been earned, and what there is to go for. */
   showBadges(summary: readonly string[], sections: readonly { title: string; lines: readonly string[] }[]): void {
     this.showSheet('badges', 'Badges', 'J close', summary, sections);
@@ -467,7 +472,7 @@ export class UIScene extends Phaser.Scene {
    * its place.
    */
   private showSheet(
-    kind: 'portfolio' | 'creatures' | 'stats' | 'gangs' | 'badges',
+    kind: 'portfolio' | 'creatures' | 'stats' | 'gangs' | 'badges' | 'relationships',
     title: string,
     footer: string,
     summary: readonly string[],

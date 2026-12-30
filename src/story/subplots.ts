@@ -19,7 +19,7 @@ import { PLAYER_ID, STORY_CHARACTERS, townOfBuilding, type Role } from '../simul
 import { canBeTarget, killed } from '../simulation/assassins';
 import { intoPocket } from '../simulation/playerActions';
 import { otherSide, sideOf, warOfGang, warsOf, type WarSide } from '../simulation/gangWars';
-import { applyChanges } from '../simulation/relationships';
+import { feel, type Feeling } from '../simulation/reasons';
 import type { WorldState } from '../simulation/world';
 import type { Fact } from './facts';
 import type { StoryState } from './storyState';
@@ -327,11 +327,11 @@ export function applyEffects(world: WorldState, effects: Effects, cast: Cast, cr
       },
     };
   }
-  const changes = (effects.feelings ?? []).flatMap(([a, b, delta]) => {
+  const changes = (effects.feelings ?? []).flatMap(([a, b, delta]): Feeling[] => {
     const [one, other] = [who(a), who(b)];
-    return one && other ? [{ a: one, b: other, delta }] : [];
+    return one && other ? [{ a: one, b: other, delta, what: delta > 0 ? 'pulled-together' : 'fell-out', by: other === PLAYER_ID ? other : one }] : [];
   });
-  if (changes.length > 0) next = { ...next, relationships: applyChanges(next.relationships ?? {}, changes) };
+  if (changes.length > 0) next = feel(next, changes);
   const owner = who('owner');
   const theirs = Object.values(next.markets).filter((m) => m.ownerId === owner).sort((a, b) => (a.id < b.id ? -1 : 1));
   if (effects.dispute) {

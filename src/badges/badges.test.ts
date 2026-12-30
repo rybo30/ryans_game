@@ -9,7 +9,7 @@ import { W_STORIES } from '../story/wStoryDeck';
 import { blast } from '../world/destruction';
 import { buildingsInWorld, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { parseAsciiMap } from '../world/tiles';
-import { awardBadges, badgePage, badgeProgress, BADGES, flattenedTown, NO_BADGES, streetsOf, SUBPLOTS_TO_SEE, tally, tallyEvents, type BadgeState } from './badges';
+import { awardBadges, badgePage, badgeProgress, BADGES, flattenedTown, NO_BADGES, streetsOf, SUBPLOTS_TO_SEE, tally, tallyEvents, withPastHits, type BadgeState } from './badges';
 
 const world = withPlayer(createWorldState(4));
 const story = newStory();
@@ -55,6 +55,22 @@ describe('badges', () => {
       if (done.won.length > 0) at[n] = done.won.map((x) => x.id);
     }
     expect(at).toEqual({ 10: ['pit-10'], 20: ['pit-20'], 30: ['pit-30'], 40: ['pit-40'], 50: ['pit-50'] });
+  });
+
+  it('for assassinations come at 5, 10, 25 and 100, counting those from before the badges once', () => {
+    let b = NO_BADGES;
+    const at: Record<number, string[]> = {};
+    for (let n = 1; n <= 100; n++) {
+      const done = awardBadges(tally(b, 'assassinations'), world, story);
+      b = done.badges;
+      if (done.won.length > 0) at[n] = done.won.map((x) => x.id);
+    }
+    expect(at).toEqual({ 5: ['hit-5'], 10: ['hit-10'], 25: ['hit-25'], 100: ['hit-100'] });
+    const killer = mine(world, { hits: 6 });
+    const loaded = withPastHits(NO_BADGES, killer);
+    expect(wonIn(killer, loaded)).toEqual(['hit-5']);
+    expect(withPastHits(loaded, killer)).toBe(loaded);
+    expect(withPastHits(NO_BADGES, world)).toBe(NO_BADGES);
   });
 
   it('for a street needs every building on it, both sides', () => {

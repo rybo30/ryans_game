@@ -18,7 +18,7 @@ import { wallsBroken } from '../world/wallRepair';
 import type { TileChange } from '../world/destruction';
 
 /** Things that only count as they happen. */
-export const BADGE_COUNTS = ['pitWins', 'warsWon', 'guardWins', 'defended', 'rescued', 'townsFlattened', 'looked', 'overheard', 'gaveIn', 'heldOut'] as const;
+export const BADGE_COUNTS = ['pitWins', 'warsWon', 'guardWins', 'defended', 'rescued', 'townsFlattened', 'looked', 'overheard', 'gaveIn', 'heldOut', 'assassinations'] as const;
 export type BadgeCount = (typeof BADGE_COUNTS)[number];
 
 export interface BadgeState {
@@ -110,6 +110,8 @@ function wholeMap(s: Scene): readonly [number, number] {
 
 const pit = (need: number, id: string, name: string, won: string): Badge => ({ id, group: 'The pits', name, how: `Win ${need} fights in the pits.`, won, progress: counted('pitWins', need) });
 
+const hit = (need: number, id: string, name: string, won: string): Badge => ({ id, group: 'Assassinations', name, how: `Assassinate ${need} people yourself. (Hiring somebody doesn’t count.)`, won, progress: counted('assassinations', need) });
+
 export const BADGES: readonly Badge[] = [
   // Money.
   { id: 'worth-1k', group: 'Money', name: 'Not Poor', how: 'Be worth 1,000 coins after your debts.', won: 'You can now afford to be ill.', progress: (s) => [s.money.totalAssets - s.money.totalOwed, 1_000] },
@@ -137,6 +139,11 @@ export const BADGES: readonly Badge[] = [
   pit(30, 'pit-30', 'Pit Boss', 'They’ve named a sandwich after you. It’s mostly crust.'),
   pit(40, 'pit-40', 'Bottomless Pit', 'They’ve started charging people to lose to you.'),
   pit(50, 'pit-50', 'The Pits', 'There’s nobody left to embarrass.'),
+  // Assassinations.
+  hit(5, 'hit-5', 'It Was Like That When I Got Here', 'Five funerals. You sent flowers to all of them, which was a mistake.'),
+  hit(10, 'hit-10', 'People Person', 'You’ve met so many people. Briefly.'),
+  hit(25, 'hit-25', 'Dead Good at It', 'The undertaker has started giving you a loyalty card.'),
+  hit(100, 'hit-100', 'Housing Crisis Solved', 'A hundred homes have come free. Rents went up anyway.'),
   // Gangs.
   { id: 'boss', group: 'Gangs', name: 'Management Material', how: 'Lead a gang.', won: 'You’ll need a slogan, a hat, and somebody to blame.', progress: (s) => either(gangLedByPlayer(s.world.gangs) !== null) },
   { id: 'war-1', group: 'Gangs', name: 'Creative Differences', how: 'Win a gang war as the boss.', won: 'It was about respect. It was about money.', progress: counted('warsWon', 1) },
@@ -178,6 +185,11 @@ export function awardBadges(badges: BadgeState, world: WorldState, story: StoryS
 
 export function tally(badges: BadgeState, what: BadgeCount, by = 1): BadgeState {
   return by === 0 ? badges : { ...badges, counts: { ...badges.counts, [what]: (badges.counts[what] ?? 0) + by } };
+}
+
+/** An older save's badges, with the people the player had already assassinated counted (the world has kept its own count of those since they last died). */
+export function withPastHits(badges: BadgeState, world: WorldState): BadgeState {
+  return badges.counts.assassinations === undefined ? tally(badges, 'assassinations', world.people[PLAYER_ID]?.hits ?? 0) : badges;
 }
 
 /** Counts what a day's events did for the player: fights their guards won, and wars their gang won with them as its boss. */

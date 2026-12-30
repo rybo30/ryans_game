@@ -10,7 +10,7 @@ import { addNotoriety } from './justiceSimulation';
 import { isPlayer, PLAYER_ID, townOfBuilding, type PersonState } from './people';
 import { gangOf, record } from './playerActions';
 import { afterDefence, defenderAgainst, type Defender } from './playerFights';
-import { applyChanges, changePair } from './relationships';
+import { feel } from './reasons';
 import type { GangCoupEvent, WorldState } from './world';
 
 const sceneOf = (world: WorldState, gang: GangState): GangScene => ({ gang, people: world.people, markets: world.markets, relationships: world.relationships ?? {} });
@@ -45,11 +45,10 @@ export function leanOn(world: WorldState, memberId: string): { world: WorldState
   const next = withGang(world, { ...gang, campaign: { ...campaign, leaned: { ...campaign.leaned, [memberId]: gaveIn } } });
   return {
     gaveIn,
-    world: {
-      ...next,
-      people: { ...next.people, [PLAYER_ID]: addNotoriety(next.people[PLAYER_ID], GANG_POLITICS_RULES.leanNotoriety) },
-      relationships: changePair(next.relationships ?? {}, PLAYER_ID, memberId, GANG_POLITICS_RULES.leanedOn),
-    },
+    world: feel(
+      { ...next, people: { ...next.people, [PLAYER_ID]: addNotoriety(next.people[PLAYER_ID], GANG_POLITICS_RULES.leanNotoriety) } },
+      [{ a: PLAYER_ID, b: memberId, delta: GANG_POLITICS_RULES.leanedOn, what: 'leaned-on', by: PLAYER_ID }],
+    ),
   };
 }
 
@@ -91,15 +90,11 @@ export function endCoup(world: WorldState, won: boolean, foes: readonly Defender
   const { campaign: _over, ...gang } = out.gang;
   next = withGang({ ...next, people: { ...next.people, [loser]: { ...out.person, role } } }, won ? { ...gang, leaderId: PLAYER_ID, leaderMood: 0 } : gang);
   const R = GANG_POLITICS_RULES;
-  next = {
-    ...next,
-    people: { ...next.people, [PLAYER_ID]: addNotoriety(next.people[PLAYER_ID], R.coupNotoriety) },
-    relationships: applyChanges(next.relationships ?? {}, [
-      { a: PLAYER_ID, b: bossId, delta: R.toppled },
-      ...(won ? backers.map((id) => ({ a: PLAYER_ID, b: id, delta: R.backedWinner })) : []),
-      ...loyal.map((id) => ({ a: PLAYER_ID, b: id, delta: R.opposed })),
-    ]),
-  };
+  next = feel({ ...next, people: { ...next.people, [PLAYER_ID]: addNotoriety(next.people[PLAYER_ID], R.coupNotoriety) } }, [
+    { a: PLAYER_ID, b: bossId, delta: R.toppled, what: 'toppled', by: PLAYER_ID },
+    ...(won ? backers.map((id) => ({ a: PLAYER_ID, b: id, delta: R.backedWinner, what: 'backed' as const, by: id })) : []),
+    ...loyal.map((id) => ({ a: PLAYER_ID, b: id, delta: R.opposed, what: 'opposed' as const, by: PLAYER_ID })),
+  ]);
   const event: GangCoupEvent = { type: 'gang-coup', day: world.day, marketId: null, ownerId: PLAYER_ID, bossId, gangId: gang.id, gangName: gang.name, won, robbed: out.robbed };
   return { world: record(next, [event]), event };
 }

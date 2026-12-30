@@ -18,7 +18,8 @@ import { isJailed } from './justiceSimulation';
 import { savingsOf } from './bankSimulation';
 import { isPlayer, PLAYER_ID, townOfBuilding } from './people';
 import { businessesOwnedBy, clearLoan, intoPocket, offCouncilStaff, record } from './playerActions';
-import { applyChanges, scoreBetween } from './relationships';
+import { feel } from './reasons';
+import { scoreBetween } from './relationships';
 import { pickNumber } from './townStories';
 import { handOverBusiness, type UprisingEvent, type WorldState } from './world';
 
@@ -154,7 +155,7 @@ export function signOver(world: WorldState, act: 'signed' | 'lost'): Handout {
   const offers = Object.fromEntries(Object.entries(next.offers ?? {}).filter(([, o]) => !gone.has(o.marketId)));
   const { offers: _offers, ...rest } = next;
   next = Object.keys(offers).length > 0 ? { ...rest, offers } : rest;
-  if (act === 'signed' && given.length > 0) next = { ...next, relationships: applyChanges(next.relationships ?? {}, given.map(({ toId }) => ({ a: PLAYER_ID, b: toId, delta: UPRISING_RULES.thanks }))) };
+  if (act === 'signed' && given.length > 0) next = feel(next, given.map(({ toId }) => ({ a: PLAYER_ID, b: toId, delta: UPRISING_RULES.thanks, what: 'gave-business', by: PLAYER_ID })));
   const event: UprisingEvent = { type: 'uprising', day: world.day, marketId: null, ownerId: PLAYER_ID, act, businesses: given.length };
   return { world: record(next, [event]), event, given };
 }

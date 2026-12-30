@@ -7,7 +7,7 @@
  * on unharmed. The world map shows forest there (`isInRanch`).
  *
  * One way through, from the bottom to the top: five double gates in the
- * fences, the big house, the store and the lab. Whoever stands in a gap
+ * fences, the big house and its great hall, the store and the lab. Whoever stands in a gap
  * can't be walked round.
  */
 
@@ -36,8 +36,16 @@ const RANCH: readonly string[] = [
   'BBBBBBBBBBBBBBBBBDBBBBBBBBBBBBBBBBB',
   'GMMMMMMMMMMMMMMMMRMMMMMMMMMMMMMMMMG',
   'GMMMKKKKKKMMMMMMRRRMMMMMMKKKKKKMMMG',
-  'GMMMMMMMMMMMMMMMRRRMMMMMMMMMMMMMMMG',
-  'GMKMMMMMMMMMMMMMMRMMMMMMMMMMMMMMKMG',
+  'GMMMMMMMMMMMMMMMMRMMMMMMMMMMMMMMMMG',
+  'GMKMMMMMMMMMMMMMRRRMMMMMMMMMMMMMKMG',
+  'GMMMMMMMMMMMMMRRRRRRRMMMMMMMMMMMMMG',
+  'GMMMMMMMMMMMMRRRRRRRRRMMMMMMMMMMMMG',
+  'GMKMMMMMMMMMMRRRRRRRRRMMMMMMMMMMKMG',
+  'GMMMMMMMMMMMMRRRRRRRRRMMMMMMMMMMMMG',
+  'GMMMMMMMMMMMMMRRRRRRRMMMMMMMMMMMMMG',
+  'GMKMMMMMMMMMMMMMRRRMMMMMMMMMMMMMKMG',
+  'GMMMMMMMMMMMMMMMMRMMMMMMMMMMMMMMMMG',
+  'GMMMMMMMMMMMMMMMMRMMMMMMMMMMMMMMMMG',
   'GGGGGGGGGGGGGGGGGRGGGGGGGGGGGGGGGGG',
   'F,.,...T.........=.........T...,.,F',
   'F..~~~~..........=..........~~~~..F',
@@ -76,22 +84,27 @@ const RANCH: readonly string[] = [
   '#################=#################',
 ];
 
-export const RANCH_AT: Cell = { x: 140, y: 58 };
+export const RANCH_AT: Cell = { x: 140, y: 54 };
 export const RANCH_SIZE = { width: RANCH[0].length, height: RANCH.length } as const;
 /** A tile of the ranch in world tiles. */
 export const onRanch = (x: number, y: number): Cell => ({ x: RANCH_AT.x + x, y: RANCH_AT.y + y });
 
 /** The museum's back door: stepping on it goes back out. */
-export const RANCH_EXIT: Cell = onRanch(17, 53);
-export const RANCH_ENTRANCE: Cell = onRanch(17, 51);
-export const RANCH_MIDDLE: Cell = onRanch(17, 26);
+export const RANCH_EXIT: Cell = onRanch(17, 61);
+export const RANCH_ENTRANCE: Cell = onRanch(17, 59);
+export const RANCH_MIDDLE: Cell = onRanch(17, 30);
 
 /** The gaps, nearest the door first: two to each fence, then the house, the store and the lab. */
-export const RANCH_GAPS: readonly Cell[] = [48, 47, 42, 41, 36, 35, 30, 29, 24, 23, 18, 13, 8].map((y) => onRanch(17, y));
+export const RANCH_GAPS: readonly Cell[] = [56, 55, 50, 49, 44, 43, 38, 37, 32, 31, 26, 13, 8].map((y) => onRanch(17, y));
 /** The five tanks in the lab, each two tiles tall. (The top tile of each.) */
 export const RANCH_TANKS: readonly Cell[] = [5, 11, 17, 23, 29].map((x) => onRanch(x, 2));
 /** The doctor's desk, with the papers on it. */
 export const RANCH_DESK: Cell = onRanch(8, 6);
+
+/** The middle of the great hall's carpet, where the Master of the Evening stands. */
+export const HALL_MIDDLE: Cell = onRanch(17, 19);
+/** Whether a tile is in the great hall, a few steps in from its door: far enough to be noticed. */
+export const isInHall = ({ x, y }: Cell) => x > RANCH_AT.x && x < RANCH_AT.x + RANCH_SIZE.width - 1 && y >= RANCH_AT.y + 14 && y <= RANCH_AT.y + 23;
 
 export function isInRanch({ x, y }: Cell): boolean {
   return x >= RANCH_AT.x && x < RANCH_AT.x + RANCH_SIZE.width && y >= RANCH_AT.y && y < RANCH_AT.y + RANCH_SIZE.height;

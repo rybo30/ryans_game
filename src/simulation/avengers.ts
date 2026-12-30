@@ -12,7 +12,8 @@ import { ASSASSIN_RULES } from '../config/economy';
 import { politicsRoll } from './gangElections';
 import { isPlayer, PLAYER_ID, STORY_CHARACTERS } from './people';
 import { record } from './playerActions';
-import { applyChanges, scoreBetween } from './relationships';
+import { feel, type Cause } from './reasons';
+import { scoreBetween } from './relationships';
 import type { AvengerEvent, WorldEvent, WorldState } from './world';
 
 /** Somebody looking for whoever killed a friend of theirs. */
@@ -30,7 +31,8 @@ type Out = { world: WorldState; events: WorldEvent[] };
 
 export const avengersIn = (world: Pick<WorldState, 'assassins'>): readonly Avenger[] => world.assassins?.avengers ?? [];
 
-const feels = (world: WorldState, a: string, b: string, delta: number): WorldState => (a === b || !world.people[a] || !world.people[b] ? world : { ...world, relationships: applyChanges(world.relationships ?? {}, [{ a, b, delta }]) });
+/** What one person did changes how another feels about them. */
+const feels = (world: WorldState, byId: string, toId: string, delta: number, what: Cause): WorldState => (byId === toId || !world.people[byId] || !world.people[toId] ? world : feel(world, [{ a: byId, b: toId, delta, what, by: byId }]));
 
 /** The world with these avengers in it, and no others. */
 function withAvengers(world: WorldState, avengers: readonly Avenger[]): WorldState {
@@ -40,6 +42,9 @@ function withAvengers(world: WorldState, avengers: readonly Avenger[]): WorldSta
   const { assassins: _none, ...bare } = world;
   return bare;
 }
+
+/** Nobody is looking for the player any more, or for anybody the player paid: they died (assassins.ts), and that settles it. */
+export const forgiven = (world: WorldState): WorldState => withAvengers(world, avengersIn(world).filter((a) => !isPlayer(a.killerId) && !isPlayer(a.hirerId)));
 
 /** Whoever was fond of somebody, the fondest first. (Call it while they're still alive.) */
 export function friendsOf(world: WorldState, id: string, except: readonly string[]): string[] {
@@ -55,7 +60,7 @@ export function friendsOf(world: WorldState, id: string, except: readonly string
 /** The friends find out what's happened. */
 export function mourn(world: WorldState, friends: readonly string[], victim: string, killerId: string, hirerId: string): WorldState {
   let next = world;
-  for (const id of friends) next = feels(next, id, killerId, ASSASSIN_RULES.killedMyFriend);
+  for (const id of friends) next = feels(next, killerId, id, ASSASSIN_RULES.killedMyFriend, 'killed-friend');
   const busy = new Set(avengersIn(next).map((a) => a.id));
   const setOut = friends.filter((id) => next.people[id] && !busy.has(id)).slice(0, ASSASSIN_RULES.mostAvengers);
   return setOut.length === 0 ? next : withAvengers(next, [...avengersIn(next), ...setOut.map((id) => ({ id, victim, killerId, hirerId, since: world.day }))]);
@@ -65,7 +70,7 @@ export function mourn(world: WorldState, friends: readonly string[], victim: str
 export function foundOut(world: WorldState, avenger: Avenger, told: boolean): Out {
   const alone = avenger.hirerId === avenger.killerId;
   let next = withAvengers(world, avengersIn(world).filter((a) => a.id !== avenger.id));
-  if (told && !alone) next = feels(next, avenger.id, avenger.hirerId, ASSASSIN_RULES.unforgiven);
+  if (told && !alone) next = feels(next, avenger.hirerId, avenger.id, ASSASSIN_RULES.unforgiven, 'paid-for-friend');
   const event: AvengerEvent = { type: 'avenger', day: world.day, marketId: null, ownerId: avenger.id, killerId: avenger.killerId, hirerId: avenger.hirerId, victim: avenger.victim, told: told && !alone };
   return { world: record(next, [event]), events: [event] };
 }
@@ -78,9 +83,9 @@ export function answerAvenger(world: WorldState, avenger: Avenger, answer: 'told
   const out = foundOut(world, avenger, answer !== 'silent');
   let next = out.world;
   // They know a hired hand when they see one: it's whoever paid they want. (And whoever paid hears about it.)
-  if (answer === 'told') next = feels(next, PLAYER_ID, avenger.id, ASSASSIN_RULES.toldMe);
-  if (answer === 'silent') next = feels(next, PLAYER_ID, avenger.id, ASSASSIN_RULES.wouldntSay);
-  if (answer !== 'silent') next = feels(next, PLAYER_ID, avenger.hirerId, ASSASSIN_RULES.spoiltIt);
+  if (answer === 'told') next = feels(next, PLAYER_ID, avenger.id, ASSASSIN_RULES.toldMe, 'told-who');
+  if (answer === 'silent') next = feels(next, PLAYER_ID, avenger.id, ASSASSIN_RULES.wouldntSay, 'would-not-say');
+  if (answer !== 'silent') next = feels(next, PLAYER_ID, avenger.hirerId, ASSASSIN_RULES.spoiltIt, 'gave-name');
   return { world: next, events: out.events };
 }
 

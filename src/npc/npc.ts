@@ -151,7 +151,6 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
     case 'toxic-cloud':
     case 'assassination':
     case 'uprising':
-    case 'frozen-assets':
     case 'player-caught':
     case 'share-bought':
     case 'sale-offer':
@@ -224,6 +223,8 @@ export interface StarterOffer {
   lines: readonly string[];
   /** Lines after the player picks. `{creature}` is replaced with the creature's name. */
   afterChoice: readonly string[];
+  /** The same, for a player who has died and come back with nothing (story/freshStart.ts): said instead of anything else. */
+  again?: { lines: readonly string[]; afterChoice: readonly string[] };
 }
 
 /** What an NPC remembers. Changes as the player interacts with them. */
@@ -240,6 +241,8 @@ export interface NpcCircumstances {
   homeless: boolean;
   /** True if the shop they ran has closed for good. */
   shopClosed?: boolean;
+  /** True if the player has died, and hasn't had a new starter yet. */
+  freshStart?: boolean;
 }
 
 /** The lines the NPC will say in their next conversation. */
@@ -284,6 +287,7 @@ export function conversationFor(
   news: NewsKind | null = null,
   circumstances: NpcCircumstances = { homeless: false },
 ): NpcConversation {
+  if (npc.starterOffer?.again && circumstances.freshStart) return { lines: npc.starterOffer.again.lines, choices: starterChoices(), heals: false };
   const newsLine = state.timesTalkedTo > 0 && news ? npc.newsLines?.[news] : undefined;
   const usual = dialogueFor(npc, state, circumstances);
   const lines = newsLine ? [...usual, newsLine] : usual;
@@ -307,8 +311,8 @@ export function starterChoices(): ChoiceOption[] {
 }
 
 /** What the NPC says after the player picks a starter. */
-export function starterChosenLines(offer: StarterOffer, speciesId: string): string[] {
-  return withCreatureName(offer.afterChoice, speciesId);
+export function starterChosenLines(offer: StarterOffer, speciesId: string, freshStart = false): string[] {
+  return withCreatureName((freshStart && offer.again?.afterChoice) || offer.afterChoice, speciesId);
 }
 
 /** Replaces `{creature}` in each line with the creature's name. */

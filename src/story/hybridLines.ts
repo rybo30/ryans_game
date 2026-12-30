@@ -15,6 +15,22 @@ export const PETS_OUT: readonly Chapter9Line[] = [
   { speaker: 'thorne', text: "Do shut that window, Montague. There's a draught, and it makes them FLICKER." },
   { speaker: 'sneed', text: 'Philippa. We do NOT mention the draught.' },
 ];
+/** Said straight after those, if the men in suits kept a creature of the player's (ranchPrice.ts): it's part of `{hybrid}`. */
+export const ONE_IS_YOURS: readonly Chapter9Line[] = [
+  { speaker: 'frost', text: 'That one had a little help from a friend of yours. Two very tidy men brought it in.' },
+  { speaker: 'player', text: "...{creature}? {creature}, is that YOU in there?" },
+  { speaker: 'quill', text: "There's only a bit of it in {hybrid}. About a third. It's the part that keeps looking at you." },
+];
+/** Before the battle, while that one is still standing. */
+export const FAMILIAR_EYES = "{hybrid} has {creature}'s eyes. It looks sorry.";
+/** Said first of all once the five are beaten. */
+export const CLIMBS_OUT: readonly Chapter9Line[] = [
+  { speaker: 'quill', text: "And something's climbing OUT of {hybrid}! That isn't in the manual!" },
+  { speaker: 'player', text: '{creature}! You came BACK!' },
+  { speaker: 'quill', text: 'It may have picked up a habit or two. I would keep it away from curtains.' },
+];
+/** Shown as the chapter ends. */
+export const BACK_AGAIN = '{creature} is back {where}: level {level}{learned}. It hums a little in the dark.';
 /** Said when the player comes back for another go. */
 export const PETS_AGAIN: readonly Chapter9Line[] = [
   { speaker: 'frost', text: "Oh, it's you again. We'd only just got them settled." },

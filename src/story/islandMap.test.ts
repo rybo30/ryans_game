@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { findPath } from '../npc/dailyLife';
-import { GROUP_SPOTS, PATROLS } from './island';
+import { BUYERS_WALK, GROUP_SPOTS, PATROLS } from './island';
 import { SECONDS_A_STEP, stepsUnseen, walked } from './sneaking.testkit';
 import { GUESTS } from './islandLines';
-import { GUARD_SIGHT, ISLAND_MIDDLE, ISLAND_PATCH, isIslandPatch, JETTY, onIsland, seenFrom, withIsland } from '../world/islandMap';
+import { AUCTION_BLOCK, COUNCIL_SEATS_KEPT, GUARD_SIGHT, isInPavilion, PEN_GAP, SEATS, ISLAND_MIDDLE, ISLAND_PATCH, isIslandPatch, JETTY, onIsland, seenFrom, withIsland } from '../world/islandMap';
 import { withHollows } from '../world/legendHollows';
 import { SUBMARINE_PATCH, withSubmarine } from '../world/submarineRoom';
 import { parseAsciiMap, SOLID_TILES, TILE, toAsciiMap, type TileId } from '../world/tiles';
@@ -26,12 +26,18 @@ describe('the island', () => {
     }
   });
 
+  it('leaves nothing behind where it used to be, in a save from before it moved', () => {
+    const old = others.map((row, y) => row.map((t, x) => (x >= 276 && x < 354 && y >= 42 && y < 94 ? TILE.WATER : t)));
+    expect(withIsland(old, false)).toEqual(grid);
+  });
+
   it('can be laid again, saved, and laid as a crater over the top', () => {
     expect(withIsland(grid, false)).toEqual(grid);
     expect(parseAsciiMap(toAsciiMap(grid))).toEqual(grid);
     const gone = withIsland(grid, true);
     expect(withIsland(gone, true)).toEqual(gone);
     expect(gone[ISLAND_MIDDLE.y][ISLAND_MIDDLE.x]).toBe(TILE.LAVA);
+    for (const seat of SEATS) expect(gone[seat.y][seat.x]).not.toBe(TILE.DESK);
     const pool = onIsland(34, 21);
     expect(grid[pool.y][pool.x]).toBe(TILE.WATER);
     expect(gone[pool.y][pool.x]).toBe(TILE.SCORCHED);
@@ -49,6 +55,44 @@ describe('the island', () => {
     for (const spot of Object.values(GROUP_SPOTS).flat()) expect(findPath(grid, JETTY, spot), key(spot)).toBeTruthy();
     for (const g of GUESTS) expect(open(onIsland(...g.at)), g.name).toBe(true);
   });
+});
+
+describe('the auction pavilion', () => {
+  const shut = (cells: readonly Cell[]) => grid.map((row, y) => row.map((t, x) => (cells.some((c) => c.x === x && c.y === y) ? TILE.WALL : t)));
+  it('seats a large audience, with five places kept for the Council, and an aisle to the stage', () => {
+    expect(SEATS).toHaveLength(70);
+    for (const seat of SEATS) expect(isInPavilion(seat) && !open(seat), key(seat)).toBe(true);
+    for (const kept of COUNCIL_SEATS_KEPT) expect(SEATS.map(key)).toContain(key(kept));
+    expect(findPath(grid, JETTY, AUCTION_BLOCK)).toBeTruthy();
+  });
+  it('has a pen with one way in, which the guard on it fills', () => {
+    const [first] = GROUP_SPOTS.kitchen;
+    expect(findPath(grid, JETTY, first)).toBeTruthy();
+    expect(findPath(shut([PEN_GAP]), JETTY, first)).toBeNull();
+    for (const spot of GROUP_SPOTS.kitchen) expect(Math.max(Math.abs(spot.x - PEN_GAP.x), Math.abs(spot.y + 1 - PEN_GAP.y)), key(spot)).toBeGreaterThan(1);
+  });
+  it('lets the buyer out into the garden, where they can always be crept up on from behind', () => {
+    const [stageDoor] = BUYERS_WALK;
+    expect(isInPavilion(stageDoor)).toBe(false);
+    const out = findPath(grid, AUCTION_BLOCK, stageDoor)!;
+    expect(out.length).toBeLessThan(25);
+    const rounds = [...Object.values(PATROLS), BUYERS_WALK];
+    for (const landed of [0, 60, 150]) {
+      // From the pen to within two tiles of where they're strolling, unseen by them or anybody else.
+      const walk = walked(grid, BUYERS_WALK);
+      let caught = false;
+      const near = (to: Cell, steps: number) => {
+        const at = walk[Math.floor((landed + steps) / 3) % walk.length].at;
+        return Math.max(Math.abs(at.x - to.x), Math.abs(at.y - to.y)) <= 2;
+      };
+      for (let steps = 10; steps <= 160 && !caught; steps += 5) {
+        const target = walk[Math.floor((landed + steps) / 3) % walk.length].at;
+        const took = stepsUnseen(grid, rounds, { x: PEN_GAP.x, y: PEN_GAP.y + 1 }, (to) => Math.max(Math.abs(target.x - to.x), Math.abs(target.y - to.y)) <= 1, isIslandPatch, landed);
+        caught = took > 0 && took <= steps && near(target, steps);
+      }
+      expect(caught, `starting at ${landed}`).toBe(true);
+    }
+  }, 60_000);
 });
 
 describe('the guards', () => {

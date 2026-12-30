@@ -112,6 +112,8 @@ Chapter 1 replaces the current Marta / Tin Street tutorial. The game opens with 
 - **The job on the side** (the user, 2026-12-27): on the way to the hideout, once out of the councillor's earshot, Dimmy of the Weir Wolves offers the player real money to kill a real person: whichever Millwick owner has the most worth having. The client is the councillor, which only comes out later. The player says no, does it (it's real: they die, and the councillor gets everything), warns the target, or never gets round to it. The chapter carries on whichever it is, and Fenna and the councillor both look back on it.
 - **The double-cross:** once the gang has gone, the politician tells the player they're no longer welcome, and the rival walks up: "Thanks for doing our dirty work. This is easy." **That ends Chapter 3.** (The earlier robbery attempt is dropped.) **Built 2026-12-22** (`src/story/makingConnections.ts`, lines in `src/story/chapter3Lines.ts`).
 
+**Changed with the user 2026-12-29, built (replaces the above where they differ):** the Weir Wolves are two, not four, waiting outside a tavern: Sprocket with 3 creatures and Fenna Grist with 4, at levels 13 and 14. They should still be the hardest fights so far. The job on the side now comes after the double-cross, and settling it ends the chapter, so its deadline never clashes with the fights. More in `docs/ROADMAP.md`.
+
 - Player battles increasingly powerful trainers.
 - Teams up with a local politician to investigate a gang and uncover black-market smuggling.
 - Discovers the politician secretly collaborates with the rival's criminal organization.
@@ -208,6 +210,12 @@ The rival's connections to the conspiracy become increasingly apparent.
 - The suits are **the two Mr Smiths** of Chapter 8. The fight is one against one, the player's strongest against Gerald, a level 999 wasp, so it's over in a turn. They drive the player home, which ends the chapter.
 - **Destroying it:** once both Smiths are beaten on the submarine, the museum is unguarded and the van runs again. Inside, any power but Baby Nuke flattens the lot, and it stays flat. It's never required.
 
+**The ranch, as a masked party (the user, 2026-12-30, "Eyes Wide Shut"; built the same day):** the secret ranch is clearly a resort where the rich and the powerful do shady things together. Nothing sexual is ever shown or said. The fights are unchanged: the user found their number and level perfect.
+- A hatch in the museum's door asks for a password (any answer works), and hands over a cloak and mask for the player and the researcher.
+- Every yard is full of masked politicians and rich people, about 80 in all, selling laws, elections and towns to each other.
+- The Colonel's door opens on a great hall: a ring of masks chanting round the Master of the Evening, by candlelight. When the player walks in, the chanting stops and everybody turns to look. They ask for the password for the house. There isn't one: that's how they know. The mask comes off, and the housekeeper is sent for.
+- **The price of leaving (the user, 2026-12-30; built the same day, `story/ranchPrice.ts`):** beaten by Gerald and warned, the player loses the weakest creature they're carrying. It gets up by itself and walks off with one of the men in suits, and nobody explains it. The suits want it for a new hybrid. A Legendary is never taken. Someone carrying only Legendaries gives up every building instead, to real politicians who raise the rent to 150%. They keep their businesses. With no buildings either, they get a free museum ticket.
+
 **The original outline:**
 
 - Player enters Thornbury, the capital city.
@@ -247,12 +255,17 @@ The rival's connections to the conspiracy become increasingly apparent.
 *The rest, built 2026-12-22* (`src/story/island.ts`, lines in `src/story/islandLines.ts`, the map in `src/world/islandMap.ts`). **Decided with the user:** the rescue is done by sneaking, and only guards who spot the player are fought. Baby Nuke is the creatures' own move (the one that works outside battle), and it leaves a massive crater. **Claude's choices to fill the gaps:** the submarine sails from its wheel in seconds, and back again whenever the player likes. The resort has a villa, a pool, a golf course and a champagne terrace, with three prisoners at each. Five guards (levels 86 to 92) walk set patrols; the ground they can see is lit up, and hedges and walls block their view. A test checks every group can be reached without a fight. A beaten guard is gone for good; losing puts the player back on the jetty, healed, with everyone freed still free. The guests think the player is staff. Once all twelve are out, Tuppence asks what to do about the island. The strongest of the player's creatures that knows Baby Nuke uses it; if none does, Dolly has pinched a jar of Nuclear Material from the villa's cellar and the strongest creature licks it (this once: it doesn't learn the move). Or the player tells High Councillor Sneed and Councillor Ottoline Frost outside the Presidential building, and watches them do it on their telly; they then say they'll blame the player, ready for Chapter 9. Either way the island stays a crater, the smoke turns green, and the chapter ends.
 
 **Changed with the user 2026-12-27, built:** the island is still a resort for the rich, but far more sinister than golf and trays of drinks: the guests sell people, hunt them and bet on them, and are perfectly polite about it. Nothing sexual is said or shown, and every guest is invented. Each group is now got away differently:
-- **The villa:** an auction over dinner, run by Judge Vole. The player bids a million coins they haven't got, "on the Council's account", and nobody checks. No money moves.
+- **The villa:** an auction, run by Judge Vole (made much bigger on 2026-12-30, see below).
 - **The pool:** people are pushed in with a juiced creature while the guests bet. The player goes in instead and fights it (Chip Dazzle, levels 92 and 100).
 - **The golf course:** it has never been golf. The player fights Baron Swingle's hunting pack (90 to 93).
 - **The terrace:** people are used as furniture. They only need telling to go.
 
 A beaten host is gone for good, and losing puts the player back on the jetty, healed. The guards and the choice at the end are unchanged. If the player went to the ranch, they recognise the two Mr Smiths at the party, and the Smiths remember them.
+
+**The auction (the user's design, 2026-12-30; built the same day):** the middle of the island is a large pavilion with a seated audience of about 65, all bidding on Nell, who stands on the block. Five front-row seats are kept for the Presidential Council.
+- Three more people wait in a pen beside the stage. Beating the guard on it frees them.
+- Then Nell is sold to Dame Hortensia Crust, who leads her out to the garden. The player follows and assassinates the buyer from behind, or has to fight her if she sees them first. Nell goes free.
+- The pool, the hunt and the terrace are still there to be freed too, in any order. Then the choice about Baby Nuke, as before.
 
 **The outline:**
 
@@ -274,9 +287,13 @@ A beaten host is gone for good, and losing puts the player back on the jetty, he
 
 *The rest, built 2026-12-23* (`src/story/hybrids.ts`, lines in `src/story/hybridLines.ts`). **Decided with the user:** the five hybrids are a lower level than the Legendaries, each a merger of two existing creatures and super effective against two types, with a supernatural glow. Air is the way to beat them: nothing is super effective against it, and the first Air move that hits blows the glow out like a candle. Until then attacks do a quarter of their damage; afterwards nothing is strong or weak against a hybrid. They are **Bearnacle** (Aquacrab + Flarebear), **Crocamel** (Mosacroc + Stonecamel), and the three starters merged, named by the user: **Coop** (Dragon + Rhino), **JaggedEdge** (Sharky + Rhino) and **Tigron** (Sharky + Dragon). It isn't meant to be hard; it can be made harder later (`HYBRID_LEVEL`, `GLOW_PERCENT`). **Claude's choices to fill the gaps:** they're all level 70. Everyone is healed first, medicine works, and a beaten hybrid stays beaten. Lose, and Tuppence drags the player out to the street and says a gust would do it. If the researcher stayed, their Aquacrab fights but they've run out of plasters, because with them reviving creatures any team at all won. Once all five are beaten, Police Chief Bobbins, who was listening at the door, arrests the Council and calls an emergency election; the rival says they'd leave the cloud alone, and both stand. That ends Chapter 9.
 
-*The fights for the player's businesses, built 2026-12-27* (`src/story/pitLots.ts`, lines in `src/story/pitLotsLines.ts`, the businesses in `src/simulation/frozenAssets.ts`). **Decided with the user:** the Council freezes everything the player owns, and they fight for it in the local fighting pits, while the town (and the player) bets on it. Win and the businesses come back; lose and they're gone for good. A town without a pit uses the nearest. **Claude's choices to fill the gaps:** the businesses are grouped into at most five lots, so it's never a tour of twenty towns. Each lot is fought for once, on any day, with everyone healed first and no backing out. Tuppence drives the player from pit to pit. The champions are Gerald, Velma Vault, Ash Ledger, the Baron of Beige and Mother Ironside, in that order wherever the player goes first, and their levels follow the player's best four creatures. A lost lot goes to other politicians, and any loan on it is paid off. The Presidential building is shut until every lot has been fought for. A player who owns nothing skips all this.
+*The fights for the player's businesses at the pits, built 2026-12-27, were taken out on 2026-12-30 (see below).*
 
 **Changed 2026-12-27:** the hybrids are level 48, to stay below the Legendaries. Air creatures are still the way to beat them.
+
+**About telling the Council (the user, 2026-12-30):** the chapter goes straight from the police hunt to the Presidential building. The player confronts the Council about the island and its cloud, and finds out whose five empty seats those were. The fights at the pits for the player's frozen businesses are gone: they made no sense, and five creatures at level 99 was far too hard. The police and the President's guards came down 25 levels (now 61 to 72).
+
+**The creature in the hybrid (the user, 2026-12-30):** the creature taken at the ranch is part of one of the Council's five: one made from its own kind if there is one, or else one of its own type. It shows through now and then. Once all five are beaten it climbs out and comes back 10 levels stronger, with one of the hybrid's moves.
 
 **The outline:**
 

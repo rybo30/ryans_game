@@ -23,6 +23,11 @@ export class SpeechBubble extends Phaser.GameObjects.Container {
     return [...SpeechBubble.showing].some((b) => b.scene === scene && Phaser.Geom.Intersects.RectangleToRectangle(view, b.getBounds()));
   }
 
+  /** Everyone in this scene stops talking at once. */
+  static clearAll(scene: Phaser.Scene): void {
+    for (const bubble of [...SpeechBubble.showing]) if (bubble.scene === scene) bubble.destroy();
+  }
+
   private readonly background: Phaser.GameObjects.Graphics;
   private readonly size: { width: number; height: number };
   /** How the tail was last drawn, so it's only drawn again when it moves. */

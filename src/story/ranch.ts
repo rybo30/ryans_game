@@ -1,8 +1,11 @@
 /**
  * The end of Chapter 6 (docs/STORYLINE.md; the user's design, 2026-12-27).
  * Granny Poppy, beaten, tells the player about a secret ranch behind
- * Hollowford, and they choose whether she walks away. They fight their way
- * through it from the inside: ten guards and the three who live there. In
+ * Hollowford, and they choose whether she walks away. It's a resort where
+ * the rich and the powerful meet in masks (2026-12-30). In a cloak and mask
+ * of their own, the player fights their way through it from the inside: ten
+ * guards and the three who live there, with the whole masked company in the
+ * great hall turning round to stare. In
  * the lab the Council's hybrids are being made; not one is finished, and
  * they fade away with the machines. The doctor's papers give away the other
  * ranches, an island and the last three Legendaries. Then two men in suits
@@ -28,12 +31,13 @@ import { firstLegendary, RESEARCHER_ID } from './firstLegendary';
 import { JUICE_BEATS } from './juiceGang';
 import { THIRD_LEGENDARY } from './juiceGangLines';
 import type { StagedScene } from './martaOpening';
-import { DOCTOR_ID, FLATTEN_LATER, FLATTEN_STAMP, GERALD, MUSEUM, PAPERS, RANCH_HANDS, SUITS_ARRIVE, SUITS_WARN, type RanchLine } from './ranchLines';
+import { DOCTOR_ID, FLATTEN_LATER, FLATTEN_STAMP, GERALD, HOUSEKEEPER_ID, MUSEUM, PAPERS, RANCH_HANDS, SUITS_ARRIVE, SUITS_KEEP, SUITS_WARN, type RanchLine } from './ranchLines';
+import type { RanchPrice } from './ranchPrice';
 import type { Objective } from './rockBottom';
 import type { RoadTrainer } from './roadTrainers';
 import { choose, isDone, markDone, nextChapter, type StoryState } from './storyState';
 
-export const RANCH_BEATS = { papers: 'ch6-ranch-papers', suitsFought: 'ch6-suits-fought', warned: 'ch6-suits-warned', flattened: 'ranch-flattened' } as const;
+export const RANCH_BEATS = { password: 'ch6-ranch-password', unmasked: 'ch6-ranch-unmasked', papers: 'ch6-ranch-papers', suitsFought: 'ch6-suits-fought', warned: 'ch6-suits-warned', flattened: 'ranch-flattened' } as const;
 /** Not a beat: it plays again if the game was closed before the fight. */
 export const SUITS_SCENE = 'ch6-suits-arrive';
 
@@ -76,6 +80,18 @@ export const nextRanchHand = (story: StoryState): RoadTrainer | null => handsOnR
 /** Whether the machines are still running, with the unfinished hybrids alive in their tanks. */
 export const machinesRun = (story: StoryState) => ranchState(story) === 'hidden' || (ranchState(story) === 'raid' && !isDone(story, beaten(DOCTOR_ID)));
 
+// --- the masks ---
+
+/** Whether whoever is behind the hatch still has to be told a password. (Not by someone who fought their way in before there was one.) */
+export const hatchAsks = (story: StoryState) => ranchState(story) === 'raid' && !isDone(story, RANCH_BEATS.password) && handsOnRanch(story).length === RANCH_HANDS.length;
+export const saidPassword = (story: StoryState) => markDone(story, RANCH_BEATS.password);
+/** Whether the player is still in the cloak and mask from the door: until the great hall finds them out. */
+export const isMasked = (story: StoryState) => ranchState(story) === 'raid' && isDone(story, RANCH_BEATS.password) && !isUnmasked(story);
+export const isUnmasked = (story: StoryState) => isDone(story, RANCH_BEATS.unmasked);
+/** Whether the great hall will stop and stare when the player walks in: once, before the housekeeper has been beaten. */
+export const hallStares = (story: StoryState) => ranchState(story) === 'raid' && !isUnmasked(story) && !isDone(story, beaten(HOUSEKEEPER_ID));
+export const unmask = (story: StoryState) => markDone(story, RANCH_BEATS.unmasked);
+
 // --- the papers ---
 
 export const papersWait = (story: StoryState) => ranchState(story) === 'raid' && !machinesRun(story) && !isDone(story, RANCH_BEATS.papers);
@@ -101,8 +117,8 @@ export function suitsFight(party: readonly Creature[]): { mine: Creature; gerald
 }
 export const lostToSuits = (story: StoryState) => markDone(story, RANCH_BEATS.suitsFought);
 
-/** The suits arriving, once the papers are read, and their warning after the fight. Null while waiting. */
-export function nextRanchScene(story: StoryState, player: MadeCharacter, here: { inside: boolean; hasCreature: boolean }): StagedScene | null {
+/** The suits arriving, once the papers are read, and their warning after the fight, with what they keep. Null while waiting. */
+export function nextRanchScene(story: StoryState, player: MadeCharacter, here: { inside: boolean; hasCreature: boolean; price: RanchPrice['kind'] }): StagedScene | null {
   if (ranchState(story) !== 'raid' || !isDone(story, RANCH_BEATS.papers) || !here.inside || !here.hasCreature || !COLOSSEUM) return null;
   const over = isDone(story, RANCH_BEATS.suitsFought);
   const ids: Record<RanchLine['speaker'], string> = { player: PLAYER_ID, researcher: RESEARCHER_ID, smith: CREW[0].id, 'other-smith': CREW[1].id };
@@ -111,7 +127,7 @@ export function nextRanchScene(story: StoryState, player: MadeCharacter, here: {
     // (Nowhere near: everyone gathers round the player.)
     buildingId: COLOSSEUM.id,
     actorIds: [CREW[0].id, CREW[1].id, RESEARCHER_ID],
-    lines: (over ? SUITS_WARN : SUITS_ARRIVE).map(({ speaker, text }) => ({ speakerId: ids[speaker], text: storyWords(text, story, player) })),
+    lines: (over ? [...SUITS_WARN, ...SUITS_KEEP[here.price]] : SUITS_ARRIVE).map(({ speaker, text }) => ({ speakerId: ids[speaker], text: storyWords(text, story, player) })),
   };
 }
 export const isRanchScene = (scene: StagedScene) => scene.beatId === SUITS_SCENE || scene.beatId === RANCH_BEATS.warned;

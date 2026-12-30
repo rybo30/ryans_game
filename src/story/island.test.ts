@@ -4,8 +4,8 @@ import { getSpecies } from '../creatures/creatures';
 import { DEFAULT_PLAYER } from '../player/character';
 import { TUPPENCE } from './chapter8Lines';
 import { RESEARCHER_ID, withResearcher } from './firstLegendary';
-import { allFreed, beatGuard, COUNCIL_BUILDING, decideFate, endsChapter8, fateOf, fateQuestion, freeGroup, GROUP_SPOTS, groupOfHost, groupsLeft, guardsLeft, hostOf, hostsBeaten, isIslandGone, isIslandOpen, isLaunchDue, islandObjective, ISLAND_BEATS, launched, nextIslandScene, nuker, PATROLS, playedIslandScene, withNuker, type Fate } from './island';
-import { ASHORE_WITH, COUNCILLORS, FATE_SURE, AUCTION, BIDS, GROUPS, GUESTS, HOST_IDS, ISLAND_GUARDS, ISLAND_HOSTS, NUKE_CAPTIONS } from './islandLines';
+import { allFreed, beatGuard, BUYER, BUYERS_WALK, COUNCIL_BUILDING, decideFate, endsChapter8, fateOf, fateQuestion, freeGroup, GROUP_SPOTS, groupOfHost, groupsLeft, guardsLeft, hostOf, hostsBeaten, isIslandGone, isIslandOpen, isLaunchDue, isSold, islandObjective, ISLAND_BEATS, launched, nextIslandScene, nuker, PATROLS, playedIslandScene, withNuker, type Fate } from './island';
+import { ASHORE_WITH, COUNCILLORS, AFTER_SALE, BIDDING, BUYER_LEAVES, FATE_SURE, FREED_BY_FIGHT, GROUPS, GUESTS, HOST_IDS, ISLAND_GUARDS, ISLAND_HOSTS, NUKE_CAPTIONS, SOLD, STRUCK } from './islandLines';
 import { SHOWDOWN_KEY } from './partnership';
 import { withRival } from './rockBottom';
 import { newStory, parseStory, type StoryState } from './storyState';
@@ -50,16 +50,28 @@ describe('the rescue', () => {
 });
 
 describe('getting the groups away', () => {
-  it('takes a fight for those with a host, who is a guest on the island until beaten', () => {
-    for (const g of GROUPS) expect(hostOf(g.id) !== null, g.id).toBe(g.way === 'fight');
+  it('takes a host for all but those who are simply told to go, and each is a guest on the island until beaten', () => {
+    for (const g of GROUPS) expect(hostOf(g.id) !== null, g.id).toBe(g.way !== 'free');
     for (const id of HOST_IDS) {
       const { name, occupation } = GUESTS.find((g) => g.id === id)!;
       expect(ISLAND_HOSTS[groupOfHost(id).id]).toMatchObject({ id, name, occupation });
       expect(hostsBeaten(start())).not.toContain(id);
       expect(hostsBeaten(freeGroup(start(), groupOfHost(id).id))).toEqual([id]);
     }
-    expect(GROUPS.filter((g) => g.way === 'bid').map((g) => g.id)).toEqual(['kitchen']);
-    expect(BIDS.map((b) => b.id)).toEqual(['fifty', 'million', 'later']);
+  });
+
+  it('sells the woman on the block once the pen is empty, and the player takes her back from her buyer', () => {
+    expect(isSold(start())).toBe(false);
+    const story = reload(freeGroup(start(), 'kitchen'));
+    expect(isSold(story)).toBe(true);
+    const at = { x: 5, y: 6 };
+    const goal = islandObjective(story, { aboard: false, ashore: true, buyerAt: at })!;
+    expect(goal.text).toContain(BUYER.name);
+    expect(goal.targets[0]).toEqual({ tile: at });
+    expect(islandObjective(story, { aboard: false, ashore: true })!.targets[0]).toEqual({ tile: BUYERS_WALK[0] });
+    expect(groupOfHost(BUYER.id).people).toHaveLength(1);
+    expect(isSold(reload(freeGroup(story, 'block')))).toBe(false);
+    expect(isSold(decideFate(freed(start()), 'nuked'))).toBe(false);
   });
 });
 
@@ -111,7 +123,7 @@ describe('Baby Nuke', () => {
 
   it('leaves no gap in any line', () => {
     const party = [creature('dragon', 20)];
-    const plain = [...GROUPS.flatMap((g) => g.says), ...GUESTS.flatMap((g) => g.says), AUCTION.opens, AUCTION.outbid, ...AUCTION.sold, ...[...ISLAND_GUARDS, ...Object.values(ISLAND_HOSTS)].flatMap((g) => [...g.challenge, ...g.beaten, g.notReady]), ...Object.values(FATE_SURE), fateQuestion(party), ...Object.values(NUKE_CAPTIONS).flat().map((l) => withNuker(l, party))];
+    const plain = [...GROUPS.flatMap((g) => g.says), ...GUESTS.flatMap((g) => g.says), ...BIDDING.flat(), ...AFTER_SALE, ...SOLD, ...STRUCK, ...FREED_BY_FIGHT, BUYER_LEAVES, ...[...ISLAND_GUARDS, ...Object.values(ISLAND_HOSTS)].flatMap((g) => [...g.challenge, ...g.beaten, g.notReady]), ...Object.values(FATE_SURE), fateQuestion(party), ...Object.values(NUKE_CAPTIONS).flat().map((l) => withNuker(l, party))];
     for (const line of plain) expect(line).not.toMatch(/[{}]|undefined/);
     for (const line of ASHORE_WITH) expect(line.replace('{name}', '')).not.toMatch(/[{}]/);
   });

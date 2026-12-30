@@ -151,14 +151,14 @@ function holding(world: WorldState, market: FoodMarketState, sharePercent: numbe
   const positive = Math.max(0, profit);
   return {
     marketId: market.id,
-    place: `${businessWord(market.id)}${market.frozen ? ' (frozen)' : ''}`,
+    place: `${businessWord(market.id)}`,
     townName: townNameOf(world, market.id),
     ownerName: owner ? knownAs(owner) : market.ownerId,
     sharePercent,
     profit,
     // An owner keeps what the partners don't take (on a losing day, all of the loss); a partner gets their share of a good day.
     // A wrecked business makes nothing until it's repaired.
-    toPlayer: market.wrecked || market.frozen
+    toPlayer: market.wrecked
       ? 0
       : sharePercent === 100 ? (profit > 0 ? Math.floor((positive * (100 - partners)) / 100) : profit) : Math.floor((positive * sharePercent) / 100),
     health: healthOf(market, profit),

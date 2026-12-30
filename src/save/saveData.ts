@@ -12,7 +12,7 @@ import { MATERIALS, type Material } from '../world/industry';
 import { withLines } from '../simulation/industrySimulation';
 import { withTownMoved } from './movedCity';
 import { withCrops, withNewCrops } from '../simulation/farmSimulation';
-import { getSpecies } from '../creatures/creatures';
+import { getSpecies, HYBRIDS } from '../creatures/creatures';
 import type { NpcState } from '../npc/npc';
 import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
 import { DIRECTIONS, type Direction } from '../world/direction';
@@ -43,6 +43,7 @@ import {
   type RacketState,
 } from '../simulation/gangSimulation';
 import { createOfficerHale, createOfficerPike, type BeatState, type Bribe, type OfficerState } from '../simulation/policeSimulation';
+import { CAUSES, type Reason, type Reasons } from '../simulation/reasons';
 import { pairKey, RELATIONSHIP_RULES, type Relationships } from '../simulation/relationships';
 import { JUSTICE_RULES } from '../simulation/justiceSimulation';
 import type { DepartedPerson } from '../simulation/migrationSimulation';
@@ -645,7 +646,7 @@ function validate(data: Record<string, unknown>): SaveData {
     ...(party ? { playerState: { party } } : {}),
     npcs,
     world: asWorldState(data.world),
-    ...(data.story !== undefined ? { story: withoutLostBuildings(parseStory(data.story)) } : {}),
+    ...(data.story !== undefined ? { story: withoutLostBuildings({ ...parseStory(data.story), ...asTaken(data.story) }) } : {}),
     ...(data.badges !== undefined ? { badges: parseBadges(data.badges) } : {}),
     ...(data.character !== undefined ? { character: parseCharacter(data.character, 'character') } : {}),
     ...(data.ground !== undefined ? { ground: asGround(data.ground) } : {}),
@@ -667,6 +668,16 @@ function withoutLostBuildings(story: StoryState): StoryState {
     }
   };
   return { ...story, choices: Object.fromEntries(Object.entries(story.choices).filter(([, note]) => !isLost(note))) };
+}
+
+/** The creature the men in suits kept (story/ranchPrice.ts), if they have one. */
+function asTaken(story: unknown): Pick<StoryState, 'taken'> {
+  const raw = asObject(story, 'story').taken;
+  if (raw === undefined) return {};
+  const taken = asObject(raw, 'story.taken');
+  const hybridId = asString(taken.hybridId, 'story.taken.hybridId');
+  if (!HYBRIDS.some((h) => h.id === hybridId)) throw new Error('story.taken.hybridId is not a hybrid');
+  return { taken: { creature: asCreature(taken.creature, 'story.taken.creature'), hybridId } };
 }
 
 /** Scorched ground growing back: a list of [x, y, tile, day], all whole numbers, the tile a real one. */
@@ -850,7 +861,6 @@ function asWorldState(value: unknown): WorldState {
       ...(market.wageLevel === undefined ? {} : { wageLevel: asNonNegative(market.wageLevel, `${what}.wageLevel`) }),
       ...(market.usualRent === undefined ? {} : { usualRent: asWholeNumber(market.usualRent, `${what}.usualRent`, 0) }),
       ...(market.requested === undefined ? {} : { requested: asWholeNumber(market.requested, `${what}.requested`, 0) }),
-      ...(market.frozen === undefined ? {} : { frozen: asString(market.frozen, `${what}.frozen`) }),
       ...(market.setPrice === undefined ? {} : { setPrice: asWholeNumber(market.setPrice, `${what}.setPrice`, 1) }),
       ...(market.cutPercent === undefined ? {} : { cutPercent: asWholeNumber(market.cutPercent, `${what}.cutPercent`, 0) }),
       ...(market.setWage === undefined ? {} : { setWage: asWholeNumber(market.setWage, `${what}.setWage`, 1) }),
@@ -968,6 +978,7 @@ function asWorldState(value: unknown): WorldState {
   }
 
   const relationships = parseRelationships(world.relationships);
+  const reasons = parseReasons(world.reasons);
   const politicians: Record<string, PoliticianState> = {};
   for (const [id, raw] of Object.entries(asObject(world.politicians, 'world.politicians'))) {
     const politician = asObject(raw, `world.politicians.${id}`);
@@ -1301,6 +1312,8 @@ function asWorldState(value: unknown): WorldState {
     politicians,
     // (Relationships are missing in older saves: none yet.)
     ...(Object.keys(relationships).length > 0 ? { relationships } : {}),
+    // (Missing in games from before 2026-12-29: nobody remembers why.)
+    ...(Object.keys(reasons).length > 0 ? { reasons } : {}),
     ...(Object.keys(built).length > 0 ? { built } : {}),
     ...(Object.keys(sites).length > 0 ? { sites } : {}),
     ...(Object.keys(streets).length > 0 ? { streets } : {}),
@@ -1357,8 +1370,28 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(failedLately).length > 0 ? { failedLately } : {}),
     ...(world.seenToday === undefined ? {} : { seenToday: Object.fromEntries(Object.entries(asObject(world.seenToday, 'world.seenToday')).map(([id, who]) => [id, asString(who, `world.seenToday.${id}`)])) }),
     ...(Object.keys(shipping).length > 0 ? { shipping } : {}),
-    events:asArray(world.events, 'world.events').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
+    // (Chapter 9 once froze the player's businesses. That's gone, 2026-12-30: old news of it is dropped, and a frozen business is theirs again.)
+    events: asArray(world.events, 'world.events').filter((e) => (e as { type?: unknown } | null)?.type !== 'frozen-assets').map((e, i) => asWorldEvent(e, `world.events[${i}]`)),
   };
+}
+
+/** What people hold against each other, or like each other for, by pair. */
+function parseReasons(raw: unknown): Reasons {
+  if (raw === undefined) return {};
+  return Object.fromEntries(
+    Object.entries(asObject(raw, 'world.reasons')).map(([key, list]) => {
+      const pair = key.split('|');
+      if (pair.length !== 2 || pair[0] === pair[1] || key !== pairKey(pair[0], pair[1])) throw new Error(`world.reasons.${key} is not a pair of ids`);
+      return [key, asArray(list, `world.reasons.${key}`).map((item, i): Reason => {
+        const at = `world.reasons.${key}[${i}]`;
+        const r = asObject(item, at);
+        const what = CAUSES.find((c) => c === r.what);
+        const by = pair.find((id) => id === r.by);
+        if (!what || !by) throw new Error(`${at} is not a reason`);
+        return { what, by, times: asWholeNumber(r.times, `${at}.times`, 1), points: asWholeNumber(r.points, `${at}.points`, Number.MIN_SAFE_INTEGER), day: asWholeNumber(r.day, `${at}.day`, 0) };
+      })];
+    }),
+  );
 }
 
 /** The relationships store: each pair once, keyed by sorted ids, with a score in range. */
@@ -1419,11 +1452,6 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
   }
   if (e.type === 'player-caught') {
     return { type: 'player-caught', day: asWholeNumber(e.day, `${what}.day`, 1), marketId: null, ownerId: asString(e.ownerId, `${what}.ownerId`), officerId: asString(e.officerId, `${what}.officerId`), act: asOneOf(e.act, ['fined', 'bribed', 'beaten'], `${what}.act`) as 'fined' | 'bribed' | 'beaten', amount: asWholeNumber(e.amount, `${what}.amount`, 0) };
-  }
-  if (e.type === 'frozen-assets') {
-    const act = (['frozen', 'won', 'lost'] as const).find((a) => a === e.act);
-    if (!act) throw new Error(`${what}.act is not something that happens to frozen businesses`);
-    return { type: 'frozen-assets', day: asWholeNumber(e.day, `${what}.day`, 1), marketId: null, ownerId: asString(e.ownerId, `${what}.ownerId`), act, businesses: asWholeNumber(e.businesses, `${what}.businesses`, 0) };
   }
   if (e.type === 'avenger') {
     return { type: 'avenger', day: asWholeNumber(e.day, `${what}.day`, 1), marketId: null, ownerId: asString(e.ownerId, `${what}.ownerId`), killerId: asString(e.killerId, `${what}.killerId`), hirerId: asString(e.hirerId, `${what}.hirerId`), victim: asString(e.victim, `${what}.victim`), told: e.told === true };

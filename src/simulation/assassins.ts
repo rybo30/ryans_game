@@ -19,7 +19,7 @@ import { isLegendary, STARTER_IDS } from '../creatures/creatures';
 import { strength, teamFight } from '../creatures/fight';
 import { MAX_PARTY_SIZE } from '../player/playerState';
 import { buildingById, countyOf } from '../world/worldMap';
-import { avengersIn, friendsOf, mourn, type Avenger } from './avengers';
+import { avengersIn, forgiven, friendsOf, mourn, type Avenger } from './avengers';
 import { savingsOf } from './bankSimulation';
 import { createCouncil } from './councilSimulation';
 import { buildingFallsOn, takeEverything } from './directedActions';
@@ -33,7 +33,8 @@ import { cashFor, gangOf, intoPocket, priceOf, record } from './playerActions';
 import type { Defender } from './playerFights';
 import { sendToKennel } from './playerKennel';
 import { commercialValue, homeValue, rentLevels, roofRent } from './propertySimulation';
-import { applyChanges, scoreBetween } from './relationships';
+import { feel, liveReasons, type Cause } from './reasons';
+import { pruneGone, scoreBetween } from './relationships';
 import { pickNumber } from './townStories';
 import { chanceNear } from './witness';
 import type { AssassinationEvent, WorldEvent, WorldState } from './world';
@@ -114,8 +115,8 @@ export function canBeTarget(world: WorldState, id: string): boolean {
   if (!world.people[id] || isInStory(world, id) || world.president?.id === id || isJailed(world.people[id])) return false;
   if ((world.assassins?.safeUntil[id] ?? 0) > world.day || contractsIn(world).some((c) => c.targetId === id || c.assassinId === id)) return false;
   if ((gangOf(world, id)?.memberIds.length ?? 2) < 2) return false;
-  // The player gets time to find their feet, and is left alone while the whole county (or the Council) is at their throat.
-  return !isPlayer(id) || (world.day >= ASSASSIN_RULES.playerNotBeforeDay && !world.uprising && !Object.values(world.markets).some((m) => m.frozen));
+  // The player gets time to find their feet, and is left alone while the whole county is at their throat.
+  return !isPlayer(id) || (world.day >= ASSASSIN_RULES.playerNotBeforeDay && !world.uprising);
 }
 
 const standing = (world: WorldState, id: string) => (world.people[id]?.creatures ?? []).filter((c) => c.health > 0).sort((a, b) => strength(b) - strength(a));
@@ -216,15 +217,16 @@ export const isOn = (world: WorldState, c: Contract): boolean => [c.hirerId, c.t
 
 /** The assassin gives up the name of whoever sent them, or doesn't. */
 const talks = (c: Contract, day: number) => politicsRoll(c.assassinId, day, 'talks')() * 100 < ASSASSIN_RULES.talksPercent;
-export const soured = (world: WorldState, a: string, b: string, delta: number): WorldState => (a === b ? world : { ...world, relationships: applyChanges(world.relationships ?? {}, [{ a, b, delta }]) });
+/** What one person did changes how another feels about them. */
+export const soured = (world: WorldState, byId: string, toId: string, delta: number, what: Cause): WorldState => (byId === toId ? world : feel(world, [{ a: byId, b: toId, delta, what, by: byId }]));
 
 /** An officer turned up as the assassin went for it. Nobody dies; the assassin is fined, and so is whoever they name. */
 export function caughtInTheAct(world: WorldState, contract: Contract, officerId: string): Out {
   const townId = world.people[contract.targetId].townId;
   const named = talks(contract, world.day);
   let next = fined(world, contract.assassinId, townId);
-  if (named && contract.why === 'greed') next = soured(next, contract.targetId, contract.hirerId, ASSASSIN_RULES.unforgiven);
-  else if (named) next = soured(fined(next, contract.hirerId, townId), contract.targetId, contract.hirerId, ASSASSIN_RULES.unforgiven);
+  if (named && contract.why === 'greed') next = soured(next, contract.hirerId, contract.targetId, ASSASSIN_RULES.unforgiven, 'sent-assassin');
+  else if (named) next = soured(fined(next, contract.hirerId, townId), contract.hirerId, contract.targetId, ASSASSIN_RULES.unforgiven, 'sent-assassin');
   return finish(next, contract, newsOf(world, contract, 'stopped', { named, officerId }));
 }
 
@@ -232,8 +234,8 @@ export function caughtInTheAct(world: WorldState, contract: Contract, officerId:
 export function sawOff(world: WorldState, contract: Contract, byId: string = contract.targetId): Out {
   const named = isPlayer(contract.targetId) || talks(contract, world.day);
   let next: WorldState = { ...world, people: { ...world.people, [contract.assassinId]: addNotoriety(world.people[contract.assassinId], JUSTICE_RULES.notorietyForCrime) } };
-  if (named) next = soured(next, contract.targetId, contract.hirerId, ASSASSIN_RULES.unforgiven);
-  if (byId !== contract.targetId) next = soured(soured(next, byId, contract.targetId, ASSASSIN_RULES.savedMyLife), byId, contract.hirerId, ASSASSIN_RULES.spoiltIt);
+  if (named) next = soured(next, contract.hirerId, contract.targetId, ASSASSIN_RULES.unforgiven, 'sent-assassin');
+  if (byId !== contract.targetId) next = soured(soured(next, byId, contract.targetId, ASSASSIN_RULES.savedMyLife, 'saved-life'), byId, contract.hirerId, ASSASSIN_RULES.spoiltIt, 'spoilt-killing');
   return finish(next, contract, newsOf(world, contract, 'beaten', { named, ...(byId === contract.targetId ? {} : { savedById: byId }) }));
 }
 
@@ -335,8 +337,12 @@ export function hitTeam(world: WorldState, contract: Contract, party: readonly C
   return [...team, ...own.slice(team.length)].slice(0, MAX_PARTY_SIZE);
 }
 
-/** What the player is left with: their starter (or their best, if it's long gone) and every Legendary. */
-export function keptCreatures(all: readonly Creature[]): Creature[] {
+/**
+ * What the player is left with: every Legendary, since there's only one of each. Marta has a new starter for them
+ * (story/freshStart.ts); with no Marta in the world they keep their starter, or their best if it's long gone.
+ */
+export function keptCreatures(all: readonly Creature[], hasMarta: boolean): Creature[] {
+  if (hasMarta) return all.filter((c) => isLegendary(c.speciesId));
   const best = (from: readonly Creature[]) => [...from].sort((a, b) => strength(b) - strength(a))[0];
   const starter = best(all.filter((c) => STARTER_IDS.includes(c.speciesId))) ?? best(all.filter((c) => !isLegendary(c.speciesId)));
   return all.filter((c) => c === starter || isLegendary(c.speciesId));
@@ -350,7 +356,18 @@ export interface Stripped extends Out {
   creatures: number;
 }
 
-/** The player loses to an assassin: whoever sent them gets the lot, but for 100 coins, the starter and the Legendaries. */
+/**
+ * Dying wipes the slate (the user, 2026-12-29): nobody loves or hates the
+ * player any more, not even whoever sent the assassin, and nobody has heard
+ * anything bad about them. How everybody else feels about each other stays.
+ */
+function cleanSlate(world: WorldState): WorldState {
+  const { hits: _hits, ...me } = world.people[PLAYER_ID];
+  const relationships = pruneGone(world.relationships ?? {}, (id) => !isPlayer(id));
+  return forgiven({ ...world, relationships, ...(world.reasons ? { reasons: liveReasons(world.reasons, relationships) } : {}), people: { ...world.people, [PLAYER_ID]: { ...me, notoriety: 0 } } });
+}
+
+/** The player loses to an assassin: whoever sent them gets the lot, but for 100 coins and the Legendaries. */
 export function stripPlayer(world: WorldState, contract: Contract): Stripped {
   const { hirerId } = contract;
   const worth = Math.max(0, worthOf(world, PLAYER_ID) - ASSASSIN_RULES.playerKeeps);
@@ -373,7 +390,7 @@ export function stripPlayer(world: WorldState, contract: Contract): Stripped {
   // (After the businesses: the player's guards come home from those when they change hands.)
   const me = next.people[PLAYER_ID];
   const all = [...(me.creatures ?? []), ...(me.kennel?.creatures ?? [])];
-  const kept = keptCreatures(all);
+  const kept = keptCreatures(all, !!world.people.marta);
   const lost = all.filter((c) => !kept.includes(c));
   const { kennel, creatures: _had, ...bare } = me;
   const boarded = kept.slice(MAX_PARTY_SIZE);
@@ -383,10 +400,17 @@ export function stripPlayer(world: WorldState, contract: Contract): Stripped {
   const { offers: _offers, buildingOffers: _buildingOffers, ...clean } = next;
   const paid = payCut(clean, contract, worth);
   const event = newsOf(world, contract, 'robbed', { named: true, cut: paid.cut });
-  return { ...finish(soured(paid.world, PLAYER_ID, hirerId, ASSASSIN_RULES.unforgiven), contract, event), coins, businesses: Object.keys(taken.taken.businesses).length, buildings: Object.keys(taken.taken.buildings).length, creatures: lost.length };
+  const over = finish(paid.world, contract, event);
+  return { ...over, world: cleanSlate(over.world), coins, businesses: Object.keys(taken.taken.businesses).length, buildings: Object.keys(taken.taken.buildings).length, creatures: lost.length };
 }
 
 // --- each night ---
+
+/** Whether this is somebody who'd pay to have a person killed, if they hated them enough. */
+export function mightHire(world: WorldState, id: string): boolean {
+  const person = world.people[id];
+  return !!person && !isPlayer(id) && !isJailed(person) && person.role !== 'officer' && person.traits.ruthlessness >= ASSASSIN_RULES.ruthlessness;
+}
 
 /** Someone who hates somebody enough, and has the money and the stomach, goes to see their local gang. */
 function lookForGrudges(world: WorldState): WorldState {
@@ -399,7 +423,7 @@ function lookForGrudges(world: WorldState): WorldState {
     const [a, b] = key.split('|');
     for (const [hirerId, targetId] of [[a, b], [b, a]]) {
       const hirer = next.people[hirerId];
-      if (!hirer || isPlayer(hirerId) || !next.people[targetId] || isJailed(hirer) || hirer.role === 'officer' || hirer.traits.ruthlessness < ASSASSIN_RULES.ruthlessness) continue;
+      if (!next.people[targetId] || !mightHire(next, hirerId)) continue;
       if (politicsRoll(hirerId, day, 'grudge')() * 100 >= ASSASSIN_RULES.grudgePercent) continue;
       const gang = localGang(next, hirer.townId, hirerId, targetId);
       if (!gang) continue;
@@ -444,7 +468,7 @@ export function runContracts(ended: WorldState): Out {
     // The player does their own work, or doesn't (playerHits.ts).
     if (isPlayer(contract.assassinId)) {
       step(callOff(world, contract));
-      world = soured(world, PLAYER_ID, contract.hirerId, ASSASSIN_RULES.neverDidIt);
+      world = soured(world, PLAYER_ID, contract.hirerId, ASSASSIN_RULES.neverDidIt, 'never-did-it');
       continue;
     }
     const roll = politicsRoll(contract.targetId, today, 'assassin');

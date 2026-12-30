@@ -70,8 +70,10 @@ The game saves itself in your browser. From the **Esc** menu you can export a ba
 | **Q** | Use a creature's power outside battle |
 | **K** | The gangs: each one's boss, members, money, turf and mood. If you're in a gang, press **O** there for its politics, or to give orders if you're the boss |
 | **G** | Your council campaign: stand in the next election of the town you're in, or bribe a gang to supervise the vote |
+| **H** | Shout **"Assassin!"**, when there's one on the screen (see [Assassins](#assassins)) |
 | **N** | The town news |
 | **T** | Town statistics for every town |
+| **R** | Relationships: who hates you most and why, who likes you most, and which NPCs hate each other |
 | **Esc** | Game menu (saves, backups, new game) |
 
 ---
@@ -146,8 +148,8 @@ Nobody goes to jail. If your gang pays the officer, they saw nothing.
 ### Assassins
 Gangs will kill people for money. Anyone can hire them, for anyone, **including you**.
 - **Hiring one:** talk to a gang member and pick **I need somebody gone**. It costs **60 days' rent where the target lives** (about 120 to 200 coins), whoever they are, up front, one job at a time. The assassin goes the next day, when no police are looking. If it works, **everything the target had is yours**, less **10%** for the assassin. If they're caught or beaten, your money's gone, and they may say your name (**300-coin fine**, **+40 notoriety**, and an enemy for life).
-- **In the street:** an assassin strolls up with their creature at their heel. If the target spots them first, it's a fair fight. If not, the target's creatures start with only **25-50% health**. No creatures means no fight. NPCs who lose are dead. You can step in and save somebody (**Space** when you're near the assassin).
-- **When it's you:** people you've badly wronged may send one, from day 40. Listen to gossip: somebody always talks the day before. **Watch for a stranger walking a creature towards you, and confront them first.** They won't try anything while an officer can see them. Lose, and whoever sent them gets everything except **100 coins, your starter and your Legendaries**. Afterwards you're left alone for 7 days.
+- **In the street:** an assassin strolls up with their creature at their heel. If the target spots them first, it's a fair fight. If not, the target's creatures start with only **25-50% health**. No creatures means no fight. NPCs who lose are dead. You can step in and save somebody (**Space** when you're near the assassin, or **H** from anywhere they're on the screen).
+- **When it's you:** people you've badly wronged may send one, from day 40. Listen to gossip: somebody always talks the day before. **Watch for a stranger walking a creature towards you, and press H as soon as you see them.** They can't surprise you then, so your creatures fight with the health they have. But you can't be sure who they've come for: if it was somebody else, **you fight in that person's place**. Lose that one and you live, but the assassin goes back to their target. They won't try anything while an officer can see them. Lose, and you die: whoever sent them gets everything except **100 coins and your Legendaries**, and you wake up in Tin Street, where **Marta has a new starter for you**. The story carries on from where you were, and every road you'd opened stays open. **Nobody remembers you, for good or bad:** every relationship you had goes back to neutral, your notoriety goes to 0, and anyone hunting you for revenge gives up. Afterwards (dead or alive) you're left alone for 10 days.
 - **Being hired yourself:** ask a gang member **Got any work for me?** They pass on jobs from people who really hate somebody. You get **half the price now** and **10% of what the target had** afterwards. You've 5 days to find them (the top line reminds you who). Walk up to them, out of sight of any officer, and either do it or **warn them**: you give the money back, and make a friend and an enemy. The first offer comes in **Chapter 3**, from the Weir Wolves.
 - **The dead have friends.** They turn on the killer, and the closest go looking. If it was you, one will walk up and ask **who paid you**: tell them (they'll go after whoever it was, who won't thank you), say nothing (you've made an enemy), or fight them about it (lose, and you tell them anyway). If you did the hiring, they may find your assassin, who may give them your name.
 - **Don't short-change an assassin.** If the target was filthy rich (1,500 coins or more), a ruthless assassin may decide a tenth isn't enough, and come back two days later **for whoever hired them**, to get the rest. That can be you. Gossip warns you.
@@ -441,7 +443,7 @@ Each town wants one officer for every **20 residents**. Short towns take on volu
 
 ## 12. Relationships: love and hate
 
-People remember how you treat them, and **it never fades**. Each person's feeling toward you shows on a **0–10 Love Scale**.
+People remember how you treat them, and **it never fades**. Each person's feeling toward you shows on a **0–10 Love Scale**. Press **R** to see the 10 people who hate you most and why, the 5 who like you most, and the NPCs who hate each other (the town you're in comes first). Anyone in **red** hates you enough, and has the money and the nerve, to send an assassin. It never says whether they have.
 
 | What happened | Effect |
 |---|---|

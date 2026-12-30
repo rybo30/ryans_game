@@ -14,13 +14,13 @@
 
 import type { Ally } from '../battle/battle';
 import { createCreature, isKnockedOut, type Creature } from '../creatures/creature';
-import { HYBRIDS } from '../creatures/creatures';
+import { getSpecies, HYBRIDS } from '../creatures/creatures';
 import type { MadeCharacter } from '../player/character';
 import { PLAYER_ID } from '../simulation/people';
 import { COUNCIL_CHAMBER } from '../world/councilRoom';
 import { COUNCIL, POLICE_CHIEF, type Chapter9Line } from './chapter9Lines';
 import { storyWords } from './colosseum';
-import { COUNCIL_BEATEN, PETS_AGAIN, PETS_OUT } from './hybridLines';
+import { CLIMBS_OUT, COUNCIL_BEATEN, ONE_IS_YOURS, PETS_AGAIN, PETS_OUT } from './hybridLines';
 import { COUNCIL_BUILDING } from './island';
 import { CHAPTER_9_BEATS } from './manhunt';
 import type { StagedScene } from './martaOpening';
@@ -53,6 +53,10 @@ export function hybridAlly(story: StoryState): Ally | undefined {
   return ally && { ...ally, revives: 0 };
 }
 
+/** A line with the names of the creature the men in suits kept, and the hybrid it's in. */
+export const takenWords = (text: string, taken: NonNullable<StoryState['taken']>) =>
+  text.replaceAll('{creature}', getSpecies(taken.creature.speciesId).name).replaceAll('{hybrid}', getSpecies(taken.hybridId).name);
+
 /** The next scene in the chamber: the pets come out (again), or, once all five are beaten, how it ends. */
 export function nextHybridScene(story: StoryState, player: MadeCharacter, here: { inChamber: boolean; hasCreature: boolean }): StagedScene | null {
   if (!isOn(story) || !COUNCIL_BUILDING || !here.inChamber || !here.hasCreature) return null;
@@ -60,12 +64,14 @@ export function nextHybridScene(story: StoryState, player: MadeCharacter, here: 
   const ids: Record<Exclude<Chapter9Line['speaker'], 'tuppence'>, string> = { player: PLAYER_ID, rival: RIVAL_ID, chief: POLICE_CHIEF.id, sneed, frost, grasp, thorne, quill };
   const over = hybridsLeft(story).length === 0;
   const met = isDone(story, HYBRID_BEATS.met);
+  const { taken } = story;
+  const about = (lines: readonly Chapter9Line[]) => (taken ? lines.map((l) => ({ ...l, text: takenWords(l.text, taken) })) : []);
   const everyone = [...COUNCIL.map((c) => c.id), RIVAL_ID];
   return {
     beatId: over ? HYBRID_BEATS.ending : met ? HYBRIDS_AGAIN_SCENE : HYBRID_BEATS.met,
     buildingId: COUNCIL_BUILDING.id,
     actorIds: over ? [...everyone, POLICE_CHIEF.id] : everyone,
-    lines: (over ? COUNCIL_BEATEN : met ? PETS_AGAIN : PETS_OUT).map(({ speaker, text }) => ({ speakerId: ids[speaker as keyof typeof ids], text: storyWords(text, story, player) })),
+    lines: (over ? [...about(CLIMBS_OUT), ...COUNCIL_BEATEN] : met ? PETS_AGAIN : [...PETS_OUT, ...about(ONE_IS_YOURS)]).map(({ speaker, text }) => ({ speakerId: ids[speaker as keyof typeof ids], text: storyWords(text, story, player) })),
   };
 }
 export const isHybridScene = (scene: StagedScene) => [HYBRID_BEATS.met, HYBRID_BEATS.ending, HYBRIDS_AGAIN_SCENE].includes(scene.beatId as never);

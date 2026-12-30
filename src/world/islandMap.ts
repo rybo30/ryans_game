@@ -15,24 +15,39 @@ interface Cell {
   y: number;
 }
 
-/** A jetty on the left, the villa at the top, the pool and terrace on the right, the golf course below, and hedges to hide behind. */
+/** How many rows of the island lie above row 0. (The pavilion was built on northwards, 2026-12-30: everything south of it kept its numbers on the island, and the island moved to where there was room.) */
+const ROWS_NORTH = 12;
+
+/** A jetty on the left, the auction pavilion and its garden at the top, the pool and terrace on the right, the golf course below, and hedges to hide behind. */
 const ISLAND: readonly string[] = [
   '~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~',
-  '~~~~~~~~~~~~~~~~~~~UUUUUUNNNNUUUUU~~~~~~~~~~~~~~~~',
-  '~~~~~~~~~~~~~~~~~UNNNNNNNN.NNNUUNNU~~~~~~~~~~~~~~~',
-  '~~~~~~~~~~~~UUUNNN.....N....NNNNNNNNNUUUU~~~~~~~~~',
-  '~~~~~~~~~~~NNNNNGGGGGGGGGGGGGGGG....NNNNNU~~~~~~~~',
-  '~~~~~~~~~UNN....GMMMMMRRRMMMMMMG.....NNNNU~~~~~~~~',
-  '~~~~~~UUUNNN....GMKMKMRRRMMKMMMG..T...NNNNNU~~~~~~',
-  '~~~~~UUUUNN.....GMMMMMRRRMMMMMMG..........NNUU~~~~',
-  '~~~~~UUUNN......=MMMMMRRRMMMMMM=...MMMMMMM.NNUU~~~',
-  '~~~~~UNNN....T..GMKMKMRRRMMKMMMG...MMMMMMM.NNUUU~~',
-  '~~~~UNN.........GMMMMMRRRMMMMMMG.T.MMMOMMM.NNNNNU~',
-  '~~~UNN..........GMMMMMRRRMMMMMMG...MMMMMMM...NNNU~',
-  '~~~UNN......T...GGGGGGG=GGGGGGGG...MMMMMMM....NNU~',
-  '~~~UNN......T..........=...........MMMMMMM...NNNU~',
-  '~~~UNN....T......TTTT..=..TTTT...T....=......NNNN~',
-  '~~~UN..................=..............=........NNU',
+  '~~~~~~~~~~~~~~UUUUUUUUUUUUUUUUUUUUUUUUUUUUUU~~~~~~',
+  '~~~~~~~~~~~UUUNNNNNNNNNNNNNNNNNNNNNNNNNNNNNNUUU~~~',
+  '~~~~~~~~~UNN................................NNNU~~',
+  '~~~~~~~~UNN.GGGGGGGGGGGGGGGGGGGGGG....,.T.,.NNNU~~',
+  '~~~~~~~~UNN.GMMMMMGRRRRRRRRRRRRRRG..........NNNNU~',
+  '~~~~~~~~UNN.GMMMMMGRRRRRRRRRRRRRRG..=======.NNNNU~',
+  '~~~~~~~UNN..GMMMMMGRRRRRRRRRRRRRR====.....=.NNNNU~',
+  '~~~~~~~UNN..GMMMMMGRKKRRRRRRRRRRRG..=.TTT.=.NNNNU~',
+  '~~~~~~~~UNN.GMMMMMGRRRRRRRRRRRRRRG..=.TTT.=.NNNNU~',
+  '~~~~~~~~UNN.GGMGGGGMMMMRMMMMMMMMMGT.=.....=.NNNNU~',
+  '~~~~~~~UNN..GMMMMMMMMMMRMMMMMMMMMGT.=.~~~.=.NNNNU~',
+  '~~~~~~~UNN..GMMKKKKKKKMRMKKKKKKKMG..=.~~~.=.NNNU~~',
+  '~~~~~~~UNN..GMMMMMMMMMMRMMMMMMMMMGT.=.TTT.=.NNNU~~',
+  '~~~~~~UNN...GMMKKKKKKKMRMKKKKKKKMGT.=.TTT.=.NNNU~~',
+  '~~~~~~UNN...GMMMMMMMMMMRMMMMMMMMMG..=.....=.NNNU~~',
+  '~~~~~~UUNN..GMMKKKKKKKMRMKKKKKKKMG..=======.NNNU~~',
+  '~~~~~~UUNN..GMMMMMMMMMMRMMMMMMMMMG..........NNNU~~',
+  '~~~~~~UNNN..GMMKKKKKKKMRMKKKKKKKMG....,,.,..NNNU~~',
+  '~~~~~UUNN...GMMMMMMMMMMRMMMMMMMMMG..........NNNU~~',
+  '~~~~~UUUN...GMMKKKKKKKMRMKKKKKKKMG.MMMMMMM.NNUU~~~',
+  '~~~~~UNNN..==MMMMMMMMMMRMMMMMMMMMG.MMMMMMM.NNUUU~~',
+  '~~~~UNN....=GMMMMMMMMMMRMMMMMMMMMG.MMMOMMM.NNNNNU~',
+  '~~~UNN.....=GMMMMMMMMMMRMMMMMMMMMG.MMMMMMM...NNNU~',
+  '~~~UNN.....=GGGGGGGGGGG=GGGGGGGGGG.MMMMMMM....NNU~',
+  '~~~UNN.....=T...TTTT...=...TTTT....MMMMMMM...NNNU~',
+  '~~~UNN....T=...........=.........T....=......NNNN~',
+  '~~~UN......=...........=..............=........NNU',
   '=======================================........NNU',
   '~~~UN............=................=............NN~',
   '~~~UNN......TTTT.=.TTTT......MMMMMMMMMMM...T.NNNU~',
@@ -57,7 +72,7 @@ const WIDTH = ISLAND[0].length + 2 * SEA.x;
 
 /** The whole patch, sea and island, and its top-left corner in world tiles. */
 export const ISLAND_PATCH: { at: Cell; rows: readonly string[] } = {
-  at: { x: 276, y: 42 },
+  at: { x: 282, y: 40 },
   rows: [
     ...Array.from({ length: SEA.y }, () => '~'.repeat(WIDTH)),
     ...ISLAND.map((row) => '~'.repeat(SEA.x) + row + '~'.repeat(SEA.x)),
@@ -66,11 +81,29 @@ export const ISLAND_PATCH: { at: Cell; rows: readonly string[] } = {
 };
 
 /** A tile of the island in world tiles. */
-export const onIsland = (x: number, y: number): Cell => ({ x: ISLAND_PATCH.at.x + SEA.x + x, y: ISLAND_PATCH.at.y + SEA.y + y });
+export const onIsland = (x: number, y: number): Cell => ({ x: ISLAND_PATCH.at.x + SEA.x + x, y: ISLAND_PATCH.at.y + SEA.y + ROWS_NORTH + y });
+
+// --- the auction pavilion ---
+
+/** Whether a tile is inside the pavilion. */
+export function isInPavilion(tile: Cell): boolean {
+  const [from, to] = [onIsland(12, -8), onIsland(33, 12)];
+  return tile.x >= from.x && tile.x <= to.x && tile.y >= from.y && tile.y <= to.y;
+}
+/** The block, up on the stage, and the desk whoever is selling stands behind. */
+export const AUCTION_BLOCK: Cell = onIsland(24, -5);
+/** The only way into the pen beside the stage. */
+export const PEN_GAP: Cell = onIsland(14, -2);
+/** The audience's seats, five rows of fourteen with an aisle up the middle, front row first. */
+export const SEATS: readonly Cell[] = [0, 2, 4, 6, 8].flatMap((y) => [15, 16, 17, 18, 19, 20, 21, 25, 26, 27, 28, 29, 30, 31].map((x) => onIsland(x, y)));
+/** The five in the middle of the front row that are always kept, and always empty tonight. */
+export const COUNCIL_SEATS_KEPT: readonly Cell[] = [17, 18, 19, 20, 21].map((x) => onIsland(x, 0));
 
 /** Where the submarine puts the player ashore, on the jetty. */
 export const JETTY: Cell = onIsland(1, 16);
-export const ISLAND_MIDDLE: Cell = onIsland(24, 15);
+export const ISLAND_MIDDLE: Cell = onIsland(24, 9);
+/** Where there's water that isn't the sea: the garden's pond and the swimming pool. */
+const isInlandWater = (at: Cell) => ((from, to) => at.x >= from.x && at.x <= to.x && at.y >= from.y && at.y <= to.y)(onIsland(31, -1), onIsland(40, 22));
 
 /** Whether a tile is part of the patch: the island, or the sea round it. */
 export function isIslandPatch({ x, y }: Cell): boolean {
@@ -81,8 +114,8 @@ export function isIslandPatch({ x, y }: Cell): boolean {
 /** What Baby Nuke leaves: molten rock in the middle, a rim round it, and scorched ground to the shore. */
 function crater(tile: TileId, at: Cell): TileId {
   const away = Math.hypot(at.x - ISLAND_MIDDLE.x, at.y - ISLAND_MIDDLE.y);
-  // The sea stays. Any water nearer than this is the swimming pool, which doesn't.
-  if ((tile === TILE.WATER && away >= 15) || tile === TILE.SHALLOW) return tile;
+  // The sea stays. The pond and the swimming pool don't.
+  if ((tile === TILE.WATER && !isInlandWater(at)) || tile === TILE.SHALLOW) return tile;
   return away < 7 ? TILE.LAVA : away < 9 ? TILE.CLIFF : TILE.SCORCHED;
 }
 
@@ -96,9 +129,13 @@ export function islandTiles(gone: boolean): (Cell & { tile: TileId })[] {
   );
 }
 
+/** Where the island was until 2026-12-30. An older save still has a strip of its sea there, which goes back to being forest. */
+const OLD_PATCH = { x: 276, y: 42, width: 78, height: 52 } as const;
+
 /** The world's tiles with the island laid in. Laying it again changes nothing. */
 export function withIsland(grid: readonly (readonly TileId[])[], gone: boolean): TileId[][] {
   const next = grid.map((row) => [...row]);
+  for (let y = OLD_PATCH.y; y < OLD_PATCH.y + OLD_PATCH.height; y++) for (let x = OLD_PATCH.x; x < OLD_PATCH.x + OLD_PATCH.width; x++) next[y][x] = TILE.TREE;
   for (const { x, y, tile } of islandTiles(gone)) next[y][x] = tile;
   return next;
 }

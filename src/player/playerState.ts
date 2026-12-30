@@ -26,6 +26,13 @@ export function chooseStarter(state: PlayerState, speciesId: string): PlayerStat
   return { ...state, party: [createCreature(getSpecies(speciesId))] };
 }
 
+/** The player's state with another starter, after dying and coming back: it goes in front of any Legendaries they kept. */
+export function anotherStarter(state: PlayerState, speciesId: string): PlayerState {
+  if (isPartyFull(state)) throw new Error('The party is full');
+  if (!STARTER_IDS.includes(speciesId)) throw new Error(`${speciesId} is not a starter`);
+  return { ...state, party: [createCreature(getSpecies(speciesId)), ...state.party] };
+}
+
 /** The most creatures the player can have with them. */
 export const MAX_PARTY_SIZE = 6;
 

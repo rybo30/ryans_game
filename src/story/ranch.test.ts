@@ -9,7 +9,7 @@ import { createWorldState } from '../simulation/world';
 import { withCouncilRoom } from '../world/councilRoom';
 import { withIsland } from '../world/islandMap';
 import { withHollows } from '../world/legendHollows';
-import { isInRanch, MUSEUM_AT, MUSEUM_DOOR, MUSEUM_PARKING, onRanch, RANCH_AT, RANCH_DESK, RANCH_ENTRANCE, RANCH_EXIT, RANCH_GAPS, RANCH_SIZE, RANCH_TANKS, withRanch } from '../world/ranchMap';
+import { HALL_MIDDLE, isInHall, isInRanch, MUSEUM_AT, MUSEUM_DOOR, MUSEUM_PARKING, onRanch, RANCH_AT, RANCH_DESK, RANCH_ENTRANCE, RANCH_EXIT, RANCH_GAPS, RANCH_SIZE, RANCH_TANKS, withRanch } from '../world/ranchMap';
 import { withSubmarine } from '../world/submarineRoom';
 import { parseAsciiMap, SOLID_TILES, TILE } from '../world/tiles';
 import { withTownHall } from '../world/townHallRoom';
@@ -21,8 +21,8 @@ import { creatureAt, playHybrids } from './hybridBattle.testkit';
 import { JUICE_BEATS } from './juiceGang';
 import { hasCompanion, legendsAsleep } from './partnership';
 import { backers } from './presidentRace';
-import { beatRanchHand, decideGranny, flattenChoices, flattenLook, flattenRanch, grannyWaits, handsOnRanch, isRanchOpen, lostToSuits, machinesRun, metSuits, nextRanchHand, nextRanchScene, papersLines, papersWait, playedRanchScene, ranchObjective, ranchState, readPapers, startsSuitsFight, suitsFight } from './ranch';
-import { BACK_IN_TOWN, GERALD, GRANNY_AFTER, LOOKS, ON_THE_WAY_IN, RANCH_GUESTS, RANCH_HANDS } from './ranchLines';
+import { beatRanchHand, decideGranny, flattenChoices, flattenLook, flattenRanch, grannyWaits, hallStares, hatchAsks, isMasked, isUnmasked, saidPassword, unmask, handsOnRanch, isRanchOpen, lostToSuits, machinesRun, metSuits, nextRanchHand, nextRanchScene, papersLines, papersWait, playedRanchScene, ranchObjective, ranchState, readPapers, startsSuitsFight, suitsFight } from './ranch';
+import { BACK_IN_TOWN, CHANT, FOUND_OUT, GERALD, GRANNY_AFTER, HATCH_ANSWERS, HATCH_ASKS, HATCH_CHOICES, HOUSE_CHOICES, LOOKS, MASTER, NO_PASSWORD, ON_THE_WAY_IN, RANCH_CROWD, RANCH_GUESTS, RANCH_HANDS, RING, SILENCE } from './ranchLines';
 import { withRival } from './rockBottom';
 import { choose, newStory, parseStory, type StoryState } from './storyState';
 import { beatCrew, crewAboard, nextPartyScene } from './submarine';
@@ -34,7 +34,7 @@ const told = (side: Side = 'gang'): StoryState =>
   caughtFirst(withResearcher(withRival({ ...newStory(), chapter: 6, done: [JUICE_BEATS.reveal], choices: { [SIDE_KEY]: side } }, { ...DEFAULT_PLAYER, name: 'Max' }), { ...DEFAULT_PLAYER, name: 'Wren' }));
 const raiding = () => decideGranny(told(), 'spared');
 const allBeaten = (story: StoryState) => RANCH_HANDS.reduce((s, h) => beatRanchHand(s, h.id), story);
-const inside = { inside: true, hasCreature: true };
+const inside = { inside: true, hasCreature: true, price: 'creature' as const };
 const warned = () => {
   const s = lostToSuits(readPapers(allBeaten(raiding())));
   return playedRanchScene(s, nextRanchScene(s, player, inside)!);
@@ -73,7 +73,7 @@ describe('the ranch on the map', () => {
 
   it('has a tank for every hybrid, and guests and crates that can be got near', () => {
     expect(RANCH_TANKS).toHaveLength(HYBRIDS.length);
-    for (const g of RANCH_GUESTS) expect(SOLID_TILES, g.name).not.toContain(grid[onRanch(...g.at).y][onRanch(...g.at).x]);
+    for (const g of [...RANCH_GUESTS, ...RANCH_CROWD, ...RING, MASTER]) expect(SOLID_TILES, g.name).not.toContain(grid[onRanch(...g.at).y][onRanch(...g.at).x]);
     for (const { at } of LOOKS) {
       const { x, y } = onRanch(...at);
       expect([-1, 0, 1].some((dy) => [-1, 0, 1].some((dx) => !SOLID_TILES.includes(grid[y + dy][x + dx])))).toBe(true);
@@ -107,6 +107,43 @@ describe('Granny Poppy', () => {
     expect(hasCompanion(told())).toBe(true);
     // The other Legendaries still wait for Chapter 7.
     expect(legendsAsleep(told())).toEqual([]);
+  });
+});
+
+describe('the masks', () => {
+  it('fills the ranch with masked guests, each in a place of their own, and never in a gap', () => {
+    const everyone = [...RANCH_GUESTS, ...RANCH_CROWD, ...RING, MASTER];
+    expect(everyone.length).toBeGreaterThanOrEqual(75);
+    expect(new Set(everyone.map((g) => g.id)).size).toBe(everyone.length);
+    expect(new Set(everyone.map((g) => g.at.join())).size).toBe(everyone.length);
+    for (const g of everyone) {
+      expect(g.appearance.mask, g.name).toBeDefined();
+      expect(RANCH_GAPS, g.name).not.toContainEqual(onRanch(...g.at));
+    }
+    for (const g of RANCH_GUESTS) expect(g.says.length, g.name).toBeGreaterThan(0);
+    for (const g of [...RING, MASTER]) expect(isInHall(onRanch(...g.at))).toBe(true);
+    expect(onRanch(...MASTER.at)).toEqual(HALL_MIDDLE);
+    // The hall is between the Colonel's door and the housekeeper's.
+    expect(isInHall(RANCH_GAPS[10]) || isInHall(RANCH_GAPS[11])).toBe(false);
+  });
+
+  it('asks for a password at the door, stares in the hall, and has the mask off once', () => {
+    let story = raiding();
+    expect([hatchAsks(story), isMasked(story), hallStares(story)]).toEqual([true, false, true]);
+    story = reload(saidPassword(story));
+    expect([hatchAsks(story), isMasked(story)]).toEqual([false, true]);
+    story = reload(unmask(story));
+    expect([isMasked(story), isUnmasked(story), hallStares(story)]).toEqual([false, true, false]);
+    // Someone already part of the way through, or past the hall, isn't asked again.
+    expect(hatchAsks(beatRanchHand(raiding(), RANCH_HANDS[0].id))).toBe(false);
+    expect(hallStares(allBeaten(raiding()))).toBe(false);
+    expect([hatchAsks(warned()), isMasked(warned()), hallStares(warned())]).toEqual([false, false, false]);
+  });
+
+  it('has an answer for every password', () => {
+    for (const { id } of HATCH_CHOICES) expect(HATCH_ANSWERS[id.slice('mask:'.length)]).toMatch(/\S/);
+    for (const { id } of HOUSE_CHOICES) expect(id).toMatch(/^mask:house-/);
+    for (const line of [...HATCH_ASKS, ...SILENCE, ...NO_PASSWORD, ...FOUND_OUT, ...CHANT.flat()]) expect(line).not.toMatch(/[{}]|undefined/);
   });
 });
 

@@ -71,6 +71,6 @@ export function targetsTeam(world: WorldState, contract: Contract, spotted: bool
 /** The player tells the target instead, and gives the money back. */
 export function warnTarget(world: WorldState, contract: Contract): WorldState {
   const next = callOff(world, contract).world;
-  const thanked = soured(next, PLAYER_ID, contract.targetId, ASSASSIN_RULES.savedMyLife);
-  return soured(soured(thanked, PLAYER_ID, contract.hirerId, ASSASSIN_RULES.spoiltIt), contract.targetId, contract.hirerId, ASSASSIN_RULES.unforgiven);
+  const thanked = soured(next, PLAYER_ID, contract.targetId, ASSASSIN_RULES.savedMyLife, 'saved-life');
+  return soured(soured(thanked, PLAYER_ID, contract.hirerId, ASSASSIN_RULES.spoiltIt, 'spoilt-killing'), contract.hirerId, contract.targetId, ASSASSIN_RULES.unforgiven, 'sent-assassin');
 }

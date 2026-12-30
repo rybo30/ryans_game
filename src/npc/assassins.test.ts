@@ -205,13 +205,13 @@ describe('the player', () => {
     return { ...base, markets: Object.fromEntries(Object.entries(base.markets).map(([id, m]) => [id, ids.includes(id) ? { ...m, ownerId: PLAYER_ID, ...(id === ids[0] ? { guard: beast(7) } : {}) } : m])), assassins: { contracts: [onPlayer()], safeUntil: {} } } as WorldState;
   };
 
-  it('is left with 100 coins, the starter and the Legendaries, and the rest goes to whoever sent them', () => {
+  it('is left with 100 coins and the Legendaries, and the rest goes to whoever sent them', () => {
     const world = rich();
     const before = checkWorld(world);
     const lost = stripPlayer(world, contractsIn(world)[0]);
     const me = lost.world.people[PLAYER_ID];
     expect(savingsOf(lost.world, PLAYER_ID)).toBe(100);
-    expect(me.creatures?.map((c) => c.speciesId)).toEqual(['dragon', 'abyssaur']);
+    expect(me.creatures?.map((c) => c.speciesId)).toEqual(['abyssaur']);
     expect(Object.values(lost.world.markets).some((m) => m.ownerId === PLAYER_ID)).toBe(false);
     expect(Object.values(lost.world.property).some((p) => p.ownerId === PLAYER_ID)).toBe(false);
     expect(lost).toMatchObject({ coins: 19_900, businesses: 4 });
@@ -221,6 +221,27 @@ describe('the player', () => {
     expect(checkWorld(lost.world).filter((p) => !before.includes(p))).toEqual([]);
     expect(strippedLines(lost.world, contractsIn(world)[0], lost)[1]).toContain('19900 coins, 4 businesses');
     expect(canBeTarget(lost.world, PLAYER_ID)).toBe(false);
+  });
+
+  it('starts again with nobody loving or hating them, no name for anything, and 10 days’ peace', () => {
+    const world = rich();
+    const key = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
+    const avenger = { id: memberId, victim: 'Ivy', killerId: PLAYER_ID, hirerId: ownerId, since: 59 };
+    const others = { ...avenger, killerId: ownerId, hirerId: memberId };
+    const known: WorldState = {
+      ...world,
+      relationships: { [key(PLAYER_ID, ownerId)]: -90, [key(PLAYER_ID, memberId)]: 70, [key(ownerId, memberId)]: -45 },
+      people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], notoriety: 100, hits: 2 } },
+      assassins: { ...world.assassins!, avengers: [avenger, others] },
+    };
+    const after = stripPlayer(known, onPlayer()).world;
+    expect(Object.keys(after.relationships ?? {}).filter((k) => k.split('|').includes(PLAYER_ID))).toEqual([]);
+    expect(scoreBetween(after.relationships ?? {}, ownerId, memberId)).toBe(-45);
+    expect(after.people[PLAYER_ID].notoriety).toBe(0);
+    expect(after.people[PLAYER_ID].hits).toBeUndefined();
+    expect(avengersIn(after)).toEqual([others]);
+    expect(canBeTarget({ ...after, day: after.day + 9 }, PLAYER_ID)).toBe(false);
+    expect(canBeTarget({ ...after, day: after.day + 10 }, PLAYER_ID)).toBe(true);
   });
 
   it('loses what’s in the bank too, even when the vault hasn’t that much in it', () => {
@@ -237,10 +258,13 @@ describe('the player', () => {
     expect(ownUp(deep, caught).fine).toBe(530);
   });
 
-  it('with next to nothing keeps it, and with no starter left keeps the best they have', () => {
+  it('with next to nothing keeps it, and only keeps a starter when there’s no Marta to give them another', () => {
     const poor = give(rich(), PLAYER_ID, [beast(12, 'dragon')], 40);
     expect(savingsOf(stripPlayer(poor, onPlayer()).world, PLAYER_ID)).toBe(40);
-    expect(keptCreatures([beast(5), beast(20), beast(50, 'abyssaur')]).map((c) => c.level)).toEqual([20, 50]);
+    const team = [beast(5), beast(20), beast(50, 'abyssaur')];
+    expect(keptCreatures(team, true).map((c) => c.level)).toEqual([50]);
+    expect(keptCreatures(team, false).map((c) => c.level)).toEqual([20, 50]);
+    expect(keptCreatures([beast(30), beast(12, 'dragon')], false).map((c) => c.level)).toEqual([12]);
   });
 
   it('faces the assassin’s own creatures, or something lent, never much weaker than their best', () => {

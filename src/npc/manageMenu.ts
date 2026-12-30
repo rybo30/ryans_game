@@ -115,7 +115,7 @@ function nameOf(world: WorldState, marketId: string): string {
 export function runMenu(world: WorldState): { line: string; choices: ChoiceOption[] } | null {
   const owned = Object.keys(world.markets)
     .sort()
-    .filter((id) => world.markets[id].ownerId === PLAYER_ID && !world.markets[id].frozen);
+    .filter((id) => world.markets[id].ownerId === PLAYER_ID);
   if (owned.length === 0) return null;
   return {
     line: 'Which business do you want to run?',

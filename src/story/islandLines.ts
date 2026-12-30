@@ -14,11 +14,11 @@ import type { RoadTrainer } from './roadTrainers';
 const APRON = { shirt: 0xf4f4f4, legs: 0x4a4a4a } as const;
 const BLAZER = { shirt: 0x2f6f5f, legs: 0xf4f4f4 } as const;
 
-/** How a group is got away: told to go, bought at an auction with money nobody has, or fought for. */
-export type GroupWay = 'free' | 'bid' | 'fight';
+/** How a group is got away: told to go, fought for with a host, let out once the guard on their pen is beaten, or taken back from whoever has just bought them. */
+export type GroupWay = 'free' | 'fight' | 'pen' | 'sneak';
 
 /**
- * The people taken to the island, in four groups. The first of each does the
+ * The people taken to the island, in five groups. The first of each does the
  * talking. (The user's design, 2026-12-27: worse than carrying drinks. The
  * guests sell them, hunt them and bet on them, and are perfectly polite
  * about it.)
@@ -26,14 +26,14 @@ export type GroupWay = 'free' | 'bid' | 'fight';
 export const GROUPS: readonly { id: string; where: string; way: GroupWay; people: readonly StoryCharacter[]; says: readonly string[] }[] = [
   {
     id: 'kitchen',
-    where: 'the auction in the villa',
-    way: 'bid',
+    where: 'the pen beside the auction stage',
+    way: 'pen',
     people: [
-      { id: 'story-island-dot', name: 'Dolly Spoons', occupation: 'Lot seven', appearance: { skin: 0xf6d5b8, hair: 0x9a9a9a, ...APRON, hairStyle: 'long' } },
-      { id: 'story-island-kit', name: 'Kit', occupation: 'Lot eight', appearance: { skin: 0x8d5524, hair: 0x1c1a19, ...APRON, hairStyle: 'mohawk' } },
-      { id: 'story-island-moss', name: 'Moss', occupation: 'Lot nine', appearance: { skin: 0xe0ac69, hair: 0x3a2618, ...APRON, hairStyle: 'mohawk' } },
+      { id: 'story-island-dot', name: 'Dolly Spoons', occupation: 'Lot eleven', appearance: { skin: 0xf6d5b8, hair: 0x9a9a9a, ...APRON, hairStyle: 'long' } },
+      { id: 'story-island-kit', name: 'Kit', occupation: 'Lot twelve', appearance: { skin: 0x8d5524, hair: 0x1c1a19, ...APRON, hairStyle: 'mohawk' } },
+      { id: 'story-island-moss', name: 'Moss', occupation: 'Lot thirteen', appearance: { skin: 0xe0ac69, hair: 0x3a2618, ...APRON, hairStyle: 'mohawk' } },
     ],
-    says: ["Tuppence sent you? Oh, bless her. They sell us between the soup and the fish. We're lots seven to nine.", "The last lot went to a man who wanted 'something to shout at'. Please, love. They're starting."],
+    says: ["Tuppence sent you? Oh, bless her. We're lots eleven to thirteen. We were next.", "They call your number, and you go up on the block, and seventy people look at your teeth.", "It's Nell up there now. Please, love. They've nearly finished with her."],
   },
   {
     id: 'pool',
@@ -68,10 +68,47 @@ export const GROUPS: readonly { id: string; where: string; way: GroupWay; people
     ],
     says: ["Don't look at me. I'm a lamp. Lamps don't talk. The last lamp talked.", "Abe's been a footstool since Tuesday. You can get up now, Abe. ...We'll help him up."],
   },
+  {
+    id: 'block',
+    where: 'the auction block',
+    way: 'sneak',
+    people: [{ id: 'story-island-nell', name: 'Nell Harker', occupation: 'Lot ten. Used to be a baker', appearance: { skin: 0xd19a66, hair: 0x4a2f1b, ...APRON, hairStyle: 'long' } }],
+    says: [],
+  },
 ];
 
-/** The two hosts who have to be fought for their groups. Beaten, they're gone for good. */
+/** The hosts who have to be fought for their groups, the guard on the pen, and whoever buys Lot Ten (only fought if they see the player coming). Beaten, they're gone for good. */
 export const ISLAND_HOSTS: Readonly<Record<string, RoadTrainer>> = {
+  kitchen: {
+    id: 'story-guest-lockett',
+    name: 'Mr Lockett',
+    occupation: 'Minds the pen',
+    appearance: { skin: 0xe0ac69, hair: 0x1c1a19, ...BLAZER },
+    team: [
+      { speciesId: 'cragwombat', level: 88 },
+      { speciesId: 'hydroctopus', level: 89 },
+      { speciesId: 'magmascorpion', level: 90 },
+    ],
+    challenge: ["Buyers stay in their seats, please. You can't come and squeeze them.", "...You're not a buyer. And you're not stock. Stock doesn't look at me like that."],
+    beaten: ["Take them. I only count them in and count them out. I never look at the faces. That's how I sleep."],
+    notReady: "Nobody comes in here with sleeping creatures. It isn't that sort of pen.",
+    prize: 0,
+  },
+  block: {
+    id: 'story-guest-crust',
+    name: 'Dame Hortensia Crust',
+    occupation: 'Owns all the bread',
+    appearance: { skin: 0xf6d5b8, hair: 0xc0a0d0, shirt: 0xe58fb0, legs: 0x6b4a7a, hairStyle: 'long' },
+    team: [
+      { speciesId: 'cinderfox', level: 89 },
+      { speciesId: 'pelagiseal', level: 90 },
+      { speciesId: 'stratojay', level: 91 },
+    ],
+    challenge: ["You, there! Were you CREEPING? One doesn't creep. One has people who creep.", "This is MY baker. I have the receipt. Boys! Chew this up, would you?"],
+    beaten: ["But I've already chosen her a cupboard..."],
+    notReady: "Go and lie your creatures down somewhere else. I'm admiring my purchase.",
+    prize: 0,
+  },
   pool: {
     id: 'story-guest-daz',
     name: 'Chip Dazzle',
@@ -104,18 +141,30 @@ export const ISLAND_HOSTS: Readonly<Record<string, RoadTrainer>> = {
 };
 export const HOST_IDS: readonly string[] = Object.values(ISLAND_HOSTS).map((h) => h.id);
 
-/** The auction: only one bid is enough, and nobody asks to see the money. */
 export const AUCTIONEER = 'Judge Vole';
-export const AUCTION = {
-  opens: 'Lots seven, eight and nine. Good teeth, no family. Dame Hortensia bids forty thousand. Do I hear more? Do say please.',
-  outbid: "Dame Hortensia goes higher without looking up from her soup. 'So sorry,' she says to you. 'Better luck with the next batch.'",
-  sold: ["The spoons stop. Somebody puts down a prawn.", "'SOLD! To the very rich person nobody here has met. And how will you be paying?'", "You say, 'Put it on the Council's account.'", "Everybody nods. That's how they all pay."],
-} as const;
-export const BIDS = [
-  { id: 'fifty', label: 'Bid 50,000 coins' },
-  { id: 'million', label: 'Bid a million coins, please' },
-  { id: 'later', label: 'Say nothing' },
-] as const;
+/** The auction, as it goes on in front of a full house: the Judge calls, and somebody in the seats answers. Round and round, until the pen is empty. */
+export const BIDDING: readonly (readonly [call: string, bid: string])[] = [
+  ['Lot ten! A baker! Good strong arms, no family. Who will start me at ten thousand?', 'TEN!'],
+  ['Turn round for the ladies and gentlemen, please. Thank you. Fifteen?', 'Fifteen!'],
+  ["Twenty, at the back. She can also sew. Do I hear thirty?", "Thirty! It's for my mother."],
+  ['Do stop crying, lot ten. It takes off a thousand each time. Thirty-one?', 'Thirty-one, and a pony!'],
+  ['May I remind the house: no refunds, and no names. Forty?', 'FORTY! I shall call it Susan.'],
+  ['Forty-five, from the lady who has fallen asleep on her paddle. Any more?', "Does it come in a taller one?"],
+];
+/** Said in the seats, once Lot Ten has gone. */
+export const AFTER_SALE: readonly string[] = ['Is that the end? I had my eye on eleven.', 'She ALWAYS gets the bakers.', "Eleven to thirteen are late. I'll be writing to somebody. I'll be writing to myself.", 'Do you think they mind? I never think to ask.', 'Where do they GO, the ones nobody bids on? No, no. Do not tell me.', 'I only came to look, and now I have two.'];
+/** With the pen empty: the hammer comes down. */
+export const SOLD: readonly string[] = ["Any advance on fifty thousand? No? Going once. Going twice...", "(BANG.)", 'SOLD! To Dame Hortensia Crust, who already owns all the bread. And now she owns a baker.', "Mind the step, lot ten. You'll be leaving by the garden, with your new owner."];
+export const BUYER_LEAVES = "Dame Hortensia is taking Nell out through the garden, east of the stage. Follow them. Strike from behind, where she can't see you. If she sees you first, you'll have to fight her.";
+export const BUYER_PROMPT = 'Assassinate Dame Hortensia';
+export const STRUCK: readonly string[] = ["(Dame Hortensia Crust doesn't even drop her receipt. There is a small thump in the flowerbed. The bread will have to look after itself.)", "Nell: 'Is she... Good. GOOD. She'd already told me which cupboard.'", "Nell: 'I was a baker, you know. Before. I'm going to be a baker again.'"];
+export const FREED_BY_FIGHT: readonly string[] = ["Nell: 'She had a RECEIPT for me. Give it here. I'm going to eat it.'"];
+export const BLOCK_PROMPT = 'Get her down from there';
+export const BLOCK_NOT_YET = "Not with seventy people watching. Nell shakes her head at you, very slightly, and looks at the pen beside the stage. Get the others out first.";
+export const PEN_PROMPT = 'Deal with the guard on the pen';
+export const KEPT_PROMPT = 'Look at the empty seats';
+export const KEPT_SEATS = "Five seats in the front row, with gold cards on them. 'RESERVED: THE PRESIDENTIAL COUNCIL.' The cushions are worn in.";
+export const PAVILION = 'The pavilion is packed: seventy people in their best, all facing the stage. Nobody looks round. They think you work here.';
 
 /** The resort's guards, each on a patrol. Only one who spots the player has to be fought. */
 export const ISLAND_GUARDS: readonly RoadTrainer[] = [
@@ -142,9 +191,9 @@ export const ISLAND_GUARDS: readonly RoadTrainer[] = [
       { speciesId: 'magmascorpion', level: 88 },
       { speciesId: 'quetzalowl', level: 89 },
     ],
-    challenge: ['Excuse me! Shoes OFF in the villa! ...Wait a moment. Whose shoes ARE those?'],
-    beaten: ['Beaten in front of the good curtains. I shall never work in hospitality again.'],
-    notReady: 'You cannot nap creatures in here. This is the no-napping lounge.',
+    challenge: ["Excuse me! No standing at the back! ...Wait a moment. You haven't got a PADDLE."],
+    beaten: ['Beaten, in front of the good curtains. And nobody even turned round.'],
+    notReady: 'You cannot nap creatures in here. Only the buyers may nap.',
     prize: 0,
   },
   {
@@ -191,12 +240,13 @@ export const ISLAND_GUARDS: readonly RoadTrainer[] = [
   },
 ];
 
-/** The guests, all of them invented. They think the player is staff. `at` is on the island. The last two are hosts (`ISLAND_HOSTS`): beaten, they're gone. */
+/** The guests, all of them invented. They think the player is staff. `at` is on the island. Some are hosts (`ISLAND_HOSTS`): beaten, they're gone. */
 export const GUESTS: readonly (StoryCharacter & { at: readonly [number, number]; says: readonly string[] })[] = [
   { id: 'story-guest-gilt', name: 'Lord Fenwick Gilt', occupation: 'Banker', appearance: { skin: 0xf6d5b8, hair: 0xdddddd, shirt: 0x6b2f5a, legs: 0x1e1e1e }, at: [36, 9], says: ['Mind the lamp. The last one cried on the rug.', "I don't think of them as people. It's so much kinder that way."] },
   { id: 'story-guest-bunt', name: 'Senator Bunting', occupation: 'Politician', appearance: { skin: 0xf1c27d, hair: 0x9a9a9a, shirt: 0x2f4a8a, legs: 0x2f4a8a }, at: [31, 19], says: ["Ten thousand on the old boy lasting two minutes. Do push him in gently. We aren't savages.", "I voted to end homelessness. This is how."] },
-  { id: 'story-guest-crust', name: 'Dame Hortensia Crust', occupation: 'Owns all the bread', appearance: { skin: 0xf6d5b8, hair: 0xc0a0d0, shirt: 0xe58fb0, legs: 0x6b4a7a, hairStyle: 'long' }, at: [23, 6], says: ["I bought two last year. I can't think where I put them.", 'Would you pass the salt? And that one. I want that one.'] },
-  { id: 'story-guest-vole', name: 'Judge Vole', occupation: 'Judge, and auctioneer', appearance: { skin: 0xe0ac69, hair: 0xf2f2f2, shirt: 0x1c1c22, legs: 0x1c1c22 }, at: [19, 10], says: ['Going once. Going twice. Gone, and nobody will ever ask where.', "It's only a crime if somebody reports them missing. We check first."] },
+  { id: 'story-guest-crust', name: 'Dame Hortensia Crust', occupation: 'Owns all the bread', appearance: { skin: 0xf6d5b8, hair: 0xc0a0d0, shirt: 0xe58fb0, legs: 0x6b4a7a, hairStyle: 'long' }, at: [24, 0], says: ["I bought two last year. I can't think where I put them.", "A baker! I own all the bread. I've always wanted to own the baker."] },
+  { id: 'story-guest-lockett', name: 'Mr Lockett', occupation: 'Minds the pen', appearance: { skin: 0xe0ac69, hair: 0x1c1a19, ...BLAZER }, at: [14, -2], says: ["Quiet in there. You're next.", 'Three in, three out. I only do the counting.'] },
+  { id: 'story-guest-vole', name: 'Judge Vole', occupation: 'Judge, and auctioneer', appearance: { skin: 0xe0ac69, hair: 0xf2f2f2, shirt: 0x1c1c22, legs: 0x1c1c22 }, at: [21, -5], says: ['Going once. Going twice. Gone, and nobody will ever ask where.', "It's only a crime if somebody reports them missing. We check first."] },
   { id: 'story-guest-daz', name: 'Chip Dazzle', occupation: 'That man off the telly', appearance: { skin: 0xd19a66, hair: 0xe0c068, shirt: 0xf2c94c, legs: 0xf4f4f4 }, at: [35, 24], says: ['Last orders for bets, please! Thank you SO much!', "On the telly I raise money for them. Isn't that funny? I think it's funny."] },
   { id: 'story-guest-swing', name: 'Baron Swingle', occupation: 'Landlord. Sportsman, he says', appearance: { skin: 0xf1c27d, hair: 0x3a2618, shirt: 0xeb5757, legs: 0xf4f4f4 }, at: [19, 23], says: ['Do be quiet. They hide in the bushes, you know. Clever little things.', "I evict them in the spring, and I hunt them in the summer. It's called joined-up thinking."] },
 ];
@@ -208,21 +258,22 @@ export const ASHORE = 'The island! Stay out of the guards\' sight: a hedge or a 
 /** The researcher's words on landing, when they're there. */
 export const ASHORE_WITH: readonly string[] = [
   'Look at it, {name}. Palm trees. Champagne. And listen. Somebody just screamed, and somebody else said "oh, well played".',
+  "And that pavilion! It's the size of a railway station, and it's FULL. What are they all looking at?",
   "The guards can't see through hedges. I checked. I waved at one from behind a hedge. Nothing.",
 ];
-export const FREE_PROMPT: Readonly<Record<GroupWay, string>> = { free: 'Tell them it is time to go home', bid: 'Get them out of the auction', fight: 'Get them out of there' };
+export const FREE_PROMPT: Readonly<Record<GroupWay, string>> = { free: 'Tell them it is time to go home', pen: 'Tell them it is time to go home', sneak: 'Get her down from there', fight: 'Get them out of there' };
 export const JETTY_PROMPT = 'Back to the submarine';
 export const FLASK = { won: "A swig from Tuppence's flask, and your creatures are healed!", lost: "You're marched back to the jetty and told off. Tuppence's flask heals your creatures. Everyone you freed is still free!" } as const;
 export const NO_POWER_YET = 'Not while there are still prisoners on the island!';
 export const NO_POWER_HERE = "Not while YOU'RE on the island! Get back to the submarine first.";
 
-/** All four groups out, at the jetty: what about the island? */
+/** Everyone out, at the jetty: what about the island? */
 export const FATE_SPEAKER = 'Tuppence';
 export const FATE_PROMPT = {
   /** One of the player's creatures knows Baby Nuke. */
   knows: "Everyone's aboard, love! Only the rotters left. And {creature} has a funny look. It knows Baby Nuke, doesn't it? So. What do we do about this place?",
   /** None does. */
-  found: "Everyone's aboard, love! Only the rotters left. Dolly pinched a jar from the villa's cellar. It says NUCLEAR MATERIAL. {creature} has already licked it. So. What do we do about this place?",
+  found: "Everyone's aboard, love! Only the rotters left. Dolly pinched a jar from under the stage. It says NUCLEAR MATERIAL. {creature} has already licked it. So. What do we do about this place?",
 } as const;
 export const FATE_LABELS = { nuke: 'Unleash Baby Nuke', report: 'Tell the Presidential Council', later: 'Not yet' } as const;
 export const FATE_SURE = {

@@ -26,7 +26,8 @@ import { canDispute, settleDispute, startDispute, type DisputeKind } from '../si
 import { politicsRoll } from '../simulation/gangElections';
 import { PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { cashFor } from '../simulation/playerActions';
-import { applyChanges, scoreBetween } from '../simulation/relationships';
+import { feel } from '../simulation/reasons';
+import { scoreBetween } from '../simulation/relationships';
 import { townStats } from '../simulation/townStats';
 import type { WorldState } from '../simulation/world';
 import { TOWNS, WORLD_BUILDINGS } from '../world/worldMap';
@@ -38,7 +39,7 @@ import { POLICE_CHIEF } from './chapter9Lines';
 import { rivalName, storyWords } from './colosseum';
 import { COUNCIL_BUILDING } from './island';
 import type { StagedScene } from './martaOpening';
-import { levelAgainst } from './pitLots';
+import { levelAgainst } from './levelAgainst';
 import { usualLimit } from './raceMoney';
 import { CHAPTER_2_TOWN, CHAPTER_3_TOWN, RIVAL_ID, type Objective } from './rockBottom';
 import { isDone, markDone, type StoryState } from './storyState';
@@ -385,7 +386,7 @@ export function decide(world: WorldState, story: StoryState, player: MadeCharact
   const speaker = world.people[(well || !answer.bad ? answer.good : answer.bad).speaker === 'a' ? cast.a : cast.b].name;
   const forA = kind === 'side' || kind === 'judge-b' ? CAMPAIGN_RULES.cross : outcome === 'won' ? CAMPAIGN_RULES.grateful : 0;
   const forB = kind === 'side' || kind === 'judge-b' ? CAMPAIGN_RULES.grateful : kind === 'press' || kind === 'fight' || kind === 'judge-a' ? CAMPAIGN_RULES.cross : 0;
-  next = { ...next, relationships: applyChanges(next.relationships ?? {}, [{ a: PLAYER_ID, b: cast.a, delta: forA }, { a: PLAYER_ID, b: cast.b, delta: forB }].filter((c) => c.delta !== 0)) };
+  next = feel(next, [{ b: cast.a, delta: forA }, { b: cast.b, delta: forB }].filter((c) => c.delta !== 0).map((c) => ({ ...c, a: PLAYER_ID, what: c.delta > 0 ? 'helped' : 'crossed', by: PLAYER_ID })));
   if (DISPUTES[problem] && cast.marketId) {
     if (outcome === 'won') next = settleDispute(next, cast.marketId, 'gave-in');
     else if (kind === 'side') next = settleDispute(next, cast.marketId, 'held-out');

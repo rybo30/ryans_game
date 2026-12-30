@@ -14,7 +14,7 @@
 import type { MadeCharacter } from '../player/character';
 import { PLAYER_ID } from '../simulation/people';
 import { COUNCIL_CHAMBER, COUNCIL_GAPS } from '../world/councilRoom';
-import { COUNCIL, OFFICERS, POLICE_CHIEF, PRESIDENTIAL_GUARDS, THEY_KNEW, WANTED, WANTED_ENDS, type Chapter9Line } from './chapter9Lines';
+import { COUNCIL, OFFICERS, POLICE_CHIEF, PRESIDENTIAL_GUARDS, THEY_KNEW, TOLD_AT_LAST, WANTED, WANTED_ENDS, type Chapter9Line } from './chapter9Lines';
 import { TUPPENCE } from './chapter8Lines';
 import { storyWords } from './colosseum';
 import { COUNCIL_BUILDING, fateOf } from './island';
@@ -70,7 +70,7 @@ export function nextChapter9Scene(story: StoryState, player: MadeCharacter, here
   const ids: Record<Chapter9Line['speaker'], string> = { player: PLAYER_ID, rival: RIVAL_ID, chief: POLICE_CHIEF.id, tuppence: TUPPENCE.id, sneed, frost, grasp, thorne, quill };
   const wanted = isDone(story, CHAPTER_9_BEATS.wanted);
   if (wanted && (!here.inChamber || guardsInCouncil(story).length > 0)) return null;
-  const lines = wanted ? THEY_KNEW : [...WANTED[fateOf(story) ?? 'nuked'], ...WANTED_ENDS];
+  const lines = wanted ? [TOLD_AT_LAST[fateOf(story) ?? 'nuked'], ...THEY_KNEW] : [...WANTED[fateOf(story) ?? 'nuked'], ...WANTED_ENDS];
   return {
     beatId: wanted ? CHAPTER_9_BEATS.council : CHAPTER_9_BEATS.wanted,
     buildingId: COUNCIL_BUILDING.id,
@@ -83,6 +83,6 @@ export const playedChapter9Scene = (story: StoryState, scene: StagedScene) => ma
 
 export function chapter9Objective(story: StoryState, here: { inside: boolean }): Objective | null {
   if (!isManhunt(story) || !COUNCIL_BUILDING) return null;
-  if (here.inside) return { text: 'Goal: fight your way through to the Council, and warn them about the cloud.', targets: [{ tile: guardsInCouncil(story)[0]?.tile ?? COUNCIL_CHAMBER }] };
-  return { text: 'Goal: get to the Presidential building and warn the Council. Sneak past the police, or fight them.', targets: [{ buildingId: COUNCIL_BUILDING.id }] };
+  if (here.inside) return { text: 'Goal: fight your way through to the Council, and tell them about the island and its toxic cloud.', targets: [{ tile: guardsInCouncil(story)[0]?.tile ?? COUNCIL_CHAMBER }] };
+  return { text: 'Goal: get to the Presidential building and tell the Council about the toxic island. Sneak past the police, or fight them.', targets: [{ buildingId: COUNCIL_BUILDING.id }] };
 }

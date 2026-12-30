@@ -320,6 +320,42 @@ export function takeEverything(world: WorldState, victimId: string, takerIds: re
   return { world: record(next, events), taken };
 }
 
+/** Whether someone owns any building, or is having one built. */
+export function hasRealEstate(world: WorldState, personId: string): boolean {
+  return Object.values(world.property).some((p) => p.ownerId === personId) || Object.values(world.sites ?? {}).some((s) => s.developerId === personId);
+}
+
+/**
+ * Every building a person owns or is having built goes to the takers in
+ * turn, now, for nothing. What's still owed on one goes with it, as in
+ * `takeEverything`. Their businesses stay theirs, as tenants. The new
+ * owners charge every business but their own `rentPercent` of its usual rent.
+ */
+export function takeRealEstate(world: WorldState, victimId: string, takerIds: readonly string[], rentPercent: number): { world: WorldState; buildingIds: string[] } {
+  const takers = [...new Set(takerIds)].filter((id) => id !== victimId && world.people[id]);
+  if (takers.length === 0) return { world, buildingIds: [] };
+  let turn = 0;
+  const nextTaker = () => takers[turn++ % takers.length];
+  const property = { ...world.property };
+  const markets = { ...world.markets };
+  const events: WorldEvent[] = [];
+  const buildingIds = Object.keys(property).filter((id) => property[id].ownerId === victimId).sort();
+  for (const buildingId of buildingIds) {
+    const toId = nextTaker();
+    property[buildingId] = { ...property[buildingId], ownerId: toId };
+    for (const market of Object.values(world.markets)) {
+      if (market.buildingId !== buildingId || market.ownerId === toId) continue;
+      const usual = usualRent(market);
+      const rent = Math.max(1, Math.round((usual * rentPercent) / 100));
+      if (rent <= market.rent) continue;
+      markets[market.id] = { ...market, rent, usualRent: usual };
+      events.push({ type: 'rent-set', day: world.day, marketId: market.id, buildingId, ownerId: market.ownerId, byId: toId, from: market.rent, to: rent });
+    }
+  }
+  const sites = world.sites && Object.fromEntries(Object.entries(world.sites).map(([id, site]) => [id, site.developerId === victimId ? { ...site, developerId: nextTaker() } : site]));
+  return { world: record({ ...world, property, markets, ...(sites ? { sites } : {}) }, events), buildingIds };
+}
+
 /** The councils and ports without anyone who's stopped working for them: they've died, or come into a business of their own. */
 function stillWorking(world: WorldState): WorldState {
   const works = (w: { personId: string }) => world.people[w.personId]?.role === 'worker';

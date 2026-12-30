@@ -70,6 +70,7 @@ import { isPlayer, knownAs, OLD_AGE_RULES, oldestNpc, personOf, PLAYER_ID, townO
 import { guaranteeNecessityWorkers, NECESSITY_JOBS } from './necessityStaffing';
 import { clampMood, electLeader, LEADER_RULES, moodChange, replaceLostLeaders } from './gangLeaders';
 import { promoteOfficers, staffPolice } from './policeStaffing';
+import { liveReasons, reasonsAfter, type Reasons } from './reasons';
 import { acceptanceBoost, applyFairWages, applyInteractions, goodwillOf, priceForTownsfolk, pruneGone, salePrice, type Relationships } from './relationships';
 import {
   offerPrice,
@@ -289,6 +290,8 @@ export interface WorldState {
   officers: Record<string, OfficerState>;
   /** How people feel about each other (see relationships.ts). Missing: no relationships yet. */
   relationships?: Relationships;
+  /** What those feelings came from (see reasons.ts). Missing: nothing remembered yet. */
+  reasons?: Reasons;
   /** Politicians' dealings, by person id. */
   politicians: Record<string, PoliticianState>;
   /** Each town's council: its treasury and public workers, by town id (see councilSimulation.ts). */
@@ -706,16 +709,6 @@ export interface PlayerCaughtEvent {
   officerId: string;
   act: 'fined' | 'bribed' | 'beaten';
   amount: number;
-}
-
-/** The Council froze the player's businesses, or a lot of them was won back or lost at a pit (see frozenAssets.ts). */
-export interface FrozenAssetsEvent {
-  type: 'frozen-assets';
-  day: number;
-  marketId: null;
-  ownerId: string;
-  act: 'frozen' | 'won' | 'lost';
-  businesses: number;
 }
 
 export interface JobEvent {
@@ -1436,7 +1429,6 @@ export type WorldEvent =
   | UprisingEvent
   | AssassinationEvent
   | AvengerEvent
-  | FrozenAssetsEvent
   | PlayerCaughtEvent
   | RentSetEvent
   | BornEvent
@@ -1611,7 +1603,7 @@ export function handOverBusiness(
   people[sellerId] = { ...seller, bank: seller.bank + price - tax, ...(lostHome ? { homeless: true, homeId: null } : {}) };
   if (tax > 0) councils[town] = { ...(councils[town] ?? createCouncil()), treasury: (councils[town]?.treasury ?? 0) + tax };
   // (The new owner runs it their own way: whatever the old one set by hand goes.)
-  const { partners, setPrice: _price, setWage: _wage, cutPercent: _cut, staffByHand: _byHand, dispute: _dispute, terms: _terms, grudge: _grudge, frozen: _frozen, ...sold } = markets[marketId];
+  const { partners, setPrice: _price, setWage: _wage, cutPercent: _cut, staffByHand: _byHand, dispute: _dispute, terms: _terms, grudge: _grudge, ...sold } = markets[marketId];
   // (The player's guard comes home with them; anyone else's goes with the business.)
   const { guard, ...unguarded } = sold;
   const rest = guard && isPlayer(sellerId) ? unguarded : sold;
@@ -4167,7 +4159,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   for (const id of Object.keys(people).sort()) settleAccount(id);
 
   // (Built and sites are left out when there are none, so they mustn't come over from yesterday.)
-  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, playerCampaign: _playerCampaign, presidentialCampaign: _presidentialCampaign, bargains: _bargains, countyFund: _countyFund, resettling: _resettling, stolenGuards: _stolenGuards, seenToday: _seen, ...yesterday } = world;
+  const { built: _built, sites: _sites, streets: _streets, loans: _loans, offers: _offers, buildingOffers: _buildingOffers, repairs: _repairs, campaigns: _campaigns, playerCampaign: _playerCampaign, presidentialCampaign: _presidentialCampaign, bargains: _bargains, countyFund: _countyFund, resettling: _resettling, stolenGuards: _stolenGuards, seenToday: _seen, reasons: _reasons, ...yesterday } = world;
   // Election days (elections.ts): the towns that vote today, and the county if its Federal election falls today.
   const voting = electionsOn(world.day, world.towns);
   const electors = (townId: string | null) => Object.values(people).filter((p) => p.jailedUntil === null && (townId === null || p.townId === townId)).length;
@@ -4247,6 +4239,8 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   }
   // A business sold later today is no longer its old owner's to bargain for, so its bargain is dropped.
   const bargainsLeft = Object.fromEntries(Object.entries(bargainsNow.bargains).filter(([id, b]) => markets[id]?.ownerId === b.ownerId));
+  const relationships = pruneGone(applyFairWages(applyInteractions(yesterday.relationships ?? {}, events), markets), (id) => people[id] !== undefined);
+  const reasons = liveReasons(reasonsAfter(world, events, markets), relationships);
   return {
     world: {
       ...yesterday,
@@ -4288,10 +4282,8 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       ...(Object.keys(ads.campaigns).length > 0 ? { campaigns: ads.campaigns } : {}),
       ...(stolenNow.length > 0 ? { stolenGuards: stolenNow } : {}),
       events: [...world.events, ...events].slice(-MAX_EVENTS),
-      relationships: pruneGone(
-        applyFairWages(applyInteractions(yesterday.relationships ?? {}, events), markets),
-        (id) => people[id] !== undefined,
-      ),
+      relationships,
+      ...(Object.keys(reasons).length > 0 ? { reasons } : {}),
     },
     events,
     money,
@@ -4861,6 +4853,7 @@ export function withoutTowns(world: WorldState, gone: readonly string[]): WorldS
   ]);
   const mentionsGone = (event: WorldEvent) =>
     Object.values(event).some((v) => (typeof v === 'string' && goneIds.has(v)) || (Array.isArray(v) && v.some((x) => goneIds.has(x))));
+  const relationships = pruneGone(world.relationships ?? {}, (id) => people[id] !== undefined);
   return {
     ...world,
     towns: world.towns.filter((t) => !goneTowns.has(t)),
@@ -4895,7 +4888,8 @@ export function withoutTowns(world: WorldState, gone: readonly string[]): WorldS
           ),
         }
       : {}),
-    relationships: pruneGone(world.relationships ?? {}, (id) => people[id] !== undefined),
+    relationships,
+    ...(world.reasons ? { reasons: liveReasons(world.reasons, relationships) } : {}),
     ...(world.streets ? { streets: Object.fromEntries(Object.entries(world.streets).filter(([b]) => !goneTowns.has(townOfId(b)))) } : {}),
     events: world.events.filter((e) => !mentionsGone(e)),
   };
@@ -5891,8 +5885,6 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       return describeAvenger(event, nameOf);
     case 'uprising':
       return describeUprising(event);
-    case 'frozen-assets':
-      return describeFrozen(event);
     case 'player-caught':
       if (event.act === 'fined') return `${nameOf(event.officerId)} caught you in the act${event.amount > 0 ? `, and fined you ${coins(event.amount)}` : ''}.`;
       if (event.act === 'bribed') return `${nameOf(event.officerId)} caught you in the act, and then forgot all about it for ${coins(event.amount)}.`;
@@ -6526,9 +6518,3 @@ function describeUprising({ act, businesses }: UprisingEvent): string {
   return `The people rose up and won. You signed ${what} over to them, for a coin each, in crayon.`;
 }
 
-function describeFrozen({ act, businesses }: FrozenAssetsEvent): string {
-  const what = `${businesses} ${businesses === 1 ? 'business' : 'businesses'}`;
-  if (act === 'frozen') return `The Presidential Council froze ${what} of yours and put them up at the fighting pits.`;
-  if (act === 'won') return `You fought for ${what} at the pit, and won them back.`;
-  return `You fought for ${what} at the pit, and lost them. Some politicians have got new shops.`;
-}

@@ -88,6 +88,13 @@ export class HitmanStage {
     return Math.hypot(this.npc.tile.x - here.x, this.npc.tile.y - here.y) <= CONFRONT_WITHIN_TILES && inSight(this.hooks.grid(), here, this.npc.tile) ? { contract: this.contract, npc: this.npc } : null;
   }
 
+  /** The job on the player's screen right now, by whoever's doing it: near enough to shout about, wherever they're headed. */
+  get inView(): { contract: Contract; npc: NpcSprite } | null {
+    const { contract, npc } = this;
+    if (!contract || !npc || !npc.active || npc.isIndoors || this.striking || this.waved) return null;
+    return this.scene.cameras.main.worldView.contains(npc.x, npc.y) ? { contract, npc } : null;
+  }
+
   /** Whether there's one on the street now. */
   get isOut(): boolean {
     return this.npc !== null;

@@ -12,6 +12,8 @@ export interface CharacterAppearance {
   hat?: HatStyle;
   /** How they wear their hair, which shows their gender at a glance (the user, 2026-12-27). Missing: short. */
   hairStyle?: HairStyle;
+  /** A mask of this colour, with a hooded cloak (in the shirt's colour) over everything else: the ranch's and the island's guests. */
+  mask?: number;
 }
 
 /** Hair that isn't short: women wear it long, and non-binary people wear a mohawk. Men's is short. */

@@ -1,4 +1,4 @@
-import { awardBadges, badgePage, flattenedTown, NO_BADGES, tally, tallyEvents, type BadgeCount, type BadgeState } from '../badges/badges';
+import { awardBadges, badgePage, flattenedTown, NO_BADGES, tally, tallyEvents, withPastHits, type BadgeCount, type BadgeState } from '../badges/badges';
 import { drawTrace } from '../entities/traceArt';
 import { gossipFrom, hintsIn, REACTIONS } from '../npc/gossip';
 import { paperFor } from '../npc/newspaper';
@@ -23,8 +23,10 @@ import { DirectionInput, KEY_DIRECTIONS } from '../input/DirectionInput';
 import { NEARBY_RULES, peopleToShow, tooFarToDraw } from '../npc/nearby';
 import { conversationFor, mostNotableNews, recordConversation, starterChosenLines, type NpcState } from '../npc/npc';
 import { NPCS } from '../npc/npcs';
-import { appearanceFor, occupationFor, townsfolkFor } from '../npc/townsfolk';
+import { appearanceFor, occupationFor, spotsNear, townsfolkFor } from '../npc/townsfolk';
+import { isNearView } from '../entities/bubblePlacement';
 import { partyNeedsHealing,
+  anotherStarter,
   chooseStarter,
   addToParty,
   createPlayerState,
@@ -38,6 +40,7 @@ import { partyNeedsHealing,
 import { downloadSave, pickSaveFile } from '../save/backup';
 import { parseSave, SAVE_VERSION, savedGrid, type SaveData } from '../save/saveData';
 import { isDone, markDone, newStory, type StoryState } from '../story/storyState';
+import type { CharacterAppearance } from '../world/appearance';
 import { DEFAULT_PLAYER, lookOf, newForm, type MadeCharacter } from '../player/character';
 import { gameStore, type GameStore } from '../save/gameStore';
 import { SUBPLOTS } from '../story/subplotDeck';
@@ -196,15 +199,14 @@ import { MINE_LINKS } from '../world/mine';
 import type { BattleSceneData } from './BattleScene';
 import { TILESET_KEY } from './BootScene';
 import { beatenLines, beatingLines, demandChoices, demandLine, handoutNotice, signedLines, UPRISING_SCENE, uprisingScene } from '../npc/uprisingLines';
-import { crowdBets, freezeBusinesses, ownStakes, settleBets, settleLot, thawAll, type Lot } from '../simulation/frozenAssets';
-import { championTeam, foughtFor, froze, isFreezeDue, isSaleOn, lotsObjective, lotsOpen, nextChampion } from '../story/pitLots';
-import { DOOR_SHUT, DRIVING, FROZEN, PIT_PROMPT, RIDE, RIDE_AGAIN, RIDE_BACK } from '../story/pitLotsLines';
 import { haltChoices, haltLines, inSight, ownedUpLines, POLICE_LINES, watchedLine } from '../npc/officerLines';
 import { afterOfficerFight, caughtDoing, isInPocket, offerBribe, officersTeam, ownUp, type Caught } from '../simulation/playerPolice';
 import { ambushed, ASSASSIN_RULES, carryOut, caughtInTheAct, contractsIn, hire, hitTeam, killed, sawOff, stripPlayer, type Contract } from '../simulation/assassins';
+import { relationshipsPage } from '../npc/relationshipsPage';
 import { beatenLines as hitmanBeatenLines, confrontMenu, DEED, HIRED_LINES, hitMenu, hitPriceMenu, STREET, strippedLines, takenLines, whereToFind, workMenu } from '../npc/hitmanLines';
 import { playersJob, takeOn, targetsTeam, warnTarget } from '../simulation/playerHits';
 import { HitmanStage } from './HitmanStage';
+import { AuctionStage } from './AuctionStage';
 import { RanchStage } from './RanchStage';
 import { AVENGER_SAYS, avengerMenu } from '../npc/avengerLines';
 import { answerAvenger, avengersIn, type Avenger } from '../simulation/avengers';
@@ -217,10 +219,14 @@ import { planVisits, type VisitScript } from '../npc/gangVisits';
 import { DailyLife } from './DailyLife';
 import { GangVisits, isNear } from './GangVisits';
 import { StoryStaging } from './StoryStaging';
+import { died, freshStartObjective, hasFreshStarter, isDead, WAKING, wokeUp, wantsStarter } from '../story/freshStart';
+import { LEADER_PACE, leadStep, type LeadStep } from '../npc/leading';
 import {
+  atTheHideout,
   beatGangMember,
   CHAPTER_3_BEATS,
   chapter3Hideout,
+  checkChapter3End,
   chapter3Objective,
   HIDEOUT_AGAIN_SCENE,
   isChapter3Scene,
@@ -234,7 +240,7 @@ import {
   WOLVES_ID,
   playedChapter3Scene,
 } from '../story/makingConnections';
-import { GANG_NAME, WEIR_WOLVES } from '../story/chapter3Lines';
+import { DIMMY, GANG_NAME, WEIR_WOLVES } from '../story/chapter3Lines';
 import { OLD_CATCHER } from '../story/chapter4Lines';
 import { chapter4Objective, checkChapter4End, isChapter4Scene, nextRumourScene, playedChapter4Scene } from '../story/powerAndProsperity';
 import { CLAW_AND_ORDER, DUCHESS, GANG_SURE_LABELS, GANG_SURE_PROMPT, PRECIOUS, SIDE_LABELS, SIDE_PROMPT, SPARE_POLITICIAN, TOWN_HALL_GANG } from '../story/chapter5Lines';
@@ -266,7 +272,7 @@ import {
   noteChapter5,
 } from '../story/townHall';
 import { HOLLOW_LINKS, withHollows } from '../world/legendHollows';
-import { isInRanch, MUSEUM_DOOR, MUSEUM_PARKING, onRanch, RANCH_DESK, RANCH_ENTRANCE, RANCH_EXIT, RANCH_MIDDLE, RANCH_SIZE, RANCH_TANKS, ranchTiles, withRanch } from '../world/ranchMap';
+import { isInHall, isInRanch, MUSEUM_DOOR, MUSEUM_PARKING, onRanch, RANCH_DESK, RANCH_ENTRANCE, RANCH_EXIT, RANCH_MIDDLE, RANCH_SIZE, RANCH_TANKS, ranchTiles, withRanch } from '../world/ranchMap';
 import {
   beatRanchHand,
   decideGranny,
@@ -280,7 +286,12 @@ import {
   isRanchScene,
   lostToSuits,
   machinesRun,
+  hallStares,
+  hatchAsks,
+  isMasked,
   nextRanchHand,
+  saidPassword,
+  unmask,
   nextRanchScene,
   papersLines,
   papersWait,
@@ -415,6 +426,9 @@ import {
   groupOfHost,
   hostsBeaten,
   isIslandHost,
+  isSold,
+  BUYER,
+  BUYERS_WALK,
   PATROLS,
   playedIslandScene,
   withNuker,
@@ -427,9 +441,18 @@ import {
   FATE_SURE,
   FATE_SURE_LABELS,
   FLASK,
-  AUCTION,
   AUCTIONEER,
-  BIDS,
+  BLOCK_NOT_YET,
+  BLOCK_PROMPT,
+  BUYER_LEAVES,
+  BUYER_PROMPT,
+  FREED_BY_FIGHT,
+  KEPT_PROMPT,
+  KEPT_SEATS,
+  PAVILION,
+  PEN_PROMPT,
+  SOLD,
+  STRUCK,
   FREE_PROMPT,
   GROUPS,
   GUESTS,
@@ -458,10 +481,12 @@ import {
   officersOut,
   playedChapter9Scene,
 } from '../story/manhunt';
-import { ENDS_CHAPTER_9, OUT_OF_PLASTERS, PETS_LOST, TRY_AGAIN } from '../story/hybridLines';
+import { getMove } from '../creatures/moves';
+import { BACK_AGAIN, ENDS_CHAPTER_9, FAMILIAR_EYES, OUT_OF_PLASTERS, PETS_LOST, TRY_AGAIN } from '../story/hybridLines';
 import {
   foughtHybrids,
   hybridAlly,
+  takenWords,
   hybridObjective,
   hybridsLeft,
   isHybridScene,
@@ -523,9 +548,10 @@ import {
 } from '../story/campaign';
 import { CAMPAIGN_DRIVING, HEAVIES, HEAVIES_BEATEN, HEAVIES_PROMPT, HEAVIES_WON, SETTLE_PROMPT, type AnswerKind } from '../story/campaignLines';
 import { CLOUD_OUT_TO_SEA, CLOUD_OVER, COUNTING, DESK_PROMPT } from '../story/chapter10Lines';
+import { changed, giveBack, payRanchPrice, ranchPrice } from '../story/ranchPrice';
 import { createHybridGlow } from '../entities/hybridGlow';
 import { COUNCIL_ENTRANCE, COUNCIL_EXIT, COUNCIL_PETS, COUNCIL_RIVAL, COUNCIL_SEATS, isInChamber, isInCouncil, withCouncilRoom } from '../world/councilRoom';
-import { ISLAND_MIDDLE, isIslandPatch, islandTiles, JETTY, onIsland, seenFrom, withIsland } from '../world/islandMap';
+import { AUCTION_BLOCK, COUNCIL_SEATS_KEPT, ISLAND_MIDDLE, isInPavilion, isIslandPatch, PEN_GAP, islandTiles, JETTY, onIsland, seenFrom, withIsland } from '../world/islandMap';
 import { isAboard, LAGOON_ARRIVAL, SUBMARINE_DOCK, SUBMARINE_ENTRANCE, SUBMARINE_HELM, SUBMARINE_LADDER, SUBMARINE_PASSENGERS, withSubmarine } from '../world/submarineRoom';
 import {
   colosseumObjective,
@@ -547,8 +573,9 @@ import { isAtTownHallBack, isInTownHall, TOWN_HALL_BEAST, TOWN_HALL_BOSS, TOWN_H
 /** Every story-only character a scene can draw (the rival aside): Chapter 3's gang, Chapter 4's old catcher, Chapter 5's and 6's gangs and Chapter 7's tournament. */
 /** How far the view pulls back to see the cloud over a town. */
 const CLOUD_ZOOM = 0.55;
-const STORY_CAST = [...WEIR_WOLVES, ...JUICE_GANG, ANNOUNCER, ...TOURNAMENT_FIGHTERS, TUPPENCE, ...CREW, ...COUNCIL, POLICE_CHIEF, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN, ...HEAVIES];
+const STORY_CAST = [...WEIR_WOLVES, DIMMY, ...JUICE_GANG, ANNOUNCER, ...TOURNAMENT_FIGHTERS, TUPPENCE, ...CREW, ...COUNCIL, POLICE_CHIEF, OLD_CATCHER, ...CLAW_AND_ORDER, DUCHESS, SPARE_POLITICIAN, ...HEAVIES];
 import { applyEffect, nextOpeningScene, OPENING_BEATS, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
+import { MARTA_ID } from '../simulation/playerVet';
 import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
 import {
   applyBetrayal,
@@ -624,7 +651,11 @@ const STATS_KEYS = new Set(['KeyT']);
 const GANG_KEYS = new Set(['KeyK']);
 /** The badges. */
 const BADGE_KEYS = new Set(['KeyJ']);
+/** Who hates and likes the player, and who hates each other (in the businesses panel, R runs one). */
+const RELATIONSHIP_KEYS = new Set(['KeyR']);
 const ORDER_KEYS = new Set(['KeyO']);
+/** Shouts that there's an assassin, with one on the screen (A walks left). */
+const SHOUT_KEYS = new Set(['KeyH']);
 /** In the businesses panel: put something up for sale. */
 const SELL_KEYS = new Set(['KeyS']);
 /** In the businesses panel: run one of them (price, wages, staff). */
@@ -738,6 +769,13 @@ const GUARD_PACE = 0.75;
 const UNSEEN_MS = 4000;
 /** How far from Tuppence's drop-off, in tiles, the police are still on the move (Chapter 9): past the whole of the hunt. */
 const MANHUNT_TILES = 90;
+/** How near the player has to creep to whoever bought Lot Ten. */
+const STRIKE_TILES = 2;
+/** How far a creature walking off with the men in suits moves at a time. */
+const WALKS_OFF_STEP = 1.2;
+/** How far the view moves up as the great hall turns to stare, to get everybody in. */
+const HALL_LOOK_UP_TILES = 1;
+const PEN_GUARD = hostOf('kitchen')!;
 /** How far the view moves up while the Council talks. */
 const COUNCIL_LOOK_UP_TILES = 3.5;
 /** How often a guest near the player says something. */
@@ -770,9 +808,10 @@ const DEFENDED_MS = 2600;
 const HITMAN_WALK_TILES = 30;
 /** From their creature landing on the player's to the fight, and from a killing in the street to the news of it. */
 const HIT_LANDS_MS = 1100;
-/** How far from Chapter 3's councillor the Weir Wolves offer the player a job. */
-const EARSHOT_TILES = 7;
 const HIT_NEWS_MS = 2600;
+/** Chapter 3's gang: how near the player gets before the scene outside the hideout starts, and from how far off they can be seen standing there. */
+const HIDEOUT_AT_TILES = 4;
+const HIDEOUT_SEEN_TILES = 26;
 /** Gossip in the street: when it first comes, how long between bits of it, and how soon to look again if nobody was about. */
 const GOSSIP_FIRST_MS = 15_000;
 const GOSSIP_EVERY_MS = 30_000;
@@ -815,7 +854,7 @@ interface ConversationState {
    * Something to do once the last line has been read: ask the player to name a new gang, start a road trainer's
    * battle, or see a beaten trainer off.
    */
-  then?: 'name-gang' | 'trainer-battle' | 'trainer-leaves' | 'gang-fight' | 'wolf-leaves' | 'squeeze-healing' | 'squeeze-fight' | 'tournament-healing' | 'tournament-round' | 'tournament-leaves' | 'group-leaves' | 'group-choice' | 'granny-goes';
+  then?: 'name-gang' | 'trainer-battle' | 'trainer-leaves' | 'gang-fight' | 'wolf-leaves' | 'squeeze-healing' | 'squeeze-fight' | 'tournament-healing' | 'tournament-round' | 'tournament-leaves' | 'group-leaves' | 'group-choice' | 'granny-goes' | 'ranch-door' | 'pen-opens' | 'lot-sold';
   /** The road trainer the conversation is with. */
   trainerId?: string;
 }
@@ -876,6 +915,10 @@ export class WorldScene extends Phaser.Scene {
   private storyCastSprites: NpcSprite[] = [];
   /** True while the story-only characters walk off after their scene (the gang running, the catcher leaving), to vanish once gone. */
   private storyCastLeaving = false;
+  /** Chapter 3's councillor, leading the player to the hideout, what they're doing, and when they last looked for the way. */
+  private guide: NpcSprite | null = null;
+  private guideStep: LeadStep = 'lead';
+  private guideLookedAt = -Infinity;
   /** Chapter 6's researcher at their hollow (story/firstLegendary.ts), and the Legendaries asleep in theirs, by species (story/partnership.ts). */
   private researcher: NpcSprite | null = null;
   private readonly legends = new Map<string, { image: Phaser.GameObjects.Image; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider }>();
@@ -928,7 +971,7 @@ export class WorldScene extends Phaser.Scene {
   /** The business Voss is offering for while the player decides (Chapter 1's end). */
   /** What an officer has seen the player do, until it's been dealt with (simulation/playerPolice.ts). */
   private caught: Caught | null = null;
-  /** Tuppence has a lift to offer: at the start of a session, and after each fight for a lot (story/pitLots.ts). */
+  /** Tuppence has a lift to offer: at the start of a session, and after each town's campaign (story/campaign.ts). */
   private rideDue = true;
   /** Chapter 10: the town whose heavies have said their piece, so they don't say it again until the player goes away and comes back. */
   private heaviesMet: string | null = null;
@@ -936,12 +979,16 @@ export class WorldScene extends Phaser.Scene {
   private hitman!: HitmanStage;
   /** The secret ranch, and the museum it hides behind. */
   private ranch!: RanchStage;
+  private auction!: AuctionStage;
+  /** Where the buyer has just walked: Lot Ten is led along behind them. */
+  private buyerTrail: { x: number; y: number }[] = [];
+  private saidPavilion = false;
+  /** Whether the player is drawn in the ranch's cloak and mask. */
+  private dressedUp = false;
   private saidAtRanch = false;
   /** Dead people's friends who come for the player, and the one who's asking now. */
   private avenging!: AvengerStage;
   private asking: Avenger | null = null;
-  /** Where Chapter 3's councillor said hello: the Weir Wolves wait until the player is out of earshot. */
-  private welcomedAt: { x: number; y: number } | null = null;
   /** The job the player has just called somebody out on. */
   private confronted: Contract | null = null;
   /** The people who came for the player, their leader first (npc/uprisingLines.ts). */
@@ -1072,7 +1119,7 @@ export class WorldScene extends Phaser.Scene {
     // The player lives in the world as one more person (added to saves from before they did).
     this.world = withPlayer(save?.world ?? createWorldState(newSeed()));
     this.story = save?.story ?? newStory();
-    this.badges = save?.badges ?? NO_BADGES;
+    this.badges = withPastHits(save?.badges ?? NO_BADGES, this.world);
     // The player's life savings, once: a new game, or an older one from before Chapter 1 gave them.
     ({ world: this.world, story: this.story } = giveLifeSavings(this.world, this.story));
     // A new game brings the character just made; a saved one has its own (none for games from before the character screen).
@@ -1288,7 +1335,7 @@ export class WorldScene extends Phaser.Scene {
         if (isRanchScene(scene)) {
           this.story = playedRanchScene(this.story, scene);
           if (startsSuitsFight(scene)) this.startSuitsFight();
-          else this.drivenHome();
+          else this.payToLeave();
           this.saveNow();
           return;
         }
@@ -1477,9 +1524,11 @@ export class WorldScene extends Phaser.Scene {
     this.subplots.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
     this.hitman.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
     this.ranch.update();
+    this.auction.update();
     this.avenging.update(this.time.now, Math.min(delta, MAX_FRAME_MS));
     this.walkRivalOff(Math.min(delta, MAX_FRAME_MS));
     this.walkStoryCastOff(Math.min(delta, MAX_FRAME_MS));
+    this.keepHideout(Math.min(delta, MAX_FRAME_MS));
     this.walkCompanion(Math.min(delta, MAX_FRAME_MS));
     this.walkLedAway(Math.min(delta, MAX_FRAME_MS));
     this.walkIsland(Math.min(delta, MAX_FRAME_MS));
@@ -1496,7 +1545,7 @@ export class WorldScene extends Phaser.Scene {
     this.dailyLife.update(
       this.time.now,
       Math.min(delta, MAX_FRAME_MS),
-      (npc) => this.hitman.isInvolved(npc) || this.avenging?.isInvolved(npc) || this.conversation?.npc === npc || this.mob.includes(npc.definition.id) || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc) || this.panicking === npc,
+      (npc) => this.hitman.isInvolved(npc) || this.avenging?.isInvolved(npc) || this.conversation?.npc === npc || this.mob.includes(npc.definition.id) || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc) || this.panicking === npc || npc === this.guide || (npc.definition.id === MARTA_ID && this.isOwedStarter),
       (tile) => tile.x === playerTile.x && tile.y === playerTile.y,
     );
 
@@ -1517,6 +1566,8 @@ export class WorldScene extends Phaser.Scene {
     this.leaveSubmarine();
     this.leaveCouncil();
     this.leaveRanch();
+    this.dressForTheRanch();
+    this.watchTheHall();
     this.watchForTuppence();
     this.watchForTrainers();
     this.watchForResearcher();
@@ -1524,24 +1575,26 @@ export class WorldScene extends Phaser.Scene {
     if (this.conversation) return;
     this.passGossipOn();
 
+    // An assassin on the screen can be called out from any distance, whatever else there is to do here.
+    const prompt = (text: string | null) => this.ui.setPrompt([this.assassinToShoutAt ? 'H  Shout “Assassin!”' : null, text].filter((x) => x !== null).join('     ') || null);
     if (this.subplots.canStepIn) {
-      this.ui.setPrompt('Space  Step in');
+      prompt('Space  Step in');
       return;
     }
     if (this.gangAtMyDoor()) {
-      this.ui.setPrompt('Space  Defend your business');
+      prompt('Space  Defend your business');
       return;
     }
     if (this.hitman.inReach) {
       const species = this.hitman.speciesId;
-      this.ui.setPrompt(`Space  Confront the stranger${species ? ` with the ${getSpecies(species).name}` : ''}`);
+      prompt(`Space  Confront the stranger${species ? ` with the ${getSpecies(species).name}` : ''}`);
       return;
     }
     const target = this.findInteractionTarget();
     const door = target ? null : this.buildingAtDoor();
     const trace = target || door ? null : this.traceHere();
     const plot = target || door ? null : this.plotHere();
-    this.ui.setPrompt(target ? `Space  Talk to ${target.definition.name}` : this.atTownHallDoor() ? 'Space  Go into Town Hall' : this.storyDoor() ? `Space  ${this.storyDoor()!.prompt}` : door ? this.doorPrompt(door) : trace ? 'Space  Look closer' : plot ? 'Space  Build on this empty plot' : null);
+    prompt(target ? `Space  Talk to ${target.definition.name}` : this.atTownHallDoor() ? 'Space  Go into Town Hall' : this.storyDoor() ? `Space  ${this.storyDoor()!.prompt}` : door ? this.doorPrompt(door) : trace ? 'Space  Look closer' : plot ? 'Space  Build on this empty plot' : null);
 
     if (this.time.now >= this.nextNearbyCheck) {
       this.nextNearbyCheck = this.time.now + NEARBY_CHECK_MS;
@@ -1685,11 +1738,20 @@ export class WorldScene extends Phaser.Scene {
     if (this.ui.openPopup || this.ui.isNewsOpen) return;
     if (this.storyStaging.isPlaying || this.rivalMenuOpen || this.conversation || this.inBattle || this.riding || this.time.now - this.storyCheckedAt < STORY_CHECK_MS) return;
     this.storyCheckedAt = this.time.now;
+    if (isDead(this.story)) return this.wakeInTinStreet();
+    if (this.isOwedStarter) this.martaWaits();
     // Chapter 2: remember the Crestview owners the player has threatened (they hire the rival later).
     this.story = noteThreats(this.world, this.story);
     this.story = noteArrival(this.world, this.story, this.townHere());
     this.story = noteMillwick(this.world, this.story, this.townHere());
-    this.story = noteWolfJob(this.world, noteChapter3Cast(this.world, this.story));
+    this.story = noteChapter3Cast(this.world, this.story);
+    // Chapter 3 ends here if the player said no to the Weir Wolves' job (otherwise with the client's scene).
+    const inChapter3 = this.story.chapter === 3;
+    this.story = checkChapter3End(this.world, this.story);
+    if (inChapter3 && this.story.chapter === 4) {
+      this.announceChapter4();
+      this.saveNow();
+    }
     this.story = noteJuiceBar(this.world, this.story);
     // Chapter 4 ends once the player holds a seat and owns enough: Chapter 5 begins at once.
     const before = this.story.chapter;
@@ -1706,6 +1768,7 @@ export class WorldScene extends Phaser.Scene {
     this.noteBargainBought();
     if (this.placeFirstLegendary()) return;
     this.objective =
+      (this.isOwedStarter ? freshStartObjective(this.world, this.story) : null) ??
       chapter1Objective(this.world, this.story, (this.world.people[PLAYER_ID].creatures?.length ?? 0) > 0) ??
       chapter2Objective(this.world, this.story) ??
       chapter3Objective(this.world, this.story) ??
@@ -1719,8 +1782,7 @@ export class WorldScene extends Phaser.Scene {
       chapter7Objective(this.story, ({ floor, entrance }) => floor.some((c) => c.x === this.playerTile().x && c.y === this.playerTile().y) && !(entrance.x === this.playerTile().x && entrance.y === this.playerTile().y)) ??
       tournamentObjective(this.story, this.character) ??
       chapter8Objective(this.story, { aboard: isAboard(this.playerTile()), ledAwayAt: this.ledAway[1]?.tile ?? null, van: this.vanTile() }) ??
-      islandObjective(this.story, { aboard: isAboard(this.playerTile()), ashore: isIslandPatch(this.playerTile()) }) ??
-      lotsObjective(this.world, this.story) ??
+      islandObjective(this.story, { aboard: isAboard(this.playerTile()), ashore: isIslandPatch(this.playerTile()), buyerAt: this.buyer?.sprite.tile ?? null }) ??
       chapter9Objective(this.story, { inside: isInCouncil(this.playerTile()) }) ??
       hybridObjective(this.story, { inside: isInCouncil(this.playerTile()) }) ??
       chapter10Objective(this.world, this.story);
@@ -1777,8 +1839,13 @@ export class WorldScene extends Phaser.Scene {
     const chapter3 = nextChapter3Scene(this.world, this.story, this.character, {
       townHere: this.townHere(),
       isNear: (buildingId) => isNear(this.player, buildingById(buildingId).door),
+      isAt: (buildingId) => {
+        const { door } = buildingById(buildingId);
+        const here = this.playerTile();
+        return Math.hypot(door.x - here.x, door.y - here.y) <= HIDEOUT_AT_TILES;
+      },
       nearestBuilding: () => this.nearestBuildingIn(CHAPTER_3_TOWN),
-      onTheWay: !this.welcomedAt || Math.hypot(this.welcomedAt.x - this.playerTile().x, this.welcomedAt.y - this.playerTile().y) >= EARSHOT_TILES,
+      streetClear: !this.storyCastLeaving && !this.rivalLeaving,
       party: this.playerState.party.every(isKnockedOut) ? 'down' : partyNeedsHealing(this.playerState) ? 'hurt' : 'healed',
       justLost: this.lostToWolves,
     });
@@ -1896,7 +1963,7 @@ export class WorldScene extends Phaser.Scene {
     // ...and what she gives away: the ranch, and the suits who come for its papers.
     this.ranch.refresh();
     if (grannyWaits(this.story)) return this.askAboutGranny();
-    const suits = nextRanchScene(this.story, this.character, { inside: isInRanch(this.playerTile()), hasCreature: this.playerState.party.length > 0 });
+    const suits = nextRanchScene(this.story, this.character, { inside: isInRanch(this.playerTile()), hasCreature: this.playerState.party.length > 0, price: ranchPrice(this.world).kind });
     if (suits) {
       this.storyStaging.play(suits, this.time.now);
       return;
@@ -1928,7 +1995,7 @@ export class WorldScene extends Phaser.Scene {
       bring: (id, near) => {
         this.bringHitman(id, near);
         const npc = this.npcs.find((n) => n.definition.id === id);
-        const taken = npc && (this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc));
+        const taken = npc && (npc === this.guide || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc));
         return npc && !taken && findPath(this.grid, npc.tile, near) ? npc : null;
       },
       onFound: (avenger, npc) => {
@@ -1974,6 +2041,12 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private setUpHitman(): void {
+    this.auction = new AuctionStage(this, {
+      story: () => this.story,
+      playerTile: () => this.playerTile(),
+      auctioneer: () => this.guests.find((g) => g.definition.name === AUCTIONEER) ?? null,
+      isQuiet: () => !this.conversation && !this.inBattle && !this.riding && !this.ui.openPopup && !this.storyStaging.isPlaying,
+    });
     this.ranch = new RanchStage(this, {
       story: () => this.story,
       playerTile: () => this.playerTile(),
@@ -1988,7 +2061,7 @@ export class WorldScene extends Phaser.Scene {
       playerTile: () => this.playerTile(),
       sprites: () => this.npcs,
       isQuiet: () => this.isStreetQuiet(),
-      isTaken: (npc) => this.conversation?.npc === npc || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc),
+      isTaken: (npc) => npc === this.guide || this.conversation?.npc === npc || this.gangVisits.isBusy(npc) || this.storyStaging.isBusy(npc) || this.subplots.isInvolved(npc),
       bring: (id, near) => this.bringHitman(id, near),
       isWatched: (at) => this.watchingOfficer(at) !== null,
       isBlocked: (tile) => tile.x === this.playerTile().x && tile.y === this.playerTile().y,
@@ -2049,6 +2122,36 @@ export class WorldScene extends Phaser.Scene {
     const species = this.hitman.speciesId;
     const { lines, choices } = confrontMenu(this.world, contract, species ? getSpecies(species).name : 'creature', this.canFight());
     this.hitmanSays(contract, lines, choices);
+  }
+
+  /** The assassin the player could shout about now: on the screen, not working for them, and with a creature on its feet to fight them with. */
+  private get assassinToShoutAt(): { contract: Contract; npc: NpcSprite } | null {
+    const seen = this.hitman.inView;
+    return seen && seen.contract.hirerId !== PLAYER_ID && this.canFight() && this.isStreetQuiet() ? seen : null;
+  }
+
+  /**
+   * The player shouts (the user, 2026-12-29). There's no creeping up on them now, so their creatures keep the
+   * health they have. If it was somebody else the assassin wanted, the player fights in their place.
+   */
+  private shoutAtHitman(): void {
+    const seen = this.assassinToShoutAt;
+    if (!seen) return;
+    const { contract, npc } = seen;
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    npc.halt();
+    npc.face(directionToward(npc.feetCenter, this.player.feetCenter));
+    this.panicking = npc;
+    new SpeechBubble(this, this.player, Phaser.Utils.Array.GetRandom([...STREET.shouts]), HIT_LANDS_MS + 600);
+    const { name } = this.world.people[contract.assassinId];
+    const target = this.world.people[contract.targetId]?.name;
+    this.ui.showNotice(contract.targetId === PLAYER_ID ? `${name} was coming for you! Your creatures are ready.` : `${name} was after ${target}, not you. Now it’s you they’re fighting.`, 5000);
+    this.time.delayedCall(HIT_LANDS_MS, () => {
+      this.panicking = null;
+      // (It may have been settled in the meantime, if that was the end of the day.)
+      if (contractsIn(this.world).some((c) => c.targetId === contract.targetId && c.assassinId === contract.assassinId)) this.fightHitman(contract);
+    });
   }
 
   private onHitmanChoice(answer: string): void {
@@ -2117,8 +2220,9 @@ export class WorldScene extends Phaser.Scene {
     const team = targetsTeam(this.world, contract, spotted, Math.random);
     npc.halt();
     const gone = () => {
-      if (contract.gangId === WOLVES_ID) this.story = noteWolfJob(this.world, this.story, 'done');
+      if (contract.gangId === WOLVES_ID) this.story = noteWolfJob(this.story, 'done');
       settle(killed(this.world, contract));
+      this.countForBadge('assassinations');
       floatOff(this, npc, () => this.npcs.includes(npc) && this.stopDrawing(npc));
     };
     if (team.length === 0) {
@@ -2144,8 +2248,38 @@ export class WorldScene extends Phaser.Scene {
     this.playerState = healParty(this.playerState);
     this.hitman.end();
     this.refreshBuildingLabels();
+    // With no Marta to go to, they pick themselves up where they fell.
+    if (this.world.people[MARTA_ID]) this.story = died(this.story);
     this.afterPlayerAction();
+    this.storyCheckedAt = -Infinity;
     this.hitmanSays(contract, lines);
+  }
+
+  /** Dead, and then not: the player wakes up in Tin Street, where Marta is waiting outside the shop with a new starter. */
+  private wakeInTinStreet(): void {
+    this.travel(WAKING, () => {
+      this.story = wokeUp(this.story);
+      this.movePlayerTo(PLAYER_SPAWN);
+      this.player.face('up');
+      this.martaWaits(true);
+    }, () => undefined);
+  }
+
+  /** Whether Marta has a new starter for the player, and they've room for it. */
+  private get isOwedStarter(): boolean {
+    return wantsStarter(this.story) && !!this.world.people[MARTA_ID] && !isPartyFull(this.playerState);
+  }
+
+  /** Marta stays out of doors, by the shop, until she's seen the player (`bring`: puts her there). */
+  private martaWaits(bring = false): void {
+    const marta = this.npcs.find((n) => n.definition.id === MARTA_ID);
+    if (!marta) return;
+    const { home } = marta.definition;
+    if (!bring && !marta.isIndoors && Math.hypot(marta.tile.x - home.x, marta.tile.y - home.y) < 1) return;
+    if (marta.isIndoors) marta.comeOutdoors();
+    marta.halt();
+    marta.body?.reset((home.x + 0.5) * TILE_SIZE, (home.y + 0.5) * TILE_SIZE);
+    marta.setDepth(marta.y);
   }
 
   // --- the uprising (simulation/uprising.ts) ---
@@ -2241,10 +2375,23 @@ export class WorldScene extends Phaser.Scene {
         dialogue: { firstMeeting: guard.challenge, returning: [] },
       });
       this.trainers.push({ trainer: guard, sprite });
-      const zone = this.add.zone(tile.x * TILE_SIZE, tile.y * TILE_SIZE, TILE_SIZE, TILE_SIZE).setOrigin(0);
-      this.physics.add.existing(zone, true);
-      this.hallBarriers.set(guard.id, { zone, collider: this.physics.add.collider(this.player, zone) });
+      this.blockWay(guard.id, tile);
     }
+  }
+
+  /** Nobody walks round whoever stands here, until they're beaten. */
+  private blockWay(id: string, tile: { x: number; y: number }): void {
+    if (this.hallBarriers.has(id)) return;
+    const zone = this.add.zone(tile.x * TILE_SIZE, tile.y * TILE_SIZE, TILE_SIZE, TILE_SIZE).setOrigin(0);
+    this.physics.add.existing(zone, true);
+    this.hallBarriers.set(id, { zone, collider: this.physics.add.collider(this.player, zone) });
+  }
+
+  private clearWay(id: string): void {
+    const barrier = this.hallBarriers.get(id);
+    barrier?.collider.destroy();
+    barrier?.zone.destroy();
+    this.hallBarriers.delete(id);
   }
 
   /** Whether the player is at the door of the Town Hall the gang holds. */
@@ -3157,7 +3304,7 @@ export class WorldScene extends Phaser.Scene {
   private ranchDoor(within: (tile: { x: number; y: number }, reach: number) => boolean): { prompt: string; go: () => void } | null {
     const state = ranchState(this.story);
     if (within(MUSEUM_DOOR, 1)) {
-      if (isRanchOpen(this.story)) return { prompt: Ranch.ENTER_PROMPT, go: () => this.enterRanch() };
+      if (isRanchOpen(this.story)) return { prompt: Ranch.ENTER_PROMPT, go: () => (hatchAsks(this.story) ? this.askAtHatch() : this.enterRanch()) };
       return { prompt: Ranch.SIGN_PROMPT, go: () => this.ui.showNotice(state === 'sealed' ? Ranch.SIGN_SEALED : Ranch.SIGN, 7000) };
     }
     if (isRanchOpen(this.story)) {
@@ -3172,6 +3319,54 @@ export class WorldScene extends Phaser.Scene {
     if (look) return { prompt: look.prompt, go: () => this.ui.showNotice(look.says, 6000) };
     if (RANCH_TANKS.some((tank) => within({ x: tank.x, y: tank.y + 1 }, 1))) return { prompt: Ranch.TANK_PROMPT, go: () => this.ui.showNotice(machinesRun(this.story) ? Ranch.TANK : Ranch.TANK_EMPTY, 7000) };
     return null;
+  }
+
+  /** A question with the player's answers to pick from (`mask:` ids). */
+  private askMasked(speaker: string, subtitle: string, lines: readonly string[], choices: readonly ChoiceOption[]): void {
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.conversation = { kind: 'story-choice', npc: null, speaker, subtitle, dialogue: new Conversation([...lines], [...choices]), heals: false };
+    this.showCurrentLine();
+  }
+
+  /** The museum's door has a hatch in it, and somebody behind that who wants a password. */
+  private askAtHatch(): void {
+    this.askMasked(Ranch.HATCH, '', Ranch.HATCH_ASKS, Ranch.HATCH_CHOICES);
+  }
+
+  /** Any password will do at the door, and none will do at the house. */
+  private onMaskedAnswer(id: string): void {
+    const atHouse = id.startsWith('house-');
+    this.story = atHouse ? unmask(this.story) : saidPassword(this.story);
+    const lines = atHouse ? Ranch.NO_PASSWORD : [Ranch.HATCH_ANSWERS[id], Ranch.HATCH_DRESSED.replace('{researcher}', researcherOf(this.story)?.name ?? 'the researcher')];
+    this.conversation = { kind: 'talk', npc: null, speaker: atHouse ? Ranch.MASTER.name : Ranch.HATCH, subtitle: atHouse ? Ranch.MASTER.occupation : '', dialogue: new Conversation([...lines]), heals: false, ...(atHouse ? {} : { then: 'ranch-door' as const }) };
+    if (atHouse) this.time.delayedCall(2500, () => this.lookUp(0));
+    this.storyCheckedAt = -Infinity;
+    this.showCurrentLine();
+  }
+
+  /** The player and the researcher wear a cloak and mask on the ranch, until the great hall has them off. Only the look: what they really wear is never changed. */
+  private dressForTheRanch(): void {
+    const masked = isMasked(this.story) && isInRanch(this.playerTile());
+    if (masked === this.dressedUp) return;
+    this.dressedUp = masked;
+    const wear = (look: CharacterAppearance) => (masked ? { ...look, ...Ranch.DISGUISE } : look);
+    redrawCharacterTextures(this, PLAYER_ID, wear(this.character.look));
+    this.player.face(this.player.facing);
+    const made = researcherOf(this.story);
+    if (!made || !this.companion) return;
+    redrawCharacterTextures(this, RESEARCHER_ID, wear(made.look));
+    this.companion.refreshLook();
+  }
+
+  /** The player walks into the great hall: the chanting stops, and every mask turns round. */
+  private watchTheHall(): void {
+    if (!isInHall(this.playerTile()) || !hallStares(this.story) || this.conversation || this.inBattle || this.riding) return;
+    SpeechBubble.clearAll(this);
+    this.directionInput.clear();
+    this.ranch.stare(this.player);
+    this.lookUp(HALL_LOOK_UP_TILES);
+    this.askMasked(Ranch.MASTER.name, Ranch.MASTER.occupation, Ranch.SILENCE, Ranch.HOUSE_CHOICES);
   }
 
   private enterRanch(): void {
@@ -3246,13 +3441,53 @@ export class WorldScene extends Phaser.Scene {
     this.scene.launch('BattleScene', data);
   }
 
-  /** Warned, the player is driven back to the capital, and Chapter 6 is over. */
-  private drivenHome(): void {
+  /** What the suits keep: a creature gets up and walks off with one of them, or the buildings are signed away. Then the drive home. */
+  private payToLeave(): void {
+    const paid = payRanchPrice(this.world, this.story);
+    this.world = paid.world;
+    this.story = paid.story;
+    if (paid.price.kind !== 'creature') return this.drivenHome(paid.buildings > 0 ? Ranch.ABOUT_THE_BUILDINGS : null);
+    const { creature } = paid.price;
+    const name = getSpecies(creature.speciesId).name;
+    this.riding = true;
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.ui.showNotice(Ranch.WALKS_OFF.replace('{creature}', name), 5000);
+    const pet = this.add.image(this.player.x, this.player.y, creatureTextureKey(creature.speciesId)).setDepth(this.player.y + TILE_SIZE);
+    const smith = this.storyCastSprites.find((s) => s.definition.id === CREW[0].id);
+    const follow = () => {
+      if (!smith) return;
+      const [dx, dy] = [smith.x - pet.x, smith.y - pet.y];
+      const far = Math.hypot(dx, dy);
+      if (far <= TILE_SIZE) return;
+      const step = Math.min(far - TILE_SIZE, WALKS_OFF_STEP);
+      pet.setPosition(pet.x + (dx / far) * step, pet.y + (dy / far) * step).setDepth(pet.y + TILE_SIZE);
+    };
+    const walking = this.time.addEvent({ delay: 16, loop: true, callback: follow });
+    this.time.delayedCall(1500, () => {
+      const route = smith && findPath(this.grid, smith.tile, RANCH_EXIT);
+      if (!smith || !route?.length) return;
+      smith.walk(route);
+      this.storyCastLeaving = true;
+    });
+    this.time.delayedCall(4200, () => {
+      this.riding = false;
+      this.drivenHome(Ranch.ABOUT_THE_TAKEN.replace('{creature}', name), () => {
+        walking.remove();
+        pet.destroy();
+      });
+    });
+  }
+
+  /** Warned, the player is driven back to the capital, and Chapter 6 is over. `about`: what the researcher says of what was kept. */
+  private drivenHome(about: string | null, onArrival: () => void = () => {}): void {
     this.travel(
       Ranch.DRIVEN_HOME,
       () => {
+        onArrival();
         for (const sprite of this.storyCastSprites) sprite.destroy();
         this.storyCastSprites = [];
+        this.storyCastLeaving = false;
         if (COLOSSEUM) this.movePlayerTo(COLOSSEUM.door);
         this.player.face('down');
         this.ranch.refresh();
@@ -3262,7 +3497,7 @@ export class WorldScene extends Phaser.Scene {
         const ends = `That ends Chapter 6. Chapter 7: ${researcherOf(this.story)?.name ?? 'The researcher'} is staying with you. Find the other three Legendaries before the people in suits do!`;
         if (!this.companion) return void this.ui.showNotice(ends, 14000);
         this.noticeAfterTalk = ends;
-        this.researcherSays(Ranch.BACK_IN_TOWN);
+        this.researcherSays([...(about ? [about] : []), ...Ranch.BACK_IN_TOWN]);
       },
     );
   }
@@ -3520,10 +3755,7 @@ export class WorldScene extends Phaser.Scene {
     const van = vanWaits(this.story) ? this.vanTile() : null;
     if (van && within(van, 2)) return { prompt: VAN_PROMPT, go: () => this.rideVan() };
     if (isSubmarineUp(this.story) && within(SUBMARINE_DOCK, 1)) return { prompt: HATCH_PROMPT, go: () => this.boardSubmarine() };
-    const lots = lotsOpen(this.world, this.story);
-    if (isCouncilOpen(this.story) && COUNCIL_BUILDING && within(COUNCIL_BUILDING.door, 1)) return { prompt: COUNCIL_DOOR_PROMPT, go: () => (lots.length > 0 ? this.ui.showNotice(DOOR_SHUT, 7000) : this.enterCouncil()) };
-    const lot = lots.find((l) => within(buildingById(this.world.markets[l.pitId].buildingId).door, 1));
-    if (lot) return { prompt: `${PIT_PROMPT} (${lot.marketIds.length})`, go: () => this.askForLot(lot) };
+    if (isCouncilOpen(this.story) && COUNCIL_BUILDING && within(COUNCIL_BUILDING.door, 1)) return { prompt: COUNCIL_DOOR_PROMPT, go: () => this.enterCouncil() };
     if (isRaceOn(this.story)) {
       const town = this.townHere();
       if (town && this.heaviesMet === town && heaviesWait(this.story, town)) {
@@ -3537,7 +3769,12 @@ export class WorldScene extends Phaser.Scene {
     if (!isIslandOpen(this.story)) return null;
     if (isAboard(here) && within(SUBMARINE_HELM, 2)) return { prompt: HELM_PROMPT, go: () => this.sailToIsland() };
     if (!isIslandPatch(here)) return null;
-    const group = groupsLeft(this.story).find(({ id }) => GROUP_SPOTS[id].some((spot) => within(spot, 1)));
+    const { buyer } = this;
+    if (buyer && !isInPavilion(buyer.sprite.tile) && within(buyer.sprite.tile, STRIKE_TILES)) return { prompt: BUYER_PROMPT, go: () => this.strikeBuyer() };
+    if (this.hallBarriers.has(PEN_GUARD.id) && within(PEN_GAP, 1)) return { prompt: PEN_PROMPT, go: () => this.fetchGroup('kitchen') };
+    if (!isSold(this.story) && groupsLeft(this.story).some((g) => g.id === 'block') && within(AUCTION_BLOCK, 1)) return { prompt: BLOCK_PROMPT, go: () => this.ui.showNotice(BLOCK_NOT_YET, 7000) };
+    if (COUNCIL_SEATS_KEPT.some((seat) => within(seat, 1))) return { prompt: KEPT_PROMPT, go: () => this.ui.showNotice(KEPT_SEATS, 7000) };
+    const group = groupsLeft(this.story).find(({ id }) => id !== 'block' && GROUP_SPOTS[id].some((spot) => within(spot, 1)));
     if (group) return { prompt: FREE_PROMPT[group.way], go: () => this.talkToGroup(group) };
     if (within(JETTY, 2)) return { prompt: JETTY_PROMPT, go: () => (allFreed(this.story) ? this.askFate() : this.sailBack()) };
     return null;
@@ -3667,14 +3904,86 @@ export class WorldScene extends Phaser.Scene {
       this.prisoners.clear();
       this.escaping = [];
       this.guests = [];
+      this.auction.refresh();
       return;
     }
     if (this.guests.length > 0) return;
+    this.auction.refresh();
     this.islandSubmarine = this.drawSubmarine(onIsland(-8, 16));
     this.sendOnPatrol(guardsLeft(this.story), PATROLS);
     for (const { id, people } of groupsLeft(this.story)) this.prisoners.set(id, people.map((c, i) => this.storyPerson(c, GROUP_SPOTS[id][i], 'left')));
     const beaten = hostsBeaten(this.story);
     this.guests = GUESTS.filter((g) => !beaten.includes(g.id)).map((g) => this.storyPerson(g, onIsland(...g.at), 'down'));
+    if (!beaten.includes(PEN_GUARD.id)) this.blockWay(PEN_GUARD.id, PEN_GAP);
+    if (!isSold(this.story)) return void this.guests.find((g) => g.definition.id === BUYER.id)?.face('up');
+    // (The game was closed with Lot Ten sold: they're out in the garden already.)
+    this.buyerSetsOff();
+    const [nell] = this.prisoners.get('block') ?? [];
+    for (const [sprite, at] of [[this.buyer?.sprite, BUYERS_WALK[0]], [nell, { x: BUYERS_WALK[0].x - 1, y: BUYERS_WALK[0].y }]] as const) {
+      sprite?.halt();
+      (sprite?.body as Phaser.Physics.Arcade.Body | undefined)?.reset((at.x + 0.5) * TILE_SIZE, (at.y + 0.5) * TILE_SIZE);
+    }
+  }
+
+  /** Whoever bought Lot Ten, once they're on their way. */
+  private get buyer() {
+    return this.patrols.find((p) => p.trainer.id === BUYER.id) ?? null;
+  }
+
+  /** The hammer has come down: the buyer gets up, collects Lot Ten, and leaves by the garden. From then on they're like a guard on patrol, but for looking about them indoors. */
+  private buyerSetsOff(): void {
+    const sprite = this.guests.find((g) => g.definition.id === BUYER.id);
+    if (!sprite || this.buyer) return;
+    this.guests = this.guests.filter((g) => g !== sprite);
+    this.buyerTrail = [];
+    this.patrols.push({ trainer: BUYER, sprite, round: BUYERS_WALK, corner: 0 });
+    // (By way of the block, to collect what they've paid for.)
+    const block = { x: AUCTION_BLOCK.x, y: AUCTION_BLOCK.y + 1 };
+    sprite.walk([...(findPath(this.grid, sprite.tile, block) ?? []), ...(findPath(this.grid, block, BUYERS_WALK[0]) ?? [])]);
+  }
+
+  /** Lot Ten is led along two steps behind her buyer. */
+  private leadLotTen(deltaMs: number): void {
+    const [nell] = this.prisoners.get('block') ?? [];
+    const { buyer } = this;
+    if (!nell || !buyer) return;
+    const at = buyer.sprite.tile;
+    const last = this.buyerTrail.at(-1);
+    const near = Math.max(Math.abs(at.x - nell.tile.x), Math.abs(at.y - nell.tile.y));
+    // (She waits on the block until she's fetched.)
+    if ((!last && near <= 1) || (last && (last.x !== at.x || last.y !== at.y))) this.buyerTrail.push(at);
+    if (!nell.isWalking && this.buyerTrail.length > 2) nell.walk([this.buyerTrail.shift()!]);
+    nell.stepAlong(deltaMs * GUARD_PACE, () => false);
+  }
+
+  /** From behind, and all at once: the player's strongest creature, and then nobody owns Nell. */
+  private strikeBuyer(): void {
+    const { buyer } = this;
+    const [strongest] = [...this.playerState.party].sort((a, b) => b.level - a.level);
+    if (!buyer || !strongest) return;
+    this.riding = true;
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    this.sightCones?.clear();
+    this.patrols = this.patrols.filter((p) => p !== buyer);
+    const { sprite } = buyer;
+    sprite.halt();
+    const pet = this.add.image(this.player.x, this.player.y, creatureTextureKey(strongest.speciesId)).setDepth(sprite.depth + 40);
+    this.tweens.add({ targets: pet, x: sprite.x, duration: 380, ease: 'Sine.in' });
+    this.tweens.add({ targets: pet, y: sprite.y - 26, duration: 230, ease: 'Sine.out' });
+    this.tweens.add({ targets: pet, y: sprite.y, delay: 230, duration: 150, ease: 'Quad.in' });
+    this.time.delayedCall(380, () => {
+      this.cameras.main.shake(220, 0.007);
+      this.tweens.add({ targets: sprite, scaleY: 0.1, alpha: 0, duration: 260, onComplete: () => sprite.destroy() });
+      this.tweens.add({ targets: pet, alpha: 0, delay: 700, duration: 300, onComplete: () => pet.destroy() });
+    });
+    this.time.delayedCall(1300, () => {
+      this.riding = false;
+      this.unseenUntil = this.time.now + UNSEEN_MS;
+      this.countForBadge('assassinations');
+      this.conversation = { kind: 'talk', npc: null, speaker: 'In the flowerbed', subtitle: '', dialogue: new Conversation([...STRUCK]), heals: false, then: 'group-leaves', trainerId: 'block' };
+      this.showCurrentLine();
+    });
   }
 
   /** Puts guards or police out on their patrols. The player has a moment before they're noticed. */
@@ -3715,6 +4024,11 @@ export class WorldScene extends Phaser.Scene {
   private walkIsland(deltaMs: number): void {
     const here = this.playerTile();
     if (!isIslandPatch(here) || !isIslandOpen(this.story)) return;
+    if (!this.conversation && !this.inBattle && !this.riding && !this.ui.openPopup && !this.storyStaging.isPlaying) this.leadLotTen(deltaMs);
+    if (isInPavilion(here) && !this.saidPavilion && !this.conversation && groupsLeft(this.story).some((g) => g.id === 'block')) {
+      this.saidPavilion = true;
+      this.ui.showNotice(PAVILION, 8000);
+    }
     for (const sprite of [...this.escaping]) {
       if (sprite.isWalking) sprite.stepAlong(deltaMs * 2.4, () => false);
       if (sprite.isWalking) continue;
@@ -3722,7 +4036,8 @@ export class WorldScene extends Phaser.Scene {
       sprite.destroy();
     }
     if (this.conversation || this.inBattle || this.riding || this.ui.openPopup || this.storyStaging.isPlaying) return;
-    if (this.time.now - this.guestSpokeAt < GUEST_TALKS_MS) return;
+    // (In the pavilion the auction does the talking: see AuctionStage.)
+    if (isInPavilion(here) || this.time.now - this.guestSpokeAt < GUEST_TALKS_MS) return;
     const guest = this.guests.find(({ tile }) => Math.max(Math.abs(tile.x - here.x), Math.abs(tile.y - here.y)) <= 3);
     if (!guest) return;
     this.guestSpokeAt = this.time.now;
@@ -3745,6 +4060,8 @@ export class WorldScene extends Phaser.Scene {
         sprite.walk(findPath(this.grid, sprite.tile, patrol.round[patrol.corner]) ?? []);
       }
       sprite.stepAlong(deltaMs * GUARD_PACE, () => false);
+      // (The buyer looks where she's going, not about her, until she's outside.)
+      if (patrol.trainer.id === BUYER.id && isInPavilion(sprite.tile)) continue;
       const seen = seenFrom(this.grid, sprite.tile, sprite.direction);
       this.sightCones?.fillStyle(0xffe066, noticing ? 0.3 : 0.12);
       for (const { x, y } of seen) this.sightCones?.fillRect(x * TILE_SIZE, y * TILE_SIZE, TILE_SIZE, TILE_SIZE);
@@ -3792,7 +4109,7 @@ export class WorldScene extends Phaser.Scene {
       subtitle: first.occupation,
       dialogue: new Conversation(group.says),
       heals: false,
-      then: group.way === 'free' ? 'group-leaves' : 'group-choice',
+      then: group.way === 'fight' ? 'group-choice' : 'group-leaves',
       trainerId: group.id,
     };
     this.player.move(null);
@@ -3800,27 +4117,19 @@ export class WorldScene extends Phaser.Scene {
     this.showCurrentLine();
   }
 
-  /** What it takes to get a group away: beating the guest who has them, or a bid nobody checks. */
+  /** What it takes to get a group away: beating whoever has them. */
   private fetchGroup(id: string): void {
     const host = hostOf(id);
-    if (!host) return this.openMenu('story-choice', AUCTIONEER, AUCTION.opens, BIDS.map((b) => ({ id: `bid:${b.id}`, label: b.label })));
-    const sprite = this.guests.find((g) => g.definition.id === host.id);
-    if (sprite) this.challenge(host, sprite);
+    const sprite = host && this.guests.find((g) => g.definition.id === host.id);
+    if (host && sprite) this.challenge(host, sprite);
   }
 
-  private onBid(id: string): void {
-    if (id === 'later') return;
-    const sold = id === 'million';
-    this.conversation = {
-      kind: 'talk',
-      npc: null,
-      speaker: AUCTIONEER,
-      subtitle: '',
-      dialogue: new Conversation(sold ? [...AUCTION.sold] : [AUCTION.outbid]),
-      heals: false,
-      then: sold ? 'group-leaves' : 'group-choice',
-      trainerId: 'kitchen',
-    };
+  /** The pen is empty, so the auction ends with Lot Ten: the hammer comes down. */
+  private sellLotTen(): void {
+    this.player.move(null);
+    this.ui.setPrompt(null);
+    SpeechBubble.clearAll(this);
+    this.conversation = { kind: 'talk', npc: null, speaker: AUCTIONEER, subtitle: 'From the stage', dialogue: new Conversation([...SOLD]), heals: false, then: 'lot-sold' };
     this.showCurrentLine();
   }
 
@@ -3833,10 +4142,13 @@ export class WorldScene extends Phaser.Scene {
       this.ui.showNotice(FLASK.lost, 7000);
       return;
     }
-    const sprite = this.guests.find((g) => g.definition.id === host.id);
+    const sprite = this.guests.find((g) => g.definition.id === host.id) ?? this.patrols.find((p) => p.trainer.id === host.id)?.sprite;
     this.guests = this.guests.filter((g) => g !== sprite);
+    this.patrols = this.patrols.filter((p) => p.sprite !== sprite);
+    this.clearWay(host.id);
+    sprite?.halt();
     if (sprite) this.tweens.add({ targets: sprite, alpha: 0, duration: 600, delay: 2500, onComplete: () => sprite.destroy() });
-    this.conversation = { kind: 'talk', npc: null, speaker: host.name, subtitle: host.occupation, dialogue: new Conversation(host.beaten), heals: false, then: 'group-leaves', trainerId: groupOfHost(host.id).id };
+    this.conversation = { kind: 'talk', npc: null, speaker: host.name, subtitle: host.occupation, dialogue: new Conversation(host.id === BUYER.id ? [...host.beaten, ...FREED_BY_FIGHT] : host.beaten), heals: false, then: host.id === PEN_GUARD.id ? 'pen-opens' : 'group-leaves', trainerId: groupOfHost(host.id).id };
     this.showCurrentLine();
   }
 
@@ -3851,6 +4163,7 @@ export class WorldScene extends Phaser.Scene {
     this.ui.showNotice(left.length > 0 ? `They're off to the submarine! Still to find: ${left.map((g) => g.where).join(', ')}.` : "That's everyone! Get back to the submarine.", 6000);
     this.storyCheckedAt = -Infinity;
     this.saveNow();
+    if (id === 'kitchen' && isSold(this.story)) this.sellLotTen();
   }
 
   /** Everyone's aboard: what should happen to the island? */
@@ -4016,8 +4329,6 @@ export class WorldScene extends Phaser.Scene {
     );
   }
 
-  // --- Chapter 9: fighting for the player's businesses (story/pitLots.ts) ---
-
   /** Tuppence says something, or asks. */
   private tuppenceSays(lines: string[], choices: ChoiceOption[] = []): void {
     this.player.move(null);
@@ -4026,104 +4337,10 @@ export class WorldScene extends Phaser.Scene {
     this.showCurrentLine();
   }
 
-  /** The Council freezes everything the player owns. With nothing to freeze, the building is open as ever. */
-  private freezeEverything(): void {
-    this.world = freezeBusinesses(this.world);
-    this.story = froze(this.story);
-    this.afterPlayerAction();
-    this.rideDue = false;
-    if (lotsOpen(this.world, this.story).length > 0) this.tuppenceSays([...FROZEN, RIDE], this.rides());
-  }
-
-  private rides(): ChoiceOption[] {
-    const lots = lotsOpen(this.world, this.story);
-    const back = lots.length === 0 ? [{ id: 'lot:ride:', label: 'To the Presidential building' }] : [];
-    const label = (l: Lot) => `${TOWNS[townOfBuilding(this.world.markets[l.pitId].buildingId)].name} (${l.marketIds.length} ${l.marketIds.length === 1 ? 'business' : 'businesses'})`;
-    return [...lots.map((l) => ({ id: `lot:ride:${l.townId}`, label: label(l) })), ...back, { id: 'lot:walk', label: "I'll walk" }];
-  }
-
-  /** A lift to the next pit, or back to the capital once they've all been fought at. */
+  /** A lift to the campaign's next town. */
   private offerRide(): void {
     if (this.storyStaging.isPlaying || this.conversation || this.riding || this.inBattle || isInCouncil(this.playerTile())) return;
-    if (isFreezeDue(this.story)) return this.freezeEverything();
-    if (this.rideDue && isRaceOn(this.story) && isDone(this.story, CHAPTER_10_BEATS.desk)) return this.offerCampaignRide();
-    if (!this.rideDue || !isSaleOn(this.story)) return;
-    this.rideDue = false;
-    const lots = lotsOpen(this.world, this.story);
-    const here = this.playerTile();
-    // (Already there, or already back.)
-    if (lots.length === 0 ? Math.hypot(here.x - HIDEOUT.x, here.y - HIDEOUT.y) < MANHUNT_TILES : this.storyDoor()) return;
-    this.tuppenceSays([lots.length === 0 ? RIDE_BACK : RIDE_AGAIN], this.rides());
-  }
-
-  private onLotChoice(answer: string): void {
-    const [act, townId, stake] = answer.split(':');
-    const lot = lotsOpen(this.world, this.story).find((l) => l.townId === townId);
-    if (act === 'fight' && lot) this.fightForLot(lot, Number(stake));
-    if (act !== 'ride') return;
-    const to = lot ? buildingById(this.world.markets[lot.pitId].buildingId).door : HIDEOUT;
-    this.travel(DRIVING, () => this.movePlayerTo(to), () => {
-      this.unseenUntil = this.time.now + UNSEEN_MS;
-    });
-  }
-
-  /** The champion at the pit: fight now, with a bet on yourself or without, or come back later. */
-  private askForLot(lot: Lot): void {
-    const { champion } = nextChampion(this.story);
-    const count = lot.marketIds.length;
-    this.player.move(null);
-    this.ui.setPrompt(null);
-    this.conversation = {
-      kind: 'story-choice',
-      npc: null,
-      speaker: champion.name,
-      subtitle: champion.occupation,
-      dialogue: new Conversation(
-        [champion.challenge, `(Win, and ${count === 1 ? 'your business is' : `your ${count} businesses are`} yours again. Lose, and ${count === 1 ? "it's" : "they're"} gone for good. Your creatures will be healed first.)`],
-        [
-          { id: `lot:fight:${lot.townId}:0`, label: 'Fight' },
-          ...ownStakes(this.world).map((n) => ({ id: `lot:fight:${lot.townId}:${n}`, label: `Fight, with ${coinsText(n)} on yourself` })),
-          { id: 'lot:later', label: 'Not yet' },
-        ],
-      ),
-      heals: false,
-    };
-    this.showCurrentLine();
-  }
-
-  private fightForLot(lot: Lot, stake: number): void {
-    const { champion } = nextChampion(this.story);
-    this.playerState = healParty(this.playerState);
-    if (this.playerState.party.length === 0) return;
-    const foes = championTeam(this.story, this.playerState.party).map((creature, index) => ({ kind: 'carried' as const, personId: champion.id, index, creature }));
-    const bets = crowdBets(this.world, lot.pitId, this.playerState.party, foes.map((f) => f.creature));
-    if (stake > 0) bets.push({ personId: PLAYER_ID, side: 'a', amount: stake });
-    // (In a pit nobody helps: the researcher is in the stands. And there's no backing out.)
-    this.fightGang(foes, champion.name, (won) => {
-      const count = lot.marketIds.length;
-      const paid = settleBets(this.world, lot.pitId, bets, won);
-      const before = savingsOf(paid.world, PLAYER_ID);
-      this.world = settleLot(paid.world, lot.townId, won);
-      const loans = before - savingsOf(this.world, PLAYER_ID);
-      this.story = foughtFor(this.story, lot.townId);
-      this.playerState = healParty(this.playerState);
-      this.rideDue = true;
-      this.refreshBuildingLabels();
-      this.refreshGuards();
-      this.afterPlayerAction();
-      const what = `${count} ${count === 1 ? 'business' : 'businesses'}`;
-      const bet = stake === 0 ? '' : won ? ` Your bet paid ${coinsText(paid.mine)}.` : ` You lost your bet of ${coinsText(stake)}.`;
-      const owed = loans > 0 ? ` The bank took the ${coinsText(loans)} you still owed on them.` : '';
-      this.conversation = {
-        kind: 'talk',
-        npc: null,
-        speaker: champion.name,
-        subtitle: champion.occupation,
-        dialogue: new Conversation([won ? champion.beaten : champion.gloats, won ? `(You won back ${what}, with everything in the tills!${bet})` : `(You lost ${what}. The Council's friends are already changing the signs.${owed}${bet})`]),
-        heals: false,
-      };
-      this.showCurrentLine();
-    }, { arena: this.pitName(lot.pitId), noRetreat: true, ally: undefined });
+    if (this.rideDue && isRaceOn(this.story) && isDone(this.story, CHAPTER_10_BEATS.desk)) this.offerCampaignRide();
   }
 
   /** Moves the view this many tiles up from the player, or back to them (0). */
@@ -4150,8 +4367,6 @@ export class WorldScene extends Phaser.Scene {
   /** The Council has shown its hand. The police are called off: the Council has something bigger, and here it comes. */
   private afterCouncil(): void {
     this.cameras.main.shake(700, 0.008);
-    // (Anything still frozen, because its pits had all closed, is the player's again.)
-    this.world = thawAll(this.world);
     this.placeManhunt();
   }
 
@@ -4167,6 +4382,13 @@ export class WorldScene extends Phaser.Scene {
       const depth = (COUNCIL_PETS[i].y + 1) * TILE_SIZE;
       const image = this.add.image(x, y, creatureTextureKey(id)).setScale(2).setDepth(depth).setFlipX(COUNCIL_PETS[i].x < COUNCIL_ENTRANCE.x);
       this.pets.push(image);
+      // The player's own creature shows through the one it's in, and stands beside it once it's beaten.
+      const { taken } = this.story;
+      if (taken?.hybridId === id) {
+        const own = this.add.image(left.has(id) ? x : x + (image.flipX ? TILE_SIZE : -TILE_SIZE), left.has(id) ? y : y + TILE_SIZE, creatureTextureKey(taken.creature.speciesId)).setDepth(depth + 1);
+        this.pets.push(own);
+        if (left.has(id)) this.tweens.add({ targets: own.setAlpha(0), alpha: 0.85, duration: 900, hold: 500, repeatDelay: 1400, yoyo: true, repeat: -1 });
+      }
       if (!left.has(id)) return;
       this.tweens.add({ targets: image, y: y - 2, duration: 700 + i * 60, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
       this.pets.push(createHybridGlow(this, x, y, 32, id).setDepth(depth - 1));
@@ -4181,6 +4403,7 @@ export class WorldScene extends Phaser.Scene {
     if (party.length === 0 || foes.length === 0) return;
     const teamHealth = foes.reduce((sum, c) => sum + c.health, 0);
     const ally = hybridAlly(this.story);
+    const { taken } = this.story;
     this.inBattle = true;
     this.directionInput.clear();
     this.player.move(null);
@@ -4194,7 +4417,7 @@ export class WorldScene extends Phaser.Scene {
       ownerName: 'The Council',
       chamber: true,
       ally,
-      opening: ally ? [OUT_OF_PLASTERS.replace('{researcher}', ally.name)] : [],
+      opening: [...(ally ? [OUT_OF_PLASTERS.replace('{researcher}', ally.name)] : []), ...(taken && foes.some((c) => c.speciesId === taken.hybridId) ? [takenWords(FAMILIAR_EYES, taken)] : [])],
       canRecruit: false,
       foods: {},
       medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
@@ -4236,7 +4459,17 @@ export class WorldScene extends Phaser.Scene {
     this.storyCastSprites = [];
     this.pets = [];
     this.tweens.add({ targets: leaving, alpha: 0, duration: 1200, onComplete: () => leaving.forEach((drawn) => drawn.destroy()) });
-    this.ui.showNotice(ENDS_CHAPTER_9, 14000);
+    const { taken } = this.story;
+    if (taken) {
+      const { creature, learned } = changed(taken);
+      const back = giveBack(this.world, this.story);
+      this.world = back.world;
+      this.story = back.story;
+      const where = back.carried ? 'with you' : 'and waiting in the kennel';
+      const learnt = learned ? `, and it knows ${getMove(learned).name}` : '';
+      this.ui.showNotice(takenWords(BACK_AGAIN, taken).replace('{where}', where).replace('{level}', String(creature.level)).replace('{learned}', learnt), 6000);
+      this.time.delayedCall(6200, () => this.ui.showNotice(ENDS_CHAPTER_9, 14000));
+    } else this.ui.showNotice(ENDS_CHAPTER_9, 14000);
     this.placeElectionDesk();
   }
 
@@ -5758,6 +5991,11 @@ export class WorldScene extends Phaser.Scene {
     this.ui.showStats(summary, sections);
   }
 
+  private showRelationships(): void {
+    const { summary, sections } = relationshipsPage(this.world, this.townHere());
+    this.ui.showRelationships(summary, sections);
+  }
+
   private showBadges(): void {
     const { summary, sections } = badgePage(this.badges, this.world, this.story);
     this.ui.showBadges(summary, sections);
@@ -6096,7 +6334,8 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     // Anyone the world knows can be talked to, threatened or mobbed up with; anyone else just talks.
-    if (this.world.people[npc.definition.id] && !isPlayer(npc.definition.id)) this.openApproach(npc);
+    if (npc.definition.id === MARTA_ID && this.isOwedStarter) this.startConversation(npc);
+    else if (this.world.people[npc.definition.id] && !isPlayer(npc.definition.id)) this.openApproach(npc);
     else this.startConversation(npc);
   }
 
@@ -6133,7 +6372,7 @@ export class WorldScene extends Phaser.Scene {
     const shopClosed = shopId !== undefined && !this.world.markets[shopId];
     const said = npc.definition.id === RIVAL_ID ? rivalSays(this.world, this.story, this.character) : null;
     const definition = said ? { ...npc.definition, dialogue: { firstMeeting: [said], returning: [[said]] } } : npc.definition;
-    const { lines: usual, choices, heals } = conversationFor(definition, npc.npcState, this.playerState, news, { homeless, shopClosed });
+    const { lines: usual, choices, heals } = conversationFor(definition, npc.npcState, this.playerState, news, { homeless, shopClosed, freshStart: this.isOwedStarter });
     // (Hand-written people keep to their own lines.)
     const { people, gangs, markets, day } = this.world;
     const id = npc.definition.id;
@@ -6190,6 +6429,12 @@ export class WorldScene extends Phaser.Scene {
     if (then === 'group-leaves' && trainerId) this.sendGroupHome(trainerId);
     if (then === 'group-choice' && trainerId) this.fetchGroup(trainerId);
     if (then === 'granny-goes') this.grannyGoes();
+    if (then === 'ranch-door') this.enterRanch();
+    if (then === 'pen-opens') this.talkToGroup(groupsLeft(this.story).find((g) => g.id === 'kitchen')!);
+    if (then === 'lot-sold') {
+      this.buyerSetsOff();
+      this.ui.showNotice(BUYER_LEAVES, 12000);
+    }
     if (then === 'tournament-leaves' && COLOSSEUM) this.sendStoryCastOff(COLOSSEUM.door);
   }
 
@@ -6214,12 +6459,11 @@ export class WorldScene extends Phaser.Scene {
       else if (choice.id.startsWith('meet:')) this.onResearcherAnswer(choice.id.slice('meet:'.length));
       else if (choice.id.startsWith('granny:')) this.onGrannyChoice(choice.id.slice('granny:'.length) as GrannyFate);
       else if (choice.id.startsWith('ranch:')) this.onFlattenChoice(choice.id.slice('ranch:'.length));
-      else if (choice.id.startsWith('bid:')) this.onBid(choice.id.slice('bid:'.length));
+      else if (choice.id.startsWith('mask:')) this.onMaskedAnswer(choice.id.slice('mask:'.length));
       else if (choice.id.startsWith('fate:')) this.onFateChoice(choice.id.slice('fate:'.length));
       else if (readRaceChoice(choice.id)) this.onRaceChoice(readRaceChoice(choice.id)!);
       else if (choice.id.startsWith('talk:')) this.onTalkAnswer(choice.id.slice('talk:'.length));
       else if (choice.id.startsWith('camp:')) this.onCampaignChoice(choice.id.slice('camp:'.length));
-      else if (choice.id.startsWith('lot:')) this.onLotChoice(choice.id.slice('lot:'.length));
       else if (choice.id.startsWith('police:')) this.onPoliceChoice(choice.id.slice('police:'.length));
       else if (choice.id.startsWith('wolf:')) this.onWolfAnswer(choice.id === 'wolf:yes');
       else if (choice.id.startsWith('avenger:')) this.onAvengerChoice(choice.id.slice('avenger:'.length));
@@ -6305,11 +6549,13 @@ export class WorldScene extends Phaser.Scene {
 
     const offer = npc?.definition.starterOffer;
     if (!npc || !offer) return;
-    this.playerState = chooseStarter(this.playerState, choice.id);
+    const again = this.isOwedStarter;
+    this.playerState = again ? anotherStarter(this.playerState, choice.id) : chooseStarter(this.playerState, choice.id);
+    if (again) this.story = hasFreshStarter(this.story);
     // The NPC reacts to the choice; the conversation ends after that.
     this.conversation = {
       ...this.conversation,
-      dialogue: new Conversation(starterChosenLines(offer, choice.id)),
+      dialogue: new Conversation(starterChosenLines(offer, choice.id, again)),
       heals: false,
     };
     this.ui.hideChoices();
@@ -6374,7 +6620,7 @@ export class WorldScene extends Phaser.Scene {
         reply(takenLines(this.world, choice.job));
         break;
       case 'hit-warn':
-        if (playersJob(this.world)!.gangId === WOLVES_ID) this.story = noteWolfJob(this.world, this.story, 'warned');
+        if (playersJob(this.world)!.gangId === WOLVES_ID) this.story = noteWolfJob(this.story, 'warned');
         this.world = warnTarget(this.world, playersJob(this.world)!);
         reply([...DEED.warned]);
         break;
@@ -7909,7 +8155,7 @@ export class WorldScene extends Phaser.Scene {
       isBusy: () => !!this.conversation || !!this.naming || !!this.panicking || !!this.ui.openPopup || this.ui.isNewsOpen,
       goals: () => (this.objective?.targets ?? []).map((t) => ('tile' in t ? t.tile : buildingById(t.buildingId).door)),
       // (The rival and the rest of the main story's cast have their own parts to play.)
-      maySpare: (id) => id !== RIVAL_ID && id !== RESEARCHER_ID && !STORY_CAST.some((c) => c.id === id) && !NPCS.some((def) => def.id === id),
+      maySpare: (id) => id !== RIVAL_ID && id !== this.guide?.definition.id && id !== RESEARCHER_ID && !STORY_CAST.some((c) => c.id === id) && !NPCS.some((def) => def.id === id),
       letGo: (npc) => this.stopDrawing(npc),
       nearestTown: () => this.nearestTown(),
       bring: (id, near) => {
@@ -8232,17 +8478,89 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * Chapter 3's hideout, between "Follow me" and the double-cross: the gang
+   * stand outside it whenever the player is near enough to see, and the
+   * councillor leads the player there, then stays. (The scene at the door
+   * doesn't need them to have made it: it calls everyone over itself.)
+   */
+  private keepHideout(deltaMs: number): void {
+    const cast = this.townHere() === CHAPTER_3_TOWN ? atTheHideout(this.world, this.story) : null;
+    const here = this.playerTile();
+    const door = cast && buildingById(cast.buildingId).door;
+    const isWolf = (s: NpcSprite) => WEIR_WOLVES.some((f) => f.id === s.definition.id);
+    if (this.storyStaging.isPlaying || this.conversation) return;
+    if (!this.storyCastLeaving) {
+      const seen = !!door && Math.hypot(door.x - here.x, door.y - here.y) <= HIDEOUT_SEEN_TILES;
+      if (cast && door && seen) {
+        const spots = spotsNear(door, this.grid);
+        cast.gangIds.forEach((id, i) => {
+          if (!this.storyCastSprites.some((s) => s.definition.id === id)) this.showStoryCast([id], spots[i + 1] ?? door);
+        });
+      } else if (this.storyCastSprites.some(isWolf) && (cast || this.story.chapter === 3)) {
+        for (const sprite of this.storyCastSprites.filter(isWolf)) sprite.destroy();
+        this.storyCastSprites = this.storyCastSprites.filter((s) => !isWolf(s));
+      }
+    }
+    if (!cast || !door) {
+      if (this.guide?.active) this.guide.halt();
+      this.guide = null;
+      return;
+    }
+    this.leadToHideout(cast.politicianId, cast.leading, door, deltaMs);
+  }
+
+  private leadToHideout(politicianId: string, leading: boolean, door: { x: number; y: number }, deltaMs: number): void {
+    const here = this.playerTile();
+    let guide = this.npcs.find((n) => n.definition.id === politicianId) ?? null;
+    const looks = this.time.now - this.guideLookedAt >= STORY_CHECK_MS;
+    if (!guide && leading && looks) {
+      this.guideLookedAt = this.time.now;
+      this.bringForStory([politicianId], here);
+      guide = this.npcs.find((n) => n.definition.id === politicianId) ?? null;
+    }
+    if (guide && (this.gangVisits.isBusy(guide) || this.subplots.isInvolved(guide) || this.hitman.isInvolved(guide) || this.avenging.isInvolved(guide))) guide = null;
+    if (guide !== this.guide) {
+      this.guide = guide;
+      // (They come over to the player first, wherever they'd got to.)
+      this.guideStep = 'come-over';
+      guide?.halt();
+    }
+    if (!guide) return;
+    if (guide.isIndoors) guide.comeOutdoors();
+    const spot = spotsNear(door, this.grid)[0] ?? door;
+    const step = leading ? leadStep(guide.tile, here, spot, this.guideStep) : 'lead';
+    if (step !== this.guideStep) {
+      this.guideStep = step;
+      guide.halt();
+    }
+    const there = guide.tile.x === spot.x && guide.tile.y === spot.y;
+    if (step === 'wait' || (there && !guide.isWalking && step === 'lead')) {
+      guide.face(directionToward(guide.feetCenter, this.player.feetCenter));
+      return;
+    }
+    if (!guide.isWalking && looks) {
+      this.guideLookedAt = this.time.now;
+      const route = findPath(this.grid, guide.tile, step === 'lead' ? spot : here);
+      if (route && step === 'lead') guide.walk(route);
+      else if (route) guide.comeOver(route, (tile) => isNearView({ x: (tile.x + 0.5) * TILE_SIZE, y: (tile.y + 0.5) * TILE_SIZE }, this.cameras.main.worldView, TILE_SIZE));
+    }
+    // (Nobody else can be in the way: they walk past the player, not round them.)
+    guide.stepAlong(step === 'lead' ? deltaMs * (Player.SPEED / NpcSprite.SPEED) * LEADER_PACE : deltaMs, () => false);
+  }
+
   /** What follows a Chapter 3 scene: the fights after the hideout scene, the gang running off, the end of the chapter. */
   private afterChapter3Scene(scene: StagedScene): void {
     const door = buildingById(scene.buildingId).door;
-    if (scene.beatId === CHAPTER_3_BEATS.welcome) this.welcomedAt = this.playerTile();
-    else if (scene.beatId === CHAPTER_3_BEATS.wolfJob) this.askWolfJob();
+    if (scene.beatId === CHAPTER_3_BEATS.wolfJob) this.askWolfJob();
     else if (scene.beatId === CHAPTER_3_BEATS.hideout || scene.beatId === HIDEOUT_AGAIN_SCENE) this.startGangFight();
     else if (scene.beatId === CHAPTER_3_BEATS.gangFlees) this.sendStoryCastOff(door);
-    else if (scene.beatId === CHAPTER_3_BEATS.doubleCross) {
-      this.sendRivalOff(door);
-      this.ui.showNotice('That ends Chapter 3. Chapter 4: you are on your own now. Win a council seat in Tin Street, Crestview or Millwick and own 3 businesses or buildings, and every roadblock in the county comes down.', 10000);
-    }
+    else if (scene.beatId === CHAPTER_3_BEATS.doubleCross) this.sendRivalOff(door);
+    else if (scene.beatId === CHAPTER_3_BEATS.client) this.announceChapter4();
+  }
+
+  private announceChapter4(): void {
+    this.ui.showNotice('That ends Chapter 3. Chapter 4: you are on your own now. Win a council seat in Tin Street, Crestview or Millwick and own 3 businesses or buildings, and every roadblock in the county comes down.', 10000);
   }
 
   /** One of the Weir Wolves has said their piece: is the player in? */
@@ -8255,7 +8573,7 @@ export class WorldScene extends Phaser.Scene {
   private wolfSays(lines: string[], choices: ChoiceOption[]): void {
     this.player.move(null);
     this.ui.setPrompt(null);
-    const npc = this.storyCastSprites[0] ?? null;
+    const npc = this.storyCastSprites.find((g) => g.definition.id === DIMMY.id) ?? null;
     this.conversation = { kind: choices.length > 0 ? 'story-choice' : 'talk', npc, speaker: npc?.definition.name ?? 'Somebody in a bush', subtitle: npc?.definition.occupation ?? '', dialogue: new Conversation(lines, choices), heals: false, ...(choices.length > 0 ? {} : { then: 'wolf-leaves' as const }) };
     this.showCurrentLine();
   }
@@ -8304,7 +8622,7 @@ export class WorldScene extends Phaser.Scene {
       // (This notice says how to heal: the usual one for a knocked-out party would cover it.)
       this.partyWasDown = true;
       const what = hurt ? 'Take your time. Press C, then V, to heal: once all your creatures are well, the fight is back on.' : 'Walk away, and come back when you want another go.';
-      this.ui.showNotice(`${GANG_NAME[0].toUpperCase()}${GANG_NAME.slice(1)} laugh you out of the basement. ${what} The ones you've beaten stay beaten.`, 12000);
+      this.ui.showNotice(`${GANG_NAME[0].toUpperCase()}${GANG_NAME.slice(1)} laugh you off down the street. ${what} The ones you've beaten stay beaten.`, 12000);
       return;
     }
     this.story = beatGangMember(this.story, fighter.id);
@@ -8366,7 +8684,7 @@ export class WorldScene extends Phaser.Scene {
           this.ui.scrollSheet(SCROLL_KEYS[event.code]);
           return;
         }
-        if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : popup === 'stats' ? STATS_KEYS : popup === 'gangs' ? GANG_KEYS : popup === 'badges' ? BADGE_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
+        if (MENU_KEYS.has(event.code) || (popup === 'map' ? MAP_KEYS : popup === 'creatures' ? CREATURE_KEYS : popup === 'stats' ? STATS_KEYS : popup === 'gangs' ? GANG_KEYS : popup === 'badges' ? BADGE_KEYS : popup === 'relationships' ? RELATIONSHIP_KEYS : PORTFOLIO_KEYS).has(event.code)) this.ui.hidePopup();
         else if (popup === 'gangs' && ORDER_KEYS.has(event.code) && !event.repeat && (gangOf(this.world, PLAYER_ID) || warConcerns(this.world))) {
           this.ui.hidePopup();
           this.onOrdersChoice({ kind: 'menu' });
@@ -8395,7 +8713,7 @@ export class WorldScene extends Phaser.Scene {
         }
         return;
       }
-      if ((MAP_KEYS.has(event.code) || PORTFOLIO_KEYS.has(event.code) || CREATURE_KEYS.has(event.code) || STATS_KEYS.has(event.code) || GANG_KEYS.has(event.code) || BADGE_KEYS.has(event.code)) && !this.conversation && !this.ui.isNewsOpen && !this.panicking) {
+      if ((MAP_KEYS.has(event.code) || PORTFOLIO_KEYS.has(event.code) || CREATURE_KEYS.has(event.code) || STATS_KEYS.has(event.code) || GANG_KEYS.has(event.code) || BADGE_KEYS.has(event.code) || RELATIONSHIP_KEYS.has(event.code)) && !this.conversation && !this.ui.isNewsOpen && !this.panicking) {
         if (event.repeat) return;
         this.player.move(null);
         this.ui.setPrompt(null);
@@ -8411,6 +8729,7 @@ export class WorldScene extends Phaser.Scene {
         else if (STATS_KEYS.has(event.code)) this.showStats();
         else if (GANG_KEYS.has(event.code)) this.showGangs();
         else if (BADGE_KEYS.has(event.code)) this.showBadges();
+        else if (RELATIONSHIP_KEYS.has(event.code)) this.showRelationships();
         else this.showPortfolio();
         return;
       }
@@ -8431,6 +8750,10 @@ export class WorldScene extends Phaser.Scene {
       if (INTERACT_KEYS.has(event.code)) {
         event.preventDefault();
         if (!event.repeat) this.onInteract();
+        return;
+      }
+      if (SHOUT_KEYS.has(event.code)) {
+        if (!event.repeat) this.shoutAtHitman();
         return;
       }
       if (ITEMS_KEYS.has(event.code)) {

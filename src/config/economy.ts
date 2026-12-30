@@ -1482,16 +1482,6 @@ export const UPRISING_RULES = {
   strongerEachTime: 0.17,
 } as const;
 
-/** The player's businesses, frozen and fought for at the pits (the user, 2026-12-29; frozenAssets.ts). */
-export const FREEZE_RULES = {
-  /** The most pits the player has to visit. */
-  mostLots: 5,
-  /** The most people who bet on one of these fights. */
-  crowd: 40,
-  /** What the player may put on themselves, in percent of their savings. */
-  stakePercents: [10, 25, 50],
-} as const;
-
 /** What the police see, and what the player can do about it (the user, 2026-12-29; witness.ts, playerPolice.ts). */
 export const ASSASSIN_RULES = {
   /** What a gang asks: this many days of a room's rent where the target lives, whoever they are (the user, 2026-12-27: about what it costs in real life). */
@@ -1518,7 +1508,7 @@ export const ASSASSIN_RULES = {
   fine: 300,
   /** Whoever lives through one is left alone this many days; the player for longer. */
   safeDays: 20,
-  playerSafeDays: 7,
+  playerSafeDays: 10,
   /** Whoever has killed for money is known for it from then on: the most notorious there is, wearing off by 1 only every this many days (the player's, by 1 every day: the user, 2026-12-27)... */
   fadesEveryDays: 10,
   playerFadesADay: 1,

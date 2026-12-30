@@ -51,3 +51,14 @@ describe('the townsfolk', () => {
     expect(new Set([0, 1, 2, 3].map((n) => genderOf('Quinn Rudd', n))).size).toBe(3);
   });
 });
+
+describe('a mask', () => {
+  it('hides the skin and hair from every side', () => {
+    const look = { skin: 0x111111, hair: 0x222222, shirt: 0x333333, legs: 0x444444, hairStyle: 'long', mask: 0x555555 } as const;
+    for (const dir of ['down', 'up', 'left', 'right'] as const) {
+      const colours = characterArt(look, dir).map((r) => r.colour);
+      for (const hidden of [look.skin, look.hair, look.legs]) expect(colours).not.toContain(hidden);
+      expect(colours.includes(look.mask)).toBe(dir !== 'up');
+    }
+  });
+});

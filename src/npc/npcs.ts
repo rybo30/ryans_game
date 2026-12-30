@@ -51,6 +51,14 @@ export const NPCS: readonly NpcDefinition[] = [
         'Take good care of it. And stop by again sometime.',
         "Oh, and watch yourself near that lot. I've seen more of them poking around.",
       ],
+      again: {
+        lines: [
+          "You're supposed to be dead! I bought a hat for the funeral.",
+          "They took everything, did they? They left you lying in the street like an old sofa. I had you brought home.",
+          'Well, that lot next door has hatched three more. Pick one. Try to die a bit less this time.',
+        ],
+        afterChoice: ["{creature} it is. It doesn't know what happened to the last one. Let's not tell it.", "Off you go, then. I'm keeping the hat."],
+      },
     },
     shopId: 'marta-shop',
     newsLines: {

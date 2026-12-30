@@ -52,8 +52,30 @@ const MOHAWK: Readonly<Record<Direction, readonly Shape[]>> = {
   right: [[8, 0, 1, 2], [6, 0, 1, 2], [4, 0, 1, 2], [3, 1, 5, 1], [3, 2, 1, 5]],
 };
 
+/** A mask covers the whole face: nothing shows but two dark holes. */
+const MASK: Readonly<Record<Direction, readonly Shape[]>> = {
+  down: [[4, 3, 4, 5]],
+  up: [],
+  left: [[3, 3, 3, 5]],
+  right: [[6, 3, 3, 5]],
+};
+const MASK_EYES: Readonly<Record<Direction, readonly Shape[]>> = {
+  down: [[4, 4, 1, 2], [7, 4, 1, 2]],
+  up: [],
+  left: [[4, 4, 1, 2]],
+  right: [[7, 4, 1, 2]],
+};
+/** Hooded, cloaked to the floor and masked: nobody could say who it is. */
+const cloakedArt = (cloak: number, mask: number, dir: Direction): CharacterRect[] => [
+  ...paint(cloak, [3, 0, 6, 1], [2, 1, 8, 7], [1, 8, 10, 8]),
+  ...paint(0x0d0d12, [1, 15, 10, 1]),
+  ...paint(mask, ...MASK[dir]),
+  ...paint(0x0d0d12, ...MASK_EYES[dir]),
+];
+
 /** Everything to draw for a character facing this way, back to front. */
 export function characterArt(look: CharacterAppearance, dir: Direction): CharacterRect[] {
+  if (look.mask !== undefined) return cloakedArt(look.shirt, look.mask, dir);
   const mohawk = look.hairStyle === 'mohawk';
   const hair = paint(look.hair, ...(mohawk ? MOHAWK : look.hairStyle === 'long' ? LONG : SHORT)[dir]);
   return [

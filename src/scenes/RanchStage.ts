@@ -5,16 +5,22 @@ import type { NpcSprite } from '../entities/NpcSprite';
 import { SpeechBubble } from '../entities/SpeechBubble';
 import { HYBRIDS } from '../creatures/creatures';
 import type { StoryCharacter } from '../story/chapter4Lines';
-import { isRanchOpen, machinesRun, ranchState } from '../story/ranch';
-import { RANCH_GUESTS } from '../story/ranchLines';
+import { isRanchOpen, isUnmasked, machinesRun, ranchState } from '../story/ranch';
+import { CHANT, FOUND_OUT, MASTER, RANCH_CROWD, RANCH_GUESTS, RING, TABLES, type RanchGuest } from '../story/ranchLines';
 import type { StoryState } from '../story/storyState';
-import { isInRanch, MUSEUM_AT, MUSEUM_PARKING, onRanch, RANCH_GAPS, RANCH_TANKS } from '../world/ranchMap';
+import { directionToward } from '../world/direction';
+import { HALL_MIDDLE, isInHall, isInRanch, MUSEUM_AT, MUSEUM_PARKING, onRanch, RANCH_GAPS, RANCH_TANKS } from '../world/ranchMap';
 import { TILE_SIZE } from '../world/tiles';
 
 type Cell = { x: number; y: number };
 
 const RANCH_LAB_DOOR = RANCH_GAPS[RANCH_GAPS.length - 1];
 const GUEST_TALKS_MS = 5200;
+/** How near a guest has to be to be overheard, and how near the hall for the chanting to be. */
+const OVERHEARD_TILES = 6;
+const CHANT_HEARD_TILES = 11;
+const CHANT_MS = 4200;
+const ANSWER_AFTER_MS = 1300;
 const FADE_MS = 2600;
 
 export interface RanchHooks {
@@ -31,7 +37,8 @@ export interface RanchHooks {
 
 /**
  * What the secret ranch looks like (story/ranch.ts): the museum it hides
- * behind, the juice van that goes there, the guests at lunch, and the lab's
+ * behind, the juice van that goes there, the guests in their cloaks and
+ * masks, the chanting in the great hall by candlelight, and the lab's
  * tanks with the unfinished hybrids in them. Only the look: the fights and
  * the talking are the world scene's.
  */
@@ -40,6 +47,11 @@ export class RanchStage {
   private scenery: Phaser.GameObjects.GameObject[] = [];
   private living: Phaser.GameObjects.GameObject[] = [];
   private guests: NpcSprite[] = [];
+  /** The Master and the ring round them. */
+  private ring: NpcSprite[] = [];
+  private chantedAt = 0;
+  private chants = 0;
+  private lastSpoke: NpcSprite | null = null;
   private spokeAt = 0;
 
   constructor(
@@ -59,10 +71,21 @@ export class RanchStage {
       for (const van of this.vans) van.destroy();
       this.vans.length = 0;
     }
-    if (state === 'raid' && this.guests.length === 0) this.guests = RANCH_GUESTS.map((g) => this.hooks.person(g, onRanch(...g.at)));
+    if (state === 'raid' && this.guests.length === 0) {
+      const put = (g: RanchGuest) => this.hooks.person(g, onRanch(...g.at));
+      this.guests = [...RANCH_GUESTS, ...RANCH_CROWD].map(put);
+      this.ring = [MASTER, ...RING].map(put);
+      // (Each little group faces inwards: it's nobody else's business.)
+      for (const guest of this.guests) {
+        const friend = this.guests.find((g) => g !== guest && Math.abs(g.tile.x - guest.tile.x) + Math.abs(g.tile.y - guest.tile.y) <= 2);
+        if (friend) guest.face(directionToward(guest, friend));
+      }
+      for (const mask of this.ring.slice(1)) mask.face(directionToward(mask, this.ring[0]));
+    }
     if (state !== 'raid') {
-      for (const guest of this.guests) guest.destroy();
+      for (const guest of [...this.guests, ...this.ring]) guest.destroy();
       this.guests = [];
+      this.ring = [];
     }
     if (state === 'raid' || state === 'open') {
       if (this.scenery.length === 0) this.drawScenery();
@@ -70,6 +93,31 @@ export class RanchStage {
     if (state === 'raid' && machinesRun(story) && this.living.length === 0) this.drawUnfinished();
     // (Once the machines stop, they last until the player comes into the lab to see it: see update.)
     if (state !== 'raid') this.clearLiving();
+  }
+
+  /** The chanting stops, and every mask in the hall turns to look at whoever has just walked in. */
+  stare(at: { x: number; y: number }): void {
+    for (const mask of [...this.ring, ...this.guests.filter((g) => isInHall(g.tile))]) mask.face(directionToward(mask, at));
+  }
+
+  /** The Master calls and the ring answers, or, once they've found the player out, they mutter. True if anybody spoke. */
+  private chant(here: Cell): boolean {
+    const [master, ...ring] = this.ring;
+    if (!master || Math.hypot(here.x - HALL_MIDDLE.x, here.y - HALL_MIDDLE.y) > CHANT_HEARD_TILES) return false;
+    if (this.scene.time.now - this.chantedAt < CHANT_MS) return true;
+    this.chantedAt = this.scene.time.now;
+    const some = Phaser.Utils.Array.Shuffle([...ring]);
+    if (isUnmasked(this.hooks.story())) {
+      new SpeechBubble(this.scene, some[0], Phaser.Utils.Array.GetRandom([...FOUND_OUT]), CHANT_MS - 600);
+      return true;
+    }
+    const [call, answer] = CHANT[this.chants++ % CHANT.length];
+    new SpeechBubble(this.scene, master, call, CHANT_MS - 1000);
+    this.scene.time.delayedCall(ANSWER_AFTER_MS, () => {
+      if (!this.hooks.isQuiet()) return;
+      for (const mask of some.slice(0, 3)) if (mask.active) new SpeechBubble(this.scene, mask, answer, CHANT_MS - ANSWER_AFTER_MS - 900);
+    });
+    return true;
   }
 
   /** The machines stop: the hybrids' glow flickers, and they fade. */
@@ -90,7 +138,7 @@ export class RanchStage {
     }
   }
 
-  /** The hybrids fade as the player walks into the lab, and the guests chat as they go by. They think anyone in here must be staff. */
+  /** The hybrids fade as the player walks into the lab, the great hall chants, and the guests chat as they go by. They think anyone in here must be staff. */
   update(): void {
     if (this.guests.length === 0) return;
     const here = this.hooks.playerTile();
@@ -98,15 +146,21 @@ export class RanchStage {
       this.fade();
       this.hooks.onFading();
     }
-    if (!isInRanch(here) || !this.hooks.isQuiet() || this.scene.time.now - this.spokeAt < GUEST_TALKS_MS) return;
-    const guest = this.guests.find(({ tile }) => Math.max(Math.abs(tile.x - here.x), Math.abs(tile.y - here.y)) <= 7);
+    if (!isInRanch(here) || !this.hooks.isQuiet() || this.chant(here) || this.scene.time.now - this.spokeAt < GUEST_TALKS_MS) return;
+    // (Somebody different each time, if there's anybody else to hear.)
+    const near = this.guests.filter(({ tile }) => Math.max(Math.abs(tile.x - here.x), Math.abs(tile.y - here.y)) <= OVERHEARD_TILES);
+    const guest = Phaser.Utils.Array.GetRandom(near.length > 1 ? near.filter((g) => g !== this.lastSpoke) : near);
     if (!guest) return;
+    this.lastSpoke = guest;
     this.spokeAt = this.scene.time.now;
-    new SpeechBubble(this.scene, guest, Phaser.Utils.Array.GetRandom([...RANCH_GUESTS.find((g) => g.id === guest.definition.id)!.says]), GUEST_TALKS_MS - 1200);
+    new SpeechBubble(this.scene, guest, Phaser.Utils.Array.GetRandom([...[...RANCH_GUESTS, ...RANCH_CROWD].find((g) => g.id === guest.definition.id)!.says]), GUEST_TALKS_MS - 1200);
   }
 
   private clearScenery(): void {
-    for (const drawn of this.scenery) drawn.destroy();
+    for (const drawn of this.scenery) {
+      this.scene.tweens.killTweensOf(drawn);
+      drawn.destroy();
+    }
     this.scenery = [];
     this.clearLiving();
   }
@@ -147,12 +201,21 @@ export class RanchStage {
 
   /** The guests' long cars in the first yard, and the glass of the tanks. */
   private drawScenery(): void {
-    for (const [tx, ty, colour] of [[3, 50, 0x1c1c22], [9, 50, 0x6b2f5a], [23, 50, 0xf4f4f4], [28, 51, 0x1c1c22]] as const) {
+    for (const [tx, ty, colour] of [[3, 58, 0x1c1c22], [9, 58, 0x6b2f5a], [23, 58, 0xf4f4f4], [28, 59, 0x1c1c22], [23, 60, 0x9e1b1b], [3, 60, 0xd4af37]] as const) {
       const at = onRanch(tx, ty);
       const g = this.scene.add.graphics({ x: at.x * TILE_SIZE, y: at.y * TILE_SIZE }).setDepth(0.6);
       g.fillStyle(colour).fillRoundedRect(0, 3, 52, 9, 3).fillRoundedRect(9, -1, 32, 7, 2);
       g.fillStyle(0x9fd3ea).fillRect(12, 0, 7, 4).fillRect(21, 0, 7, 4).fillRect(30, 0, 8, 4);
       g.fillStyle(0x222222).fillCircle(10, 12, 3).fillCircle(42, 12, 3).fillStyle(0xd4af37).fillRect(50, 6, 2, 2);
+      this.scenery.push(g);
+    }
+    this.drawHall();
+    for (const [tx, ty] of TABLES) {
+      const at = onRanch(tx, ty);
+      const g = this.scene.add.graphics({ x: at.x * TILE_SIZE - 8, y: at.y * TILE_SIZE }).setDepth(at.y * TILE_SIZE + 10);
+      g.fillStyle(0x000000, 0.2).fillRect(1, 11, 32, 3).fillStyle(0xf4f4f4).fillRect(0, 2, 32, 9).fillStyle(0xd8d8e0).fillRect(0, 8, 32, 3);
+      g.fillStyle(0xd9953d).fillRect(4, 1, 6, 4).fillStyle(0xb03a5b).fillCircle(15, 4, 2.5).fillStyle(0x7fae7a).fillRect(20, 3, 5, 2);
+      g.fillStyle(0xd4af37).fillRect(12, -2, 1, 5).fillRect(27, -2, 1, 5).fillStyle(0xffd060).fillRect(12, -4, 1, 2).fillRect(27, -4, 1, 2);
       this.scenery.push(g);
     }
     for (const tank of RANCH_TANKS) {
@@ -165,6 +228,27 @@ export class RanchStage {
       glass.fillStyle(0x7a8a92).fillRect(-6, -8, 28, 4).fillRect(-6, 28, 28, 6).fillStyle(0xc77a3a).fillRect(-6, 30, 28, 1);
       this.scenery.push(back, glass);
     }
+  }
+
+  /** The great hall by candlelight: dark, but for the ring of candles on the carpet and the light they throw. */
+  private drawHall(): void {
+    const corner = onRanch(1, 14);
+    const dark = this.scene.add.graphics().setDepth(0.6);
+    dark.fillStyle(0x0a0614, 0.5).fillRect(corner.x * TILE_SIZE, corner.y * TILE_SIZE, 33 * TILE_SIZE, 12 * TILE_SIZE);
+    const [mx, my] = [(HALL_MIDDLE.x + 0.5) * TILE_SIZE, (HALL_MIDDLE.y + 0.5) * TILE_SIZE];
+    dark.lineStyle(1, 0xd4af37, 0.9).strokeEllipse(mx, my, 9 * TILE_SIZE, 6 * TILE_SIZE).strokeEllipse(mx, my, 8 * TILE_SIZE, 5.2 * TILE_SIZE);
+    this.scenery.push(dark);
+    const glow = this.scene.add.graphics().setDepth(0.7);
+    for (let i = 0; i < 14; i++) {
+      const angle = ((i + 0.5) * Math.PI) / 7;
+      const [x, y] = [mx + Math.cos(angle) * 4.5 * TILE_SIZE, my + Math.sin(angle) * 3 * TILE_SIZE];
+      glow.fillStyle(0xffc860, 0.16).fillCircle(x, y - 5, 17).fillStyle(0xffd890, 0.2).fillCircle(x, y - 5, 9);
+      const candle = this.scene.add.graphics({ x, y }).setDepth(y);
+      candle.fillStyle(0xf4efe0).fillRect(-1, -4, 2, 5).fillStyle(0xffb030).fillRect(-1, -7, 2, 3).fillStyle(0xfff2c0).fillRect(-0.5, -6, 1, 1);
+      this.scenery.push(candle);
+    }
+    this.scenery.push(glow);
+    this.scene.tweens.add({ targets: glow, alpha: 0.7, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
   }
 
   /** The hybrids: faint, trembling, and not finished. Their glow gutters in the draught from the window. */

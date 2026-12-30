@@ -129,6 +129,7 @@ export const STROLLING: readonly string[] = ['Just a normal person. Walking norm
 export const WAITING: readonly string[] = ['Evening, officer. I’m a tourist. I love... that wall.', 'Me? Birdwatching. There’s one. A brown one.', 'I’ll just stand here. Legally.'];
 
 export const STREET = {
+  shouts: ['ASSASSIN! There! With the animal!', 'I SEE you! Everybody look at that one!'],
   strikes: ['Nothing personal!', 'Sorry! It’s a job!', 'Look, a balloon!'],
   spotted: ['I SEE you! You’ve followed me since the bakery!', 'That is the WORST disguise I’ve ever seen!'],
   survived: ['And STAY away!', 'I’m telling EVERYONE!'],
@@ -156,9 +157,9 @@ export function strippedLines(world: WorldState, contract: Contract, lost: Strip
   const things = [...many(lost.coins, 'coin', 'coins'), ...many(lost.businesses, 'business', 'businesses'), ...many(lost.buildings, 'building', 'buildings'), ...many(lost.creatures, 'creature', 'creatures')];
   const list = things.length > 1 ? `${things.slice(0, -1).join(', ')} and ${things.at(-1)}` : things[0];
   return [
-    'I’m supposed to finish you off, but I’ve got a bad back. Lie there and look dead.',
+    'Right. This is the bit where you die. Hold still. I’ve been on a course.',
     `${contract.why === 'greed' ? 'Nobody sent me. This is a pay rise.' : `${world.people[contract.hirerId].name} sends their regards.`}${list ? ` And wants your ${list}.` : ''}`,
-    `I’ve left you ${ASSASSIN_RULES.playerKeeps} coins. For the bus. Your old friends wouldn’t come with me. One of them bit me.`,
+    `I’ve left you ${ASSASSIN_RULES.playerKeeps} coins. For the funeral. Get something small.`,
   ];
 }
 
