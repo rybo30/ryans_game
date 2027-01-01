@@ -1483,7 +1483,8 @@ export const CREATURE_STORE_RULES = {
   idleToLetGo: 20,
   /**
    * Competition (the user, 2026-12-31: creature stores earned 20 times what a food shop did). When every creature store in a
-   * town averages this many times the hiring line in profit each day, an empty storefront there may open as another...
+   * town averages this many times the hiring line in profit each day, an empty storefront there may open as another,
+   * as long as each, sharing the customers, would still have enough to keep one pair of hands busy (`customersPerHand`)...
    */
   competitorAtProfitMultiple: 20,
   /** ...with this chance, in percent, so other trades still get storefronts. The town's stores share its customers out evenly. */

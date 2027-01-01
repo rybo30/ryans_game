@@ -61,7 +61,7 @@ Creatures that also fight get there sooner.
 
 Creature stores made about 290 coins a day and pits about 90, when a food shop makes 13; breeders made 3 and mostly went broke.
 - **Pits:** when nobody had backed a bout's winner, the pit kept every bet. With a few bets spread over 40 bouts, that was most of its income. Now the stakes go back, less the pit's 5%. Pits make about 15 a day.
-- **Creature stores:** each town had one, with every creature owner as a daily customer. Now another can open while a town's stores all earn very well (`CREATURE_STORE_RULES.competitorAtProfitMultiple`), and they share the customers.
+- **Creature stores:** each town had one, with every creature owner as a daily customer. Now another can open while a town's stores all earn very well (`CREATURE_STORE_RULES.competitorAtProfitMultiple`) and there are customers enough to go round (`customersPerHand` for each), and they share the customers. Measured over 120 days from a 200-day-old world, about 33 stores made about 210 a day each; a new world has 60 to 65 of them after three years. They're still the best business: every owner buys food and medicine for every creature every day, hurt or not (the user's rule of 2026-12-08).
 - **Breeders:** they pay catchers 75% of a creature's price again (it was 90%), sell to people from the nearest towns too, open only where none is in reach, and are judged on a month, not a week.
 
 ## 3. [x] Tree companies (built 2026-12-31)

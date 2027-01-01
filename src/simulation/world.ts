@@ -4771,6 +4771,7 @@ function runBusinesses(
     const storesHere = Object.values(markets).filter((m) => m.kind === 'creatureStore' && townOfBuilding(m.buildingId) === storefront.townId);
     const competitor =
       storesHere.length > 0 && storesHere.every((m) => averageProfit(m) >= hiringLine() * CREATURE_STORE_RULES.competitorAtProfitMultiple) &&
+      storesHere.reduce((sum, m) => sum + m.regulars, 0) / (storesHere.length + 1) >= CREATURE_STORE_RULES.customersPerHand &&
       fresh('creatureStore') && roll() * 100 < CREATURE_STORE_RULES.competitorOpensPercent;
     const creatureStore = !builderFirm && !vetClinic && !breeder && !kennel && storefront.kind === 'storefront' && (noneHere('creatureStore') || competitor);
     const creatureOwners = () => Object.values(people).filter((p) => p.townId === storefront.townId && (p.creatures?.length ?? 0) > 0).length;

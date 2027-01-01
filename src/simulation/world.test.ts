@@ -545,9 +545,9 @@ describe('the politician', () => {
 
   it(`waits at least ${POLITICS_RULES.daysBetweenOffers} days between one politician's offers to the same shop`, () => {
     for (const seed of [1, 2, 3, 4, 5, 6]) {
+      // (Developers bid for a gang war's ruins every night there are some, see gangWars.ts: the wait is the politicians'.)
       const offers = history(seed, 200)
-        .flatMap(({ events }) => events)
-        .filter((e): e is BuyoutOfferEvent => e.type === 'buyout-offer');
+        .flatMap(({ before, after, events }) => events.filter((e): e is BuyoutOfferEvent => e.type === 'buyout-offer' && (before.politicians[e.politicianId] ?? after.politicians[e.politicianId]) !== undefined));
       // (Each politician waits on their own; two councillors may bid for the same shop.)
       for (const key of new Set(offers.map((o) => `${o.politicianId}|${o.marketId}`))) {
         const [politicianId, marketId] = key.split('|');
