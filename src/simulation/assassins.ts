@@ -295,6 +295,18 @@ function branded(world: WorldState, id: string): WorldState {
   return { ...world, people: { ...world.people, [id]: { ...person, hits: (person.hits ?? 0) + 1 } } };
 }
 
+/** A gang whose last member was the target is no more, and its kitty goes with everything else they had (a debt too). */
+function withoutEmptied(before: WorldState, after: WorldState, hirerId: string): WorldState {
+  const emptied = Object.values(after.gangs).filter((g) => g.memberIds.length === 0 && (before.gangs[g.id]?.memberIds.length ?? 0) > 0);
+  if (emptied.length === 0) return after;
+  const hirer = after.people[hirerId];
+  return {
+    ...after,
+    people: { ...after.people, [hirerId]: { ...hirer, bank: hirer.bank + emptied.reduce((sum, g) => sum + g.bank, 0) } },
+    gangs: Object.fromEntries(Object.entries(after.gangs).filter(([id]) => !emptied.some((g) => g.id === id))),
+  };
+}
+
 /** The target is dead, and whoever paid for it has everything they had. */
 export function killed(world: WorldState, contract: Contract): Out {
   const { targetId, hirerId } = contract;
@@ -304,6 +316,7 @@ export function killed(world: WorldState, contract: Contract): Out {
   let next = handCreatures({ ...world, people: { ...world.people, [targetId]: rest } }, [...creatures, ...(kennel?.creatures ?? [])], hirerId);
   const friends = friendsOf(world, targetId, [hirerId, contract.assassinId]);
   next = buildingFallsOn(next, [targetId], [hirerId], world.gangs[contract.gangId] ?? { id: contract.gangId, name: 'a gang' }, true);
+  next = withoutEmptied(world, next, hirerId);
   next = { ...next, gangs: replaceLostLeaders(next.gangs, next.people, next.markets) };
   const paid = payCut(next, contract, worth);
   const business = Object.values(world.markets).find((m) => m.ownerId === targetId);

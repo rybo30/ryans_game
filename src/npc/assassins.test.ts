@@ -537,3 +537,16 @@ it('is what the weaker side of a war tries first', () => {
   }
   expect(sent).toBeGreaterThan(5);
 });
+
+describe('a gang whose last member is killed', () => {
+  it('is gone the same night, and its kitty goes to whoever paid', () => {
+    const gang = base.gangs[gangId];
+    const other = Object.values(base.gangs).filter((g) => g.id !== gangId && g.memberIds.some((id) => canBeTarget(base, id))).sort((a, b) => a.id.localeCompare(b.id))[0];
+    const last = other.memberIds.find((id) => canBeTarget(base, id))!;
+    const before: WorldState = { ...base, gangs: { ...base.gangs, [other.id]: { ...other, memberIds: [last], leaderId: last, bank: 77 } } };
+    const { world } = killed(before, { ...onPlayer(), hirerId: ownerId, targetId: last });
+    expect(world.gangs[other.id]).toBeUndefined();
+    expect(world.gangs[gang.id]).toBeDefined();
+    same(world, before);
+  });
+});

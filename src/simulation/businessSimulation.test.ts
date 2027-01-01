@@ -179,12 +179,12 @@ describe('money and shops across whole worlds', () => {
       const after = states[e.day];
       // (Unless a new business took the same storefront, and so its id, the same day.)
       if (!events.some((o) => o.day === e.day && o.type === 'shop-opened' && o.marketId === e.marketId)) expect(after.markets[e.marketId]).toBeUndefined();
-      // (Unless someone else took them on the same day, the council included.)
-      const hiredToday = new Set(events.flatMap((j) => (j.day !== e.day ? [] : j.type === 'job' && j.change === 'hired' ? [j.workerId] : j.type === 'council-job' && j.change === 'hired' ? [j.ownerId] : [])));
+      // (Anyone still a worker was taken on elsewhere the same day: a business, a council, or a port or railroad.)
+      const staffed = new Set(
+        [...Object.values(after.markets).filter((m) => m.id !== e.marketId || events.some((o) => o.day === e.day && o.type === 'shop-opened' && o.marketId === m.id)).flatMap((m) => m.workers), ...Object.values(after.councils).flatMap((c) => c.staff), ...Object.values(after.shipping ?? {}).flatMap((h) => h.staff)].map((w) => w.personId),
+      );
       for (const worker of before.markets[e.marketId].workers) {
-        // (Or taken on by a port or railroad the same day.)
-        const hubStaff = new Set(Object.values(after.shipping ?? {}).flatMap((h) => h.staff.map((w) => w.personId)));
-        if (!hiredToday.has(worker.personId) && !hubStaff.has(worker.personId)) expect(after.people[worker.personId].role).not.toBe('worker');
+        if (after.people[worker.personId]?.role === 'worker') expect(staffed.has(worker.personId)).toBe(true);
       }
       for (const gang of Object.values(after.gangs)) expect(gang.rackets[e.marketId]).toBeUndefined();
       for (const officer of Object.values(after.officers)) expect(officer.beats[e.marketId]).toBeUndefined();
