@@ -7,13 +7,15 @@ import { BUILD_RULES, loadsFor } from '../simulation/constructionSimulation';
 import { wealthTaxDue } from '../simulation/councilSimulation';
 import { checkMoney, checkWorld } from '../simulation/healthChecks';
 import { homeValue, peoplePerHome, roofRent } from '../simulation/propertySimulation';
+import { cheaperTown, MIGRATION_RULES, shiftRents } from '../simulation/migrationSimulation';
 import { payAsSavings, wantsToday } from '../simulation/spending';
-import { createWorldState, endDay } from '../simulation/world';
+import { countyOf } from '../world/worldMap';
+import { createWorldState, endDay, type MovedEvent } from '../simulation/world';
 import { offeredWage } from '../simulation/workSimulation';
 import * as E from './economy';
 import { HOME_PRICE, inMoney, payFor, useEconomy } from './realAmerica';
 
-const sheet = () => JSON.stringify([E, BUILD_RULES, ITEMS, [1, 10, 90].map(listPrice)]);
+const sheet = () => JSON.stringify([E, BUILD_RULES, MIGRATION_RULES, ITEMS, [1, 10, 90].map(listPrice)]);
 const ORDINARY = sheet();
 
 beforeEach(() => useEconomy('real-america'));
@@ -94,7 +96,7 @@ describe('Real America', () => {
     expect(sheet()).toBe(ORDINARY);
   });
 
-  it('spreads savings out as unequally as they are, except in Tin Street, and taxes none of it', () => {
+  it('spreads savings out as unequally as they are, except in Tin Street, and taxes only cash over 250,000', () => {
     const world = createWorldState(5, { economy: 'real-america' });
     const saved = Object.keys(world.people).filter((id) => world.people[id].townId !== 'tin-street').map((id) => savingsOf(world, id)).sort((a, b) => a - b);
     const middle = saved[Math.floor(saved.length / 2)];
@@ -102,7 +104,51 @@ describe('Real America', () => {
     expect(middle).toBeLessThan(6500);
     expect(saved.at(-1)!).toBeGreaterThan(50 * middle);
     expect(Math.max(...Object.values(world.people).filter((p) => p.townId === 'tin-street' && p.role === 'unemployed').map((p) => p.bank))).toBeLessThan(2000);
-    expect(wealthTaxDue(1_000_000)).toBe(0);
+    expect(wealthTaxDue(250_000)).toBe(0);
+    expect(wealthTaxDue(350_000)).toBe(75_000);
+  });
+
+  it('starts newborns with 2,000, and builds homes once three in four beds are taken', () => {
+    expect(MIGRATION_RULES.newbornMoney).toBe(2000);
+    expect(BUILD_RULES.bedsTakenToBuildPercent).toBe(75);
+    useEconomy(undefined);
+    expect(MIGRATION_RULES.newbornMoney).toBeNull();
+    expect(BUILD_RULES.bedsTakenToBuildPercent).toBe(90);
+  });
+
+  it('has renters leave for a cheaper town in their county, which brings rents together', () => {
+    const world = createWorldState(5, { economy: 'real-america' });
+    const from = world.towns.find((t) => world.towns.filter((o) => countyOf(o) === countyOf(t)).length > 1)!;
+    const near = world.towns.filter((t) => t !== from && countyOf(t) === countyOf(from));
+    const rents = new Map(world.towns.map((t) => [t, 100]));
+    rents.set(from, 200);
+    const none = {} as typeof world.people;
+    const to = cheaperTown(from, world.towns, rents, none)!;
+    expect(near).toContain(to.townId);
+    expect(roofRent(rents.get(to.townId), to.townId)).toBeLessThanOrEqual(0.8 * roofRent(200, from));
+    shiftRents(rents, from, to.townId);
+    expect(rents.get(from)!).toBeLessThan(200);
+    expect(rents.get(to.townId)!).toBeGreaterThan(100);
+    // Nowhere else in the county: nowhere to go.
+    expect(cheaperTown(from, [from], rents, none)).toBeNull();
+  });
+
+  it('moves people for the rent day by day, with the money adding up', () => {
+    let world = createWorldState(5, { economy: 'real-america' });
+    const moves: MovedEvent[] = [];
+    for (let day = 0; day < 25; day++) {
+      const next = endDay(world);
+      expect(checkMoney(world, next.world, next.money)).toBeNull();
+      world = next.world;
+      for (const e of next.events) {
+        if (e.type === 'moved' && e.reason === 'rent') {
+          moves.push(e);
+          expect(countyOf(e.townId)).toBe(countyOf(e.fromTownId));
+        }
+      }
+    }
+    expect(moves.length).toBeGreaterThan(0);
+    expect(checkWorld(world)).toEqual([]);
   });
 
   it('a world remembers its economy, whatever was played in between', () => {

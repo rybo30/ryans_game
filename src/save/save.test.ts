@@ -190,6 +190,7 @@ function withGangNews(world: WorldState): WorldState {
     { type: 'property-bought', day, marketId: shop.id, ownerId: recruits[0], townId: 'crestview', buildingId: shop.buildingId, price: 7300, ownBusiness: false },
     { type: 'allowance-paid', day, marketId: null, ownerId: null, townId: 'crestview', each: 6, recipientIds: [recruits[0], recruits[1]] },
     { type: 'moved', day, marketId: null, ownerId: recruits[1], fromTownId: 'tin-street', townId: 'crestview', reason: 'work' },
+    { type: 'moved', day, marketId: null, ownerId: recruits[1], fromTownId: 'crestview', townId: 'tin-street', reason: 'rent' },
     { type: 'came-of-age', day, marketId: null, ownerId: recruits[2], townId: 'tin-street' },
     { type: 'born', day, marketId: null, ownerId: recruits[2], townId: 'tin-street' },
     { type: 'changed-trade', day, marketId: shop.id, ownerId: shop.ownerId, formerId: 'crestview-shop-99' },

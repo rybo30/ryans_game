@@ -193,11 +193,12 @@ inAmerica(E.SPENDING_RULES, { cushion: CUSHION, wantsPercentOfPay: 95, wantsPerc
 
 // --- councils and taxes ---
 
-// The average state and local sales tax is 7.53% (Tax Foundation, July 2026), and there's no tax on being rich.
+// The average state and local sales tax is 7.53% (Tax Foundation, July 2026), and the only tax on being rich is the user's (2027-01-01):
+// 75% of cash over 250,000, every 30 days (a million barely touched anybody; see docs/REAL_AMERICA.md).
 inAmerica(E.COUNCIL_RULES, { wage: payFor('allJobs'), salesTaxPercent: 8, allowancePerDay: FOOD + 5 });
 tenTimes(E.COUNCIL_RULES, 'reserveCoins', 'allowanceBelowSavings', 'vetSubsidyPerDay');
 tenTimes(E.POLICY_RANGES.allowancePerDay, 'max');
-inAmerica(E.WEALTH_RULES, { bands: [] });
+inAmerica(E.WEALTH_RULES, { bands: [{ from: 250_000, percent: 75 }] });
 tenTimes(E.PRESIDENT_TAX_RULES, 'leastProfit', 'overAMeal', 'mostAllowance');
 tenTimes(E.ELECTION_AD_RULES, 'coinsPerVoterForHalf', 'leastWealth');
 tenTimes(E.DECISION_RULES, 'minBribe');
@@ -233,6 +234,8 @@ tenTimes(E.WITNESS_RULES.fines, 'demanded-job', 'demanded-cut', 'robbed', 'extor
 /** What building.ts's own rules become: see BUILD_RULES in constructionSimulation.ts. */
 export const AMERICAN_BUILDING = {
   loadsPerBuilding: LOADS,
+  // (The user, 2027-01-01: builders start on homes sooner.)
+  bedsTakenToBuildPercent: 75,
   // (A pair of floors holds a storefront and two homes.)
   loadsPerFloor: Math.round(LOADS * 1.5),
   loadsPerBuilderPerDay: handles('builder', E.BUILDING_INDUSTRY),

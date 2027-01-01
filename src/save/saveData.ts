@@ -1784,7 +1784,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     if (e.type === 'came-of-age') return { type: 'came-of-age', ...common };
     if (e.type === 'born') return { type: 'born', ...common };
     if (e.type === 'passed-away') return { type: 'passed-away', ...common };
-    const reason = asOneOf(e.reason, ['work', 'fresh-start'], `${what}.reason`) as 'work' | 'fresh-start';
+    const reason = asOneOf(e.reason, ['work', 'fresh-start', 'rent'], `${what}.reason`) as 'work' | 'fresh-start' | 'rent';
     return { type: 'moved', ...common, fromTownId: asTown(e.fromTownId, `${what}.fromTownId`), reason };
   }
   if (e.type === 'moved-away' || e.type === 'arrived') {

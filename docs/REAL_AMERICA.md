@@ -24,11 +24,38 @@ A choice on the new-game screen: modern American pay, rent, home prices, mortgag
 
 **Spending:** people spend 95% of what's left of their pay after food and rent, and a small share of their savings. (In Classic it's a share of savings only.)
 
-**Savings:** $8,200 a family in the middle and $62,900 on average ([Federal Reserve, 2025](https://www.federalreserve.gov/publications/october-2026-changes-in-us-family-finances-from-2022-to-2025.htm)), halved for each adult. Tin Street keeps its own, much lower. **Taxes:** 8% sales tax, no wealth tax. **Savings interest:** 0.39% a year.
+**Savings:** $8,200 a family in the middle and $62,900 on average ([Federal Reserve, 2025](https://www.federalreserve.gov/publications/october-2026-changes-in-us-family-finances-from-2022-to-2025.htm)), halved for each adult. Tin Street keeps its own, much lower. **Taxes:** 8% sales tax, and 75% of any cash over $250,000 every 30 days (see below). **Savings interest:** 0.39% a year.
 
 ## Banks never run out (both versions)
 
 The user's call, 2027-01-01. When a loan would take a bank below its reserve, the bank makes the missing money there and then, as real banks do. It's counted in `WorldState.bankMoney` (part of `moneyPrinted`, so the money check still balances), and lent again as loans are paid back.
+
+## Newborns, rent, building and the wealth tax (the user, 2027-01-01)
+
+- **Newborns**, and young people coming of age, start with $2,000. (In Classic it's still an average share of all the money.)
+- **Renters move for cheaper rent.** Each day 1 renter in 100 looks around, and goes if somewhere in their county is at least 20% cheaper with a room free. Rent follows crowding, so it falls where they leave and rises where they go. Politicians, council staff, home owners and the story's made-up people stay put.
+- **Developers build a home once 75% of a town's beds are taken**, not 90%. Councils don't build homes.
+- **The wealth tax** takes 75% of uninvested cash (wallet and bank) over a threshold, every 30 days. Businesses and buildings aren't taxed.
+
+The threshold was picked from three one-year worlds with the same seed:
+
+| After a year | No tax | Over $1,000,000 | Over $250,000 |
+|---|---|---|---|
+| Savings held by the richest 10% | 69% | 61% | 42% |
+| Savings held by the richest 1% | 25% | 15% | 6% |
+| Middle savings | 12,997 | 14,873 | 28,952 |
+| People with under $250 | 13 | 10 | 0 |
+| Tax collected | 0 | 3.0m | 25.0m |
+| People who ever paid it | 0 | 5 | 72 |
+| Middle wage | 293 | 250 | 270 |
+| People who own a business | 121 | 124 | 119 |
+| People living in a home they own | 70 | 60 | 82 |
+| Homes | 370 | 378 | 375 |
+| Rent level | 80% | 67% | 70% |
+| Homeless | 27 | 24 | 23 |
+| Buildings going up | 26 | 22 | 15 |
+
+The year ends 6 days after a tax day, which flatters the tax: on day 293, 23 days after one, the richest 10% held 64%, 59% and 48%. The tax spreads cash, not ownership: businesses still end up in fewer hands. And newborns' money wasn't what pushed wages up in year 1: they pass 200 just the same, because loans put about 30 million of new money into people's hands.
 
 ## What it leaves alone
 
@@ -39,6 +66,8 @@ Income tax, health care and debt at the start aren't in the game. NPCs pay cash 
 `WorldState.economy` says which economy a world has, and saves keep it. `useEconomy` sets the sheet's numbers to match when a world is made, when a game is loaded, and at the start of every day. A file with coin amounts of its own hands them over with `tenTimes` or `inAmerica`. So settings must be read when they're used, never copied into a constant when a file loads.
 
 ## Five years of it (2027-01-01)
+
+(From before the changes to newborns, rent, building and the wealth tax above.)
 
 One world of each, from the same seed, 1,825 days. No money or health problems in either. Each cell is Real America / Classic.
 

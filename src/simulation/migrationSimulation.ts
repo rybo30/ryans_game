@@ -11,8 +11,10 @@
  * gathers where there's life, and the world never settles into one fixed state.
  */
 
+import { inAmerica } from '../config/realAmerica';
 import type { PersonState } from './people';
-import { buildingsInWorld } from '../world/worldMap';
+import { buildingsInWorld, countyOf } from '../world/worldMap';
+import { peoplePerHome, roofRent } from './propertySimulation';
 import { runLength } from './trucking';
 
 export const MIGRATION_RULES = {
@@ -27,9 +29,17 @@ export const MIGRATION_RULES = {
   bornPerThousandADay: 0.37,
   /** Most people who share a home. A newcomer finds a room in a home with space, or sleeps rough. */
   peoplePerHome: 3,
+  /** What each newborn, and each young person coming of age, starts with. Null: an average share of all the money (see averageShare). */
+  newbornMoney: null as number | null,
+  /** The chance, in percent, that a renter looks for somewhere cheaper on a day, and how much cheaper it must be for them to go. (Nobody does in the ordinary game.) */
+  rentLookChancePercent: 0,
+  rentSavingPercent: 20,
   /** How many people who are gone (killed) are remembered (by name, for the news). */
   departedRemembered: 100,
 } as const;
+
+// (The user, 2027-01-01: $2,000 to start, and renters leave dear towns for cheaper ones.)
+inAmerica(MIGRATION_RULES, { newbornMoney: 2000, rentLookChancePercent: 1 });
 
 /** How many newcomers a day brings to this many people at a rate per 1,000 (`roll` settles the part-person). */
 export function newcomersToday(people: number, perThousand: number, roll: number): number {
@@ -127,6 +137,37 @@ export function townToMoveTo(
     if (homeId) return { townId: t, homeId };
   }
   return null;
+}
+
+/**
+ * Where a renter in `fromTown` would pay at least `rentSavingPercent` less for their roof, in the same county (so they keep
+ * their job) and with a room free: the cheapest, then the nearest. Null if nowhere is. `rents` is each town's rent level.
+ */
+export function cheaperTown(
+  fromTown: string,
+  towns: readonly string[],
+  rents: ReadonlyMap<string, number>,
+  people: Readonly<Record<string, PersonState>>,
+  built: Readonly<Record<string, unknown>> = {},
+): { townId: string; homeId: string } | null {
+  const pays = (t: string) => roofRent(rents.get(t) ?? 100, t);
+  const most = (pays(fromTown) * (100 - MIGRATION_RULES.rentSavingPercent)) / 100;
+  const choices = towns
+    .filter((t) => t !== fromTown && countyOf(t) === countyOf(fromTown) && pays(t) <= most)
+    .sort((a, b) => pays(a) - pays(b) || runLength(fromTown, a) - runLength(fromTown, b) || a.localeCompare(b));
+  for (const townId of choices) {
+    const homeId = homeWithRoom(townId, people, built);
+    if (homeId) return { townId, homeId };
+  }
+  return null;
+}
+
+/** Moves the rent levels (in place) for one person gone from a town's homes and come to another's, so a day's movers don't all pick the same one. */
+export function shiftRents(rents: Map<string, number>, fromTown: string, toTown: string, built: Readonly<Record<string, unknown>> = {}): void {
+  for (const [t, by] of [[fromTown, -1], [toTown, 1]] as const) {
+    const homes = buildingsInWorld(t, built).filter((b) => b.kind === 'home').length;
+    if (homes > 0) rents.set(t, (rents.get(t) ?? 100) + (100 * by) / (homes * peoplePerHome(t)));
+  }
 }
 
 /** The other towns, nearest first by road. */

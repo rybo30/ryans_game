@@ -126,7 +126,7 @@ import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice,
 import { BANKRUPTCY_RULES, hasLosingWeek } from './bankruptcy';
 import { addNotoriety, arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
 import { averageShare } from './healthChecks';
-import { homeWithRoom, MIGRATION_RULES, nearestTowns, newcomersToday, rememberDeparture, townOfNewcomer, townToMoveTo, type DepartedPerson } from './migrationSimulation';
+import { cheaperTown, homeWithRoom, MIGRATION_RULES, shiftRents, nearestTowns, newcomersToday, rememberDeparture, townOfNewcomer, townToMoveTo, type DepartedPerson } from './migrationSimulation';
 import { countyOf } from '../world/worldMap';
 import { bestBuy, bidFor, businessReturnPercent, businessWorth, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
 import { inventPerson } from './population';
@@ -1095,8 +1095,8 @@ export interface MovedEvent {
   ownerId: string;
   fromTownId: string;
   townId: string;
-  /** Whether they went for a job nobody there could take, or just for a fresh start. */
-  reason: 'work' | 'fresh-start';
+  /** Whether they went for a job nobody there could take, just for a fresh start, or for cheaper rent. */
+  reason: 'work' | 'fresh-start' | 'rent';
 }
 
 /** Someone in the county came of age: a new adult, with nothing to their name. */
@@ -3812,7 +3812,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   const homeOwners = new Set(Object.entries(world.property).flatMap(([b, p]) => (buildingById(b).kind === 'home' ? [p.ownerId] : [])));
   /** People who have moved today: nobody moves twice in a day (2026-12-10: several towns short of workers could pull the same person). */
   const movedToday = new Set<string>();
-  const move = (id: string, to: { townId: string; homeId: string }, reason: 'work' | 'fresh-start') => {
+  const move = (id: string, to: { townId: string; homeId: string }, reason: MovedEvent['reason']) => {
     movedToday.add(id);
     const from = people[id].townId;
     people[id] = { ...people[id], townId: to.townId, homeId: to.homeId, homeless: false };
@@ -3825,7 +3825,22 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     const to = townToMoveTo(people[id].townId, world.towns, kindsIn, people, built);
     if (to) move(id, to, townsNeedingWorkers.has(to.townId) ? 'work' : 'fresh-start');
   }
-  const newbornMoney = averageShare(world);
+  // Renters now and then look for somewhere cheaper, so rents rise where people go and fall where they leave.
+  if (MIGRATION_RULES.rentLookChancePercent > 0) {
+    const asking = new Map(rents);
+    const staysPut = new Set([...Object.values(councils).flatMap((c) => [...(c.councillors ?? []), ...c.staff.map((w) => w.personId)]), ...Object.keys(world.politicians)]);
+    for (const id of Object.keys(people).sort()) {
+      const p = people[id];
+      if (isPlayer(id) || (p.role !== 'worker' && p.role !== 'unemployed') || !p.homeId || p.homeless || p.jailedUntil !== null || p.vampire || p.look) continue;
+      if (buildingById(p.homeId).kind !== 'home' || homeOwners.has(id) || staysPut.has(id) || movedToday.has(id)) continue;
+      if (roll() * 100 >= MIGRATION_RULES.rentLookChancePercent) continue;
+      const to = cheaperTown(p.townId, world.towns, asking, people, built);
+      if (!to) continue;
+      shiftRents(asking, p.townId, to.townId, built);
+      move(id, to, 'rent');
+    }
+  }
+  const newbornMoney = MIGRATION_RULES.newbornMoney ?? averageShare(world);
   // Someone sleeping rough who can pay a few days' rent takes a room in a home with room in their town.
   const full = new Set<string>();
   for (const id of Object.keys(people).sort()) {
@@ -6385,6 +6400,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
     case 'moved': {
       const from = TOWNS[event.fromTownId]?.name ?? 'town';
       const to = TOWNS[event.townId]?.name ?? 'town';
+      if (event.reason === 'rent') return `${nameOf(event.ownerId)} moved from ${from} to ${to}, where the rent is cheaper.`;
       return event.reason === 'work'
         ? `${nameOf(event.ownerId)} moved from ${from} to ${to}, where there was work.`
         : `${nameOf(event.ownerId)} packed up and moved from ${from} to ${to}, looking for a fresh start.`;
