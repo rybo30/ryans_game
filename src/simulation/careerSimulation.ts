@@ -36,7 +36,7 @@ export type CareerChoice = 'look-for-work' | 'turn-to-crime' | 'move-town' | 'go
  * sleep pushes anyone towards a gang, which puts a roof over its members,
  * and so does a bad name: nobody hires the notorious, and they know it.
  * The bold may pack up and move to another town to try their luck there,
- * or, where there's a breeder to sell to, go out catching wild creatures
+ * or, where there's a creature store to sell to, go out catching wild creatures
  * (`canCatch`; see catcherSimulation.ts).
  */
 export function scoreCareerChoice(person: PersonState, canCatch = false): Record<CareerChoice, number> {

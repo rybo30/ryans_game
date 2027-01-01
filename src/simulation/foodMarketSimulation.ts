@@ -1,3 +1,4 @@
+import type { Consigned } from './creatureStoreSimulation';
 import type { Dispute, DisputeTerms } from './disputes';
 import type { Creature } from '../creatures/creature';
 import type { Material } from '../world/industry';
@@ -30,7 +31,7 @@ export { FOOD_MARKET_RULES };
  * into fine goods for the luxury stores (see industrySimulation.ts).
  */
 export type BusinessKind =
-  | 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury' | 'mine' | 'factory' | 'builder' | 'media' | 'vet' | 'creatureStore' | 'breeder' | 'kennel' | 'trainer' | 'pit'
+  | 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury' | 'mine' | 'factory' | 'builder' | 'media' | 'vet' | 'creatureStore' | 'kennel' | 'trainer' | 'pit'
   // The clothing, tavern and barber chains (2026-12-10, see config/economy.ts).
   | 'mill' | 'workshop' | 'clothing' | 'brewery' | 'tavern' | 'barber'
   // Furniture, newspapers and coffee (2026-12-23).
@@ -116,8 +117,9 @@ export interface FoodMarketState {
    * Missing if it has none.
    */
   partners?: Record<string, number>;
-  /** The creatures a breeder holds, to sell (only a breeder; see breederSimulation.ts). */
+  /** A creature store's own creatures, for sale, and those on display for other people (see creatureStoreSimulation.ts). */
   pens?: Creature[];
+  consigned?: Consigned[];
   /** The creature guarding the business against gangs, if it has one (see guardSimulation.ts). */
   guard?: Creature;
   /** A fight pit's card for its next fight night: who fights whom, and the player's bets (see pitSimulation.ts). */

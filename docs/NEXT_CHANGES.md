@@ -64,7 +64,7 @@ Creature stores made about 290 coins a day and pits about 90, when a food shop m
 - **Creature stores:** each town had one, with every creature owner as a daily customer. Now another can open while a town's stores all earn very well (`CREATURE_STORE_RULES.competitorAtProfitMultiple`) and there are customers enough to go round (`customersPerHand` for each), and they share the customers.
 - **Owners shop by their ratings** (the user, 2026-12-31, replacing daily food and medicine for every creature): `src/simulation/ownerShopping.ts`. Each creature is looked at on its own, so more creatures means more shopping. The ambitious buy food most often, the cautious medicine for hurt creatures, the kind revives. Medicine now really heals. Measured over 60 days from two 200-day-old worlds: a store made about 120 a day (it was about 225), most of it from black-market goods. Stores then went from paying smugglers 50% of a good's price to 70% (`storeBuyPercent`, the user), which brings a store to about 80 a day (30 days from the same two worlds).
 - **Black-market goods moved from creature stores to the gangs** (the user, 2026-12-31): see `docs/BLACK_MARKET.md`. Stores made about 22 a day over the first 30 days, from about 80.
-- **Breeders:** they pay catchers 75% of a creature's price again (it was 90%), sell to people from the nearest towns too, open only where none is in reach, and are judged on a month, not a week.
+- **Breeders are gone** (the user, 2026-12-31): creature stores buy and sell creatures of any level, showing dear ones for a cut. See `docs/CREATURES.md`.
 
 ## 3. [x] Tree companies (built 2026-12-31)
 

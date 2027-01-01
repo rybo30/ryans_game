@@ -113,10 +113,9 @@ import { withCreatures } from '../simulation/creatureOwnership';
 import { BUY_KEYS, betReply, buyCreatureReply, buyReply, creaturePanel, FETCH_PAGE_SIZE, fighterForKey, kennelReply, pitReply, sellReply, useReply, vetReply, type CreaturePanelView } from '../npc/creaturePanel';
 import { adjustStake, challengeFor, pitIn, placeBet, settleChallenge } from '../simulation/playerPit';
 import { BET_RULES } from '../simulation/pitSimulation';
-import { breederIn, buyFromBreeder, sellToBreeder } from '../simulation/playerBreeder';
-import { saleList } from '../simulation/breederSimulation';
+import { buyFromStore, sellToStore } from '../simulation/playerCreatureTrade';
 import { healAtVet } from '../simulation/playerVet';
-import { buyBlackMarketGood, buyItem, usedItem, useOnParty } from '../simulation/playerStore';
+import { buyBlackMarketGood, buyItem, storeIn, usedItem, useOnParty } from '../simulation/playerStore';
 import { goodsForSaleMenu, goodsReplyLines } from '../npc/playerTalk';
 import { itemInfoLine, itemsPanelMenu, readItemChoice, type ItemChoice } from '../npc/itemsPanel';
 import { isFull, readPickerChoice, teachCreatureMenu, teachForgetMenu, teachMoveMenu, teachRefusalLine, type PickerChoice } from '../npc/goodsPicker';
@@ -687,8 +686,8 @@ const SCROLL_KEYS: Record<string, number> = { ArrowUp: -1, ArrowDown: 1, PageUp:
 const VET_KEYS = new Set(['KeyV']);
 /** In the creatures panel: buy an item at this town's creature store (1 for fire food ... 6 for a revive). */
 const DIGIT_KEY_CODES = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9'];
-/** In the creatures panel: the breeder's page for selling a creature, and for buying one. */
-const BREEDER_SELL_KEYS = new Set(['KeyS']);
+/** In the creatures panel: the creature store's page for selling a creature, and for buying one. */
+const SELL_CREATURE_KEYS = new Set(['KeyS']);
 /** In the creatures panel: the kennel's page; on it, fetching boarded creatures back; and the next page of them. */
 const KENNEL_KEYS = new Set(['KeyK']);
 const FETCH_KEYS = new Set(['KeyF']);
@@ -700,7 +699,7 @@ const BET_STEP = 10;
 const STAKE_UP_KEYS = new Set(['Equal', 'NumpadAdd']);
 const STAKE_DOWN_KEYS = new Set(['Minus', 'NumpadSubtract']);
 const NEXT_PAGE_KEYS = new Set(['KeyN']);
-const BREEDER_BUY_KEYS = new Set(['KeyP']);
+const BUY_CREATURE_KEYS = new Set(['KeyP']);
 /** In the creatures panel: give medicine to the most hurt creature. */
 /** The items panel: what the player carries, regular and black-market (2026-12-08; replaces the old H and R keys). */
 const ITEMS_KEYS = new Set(['KeyU']);
@@ -5875,7 +5874,7 @@ export class WorldScene extends Phaser.Scene {
 
   /**
    * A key in the creatures panel. On the main page: V vet, 1-6 buy at the
-   * creature store, H medicine, R revive, S and P the breeder's pages. On
+   * creature store, H medicine, R revive, S and P the store's pages for creatures. On
    * those pages the number keys sell or buy a creature, and S or P goes back.
    */
   private onCreatureKey(code: string): void {
@@ -5935,25 +5934,22 @@ export class WorldScene extends Phaser.Scene {
       }
       if (VET_KEYS.has(code)) this.goToVet();
       else if (slot >= 0 && slot < BUY_KEYS.length) this.buyAtStore(slot);
-      else if (BREEDER_SELL_KEYS.has(code) || BREEDER_BUY_KEYS.has(code)) {
+      else if (SELL_CREATURE_KEYS.has(code) || BUY_CREATURE_KEYS.has(code)) {
         const town = this.townHere();
-        if (!town || !breederIn(this.world, town)) return this.showCreatures(town ? 'This town has no breeder yet.' : 'There is no breeder out here.');
-        this.creatureView = BREEDER_SELL_KEYS.has(code) ? 'sell' : 'buy';
+        if (!town || !storeIn(this.world, town)) return this.showCreatures(town ? 'This town has no creature store yet.' : 'There is no creature store out here.');
+        this.creatureView = SELL_CREATURE_KEYS.has(code) ? 'sell' : 'buy';
         this.showCreatures();
       }
       return;
     }
-    if ((this.creatureView === 'sell' ? BREEDER_SELL_KEYS : BREEDER_BUY_KEYS).has(code)) {
+    if ((this.creatureView === 'sell' ? SELL_CREATURE_KEYS : BUY_CREATURE_KEYS).has(code)) {
       this.creatureView = 'main';
       this.showCreatures();
     } else if (slot >= 0 && this.creatureView === 'sell') {
-      const result = sellToBreeder(this.world, this.townHere(), slot);
+      const result = sellToStore(this.world, this.townHere(), slot);
       this.tradeCreature(result.world, result.outcome.done, sellReply(result.outcome));
     } else if (slot >= 0) {
-      const town = this.townHere();
-      const breederId = town ? breederIn(this.world, town) : null;
-      const pick = breederId ? saleList(this.world.markets[breederId])[slot] : undefined;
-      const result = buyFromBreeder(this.world, town, pick?.index ?? -1);
+      const result = buyFromStore(this.world, this.townHere(), slot);
       this.tradeCreature(result.world, result.outcome.done, buyCreatureReply(result.outcome));
     }
   }

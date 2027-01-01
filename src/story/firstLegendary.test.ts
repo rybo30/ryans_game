@@ -9,7 +9,7 @@ import { DEFAULT_PLAYER } from '../player/character';
 import { checkWorld } from '../simulation/healthChecks';
 import { PLAYER_ID } from '../simulation/people';
 import { withPlayer } from '../simulation/playerActions';
-import { sellToBreeder } from '../simulation/playerBreeder';
+import { sellToStore } from '../simulation/playerCreatureTrade';
 import { keepLegendary } from '../simulation/playerKennel';
 import { createWorldState, endDay } from '../simulation/world';
 import { HOLLOWS, withHollows } from '../world/legendHollows';
@@ -114,7 +114,7 @@ describe('the first Legendary', () => {
     expect(checkWorld(world)).toEqual([]);
     const carried = keepLegendary({ ...base, people: { ...base.people, [PLAYER_ID]: { ...base.people[PLAYER_ID], creatures: [small] } } }, legend);
     expect(carried.carried).toBe(true);
-    for (const townId of base.towns) expect(sellToBreeder(carried.world, townId, 1).outcome.done).toBe(false);
+    for (const townId of base.towns) expect(sellToStore(carried.world, townId, 1).outcome.done).toBe(false);
   });
 });
 

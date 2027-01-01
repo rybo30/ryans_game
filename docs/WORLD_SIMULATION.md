@@ -464,15 +464,14 @@ The user's design (see CREATURES.md): a creature store in every town, a private 
 - **Using them:** foods are put out in battle (a food of the wild creature's own element doubles its chance to eat, up to 95%; free scraps halve it; below 3 health it eats anything; facing a creature of 3 times its level it always eats, and the chance climbs toward that as the gap grows). Medicine (**H**) heals the most hurt creature still standing, fully; a revive (**R**) wakes the first knocked-out one at half health. Both work anywhere.
 - **For now** stores, like vets, earn almost nothing and their owners pay the rent. In 2 generated worlds over 2 years, about 13 stores stood after the first year and 1 to 3 closed a year. Health checks clean.
 
-## Breeders (creatures step 4, part 1, 2026-12-04)
+## Creatures at creature stores (the user, 2026-12-31; breeders until then)
 
-The user's design (see CREATURES.md): storefront shops that buy and sell creatures, like a pawn shop. The numbers are in `BREEDER_RULES` (`src/simulation/breederSimulation.ts`) and the prices in `src/creatures/pricing.ts`.
+Creature stores buy and sell creatures (`src/simulation/creatureStoreSimulation.ts`; the player's side in `playerCreatureTrade.ts`; settings in `CREATURE_STORE_RULES`; the design in CREATURES.md). **Where the older sections below say "breeder", read "creature store"**, and there is no level 10 limit.
 
-- **Prices** go by level only (every type the same): 20 coins for levels 1-4, 50 for 5-9, 250 for 10-19, 1,000 for 20-29, rising about 2.7 times a band to 1,000,000 at 90 and above.
-- **Opening:** an empty storefront opens as one where neither its town nor the nearest few has a breeder (after a builder firm and a vet; one in every town until 2026-12-31).
-- **Trade:** a breeder buys any creature at half its list price, while its pens (9) have room, paying from its till and then its owner's pocket. It sells creatures up to level 10 at the full list price. Its costs are rent and staff.
-- **Closing:** its creatures go home with whoever owns it at the time.
-- **For now** only the player trades with breeders (C, then S to sell or P to buy). Catchers (part 2) will fill the pens, and NPCs buying pets (part 3) will empty them. In 2 generated worlds over 2 years, about 13 breeders stood. Health checks clean.
+- **Two lists:** `pens` (its own, up to 6) and `consigned` (on display for somebody, up to 3). A sale off the display pays the seller three quarters and makes the news (`creature-sold`). The store's profit counts only its margin on creatures.
+- **NPCs:** catchers sell each day. Someone with under 50 coins may offer their best creature from level 10 up (20% a day, never gang members). Buyers take the strongest they can afford at half their savings, from any store within reach.
+- **Older saves** (v36): breeders become stores; an NPC's closes that night if its town already has one.
+- **Measured** (30 days from two 200-day-old worlds, before and after): stores' profit 24 to 35 a day and 21 to 26; 23 and 18 stores to 27 and 24, as the 11 and 13 breeders went; about as many creatures and catchers as before. Few dear creatures sold (3 and 1), since few people that poor own one yet.
 
 ## Catchers (creatures step 4, part 2, 2026-12-04)
 

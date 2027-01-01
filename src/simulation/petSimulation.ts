@@ -7,13 +7,14 @@
  *
  * - **Who buys:** anyone with spare savings, like a luxury purchase (the
  *   same "comfortable savings" rule, see luxurySimulation.ts), from their
- *   own town's breeder. Gang members are keener: a beast is muscle.
+ *   a creature store in their town or the nearest few. Gang members are keener: a beast is muscle.
  * - **What:** the strongest creature they can comfortably afford (see
- *   `guardFor`), so never above level 10.
+ *   `guardFor`), of any level.
  * - **How many:** one with comfortable savings, another for every
  *   `savingsPerCreature` above that, but never more than they'd spend
  *   `boardBudgetPercent` of their savings a year boarding beyond the 6 they
  *   carry. No cap otherwise: the kennel's fee is the limit.
+ * - **Who sells:** someone nearly broke may sell their best creature, from level 10 up (`sellBelowSavings`, the user, 2026-12-31).
  * - **Scuffles:** now and then a creature gets into a fight in the street and
  *   is hurt, so its owner takes it to the vet, or it rests.
  * - Creatures don't wander off any more: fights, kennel fees and gangs keep

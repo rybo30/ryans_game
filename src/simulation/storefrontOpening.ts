@@ -17,7 +17,6 @@
 import { buildingById, countyOf, TOWNS } from '../world/worldMap';
 import { createFactory, createMine, FACTORY_NAMES, industryOf, lineFor } from './industrySimulation';
 import { luxuryPrice } from './luxurySimulation';
-import { createBreeder } from './breederSimulation';
 import { createBuilder } from './constructionSimulation';
 import { createCreatureStore } from './creatureStoreSimulation';
 import { middlemanPrice, newShopPrices, openingBasePrice, openingCost } from './businessSimulation';
@@ -40,7 +39,7 @@ import { averageProfit } from './workSimulation';
 import type { WorldEvent, WorldState } from './world';
 
 /** The kinds a player can open in a storefront, in the order the menu lists them. */
-export const STOREFRONT_KINDS = ['shop', 'luxury', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'trainer', 'pit', 'builder',
+export const STOREFRONT_KINDS = ['shop', 'luxury', 'media', 'vet', 'creatureStore', 'kennel', 'trainer', 'pit', 'builder',
   // The wants chains (clothing, taverns, barbers, furniture, newspapers and coffee), every link of them (2026-12-23).
   'mill', 'workshop', 'brewery', 'sawmill', 'joinery', 'papermill', 'press', 'roaster', 'clothing', 'tavern', 'barber', 'furniture', 'newsstand', 'cafe',
 ] as const;
@@ -59,7 +58,6 @@ export const OPENABLE_NAMES: Readonly<Record<OpenableKind, string>> = {
   media: 'Media company',
   vet: 'Vet',
   creatureStore: 'Creature store',
-  breeder: 'Breeder',
   kennel: 'Kennel',
   trainer: 'Training company',
   pit: 'Fighting pit',
@@ -182,8 +180,6 @@ function makeBusiness(kind: OpenableKind, id: string, basePrice: number, buildin
       return { ...createVet(id, ownerId, basePrice, buildingId), cash: cost };
     case 'creatureStore':
       return { ...createCreatureStore(id, ownerId, basePrice, buildingId), cash: cost };
-    case 'breeder':
-      return { ...createBreeder(id, ownerId, basePrice, buildingId), cash: cost };
     case 'kennel':
       return { ...createKennel(id, ownerId, basePrice, buildingId), cash: cost };
     case 'trainer':

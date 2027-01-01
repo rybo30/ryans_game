@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Creature } from '../creatures/creature';
-import { createBreeder } from './breederSimulation';
+import { createCreatureStore, CREATURE_STORE_RULES } from './creatureStoreSimulation';
 import { checkWorld } from './healthChecks';
 import { PLAYER_ID } from './people';
 import { creaturesWanted, scuffled } from './petSimulation';
@@ -37,16 +37,16 @@ describe('keeping creatures, on paper', () => {
 });
 
 describe('keeping creatures in the world', () => {
-  it('people with spare savings buy from their town\'s breeder, and pay for the vet', () => {
-    // A breeder with a full pen of level 4s in a town, and plenty of locals with savings.
+  it('people with spare savings buy from their town\'s creature store, and pay for the vet', () => {
+    // A creature store with its pens full of level 4s in a town, and plenty of locals with savings.
     // (World 4: in one world in six, 3 among them, spare cash goes into buildings first and nobody new has bought one in 20 days. 2026-12-30.)
     let world: WorldState = withPlayer(createWorldState(4));
     const shop = Object.values(world.markets).find((m) => m.kind === 'shop' && m.workers.length === 0)!;
-    const breederId = `${shop.id.split('-shop-')[0]}-breeder-1`;
+    const storeId = `${shop.id.split('-shop-')[0]}-creature-store-9`;
     const { [shop.id]: _replaced, ...others } = world.markets;
     world = {
       ...world,
-      markets: { ...others, [breederId]: { ...createBreeder(breederId, shop.ownerId, 8, shop.buildingId), cash: 50, pens: Array.from({ length: 9 }, () => beast(4)) } },
+      markets: { ...others, [storeId]: { ...createCreatureStore(storeId, shop.ownerId, 8, shop.buildingId), cash: 50, pens: Array.from({ length: CREATURE_STORE_RULES.pens }, () => beast(4)) } },
     };
     const owners = (w: WorldState) => Object.entries(w.people).filter(([id, p]) => id !== PLAYER_ID && (p.creatures?.length ?? 0) > 0).length;
     const start = owners(world);
@@ -55,9 +55,9 @@ describe('keeping creatures in the world', () => {
       expect(checkWorld(world)).toEqual([]);
     }
     expect(owners(world)).toBeGreaterThan(start);
-    // A breeder has nine pens: never more.
-    expect(world.markets[breederId].pens!.length).toBeLessThanOrEqual(9);
-    // Nobody carries more than 6, and none bought is above level 10.
+    // Never more than its pens hold.
+    expect(world.markets[storeId].pens!.length).toBeLessThanOrEqual(CREATURE_STORE_RULES.pens);
+    // Nobody carries more than 6, and nobody in a new world has one above level 10.
     for (const [id, p] of Object.entries(world.people)) {
       if (id === PLAYER_ID || p.role === 'catcher') continue;
       expect((p.creatures ?? []).length).toBeLessThanOrEqual(MAX_PARTY_SIZE);

@@ -8,7 +8,7 @@
 
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { businessWord } from '../simulation/farmSimulation';
-import { BANKRUPTCY_RULES, bankruptcyRefusal, closingRefusal, hasLosingWeek, losingDaysFor } from '../simulation/bankruptcy';
+import { BANKRUPTCY_RULES, bankruptcyRefusal, closingRefusal, hasLosingWeek } from '../simulation/bankruptcy';
 import { savingsOf } from '../simulation/bankSimulation';
 import { canAdvertise, canSetCut, canSetPrice, isLandmark, MANAGE_RULES, PIT_CUT_CHOICES, priceOptions, usualPrice, type ManageOutcome } from '../simulation/management';
 import { campaignCost } from '../simulation/advertisingSimulation';
@@ -18,7 +18,7 @@ import { hiringRules } from '../simulation/playerActions';
 import { townNameOf } from '../simulation/portfolio';
 import { averageProfit, offeredWage, WORK_RULES } from '../simulation/workSimulation';
 import type { Creature } from '../creatures/creature';
-import { creatureLabel } from '../simulation/playerBreeder';
+import { creatureLabel } from '../simulation/playerCreatureTrade';
 import { guardChoices, type GuardSource, type StationRefusal } from '../simulation/stolenGuards';
 import type { WorldState } from '../simulation/world';
 
@@ -197,7 +197,7 @@ export function bankruptMenu(world: WorldState, marketId: string): { line: strin
   const m = world.markets[marketId];
   const savings = savingsOf(world, PLAYER_ID);
   const why = hasLosingWeek(m)
-    ? `${capitalise(nameOf(world, marketId))} hasn't made a coin in ${losingDaysFor(m.kind)} days. `
+    ? `${capitalise(nameOf(world, marketId))} hasn't made a coin in ${BANKRUPTCY_RULES.losingDaysToClose} days. `
     : `${capitalise(nameOf(world, marketId))} owes ${coins(-m.cash)}, and your savings (${coins(savings)}) can't cover it. `;
   const line = why
     + `Declare bankruptcy and the business closes at the end of the day. Your savings go to the creditors, the rest of the debt is written off, `

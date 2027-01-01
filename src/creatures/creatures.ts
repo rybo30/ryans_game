@@ -429,7 +429,7 @@ export const CREATURES: readonly CreatureSpecies[] = [
 /**
  * The Legendaries (the user, 2026-12-22): exactly one of each in the whole
  * game, for the player alone. Kept apart from CREATURES, which is where wild
- * creatures, catchers and breeders pick from, so no second one can appear.
+ * creatures, and catchers pick from, so no second one can appear.
  * Their level is the story's (firstLegendary.ts, partnership.ts).
  */
 export const LEGENDARIES: readonly CreatureSpecies[] = [

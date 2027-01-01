@@ -5,7 +5,7 @@
  *   boards the rest at a kennel, for a daily fee per creature.
  * - **Unlimited space:** a kennel never turns a creature away.
  * - **Anyone can open one**, in a storefront (kind 'kennel'); a town with no
- *   kennel gets one when a storefront opens there (after a vet and a breeder:
+ *   kennel gets one when a storefront opens there (after a vet:
  *   the user wants one of each in every town if possible).
  * - **The owner sets the fee** (its `price`). NPC owners review it every
  *   `priceReviewDays`: up a coin when they're busier than one pair of hands

@@ -14,6 +14,8 @@ import { withTownMoved } from './movedCity';
 import { withCrops, withNewCrops } from '../simulation/farmSimulation';
 import { getSpecies, HYBRIDS } from '../creatures/creatures';
 import type { NpcState } from '../npc/npc';
+import { CREATURE_STORE_RULES } from '../simulation/creatureStoreSimulation';
+import { takenHome } from '../simulation/stolenGuards';
 import { MAX_PARTY_SIZE, type PlayerState } from '../player/playerState';
 import { DIRECTIONS, type Direction } from '../world/direction';
 import { createFoodMarket, createMartasMarket, CROPS, type BusinessKind, type Crop, type FoodMarketState, type MarketActionKind } from '../simulation/foodMarketSimulation';
@@ -93,7 +95,7 @@ import { parseCharacter, parseLook, type MadeCharacter } from '../player/charact
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 35;
+export const SAVE_VERSION = 36;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -552,7 +554,31 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     const events = asArray(world.events, 'world.events').filter((e) => (e as { type?: unknown }).type !== 'black-market-sales');
     return { ...old, version: 35, world: { ...world, markets, events } };
   },
+  // v36 (2026-12-31) did away with breeders: creature stores buy and sell creatures now.
+  35: (old) => ({ ...old, version: 36, world: withoutBreeders(asObject(old.world, 'world') as unknown as WorldState) }),
 };
+
+/**
+ * The world with its breeders made creature stores. In a town that already has one, an NPC's closes at the end of the day the
+ * usual way: the till and the creatures go to its owner. More creatures than a store's pens hold go home with the owner now.
+ */
+function withoutBreeders(world: WorldState): WorldState {
+  const isBreeder = (m: FoodMarketState) => (m.kind as string) === 'breeder';
+  const markets = { ...world.markets };
+  const people = { ...world.people };
+  for (const id of Object.keys(markets).sort()) {
+    const market = markets[id];
+    if (!isBreeder(market)) continue;
+    const town = market.buildingId.split('/')[0];
+    const another = Object.values(markets).some((m) => m.kind === 'creatureStore' && m.buildingId.split('/')[0] === town);
+    const pens = market.pens ?? [];
+    const spare = pens.slice(CREATURE_STORE_RULES.pens);
+    const owner = people[market.ownerId];
+    if (spare.length > 0 && owner) people[market.ownerId] = spare.reduce((p, c) => takenHome(p, c, MAX_PARTY_SIZE), owner);
+    markets[id] = { ...market, kind: 'creatureStore', pens: pens.slice(0, CREATURE_STORE_RULES.pens), ...(another && market.ownerId !== PLAYER_ID ? { closeDeclared: true } : {}) };
+  }
+  return { ...world, markets, people };
+}
 
 /** The world with everyone in its generated towns moved into the towns as they are today (see movedCity.ts). */
 function withCompactTowns(world: WorldState): WorldState {
@@ -850,7 +876,7 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
     const market = asObject(raw, `world.markets.${id}`);
     const what = `world.markets.${id}`;
-    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'trainer', 'pit', 'mill', 'workshop', 'clothing', 'brewery', 'tavern', 'barber', 'sawmill', 'joinery', 'furniture', 'papermill', 'press', 'newsstand', 'roaster', 'cafe'], `${what}.kind`) as BusinessKind;
+    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'kennel', 'trainer', 'pit', 'mill', 'workshop', 'clothing', 'brewery', 'tavern', 'barber', 'sawmill', 'joinery', 'furniture', 'papermill', 'press', 'newsstand', 'roaster', 'cafe'], `${what}.kind`) as BusinessKind;
     markets[id] = {
       id,
       kind,
@@ -902,6 +928,14 @@ function asWorldState(value: unknown): WorldState {
             ),
           }),
       ...(market.pens === undefined ? {} : { pens: asArray(market.pens, `${what}.pens`).map((c, i) => asCreature(c, `${what}.pens[${i}]`)) }),
+      ...(market.consigned === undefined
+        ? {}
+        : {
+            consigned: asArray(market.consigned, `${what}.consigned`).map((raw, i) => {
+              const c = asObject(raw, `${what}.consigned[${i}]`);
+              return { creature: asCreature(c.creature, `${what}.consigned[${i}].creature`), sellerId: asString(c.sellerId, `${what}.consigned[${i}].sellerId`), since: asWholeNumber(c.since, `${what}.consigned[${i}].since`, 0) };
+            }),
+          }),
       ...(market.guard === undefined ? {} : { guard: asCreature(market.guard, `${what}.guard`) }),
       ...(market.card === undefined ? {} : { card: asPitCard(market.card, `${what}.card`) }),
     };
@@ -1806,6 +1840,19 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       itemId: asString(e.itemId, `${what}.itemId`),
       price: asWholeNumber(e.price, `${what}.price`, 0),
       quantity: asWholeNumber(e.quantity, `${what}.quantity`, 1),
+    };
+  }
+  if (e.type === 'creature-sold') {
+    return {
+      type: 'creature-sold',
+      day: asWholeNumber(e.day, `${what}.day`, 1),
+      marketId: asString(e.marketId, `${what}.marketId`),
+      ownerId: asString(e.ownerId, `${what}.ownerId`),
+      buyerId: asString(e.buyerId, `${what}.buyerId`),
+      speciesId: asString(e.speciesId, `${what}.speciesId`),
+      level: asWholeNumber(e.level, `${what}.level`, 1),
+      price: asWholeNumber(e.price, `${what}.price`, 0),
+      gets: asWholeNumber(e.gets, `${what}.gets`, 0),
     };
   }
   if (e.type === 'luxury-sales') {

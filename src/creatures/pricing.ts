@@ -22,7 +22,7 @@ const PRICE_BANDS: readonly (readonly [number, number])[] = [
   [1, 20],
 ];
 
-/** A creature's list price: what a breeder sells one of its level for. */
+/** A creature's list price: what a creature store sells one of its level for. */
 export function listPrice(level: number): number {
   return PRICE_BANDS.find(([from]) => level >= from)?.[1] ?? PRICE_BANDS[PRICE_BANDS.length - 1][1];
 }

@@ -34,7 +34,6 @@ export interface WorldSnapshot {
   /** Vets that closed for good since the last snapshot. */
   vetsClosed: number;
   creatureStores: number;
-  breeders: number;
   catchers: number;
   /** Catchers' average savings. */
   catcherSavings: number;
@@ -42,7 +41,7 @@ export interface WorldSnapshot {
   creatureOwners: number;
   /** Creatures NPCs (not catchers) keep, carried or boarded. */
   creatures: number;
-  /** Kennels, the creatures boarded in them, and the towns that lack a vet, a breeder or a kennel. */
+  /** Kennels, the creatures boarded in them, and the towns that lack a vet, a creature store or a kennel. */
   kennels: number;
   /** Training companies, and NPCs' creatures at level 50 or more (see trainingSimulation.ts). */
   trainers: number;
@@ -58,7 +57,7 @@ export interface WorldSnapshot {
   pitsClosed: number;
   /** The highest level among NPCs' creatures. */
   topNpcLevel: number;
-  /** Creatures in breeders' pens. */
+  /** Creatures for sale in creature stores. */
   penned: number;
   /** Creature stores that closed for good since the last snapshot. */
   storesClosed: number;
@@ -159,7 +158,7 @@ export interface WorldSnapshot {
   money: number;
   /** The share of everyone's savings (cash and bank accounts) held by the richest tenth of people, from 0 to 1. */
   richestTenthShare: number;
-  /** The highest-level creature anyone owns: in their party, a kennel, a breeder's pens, or as a guard. */
+  /** The highest-level creature anyone owns: in their party, a kennel, a store's pens, or as a guard. */
   topCreatureLevel: number;
   /** Owners of creatures (fighters, and anyone with a creature) by rung of the fighters' ladder: bottom, middle, top. */
   fighterRungs: number[];
@@ -291,7 +290,7 @@ export function snapshot(world: WorldState): WorldSnapshot {
     topCreatureLevel: Math.max(
       0,
       ...Object.values(world.people).flatMap((p) => [...(p.creatures ?? []), ...(p.kennel?.creatures ?? [])].map((c) => c.level)),
-      ...Object.values(world.markets).flatMap((m) => [...(m.pens ?? []), ...(m.guard ? [m.guard] : [])].map((c) => c.level)),
+      ...Object.values(world.markets).flatMap((m) => [...(m.pens ?? []), ...(m.consigned ?? []).map((c) => c.creature), ...(m.guard ? [m.guard] : [])].map((c) => c.level)),
     ),
     businesses: Object.values(world.markets).reduce<Record<string, number>>((counts, m) => ({ ...counts, [m.kind]: (counts[m.kind] ?? 0) + 1 }), {}),
     ranking,
@@ -312,7 +311,6 @@ export function snapshot(world: WorldState): WorldSnapshot {
     namesCleaned: 0,
     vets: Object.values(world.markets).filter((m) => m.kind === 'vet').length,
     creatureStores: Object.values(world.markets).filter((m) => m.kind === 'creatureStore').length,
-    breeders: Object.values(world.markets).filter((m) => m.kind === 'breeder').length,
     catchers: Object.values(world.people).filter((p) => p.role === 'catcher').length,
     catcherSavings: (() => {
       const catchers = Object.entries(world.people).filter(([, p]) => p.role === 'catcher');
@@ -330,9 +328,9 @@ export function snapshot(world: WorldState): WorldSnapshot {
     pitTakings: 0,
     pitsClosed: 0,
     boarded: Object.values(world.people).reduce((n, p) => n + (p.kennel?.creatures.length ?? 0), 0),
-    townsMissing: world.towns.filter((t) => !(['vet', 'breeder', 'kennel'] as const).every((k) => Object.values(world.markets).some((m) => m.kind === k && townOfBuilding(m.buildingId) === t))).length,
+    townsMissing: world.towns.filter((t) => !(['vet', 'creatureStore', 'kennel'] as const).every((k) => Object.values(world.markets).some((m) => m.kind === k && townOfBuilding(m.buildingId) === t))).length,
     topNpcLevel: Math.max(0, ...Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher').flatMap(([, p]) => (p.creatures ?? []).map((c) => c.level))),
-    penned: Object.values(world.markets).reduce((n, m) => n + (m.pens?.length ?? 0), 0),
+    penned: Object.values(world.markets).reduce((n, m) => n + (m.pens?.length ?? 0) + (m.consigned?.length ?? 0), 0),
     vetsClosed: 0,
     storesClosed: 0,
     guarded: Object.values(world.markets).filter((m) => m.guard).length,

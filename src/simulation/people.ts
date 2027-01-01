@@ -15,7 +15,7 @@ import type { Kennelled } from './kennelSimulation';
 
 import { POLITICS_RULES } from './politicsSimulation';
 
-/** A catcher makes a living catching wild creatures and selling them to breeders (see catcherSimulation.ts). */
+/** A catcher makes a living catching wild creatures and selling them to creature stores (see catcherSimulation.ts). */
 export type Role = 'unemployed' | 'worker' | 'shop-owner' | 'gang-member' | 'officer' | 'politician' | 'catcher';
 
 export const ROLES: readonly Role[] = ['unemployed', 'worker', 'shop-owner', 'gang-member', 'officer', 'politician', 'catcher'];

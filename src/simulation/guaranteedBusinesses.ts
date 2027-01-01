@@ -1,7 +1,7 @@
 /**
  * Guaranteed businesses (an experiment, 2026-12-05): a world can start with
  * at least one of each business kind that lives in a storefront, so the
- * county never begins without a vet, a breeder and so on. Off by default
+ * county never begins without a vet, a creature store and so on. Off by default
  * (see `guaranteed` in createWorldState); the world report switches it on
  * with WORLD_GUARANTEE=1 to compare the two.
  *
@@ -16,7 +16,6 @@
  */
 
 import { buildingsIn, TOWNS } from '../world/worldMap';
-import { createBreeder } from './breederSimulation';
 import { createBuilder } from './constructionSimulation';
 import { createCreatureStore } from './creatureStoreSimulation';
 import { openingCost } from './businessSimulation';
@@ -31,7 +30,7 @@ import type { PersonState } from './people';
 import { createVet } from './vetSimulation';
 
 /** The storefront business kinds a guaranteed world starts with at least one of. Banks and luxury stores already come with every suburb and city (see worldGenerator.ts). */
-export const GUARANTEED_KINDS = ['vet', 'creatureStore', 'breeder', 'kennel', 'pit', 'media', 'builder'] as const;
+export const GUARANTEED_KINDS = ['vet', 'creatureStore', 'kennel', 'pit', 'media', 'builder'] as const;
 export type GuaranteedKind = (typeof GUARANTEED_KINDS)[number];
 
 /** Which kinds were added, which were already there, and which could not be placed (no suitable storefront or owner). */
@@ -45,7 +44,6 @@ export interface GuaranteeResult {
 const WORD: Record<GuaranteedKind, string> = {
   vet: 'vet',
   creatureStore: 'creature-store',
-  breeder: 'breeder',
   kennel: 'kennel',
   pit: 'pit',
   media: 'media',
@@ -59,8 +57,6 @@ function makeBusiness(kind: GuaranteedKind, id: string, ownerId: string, basePri
       return createVet(id, ownerId, basePrice, buildingId);
     case 'creatureStore':
       return createCreatureStore(id, ownerId, basePrice, buildingId);
-    case 'breeder':
-      return createBreeder(id, ownerId, basePrice, buildingId);
     case 'kennel':
       return createKennel(id, ownerId, basePrice, buildingId);
     case 'pit':

@@ -1,6 +1,6 @@
 import { EXPERIENCE_RULES, experienceToLevel } from '../creatures/experience';
 import { isItemId } from '../creatures/items';
-import { BREEDER_RULES } from './breederSimulation';
+import { CREATURE_STORE_RULES } from './creatureStoreSimulation';
 import { MAX_PARTY_SIZE } from '../player/playerState';
 /**
  * Health checks: everything that must always be true of a world, however
@@ -187,17 +187,18 @@ export function checkWorld(world: WorldState): string[] {
     else if (m.kind === 'farm' && buildingById(m.buildingId).kind !== 'farm') problem(`${id} is a farm in a building that isn't a farm`);
     else if (m.kind === 'distributor' && buildingById(m.buildingId).kind !== 'warehouse') problem(`${id} is a distributor in a building that isn't a warehouse`);
     else if (m.kind === 'depot' && buildingById(m.buildingId).kind !== 'depot') problem(`${id} is a depot in a building that isn't a depot`);
-    else if ((m.kind === 'bank' || m.kind === 'luxury' || m.kind === 'builder' || m.kind === 'media' || m.kind === 'vet' || m.kind === 'creatureStore' || m.kind === 'breeder' || m.kind === 'kennel' || m.kind === 'trainer' || m.kind === 'pit' || STOREFRONT_CHAIN_KINDS.includes(m.kind)) && buildingById(m.buildingId).kind !== 'storefront' && !(m.kind === 'pit' && buildingById(m.buildingId).kind === 'arena') && !(m.kind === 'vet' && buildingById(m.buildingId).kind === 'municipal')) problem(`${id} is a ${m.kind} business in a building that isn't a storefront`);
+    else if ((m.kind === 'bank' || m.kind === 'luxury' || m.kind === 'builder' || m.kind === 'media' || m.kind === 'vet' || m.kind === 'creatureStore' || m.kind === 'kennel' || m.kind === 'trainer' || m.kind === 'pit' || STOREFRONT_CHAIN_KINDS.includes(m.kind)) && buildingById(m.buildingId).kind !== 'storefront' && !(m.kind === 'pit' && buildingById(m.buildingId).kind === 'arena') && !(m.kind === 'vet' && buildingById(m.buildingId).kind === 'municipal')) problem(`${id} is a ${m.kind} business in a building that isn't a storefront`);
     else if ((m.kind === 'mine' || m.kind === 'factory') && buildingById(m.buildingId).kind !== m.kind) problem(`${id} is a ${m.kind} in a building that isn't one`);
-    if (m.pens && m.kind !== 'breeder') problem(`${id} has pens but isn't a breeder`);
+    if ((m.pens || m.consigned) && m.kind !== 'creatureStore') problem(`${id} has creatures for sale but isn't a creature store`);
     if (m.guard && (m.guard.level < 1 || m.guard.level > EXPERIENCE_RULES.maxLevel || m.guard.health < 0 || m.guard.health > m.guard.level)) {
       problem(`${id}'s guard is level ${m.guard.level} with ${m.guard.health} health`);
     }
-    if ((m.pens?.length ?? 0) > BREEDER_RULES.pens) problem(`${id} holds ${m.pens?.length} creatures, more than its pens hold`);
-    for (const [i, c] of (m.pens ?? []).entries()) {
-      if (c.level < 1 || c.level > EXPERIENCE_RULES.maxLevel || c.health < 0 || c.health > c.level) problem(`${id}'s penned creature ${i} is level ${c.level} with ${c.health} health`);
+    if ((m.pens?.length ?? 0) > CREATURE_STORE_RULES.pens) problem(`${id} holds ${m.pens?.length} creatures, more than its pens hold`);
+    if ((m.consigned?.length ?? 0) > CREATURE_STORE_RULES.displaySpaces) problem(`${id} has ${m.consigned?.length} creatures on display, more than it has space for`);
+    for (const [i, c] of [...(m.pens ?? []), ...(m.consigned ?? []).map((c) => c.creature)].entries()) {
+      if (c.level < 1 || c.level > EXPERIENCE_RULES.maxLevel || c.health < 0 || c.health > c.level) problem(`${id}'s creature for sale ${i} is level ${c.level} with ${c.health} health`);
     }
-    if (!['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'trainer', 'pit', ...STOREFRONT_CHAIN_KINDS].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
+    if (!['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'kennel', 'trainer', 'pit', ...STOREFRONT_CHAIN_KINDS].includes(m.kind)) problem(`${id} is an unknown kind of business, "${m.kind}"`);
     // Lines: every mine, factory and luxury store has one; a mine's or factory's is its town's.
     const lined = m.kind === 'mine' || m.kind === 'factory' || m.kind === 'luxury' || m.kind === 'builder';
     if (m.kind === 'builder' && m.material !== BUILDING_LINE) problem(`${id} is a builder buying ${m.material}, not ${BUILDING_LINE}`);

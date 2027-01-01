@@ -819,7 +819,7 @@ export const BANKRUPTCY_RULES = {
   /**
    * A business that has earned nothing (zero or a loss) this many days in a row (the user, 2026-12-10): an NPC owner closes it
    * at the end of that day, and the player may declare it bankrupt. A pit, which earns on one fight night a week, is judged on its
-   * total over the same days instead, and a breeder on its total over BREEDER_RULES.losingDaysToClose. A business needs this many days on record first, so a new one gets a week's grace.
+   * total over the same days instead. A business needs this many days on record first, so a new one gets a week's grace.
    */
   losingDaysToClose: 7,
   /** A business must have this many days on record before a losing week counts (a new one is still finding its feet). At most 30, the days an owner remembers. */
@@ -1154,7 +1154,7 @@ export const PIT_RULES = {
   defeatsToLeaveWild: 2,
   /**
    * ...if it's below this level (the user, 2026-12-31: champions stay, so strong creatures add up). 0: none ever leave; but then
-   * half the catchers and breeders go out of business, with nobody needing a new creature (2 worlds, 3 years).
+   * half the catchers and breeders (creature stores now) go out of business, with nobody needing a new creature (2 worlds, 3 years).
    */
   leavesBelowLevel: 10,
   /** The most bouts on one fight night (40 since 2026-12-08, so most owners fight). */
@@ -1349,30 +1349,9 @@ export const VOTING_RULES = {
 export const VISIT_TIMING = { firstAt: 0.25, spacing: 0.06, lastAt: 0.6, membersWhoCome: 2 } as const;
 
 // ---------------------------------------------------------------------------
-// BREEDERS, CATCHERS, KENNELS, VETS, CREATURE STORES, CREATURE OWNERS, CLINICS AND CREATURE EXPERIENCE
+// CATCHERS, KENNELS, VETS, CREATURE STORES, CREATURE OWNERS, CLINICS AND CREATURE EXPERIENCE
 // (moved here from the simulation files on 2026-12-09; the values are unchanged)
 // ---------------------------------------------------------------------------
-
-export const BREEDER_RULES = {
-  /** A breeder pays this share of a creature's list price, in percent (the user's three quarters; it was 90 from 2026-12-08 to 2026-12-31, which left breeders too little to live on). */
-  buysAtPercent: 75,
-  /** A breeder asks more for each creature as its pens empty: this many percent extra per empty pen (2026-12-08). */
-  emptyPenPercent: 5,
-  /** It only sells creatures up to this level (the user: keep it simple for now). */
-  maxLevelSold: 10,
-  /** The most creatures its pens hold. */
-  pens: 9,
-  /** A breeder sells now and then, not daily, so it closes only after making nothing in total over this many days (the user, 2026-12-31). At most 30, the days an owner remembers. */
-  losingDaysToClose: 30,
-  /** Customers one pair of hands sees to in a day before it wants help. */
-  customersPerHand: 10,
-  /** The most people a breeder takes on, besides the owner. */
-  maxStaff: 2,
-  /** Days to wait after taking someone on before taking on or letting go another. */
-  daysBetweenChanges: 7,
-  /** It lets someone go when this many customers' worth of time went unused in a day. */
-  idleToLetGo: 15,
-} as const;
 
 export const CATCHER_RULES = {
   /** Trips into the grass a day. */
@@ -1387,7 +1366,7 @@ export const CATCHER_RULES = {
   maxKept: 3,
   /** The most catchers a town supports. */
   maxPerTown: 4,
-  /** Besides their own, how many of the nearest towns' breeders a catcher will sell to. */
+  /** Besides their own, how many of the nearest towns' creature stores people will buy and sell creatures at. */
   nearbyTowns: 3,
   /** A catcher with less than this (the price of a food) may give it up... */
   giveUpBelowCoins: 1,
@@ -1395,7 +1374,7 @@ export const CATCHER_RULES = {
   giveUpChancePercent: 20,
   /** A catcher whose hands are full with nowhere to sell waits for the pens to empty, giving up with this chance a day. */
   stuckGiveUpChancePercent: 5,
-  /** A worker only leaves a job for catching when a breeder within reach has at most this many creatures in its pens (it's short of stock). */
+  /** A worker only leaves a job for catching when a creature store within reach has at most this many creatures in its pens (it's short of stock). */
   shortOfStockAtMost: 3,
 } as const;
 
@@ -1492,6 +1471,18 @@ export const CREATURE_STORE_RULES = {
   competitorAtProfitMultiple: 20,
   /** ...with this chance, in percent, so other trades still get storefronts. The town's stores share its customers out evenly. */
   competitorOpensPercent: 50,
+  // Buying and selling creatures (the user, 2026-12-31; breeders did it before).
+  /** What the seller of a creature gets, in percent of its list price: paid at once for a cheap one, or when a dear one on display sells. */
+  buysAtPercent: 75,
+  /** A store buys outright a creature with a list price up to this (level 19). A dearer one goes on display for its owner. */
+  cashUpToPrice: 250,
+  /** The most creatures of its own a store holds, and the most it has on display for other people. */
+  pens: 6,
+  displaySpaces: 3,
+  /** It asks this many percent more for its own creatures for each empty pen. */
+  emptyPenPercent: 5,
+  /** An NPC takes their creature home after this many days on display with no buyer. The player's stays until they take it back. */
+  displayDays: 30,
 } as const;
 
 export const CREATURE_OWNER_RULES = {
@@ -1505,6 +1496,10 @@ export const CREATURE_OWNER_RULES = {
   gangKeenness: 2,
   /** Each full 25 points of ambition (0 to 100) wants one more pet on top of what their savings allow. */
   ambitionPerExtraPet: 25,
+  /** Someone with less than this in all may sell their best creature, if it's at least this level, with this chance a day in percent (the user, 2026-12-31). Gang members never do. */
+  sellBelowSavings: 50,
+  sellFromLevel: 10,
+  sellChancePercent: 20,
   /**
    * How often the least caring owner buys what a creature could do with on a given day, in percent; the most caring always does. The
    * ambitious are quickest with food, the cautious with medicine, the kind with revives (see ownerShopping.ts).

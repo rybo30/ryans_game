@@ -4,7 +4,7 @@
  *
  * - **A guard per shop:** any business can keep one guard creature, the
  *   strongest the owner can comfortably afford (`guardFor`), bought for it
- *   at the breeder in its town and kept at the shop
+ *   at the creature store in its town and kept at the shop
  *   (`FoodMarketState.guard`), apart from the owner's pets. An owner whose
  *   business a gang is squeezing buys one as soon as they can; The player posts their own creatures (see stolenGuards.ts).
  * - **Fight for the demand, and the loser pays** (the user, 2026-12-04):
@@ -16,7 +16,7 @@
  *   - The gang wins: it steals the guard, and the owner pays the demand,
  *     no refusing (as far as their savings and till go). The member whose beast won keeps the guard if they
  *     have fewer than `CREATURE_OWNER_RULES.maxPets` creatures; otherwise they fence
- *     it to the breeder in town (at the usual 75%), or, if it has no room
+ *     it to the creature store in town (at the usual 75%), or, if it has no room
  *     or money, it runs off.
  *   - The collectors brought no beast fit to fight: they're turned away.
  * - Guards heal with their owner's other creatures at the vet, or rest.
@@ -27,8 +27,7 @@ import type { Creature } from '../creatures/creature';
 import { CREATURES } from '../creatures/creatures';
 import { EXPERIENCE_RULES } from '../creatures/experience';
 import { strength } from '../creatures/fight';
-import { saleList } from './breederSimulation';
-import type { FoodMarketState } from './foodMarketSimulation';
+import { saleList, type CreatureStock, type ForSale } from './creatureStoreSimulation';
 import type { PersonState } from './people';
 
 // (The guard settings are in config/economy.ts, as GUARD_RULES.)
@@ -50,12 +49,12 @@ export function gangBeast(collectorIds: readonly string[], people: Readonly<Reco
 }
 
 /**
- * The guard an owner with these savings picks at a breeder: the strongest for
- * sale (up to level 10) whose price is at most 1/`affordTimes` of their
+ * The creature someone with these savings picks at a creature store, for themselves or as a guard: the strongest for
+ * sale (but never one of their own, on display) whose price is at most 1/`affordTimes` of their
  * savings. Null if they can't afford any.
  */
-export function guardFor(breeder: FoodMarketState, savings: number): { index: number; creature: Creature; price: number } | null {
-  const affordable = saleList(breeder).filter((s) => s.price * GUARD_RULES.affordTimes <= savings);
+export function guardFor(store: CreatureStock, savings: number, buyerId?: string): ForSale | null {
+  const affordable = saleList(store).filter((s) => (s.sellerId === undefined || s.sellerId !== buyerId) && s.price * GUARD_RULES.affordTimes <= savings);
   if (affordable.length === 0) return null;
   return affordable.reduce((best, s) => (strength(s.creature) > strength(best.creature) ? s : best));
 }

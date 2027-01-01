@@ -28,7 +28,6 @@ export const KIND_LABELS: Record<BusinessKind, string> = {
   media: 'Media firms',
   vet: 'Vets',
   creatureStore: 'Creature stores',
-  breeder: 'Breeders',
   kennel: 'Kennels',
   trainer: 'Training companies',
   pit: 'Fighting pits',

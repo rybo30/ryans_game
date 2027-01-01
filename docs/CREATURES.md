@@ -20,10 +20,10 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
 
 **Who and where**
 - **Everyone can own creatures**, just like any NPC can own a business. **Nobody starts with any** (the user, 2026-12-03): NPCs get them only by catching or buying, and the player gets their starter from Marta in the tutorial.
-- **Wild and bred.** Wild creatures roam as now. Breeders (a business) raise young ones and sell them.
+- **Wild and bred.** Wild creatures roam as now. (Breeding was dropped, 2026-12-31: nobody needs a third of the same species.)
 - **Regions, stronger far out.** Each kind of land (farmland, mining hills, city edges, the wilds between towns) has its own species. Wild creatures get stronger the further they are from towns.
 - **50 creatures** (the user's list, `docs/CREATURES_LIST.md`, 2026-12-05): air 12, earth 12, fire 13, water 13. Each has 10 moves: it starts with the first 4, and may learn one more at levels 10, 20, 30, 40, 50 and 60 (six in all). Above level 60 it only gains stats. Special moves (store-only or single-use) come later.
-- **Wild creatures don't act on the economy by themselves.** They don't raid farms or wander into towns. Instead there's a **catchers' trade**: some NPCs make a living catching wild creatures and selling them to breeders and the market.
+- **Wild creatures don't act on the economy by themselves.** They don't raid farms or wander into towns. Instead there's a **catchers' trade**: some NPCs make a living catching wild creatures and selling them to creature stores.
 
 **Keeping and growing**
 - **No upkeep.** A creature costs nothing to keep.
@@ -57,7 +57,11 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
   - **Revives** bring a knocked-out creature back **at half health**. **5 coins.**
   - **No supplier**: like a vet, a store's only costs are rent and staff. One in every town.
 - **Black-market medicine**, sold by gangs from their stashes, never by creature stores (see `docs/BLACK_MARKET.md`): illegal medicine that claims to raise a creature's stats or level, or teach it a new move. **It fails 25% of the time, and the creature dies**: gone for good, out of the party. The other 75% of the time it works exactly as it claims (the user, 2026-12-03).
-- **Breeders** (the user, 2026-12-04): **storefront shops that buy and sell creatures, like a pawn shop.** They **buy any creature at half its list price** and **sell at the full list price**, but only resell creatures **up to level 10** for now. Anyone, the player included, can sell them any creature. **Step 4 is trade only;** real breeding (two of a species raising a level 1 young) comes as its own small step right after.
+- **Creature stores buy and sell creatures; there are no breeders** (the user, 2026-12-31, replacing the breeders of 2026-12-04, who never bred anything). Every creature comes from the wild: only the secret Council makes creatures in labs, which keeps the hybrids special.
+  - **Any level**, at the list price below (a little more for the store's own while its 6 pens are emptier). The seller gets **three quarters**.
+  - **Cheap creatures** (list price up to 250, level 19) are paid for on the spot. **Dear ones go on display** (3 spaces), and the seller is paid when somebody buys them. The player can take theirs back any time; an NPC's goes home after 30 days.
+  - **Who sells:** catchers, the player, and anyone nearly broke (under 50 coins) with a creature of level 10 or more. **Who buys:** anyone with the money, in their own town or the nearest few, and owners wanting a guard. Legendaries can't be sold.
+  - **Older saves:** a breeder becomes a creature store, or closes that night if its town has one.
 - **Moves** (the user, 2026-12-04): **every 10 levels** (10, 20, ... 90) a creature may learn a new move from its species' list, or choose not to. **Learning is free**: it's paid for by the experience the creature has already earned. A creature with 4 moves may **forget one** to learn the new one. **Special moves** are not free: they're **sold only at creature stores** (the same counter as food, medicine and revives), at prices set when they're built, so the economy keeps moving. Each species has a fixed pool of learnable moves (the user is mapping them and the progressions). Moves don't change a creature's list price.
 - **Fighting pits:** an arena where creatures fight and people bet, and the owner takes a cut.
 - **A creature market:** creatures change hands between people, like businesses and buildings. **A creature's price is set by its abilities: its level, its type and the moves it knows.**
@@ -80,7 +84,7 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
   The user set 1-4, 5-9, 10-19, 20-29 and the 1,000,000 cap for 90+; the bands between were proposed to them (each about 2.7 times the last) and can be tuned. Level 10 counts in the 250 band.
 - **Why NPCs buy creatures (step 4):** **as pets, with spare cash**, like a luxury purchase. Gang members also like them as muscle (ready for step 5). Owners then use vets and creature stores.
 - **No more "pets": creatures work the same for everyone** (the user, 2026-12-04, replacing pets). NPCs catch, keep, grow, train, trade and sell creatures just as the player does, with no cap beyond 6 carried and the kennel for the rest. Creatures no longer wander off: **demand comes from fights** (the loser pays, so a strong creature protects your money), kennel fees (weak ones get sold to breeders), gangs stealing guards, and later the fighting pits. To check in the world report over several years that catching still pays (guardrail 2).
-- **Catchers** (the user, 2026-12-04): **a self-employed career**, like joining a gang. An NPC (often one out of work) becomes a catcher, buys food at the creature store, catches wild creatures and sells them to breeders. The player can do the same by hand.
+- **Catchers** (the user, 2026-12-04): **a self-employed career**, like joining a gang. An NPC (often one out of work) becomes a catcher, buys food at the creature store, catches wild creatures and sells them to creature stores. The player can do the same by hand.
 
 **Crime and fights**
 - **Every fight is for money, and the loser always pays** (the user, 2026-12-04). This holds for everyone, the player included:

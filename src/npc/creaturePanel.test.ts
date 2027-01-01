@@ -70,13 +70,14 @@ describe('the creatures panel', () => {
     expect(useReply({ done: true, item: 'revive', index: 0, creature: { speciesId: 'dragon', level: 6, attack: 6, health: 3 } })).toContain('3/6');
   });
 
-  it('says what happened trading with a breeder', () => {
+  it('says what happened trading creatures at the store', () => {
     expect(sellReply({ done: false, reason: 'last-creature' })).toContain('last creature');
-    expect(sellReply({ done: true, breederId: 'x', creature: { speciesId: 'rhino', level: 4, attack: 4, health: 4 }, price: 10 })).toContain('Rhino (earth), level 4 for 10 coins');
+    expect(sellReply({ done: true, storeId: 'x', onDisplay: false, creature: { speciesId: 'rhino', level: 4, attack: 4, health: 4 }, price: 10 })).toContain('Rhino (earth), level 4 for 10 coins');
+    expect(sellReply({ done: true, storeId: 'x', onDisplay: true, creature: { speciesId: 'rhino', level: 50, attack: 50, health: 50 }, price: 14250 })).toContain('14250 coins when somebody buys it');
     expect(buyCreatureReply({ done: false, reason: 'cannot-afford', price: 50 })).toBe("That one costs 50 coins, and you don't have it.");
   });
 
-  it('shows the main page when there is no breeder here', () => {
+  it('shows the main page when there is no creature store here', () => {
     expect(creaturePanel(world, null, 'sell').sections[0].title).toBe('Your party');
   });
 });

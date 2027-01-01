@@ -18,7 +18,7 @@ export function isFarmId(marketId: string): boolean {
 }
 
 /** "farm", "warehouse", "depot" or "shop", for news about a business. */
-export function businessWord(marketId: string): 'farm' | 'tree company' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'builder' | 'media company' | 'vet' | 'creature store' | 'breeder' | 'kennel' | 'training company' | 'fighting pit' | 'mill' | 'workshop' | 'clothing store' | 'brewery' | 'tavern' | 'barber' | 'sawmill' | 'joinery' | 'furniture store' | 'paper mill' | 'printing press' | 'newsstand' | 'coffee roaster' | 'café' | 'shop' {
+export function businessWord(marketId: string): 'farm' | 'tree company' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'builder' | 'media company' | 'vet' | 'creature store' | 'kennel' | 'training company' | 'fighting pit' | 'mill' | 'workshop' | 'clothing store' | 'brewery' | 'tavern' | 'barber' | 'sawmill' | 'joinery' | 'furniture store' | 'paper mill' | 'printing press' | 'newsstand' | 'coffee roaster' | 'café' | 'shop' {
   if (/-tree-company-\d+$/.test(marketId)) return 'tree company';
   if (isFarmId(marketId)) return 'farm';
   if (isMineId(marketId)) return 'mine';
@@ -31,8 +31,8 @@ export function businessWord(marketId: string): 'farm' | 'tree company' | 'wareh
   if (/-builder-\d+$/.test(id)) return 'builder';
   if (/-media-\d+$/.test(id)) return 'media company';
   if (/-vet-\d+$/.test(id)) return 'vet';
-  if (/-creature-store-\d+$/.test(id)) return 'creature store';
-  if (/-breeder-\d+$/.test(id)) return 'breeder';
+  // (Creature stores that were breeders in an older save keep their names, 2026-12-31.)
+  if (/-(creature-store|breeder)-\d+$/.test(id)) return 'creature store';
   if (/-kennel-\d+$/.test(id)) return 'kennel';
   if (/-trainer-\d+$/.test(id)) return 'training company';
   if (/-pit-\d+$/.test(id)) return 'fighting pit';

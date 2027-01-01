@@ -100,7 +100,7 @@ describe("a creature business's door", () => {
 
   it('reads back every service, and nothing else', async () => {
     const { doorServices } = await import('./storefrontMenu');
-    for (const kind of ['vet', 'creatureStore', 'breeder', 'kennel', 'pit']) expect(doorServices(kind).length).toBeGreaterThan(0);
+    for (const kind of ['vet', 'creatureStore', 'kennel', 'pit']) expect(doorServices(kind).length).toBeGreaterThan(0);
     expect(readStorefrontChoice('storefront|service|heal')).toEqual({ kind: 'service', service: 'heal' });
     expect(readStorefrontChoice('storefront|service|nonsense')).toBeNull();
   });

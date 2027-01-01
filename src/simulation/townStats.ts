@@ -15,7 +15,7 @@ import { buildingsInWorld } from '../world/worldMap';
 
 /** Every kind of business, in the order the panel lists them. */
 export const BUSINESS_KINDS: readonly BusinessKind[] = [
-  'shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'trainer', 'pit',
+  'shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'kennel', 'trainer', 'pit',
   'mill', 'workshop', 'clothing', 'brewery', 'tavern', 'barber', 'sawmill', 'joinery', 'furniture', 'papermill', 'press', 'newsstand', 'roaster', 'cafe',
 ];
 

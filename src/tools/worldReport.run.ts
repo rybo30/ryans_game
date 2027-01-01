@@ -95,7 +95,6 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['guard losses', (s) => s.guardLosses, 0],
     ['no beast', (s) => s.noBeast, 0],
     ['top gang beast', (s) => s.topGangBeast, 0],
-    ['breeders', (s) => s.breeders, 1],
     ['penned', (s) => s.penned, 1],
     ['catchers', (s) => s.catchers, 1],
     ['catcher cash', (s) => s.catcherSavings, 0],

@@ -678,6 +678,9 @@ describe('the politician', () => {
         // Goods smuggled in through a port and not yet sold to a gang (see blackMarket.ts) are paid for without news; the goods they hold show it.
         const held = (day: WorldState) => Object.values(day.people[buyer]?.goods ?? {}).reduce((n: number, c) => n + (c ?? 0), 0);
         if (held(days[i + 1].before) > held(days[i].before)) continue;
+        // A business on the chain engine (a mill, a tavern) makes its day's profit without news of it; its books show it.
+        const made = Object.values(days[i + 1].before.markets).filter((m) => m.ownerId === buyer).reduce((n, m) => n + Math.max(0, m.profitHistory.at(-1) ?? 0), 0);
+        if (after > before && after - before <= made) continue;
         // Every way money reaches or leaves them is in the news that day: a sale, their shops, wages, the council's allowance,
         // or a bribe to a gang at an election (the gang is paid, and it is in the election's news).
         const explained = days[i].events.some((e) => {

@@ -8,6 +8,7 @@ import { POLITICS_RULES } from '../simulation/politicsSimulation';
 import { createStartingPeople, JOB_SEEKERS, TIN_STREET_CREW_MEMBERS } from '../simulation/people';
 import { hire, WORK_RULES } from '../simulation/workSimulation';
 import { JUSTICE_RULES } from '../simulation/justiceSimulation';
+import { PLAYER_ID } from '../simulation/people';
 import { MIGRATED_WORLD_SEED, parseSave, SAVE_VERSION, savedGrid, type SaveData } from './saveData';
 import { BROKEN_SAVE_KEY, deleteSave, loadGame, SAVE_KEY, saveGame, type KeyValueStore } from './storage';
 import { TUTORIAL_TOWNS, tutorialWorld } from '../simulation/tutorialWorld';
@@ -976,11 +977,13 @@ describe('a creature that knows different moves', () => {
 
 describe('upgrading a v30 save', () => {
   it('gives a pit owner with no creatures the house stable, and leaves one who has creatures alone', async () => {
-    const { PIT_RULES } = await import('../simulation/pitSimulation');
+    const { createPit, PIT_RULES } = await import('../simulation/pitSimulation');
     const save = validSave();
-    const world = save.world!;
-    const pits = Object.values(world.markets).filter((m) => m.kind === 'pit');
-    expect(pits.length).toBeGreaterThan(0);
+    // Two shops with different owners make way for pits, so the test never depends on what this world happened to open.
+    const shops = Object.values(save.world!.markets).filter((m) => m.kind === 'shop' && m.ownerId !== PLAYER_ID);
+    const two = [shops[0], shops.find((m) => m.ownerId !== shops[0].ownerId)!];
+    const pits = two.map((m) => createPit(m.id, m.ownerId, m.basePrice, m.buildingId));
+    const world = { ...save.world!, markets: { ...save.world!.markets, ...Object.fromEntries(pits.map((m) => [m.id, m])) } };
     const [bare, ...rest] = pits;
     const people = { ...world.people, [bare.ownerId]: { ...world.people[bare.ownerId], creatures: [] } };
     const kept = rest.find((m) => m.ownerId !== bare.ownerId);

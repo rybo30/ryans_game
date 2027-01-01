@@ -4,42 +4,42 @@
  *
  * - **Or leaving a job for it:** now and then a worker weighs their wage
  *   against what catching earns (`catcherEarnings`), the same way gangs
- *   tempt them; if catching pays better and a breeder within reach has
+ *   tempt them; if catching pays better and a creature store within reach has
  *   room, they walk out and go catching.
  * - **Taking it up:** someone out of work and nearly out of money weighs it
- *   alongside looking for work, crime and moving away, if a breeder within
+ *   alongside looking for work, crime and moving away, if a creature store within
  *   reach (their town or the nearest few) has room in its pens, and their
  *   town isn't already full of catchers. The bold like it best: it means
  *   going out into the grass.
  * - **Each day** a catcher goes out up to twice. Each time they buy a creature
  *   food at their town's creature store (1 coin) if there is one and they can
  *   afford it, or make do with scraps, and may catch a wild creature.
- * - **Selling:** they sell what they caught to the nearest breeder with room
+ * - **Selling:** they sell what they caught to the nearest creature store with room
  *   in its pens and the money to pay (their own town's first, then the
- *   nearest few towns'), at the breeder's price (see breederSimulation.ts).
+ *   nearest few towns'), at the store's price (see creatureStoreSimulation.ts).
  *   What they can't sell they keep, up to a few; with their hands full they
  *   don't go out.
  * - **Giving up:** a catcher who can't afford even one food, or whose hands
  *   are full with nowhere to sell, may give it up and go back to looking for
  *   work, keeping whatever they hadn't sold.
  *
- * The player catches by hand, in battle, and sells at the breeder the same way.
+ * The player catches by hand, in battle, and sells at the store the same way.
  */
 
 import { createCreature, type Creature } from '../creatures/creature';
 import { CREATURES } from '../creatures/creatures';
 import { FOOD_IDS, ITEMS, type FoodId } from '../creatures/items';
-import { breederOffer } from './breederSimulation';
+import { storeOffer } from './creatureStoreSimulation';
 
 // (The CATCHER_RULES settings are in config/economy.ts.)
 import { CATCHER_RULES } from '../config/economy';
 export { CATCHER_RULES };
 
-/** What a catcher can expect to make a day when everything sells: the catches at the breeder's price, less the food. */
+/** What a catcher can expect to make a day when everything sells: the catches at the store's price, less the food. */
 export function catcherEarnings(): number {
   const catches = (CATCHER_RULES.tripsPerDay * CATCHER_RULES.catchPercentWithFood) / 100;
   const level = CATCHER_RULES.catchLevel;
-  const each = breederOffer({ speciesId: 'rhino', level, attack: level, health: level });
+  const each = storeOffer({ speciesId: 'rhino', level, attack: level, health: level });
   return catches * each - CATCHER_RULES.tripsPerDay * ITEMS['fire-food'].price;
 }
 

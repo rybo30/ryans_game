@@ -39,7 +39,7 @@ export type StorefrontChoice =
 
 /**
  * What a creature business does for the player at its door (the user,
- * 2026-12-20: walk up to the vet, the pit, the breeder and the rest and
+ * 2026-12-20: walk up to the vet, the pit, the creature store and the rest and
  * use them). Each opens the same page of the creatures panel (C) as before.
  */
 export type DoorService = 'heal' | 'shop' | 'buy-creature' | 'sell-creature' | 'kennel' | 'fights';
@@ -51,9 +51,8 @@ export function doorServices(kind: string): { service: DoorService; label: strin
     case 'vet':
       return [{ service: 'heal', label: 'Heal your creatures' }];
     case 'creatureStore':
-      return [{ service: 'shop', label: 'Shop for creature food and medicine' }];
-    case 'breeder':
       return [
+        { service: 'shop', label: 'Shop for creature food and medicine' },
         { service: 'buy-creature', label: 'Buy a creature' },
         { service: 'sell-creature', label: 'Sell a creature' },
       ];
