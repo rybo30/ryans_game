@@ -421,6 +421,18 @@ The user's design, replacing towns that grew outward by private streets (2026-12
 - **The map:** the reserves, the coast, the cave and the mine are placed from the corner of a board square (`onSquare`, `pastSquare` in `worldSquares.ts`), so they keep their places among the towns. Rooms and places that are somewhere else lie in a strip south of the sea (`underground`), which the world map view leaves out.
 - **Older saves** (v33 and before) move everyone into buildings of the same kind (`src/save/movedCity.ts`): nobody loses a home, a business or a coin. What doesn't fit goes up on empty plots, then as floors. Building work under way is dropped.
 
+## Tree companies (2026-12-31)
+
+The user's design: tree companies clear the forest for land, and whoever pays for the clearing owns it. Code: `src/simulation/treeCompanies.ts`, `src/world/woodland.ts`; settings: `TREE_RULES`, `WOODLAND_RULES`.
+
+- **What they are.** A business in a farm building growing `timber` or `pulpwood` (`isTreeCompany`). The furniture and newspaper chains pay it for its wood each day like any farm, and it replants, so wood never runs out. New ones are called `<town>-tree-company-<n>`; saves from before keep their `farm` ids.
+- **Woodland lots.** Rectangles of plain forest beside the roads near farm towns, worked out from the map (`findWoodland`), at most six a town. They never touch a town, a reserve, each other or anything the story lays in the forest (a test checks each). They aren't among a town's five plots.
+- **When land is wanted** (`landNeeded`). The county's farms of one crop (or a mining town's mines) are all doing well, and sharing their work with one more would keep them all busy. None may be standing empty.
+- **Who pays.** Developers weigh it against their other building choices, counting the building's rent and half of what such a business makes. A county clears one lot at a time, then waits 60 days to see how the newcomer does.
+- **The work.** A building site with a `clearing`: the company's owner and workers fell 10 trees a day each (135 to a lot), at 3 coins a tree, paid as they come down. The builders start when the last is down. If the company closes, another takes over.
+- **After.** The landowner owns the building, and has first go at opening the business on it if they can.
+- **The player** hires one at its door and picks the builder as for a plot (`playerDevelop.ts`, `wood` targets).
+
 ## Repairs by builder firms (2026-12-03)
 
 The user's design: owners "should pay private building firms and have to pay by themselves", at 25% less than the full cost so it isn't double what they paid the council; and owners should be able to start a building firm if there's a need. In `constructionSimulation.ts` (`RepairJob`, `WorldState.repairs`).

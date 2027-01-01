@@ -31,6 +31,7 @@ import type { PlayerCampaign } from '../simulation/playerElection';
 import type { Bargain } from '../simulation/world';
 import { populateTowns } from '../simulation/population';
 import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
+import { isTreeCompany, type Clearing } from '../simulation/treeCompanies';
 import type { BuildingSite } from '../simulation/constructionSimulation';
 import type { ShippingHub } from '../simulation/shippingSimulation';
 import { buildingById, floorsOf, plotsIn, readFloorsSiteId, readFloorUnitId, readPlotBuildingId, TOWNS } from '../world/worldMap';
@@ -1274,6 +1275,7 @@ function asWorldState(value: unknown): WorldState {
       laid,
       pricePerLoad: asWholeNumber(site.pricePerLoad, `${what}.pricePerLoad`, 1),
       startedDay: asWholeNumber(site.startedDay, `${what}.startedDay`, 0),
+      ...(site.clearing === undefined ? {} : { clearing: asClearing(site.clearing, `${what}.clearing`, markets) }),
     };
   }
 
@@ -1932,7 +1934,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     const memberIds = asArray(e.memberIds, `${what}.memberIds`).map((m, i) => asString(m, `${what}.memberIds[${i}]`));
     return { type: 'gang-formed', ...common, memberIds };
   }
-  if (e.type === 'building-started' || e.type === 'building-finished' || e.type === 'building-abandoned') {
+  if (e.type === 'building-started' || e.type === 'land-cleared' || e.type === 'building-finished' || e.type === 'building-abandoned') {
     const buildingId = asString(e.buildingId, `${what}.buildingId`);
     if (!readPlotBuildingId(buildingId) && !readFloorsSiteId(buildingId)) throw new Error(`${what}.buildingId is not a building on one of a town's plots, or floors on a high-rise`);
     const common = {
@@ -1942,6 +1944,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       buildingId,
     };
     if (e.type === 'building-finished') return { type: 'building-finished', ...common, marketId: asString(e.marketId, `${what}.marketId`) };
+    if (e.type === 'land-cleared') return { type: 'land-cleared', ...common, marketId: asString(e.marketId, `${what}.marketId`), companyOwnerId: asString(e.companyOwnerId, `${what}.companyOwnerId`), price: asWholeNumber(e.price, `${what}.price`, 1) };
     if (e.type === 'building-abandoned') {
       if (e.marketId !== null) throw new Error(`${what}.marketId should be empty`);
       return { type: 'building-abandoned', ...common, marketId: null };
@@ -1952,6 +1955,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
       marketId: e.marketId === null ? null : asString(e.marketId, `${what}.marketId`),
       price: asWholeNumber(e.price, `${what}.price`, 1),
       ...(e.builderOwnerId !== undefined ? { builderOwnerId: asString(e.builderOwnerId, `${what}.builderOwnerId`) } : {}),
+      ...(e.clearedById !== undefined ? { clearedById: asString(e.clearedById, `${what}.clearedById`) } : {}),
       ...(e.landSellerId !== undefined
         ? { landSellerId: asString(e.landSellerId, `${what}.landSellerId`), landPrice: asWholeNumber(e.landPrice, `${what}.landPrice`, 0) }
         : {}),
@@ -2244,6 +2248,17 @@ export function savedGrid(save: SaveData, mapId: string, current: readonly (read
 }
 
 // --- small type checks that throw a readable error ---
+
+/** The felling of a woodland lot (see treeCompanies.ts). */
+function asClearing(value: unknown, what: string, markets: Readonly<Record<string, FoodMarketState>>): Clearing {
+  const c = asObject(value, what);
+  const companyId = c.companyId === null ? null : asString(c.companyId, `${what}.companyId`);
+  const trees = asWholeNumber(c.trees, `${what}.trees`, 1);
+  const cut = asWholeNumber(c.cut, `${what}.cut`, 0);
+  if (cut > trees) throw new Error(`${what} has more trees felled than there were`);
+  if (cut < trees && companyId !== null && !(markets[companyId] && isTreeCompany(markets[companyId]))) throw new Error(`${what} is done by ${companyId}, which isn't a tree company`);
+  return { companyId, trees, cut, pricePerTree: asWholeNumber(c.pricePerTree, `${what}.pricePerTree`, 1) };
+}
 
 /** A pit's card for a fight night (see pitSimulation.ts). */
 function asPitCard(value: unknown, what: string): PitCard {

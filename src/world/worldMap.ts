@@ -20,6 +20,7 @@ import type { Borough } from './townBuilder';
 import { plotWithBuilding, type BuildPlot, type PlotUse } from './townBuilder';
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from './templates/buildingTemplates';
 import { placeReserves } from './reserves';
+import { findWoodland, lotRows, WOODLAND_RULES, type WoodLot } from './woodland';
 import { CAVE_PIECE } from './caves';
 import { LEVEL_PIECES } from './levels';
 import { MINE_PIECES } from './mine';
@@ -250,6 +251,40 @@ export function plotsIn(townId: string): readonly BuildPlot[] {
 /** What can be built on a plot: homes and storefronts, from the town's own kinds. */
 export type PlotBuildingUse = Extract<PlotUse, 'home' | 'shop'>;
 
+// --- woodland lots, cleared by tree companies (see woodland.ts) ---
+
+/** The woods north of Hollowford, where the sewage museum's lane is laid as the game loads (see ranchMap.ts). */
+const MUSEUM_GROUNDS = (({ at }) => ({ x: at.x + 14, y: at.y - 12, width: 24, height: 12 }))(WORLD_LAYOUT.find((p) => p.id === 'hollowford')!);
+
+/** Each farm town's woodland lots. (Not the hand-drawn towns': the story needs their woods as they are.) */
+const WOODLAND = findWoodland(
+  WORLD_MAP,
+  WORLD_LAYOUT.filter((p) => TOWNS[p.id].type === 'rural' && plotsIn(p.id).length > 0).map((p) => ({ id: p.id, middle: { x: p.at.x + Math.floor(p.rows[0].length / 2), y: p.at.y + Math.floor(p.rows.length / 2) } })),
+  WORLD_BOARD.roadTiles,
+  // (Clear of every piece with room round it: the story lays lanes and hollows by some of them as the game loads.)
+  [...WORLD_LAYOUT, ...RESERVE_LAYOUT].map((p) => ({ x: p.at.x - 1, y: p.at.y - 1, width: p.rows[0].length + 2, height: p.rows.length + 2 })).concat([MUSEUM_GROUNDS]),
+);
+
+/** A town's woodland lots: forest beside the roads that can be cleared for a farm or a mine. */
+export function woodlandIn(townId: string): readonly WoodLot[] {
+  return WOODLAND[townId] ?? [];
+}
+
+/** Woodland lots are numbered on from here among a town's plots, so the two never mix. */
+const FIRST_WOOD_LOT = 1000;
+
+/** The id of a farm or mine on a cleared lot, e.g. "ashford/wood-2-farm". */
+export function woodBuildingId(townId: string, lot: number, use: 'farm' | 'mine'): string {
+  return `${townId}/wood-${lot}-${use}`;
+}
+
+/** The town and lot a cleared lot's building id names, or null if it isn't one. */
+export function readWoodBuildingId(id: string): { townId: string; lot: number; use: 'farm' | 'mine' } | null {
+  const match = /^([^/]+)\/wood-(\d+)-(farm|mine)$/.exec(id);
+  if (!match || !woodlandIn(match[1])[Number(match[2])]) return null;
+  return { townId: match[1], lot: Number(match[2]), use: match[3] as 'farm' | 'mine' };
+}
+
 /**
  * The id of a building put up on a plot, e.g.
  * "ashford/plot-3-shop-stall". It says where it is and what it is, so the
@@ -261,8 +296,10 @@ export function plotBuildingId(townId: string, plotIndex: number, use: PlotBuild
   return `${townId}/plot-${plotIndex}-${use}-${template}`;
 }
 
-/** Where and what a plot building id says, or null if it isn't one (or names no plot or template). */
-export function readPlotBuildingId(id: string): { townId: string; plotIndex: number; use: PlotBuildingUse; template: BuildingTemplateName } | null {
+/** Where and what the id of a building on a plot or a cleared lot says, or null if it isn't one (or names no plot, lot or template). */
+export function readPlotBuildingId(id: string): { townId: string; plotIndex: number; use: PlotBuildingUse | 'farm' | 'mine'; template: BuildingTemplateName } | null {
+  const wood = readWoodBuildingId(id);
+  if (wood) return { townId: wood.townId, plotIndex: FIRST_WOOD_LOT + wood.lot, use: wood.use, template: 'barn' };
   const match = /^([^/]+)\/plot-(\d+)-(home|shop)-([a-z]+)$/.exec(id);
   if (!match) return null;
   const [, townId, index, use, template] = match;
@@ -275,6 +312,11 @@ export function readPlotBuildingId(id: string): { townId: string; plotIndex: num
 export function plotBuildingTiles(id: string): { x: number; y: number; rows: string[] } {
   const where = readPlotBuildingId(id);
   if (!where) throw new Error(`Not a building on a plot: ${id}`);
+  const wood = readWoodBuildingId(id);
+  if (wood) {
+    const { x, y, road } = woodlandIn(wood.townId)[wood.lot];
+    return { x, y, rows: lotRows(road, wood.use) };
+  }
   const plot = plotsIn(where.townId)[where.plotIndex];
   return { ...inTown(where.townId, plot.x, plot.y), rows: plotWithBuilding(plot, where.template, where.use) };
 }
@@ -300,6 +342,14 @@ export function plotSiteTiles(id: string): { x: number; y: number; rows: string[
       .join(''),
   );
   return { ...tiles, rows };
+}
+
+/** The tiles of a woodland lot with this many of its trees felled, the ones by the road first. */
+export function clearingTiles(id: string, cut: number): { x: number; y: number; rows: string[] } {
+  const lot = woodlandIn(readWoodBuildingId(id)!.townId)[readWoodBuildingId(id)!.lot];
+  const { width, height } = WOODLAND_RULES;
+  const fromRoad = (x: number, y: number) => (lot.road === 'north' ? y * width + x : lot.road === 'south' ? (height - 1 - y) * width + x : lot.road === 'west' ? x * height + y : (width - 1 - x) * height + y);
+  return { x: lot.x, y: lot.y, rows: Array.from({ length: height }, (_, y) => Array.from({ length: width }, (__, x) => (fromRoad(x, y) < cut ? '.' : 'T')).join('')) };
 }
 
 /** The tiles of an empty plot as the map first had it (for a site abandoned before it was built). */

@@ -64,26 +64,22 @@ Creature stores made about 290 coins a day and pits about 90, when a food shop m
 - **Creature stores:** each town had one, with every creature owner as a daily customer. Now another can open while a town's stores all earn very well (`CREATURE_STORE_RULES.competitorAtProfitMultiple`), and they share the customers.
 - **Breeders:** they pay catchers 75% of a creature's price again (it was 90%), sell to people from the nearest towns too, open only where none is in reach, and are judged on a month, not a week.
 
-## 3. [ ] Tree companies
+## 3. [x] Tree companies (built 2026-12-31)
 
-**Asked for:** tree companies cut down the trees round each town and sell the wood down a supply chain to shops that use wood or paper. The cleared land becomes farmland, mines and so on, as needed. Farm towns are where the resources are.
+**Asked for:** tree companies cut down the trees round each town and sell the wood down a supply chain to shops that use wood or paper. The cleared land becomes farmland, mines and so on, as needed. Whoever pays for the clearing owns the land; the tree company is a service.
 
-**Already there:** two wood chains, whose first link is an ordinary farm growing timber or pulpwood:
-- timber farm → sawmill → joinery → furniture store
-- pulpwood farm → paper mill → printing press → newsstand
+**What was built** (details in `WORLD_SIMULATION.md`, "Tree companies"):
+- The farms that grew timber and pulpwood are now tree companies, with their own sign, name and jobs (lumberjacks).
+- Most farm towns have up to six woodland lots beside the roads. Coldley and Colddale have none: no road near them has enough plain forest beside it.
+- When a county's farms or mines are busy enough to share their work, somebody with savings pays a tree company to clear a lot. Trees disappear from the map day by day, then builders put up the farm or mine.
+- The player can hire one at its door: "Hire them to clear some land".
 
-Of the 16 farm towns, 12 farm and 4 mine. Each suburb also has one small farm.
+**The user's worry** was that clearing wouldn't keep them in business. They have two incomes, clearing fees and daily wood sales, and it's the wood that carries them. In two worlds over two years (`treeCompanies.ts`'s settings as they are): 11 lots cleared in each, 2 or 3 tree companies closed in each (4 or 5 open at a time), 3% to 6% of their days without work, and a profit of 36 to 50 a day.
 
-**So the new part is:** tree companies replace those timber and pulpwood farms, real trees disappear from the map, and cleared land becomes new farms and mines.
-
-**Decided (the user, 2026-12-31):** whoever pays for the clearing owns the land. The tree company is a service, paid to clear it.
-
-**The user's worry:** land may not be cleared steadily enough to keep a tree company in business; high prices might be needed. Suggested answer: two incomes. Clearing fees come in bursts, but the company also sells wood every day to the sawmills and paper mills, from woodland it replants. Its price then follows demand like every other business's. Check in the world report: how many tree companies open and close, and how many days each goes without work.
-
-**To decide:**
-- What happens when the trees run out? (Suggested: companies replant, or wood would end and take furniture and newspapers with it.)
-- Are the reserves and Legendary places protected? (Suggested: yes, always.)
-- Should builders need wood too? (Suggested: yes, so tall buildings drive the cutting.)
+**Settled by Claude, easy to change:**
+- Companies replant what they cut for the chains, so wood never runs out. The lots do: at this pace, in about nine years.
+- Reserves, Legendary places and the story's own places in the forest are never cleared.
+- Builders don't need wood: the user's rule of 2026-12-10 is that builders are never held up for materials.
 
 ## 4. [ ] More items, and more useful ones
 

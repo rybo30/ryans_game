@@ -16,6 +16,7 @@ import { createDepot } from './depotSimulation';
 import { middlemanPrice } from './businessSimulation';
 import { createDistributor } from './distributorSimulation';
 import { createFarm, withCrops } from './farmSimulation';
+import { isTreeCompany } from './treeCompanies';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import { newRacket, type GangState } from './gangSimulation';
 import { createPit, houseStable } from './pitSimulation';
@@ -108,7 +109,21 @@ export function generateWorld(
   }
   for (const townId of [...towns].sort()) generateTown(townId, world, seed, story, usedNames, usedIds, gangNames);
   world.markets = withCrops(withLines(world.markets));
+  nameTreeCompanies(world);
   return world;
+}
+
+/** The farms that grow wood are tree companies (see treeCompanies.ts): each takes a name of its own, which whoever calls on it learns too. */
+function nameTreeCompanies(world: GeneratedWorld): void {
+  for (const old of Object.keys(world.markets).sort()) {
+    if (!isTreeCompany(world.markets[old]) || !/-farm-\d+$/.test(old)) continue;
+    const id = old.replace(/-farm-(\d+)$/, '-tree-company-$1');
+    world.markets[id] = { ...world.markets[old], id };
+    delete world.markets[old];
+    const renamed = <T>(visits: Readonly<Record<string, T>>) => Object.fromEntries(Object.entries(visits).map(([m, v]) => [m === old ? id : m, v]));
+    for (const g of Object.keys(world.gangs)) world.gangs[g] = { ...world.gangs[g], rackets: renamed(world.gangs[g].rackets) };
+    for (const o of Object.keys(world.officers)) world.officers[o] = { ...world.officers[o], beats: renamed(world.officers[o].beats) };
+  }
 }
 
 function generateTown(

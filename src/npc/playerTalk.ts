@@ -239,6 +239,7 @@ const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
 /** The work someone does at a kind of business, e.g. "in the fields". */
 const WORK_AT: Record<ReturnType<typeof businessWord>, string> = {
   farm: 'in the fields',
+  'tree company': 'in the woods',
   warehouse: 'on the trucks',
   depot: 'at the depot',
   bank: 'behind the counter',

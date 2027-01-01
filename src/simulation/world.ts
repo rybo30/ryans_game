@@ -30,6 +30,7 @@ import {
   loadPriceOn,
   floorLoads,
   HIGH_RISE_RULES,
+  storefrontRent,
 } from './constructionSimulation';
 import { isLuxuryLine } from '../world/industry';
 import {
@@ -78,7 +79,7 @@ import {
   type PoliticianState,
   type SellResponse,
 } from './politicsSimulation';
-import { buildingById, buildingsIn, buildingsInWorld, TOWNS, plotBuildingId, plotsIn, readPlotBuildingId, type PlotBuildingUse, floorsOf, floorsSiteId, floorUnits, readFloorsSiteId, type WorldBuilding } from '../world/worldMap';
+import { buildingById, buildingsIn, buildingsInWorld, TOWNS, plotBuildingId, plotsIn, readPlotBuildingId, readWoodBuildingId, woodBuildingId, woodlandIn, type PlotBuildingUse, floorsOf, floorsSiteId, floorUnits, readFloorsSiteId, type WorldBuilding } from '../world/worldMap';
 import {
   CAREER_RULES,
   claimShop,
@@ -121,7 +122,7 @@ const FOOD_CHAIN_RESERVE_DAYS = 3;
 const FOOD_STOREFRONT_WEIGHT = 100;
 import { chainOf, coffeeBoost, linkFor, livingWage, roomRent, nextPrice, nextWage, shareUpChain, smoothedHandled, startingWage, tillLink, tillPrice, wagePaid, workersNeeded, type TillSale } from './chainEngine';
 import { addFoodFlow, emptyFoodFlows, type FoodFlows, type FoodLink } from './foodStats';
-import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice, newShopPrices, openingCost, openShop } from './businessSimulation';
+import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice, newShopPrices, openingBasePrice, openingCost, openShop } from './businessSimulation';
 import { BANKRUPTCY_RULES, hasLosingWeek } from './bankruptcy';
 import { addNotoriety, arrestChance, fadeNotoriety, isHireable, isJailed, isReleased, JUSTICE_RULES, sentence } from './justiceSimulation';
 import { averageShare } from './healthChecks';
@@ -218,6 +219,8 @@ import {
   type Workload,
 } from './workSimulation';
 import { businessWord, createFarm, cropFor } from './farmSimulation';
+import { beingCleared, fellingPace, freestTreeCompany, isTreeCompany, landNeeded, TREE_RULES, type Clearing, type LandUse } from './treeCompanies';
+import { WOODLAND_RULES } from '../world/woodland';
 
 /** A farm's crop, if it grows something other than food. */
 const withCrop = (crop: Crop | undefined) => (crop ? { crop } : {});
@@ -527,6 +530,22 @@ export interface BuildingStartedEvent {
   /** Whose building the floors go on top of, and what they were paid for the air rights (included in the price), if it's someone else's. */
   landSellerId?: string;
   landPrice?: number;
+  /** On a woodland lot: who owns the tree company clearing it first. */
+  clearedById?: string;
+}
+
+/** A woodland lot's last tree came down (see treeCompanies.ts): the builders can start. */
+export interface LandClearedEvent {
+  type: 'land-cleared';
+  day: number;
+  /** The tree company that did it. */
+  marketId: string;
+  /** Who paid, and owns the land. */
+  ownerId: string;
+  companyOwnerId: string;
+  townId: string;
+  buildingId: string;
+  price: number;
 }
 
 /** A building on a plot was finished: its developer owns it. */
@@ -554,7 +573,7 @@ export interface BuildingAbandonedEvent {
 
 /** What a building on a plot is, for news: "cottage", "shop", "tenement". */
 function plotBuildingWord(buildingId: string): string {
-  return readPlotBuildingId(buildingId)?.template ?? (readFloorsSiteId(buildingId) ? 'floors' : 'building');
+  return readWoodBuildingId(buildingId)?.use ?? readPlotBuildingId(buildingId)?.template ?? (readFloorsSiteId(buildingId) ? 'floors' : 'building');
 }
 
 /** A politician offered to buy a market from its owner after some bad news. */
@@ -1477,6 +1496,7 @@ export type WorldEvent =
   | BusinessBoughtEvent
   | BuildingStartedEvent
   | BuildingFinishedEvent
+  | LandClearedEvent
   | BuildingAbandonedEvent
   | JobEvent
   | JoinedGangEvent
@@ -2256,7 +2276,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       if (repairDone(repairs[marketId])) events.push({ type: 'repaired', day: world.day, marketId, ownerId: payerId, builderId: id, price: job.loads * job.pricePerLoad });
     }
     const jobs = Object.keys(sites)
-      .filter((s) => sites[s].builderId === id)
+      .filter((s) => sites[s].builderId === id && !beingCleared(sites[s]))
       .sort((a, b) => sites[a].startedDay - sites[b].startedDay || a.localeCompare(b));
     for (const siteId of jobs) {
       const site = sites[siteId];
@@ -2305,6 +2325,34 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     // A firm staffs for its booked work and its share of the county's upkeep, a load a day for each hand.
     neededAt: (b) => (b.kind === 'builder' ? Math.min(BUILD_RULES.maxBuilders, buildersWanted(b.id, sites, repairs) + (upkeepLoadsFor[b.id] ?? 0)) : undefined),
   });
+  // Clearing land (the user, 2026-12-31; see treeCompanies.ts): each tree company fells trees on the lots it's booked for,
+  // oldest first, the landowner paying for each as it comes down. Their wood sales went through the chains above.
+  for (const id of Object.keys(markets).sort()) {
+    const company = markets[id];
+    if (!isTreeCompany(company)) continue;
+    let hands = fellingPace(company);
+    let fees = 0;
+    const lots = Object.keys(sites)
+      .filter((s) => sites[s].clearing?.companyId === id && beingCleared(sites[s]))
+      .sort((a, b) => sites[a].startedDay - sites[b].startedDay || a.localeCompare(b));
+    for (const siteId of lots) {
+      const { clearing, developerId } = sites[siteId];
+      if (!clearing || !people[developerId] || hands <= 0) continue;
+      const wanted = Math.min(hands, clearing.trees - clearing.cut);
+      const due = wanted * clearing.pricePerTree;
+      if (people[developerId].bank < due) withdrawFor(developerId, due - Math.max(0, people[developerId].bank));
+      const felled = Math.min(wanted, Math.floor(Math.max(0, people[developerId].bank) / clearing.pricePerTree));
+      if (felled <= 0) continue;
+      people[developerId] = { ...people[developerId], bank: people[developerId].bank - felled * clearing.pricePerTree };
+      fees += felled * clearing.pricePerTree;
+      hands -= felled;
+      sites[siteId] = { ...sites[siteId], clearing: { ...clearing, cut: clearing.cut + felled } };
+      if (clearing.cut + felled === clearing.trees) {
+        events.push({ type: 'land-cleared', day: world.day, marketId: id, ownerId: developerId, companyOwnerId: company.ownerId, townId: townOfBuilding(siteId), buildingId: siteId, price: clearing.trees * clearing.pricePerTree });
+      }
+    }
+    if (fees > 0) markets[id] = { ...company, cash: company.cash + fees, profitHistory: [...company.profitHistory.slice(0, -1), (company.profitHistory.at(-1) ?? 0) + fees] };
+  }
   const loadPriceTomorrow = nextPrice(BUILDING_INDUSTRY, loadPriceToday, buildingShortPercent, worldJoblessPercent, minWageToday);
 
   // Media companies (see mediaSimulation.ts): anyone whose name is too bad to
@@ -3390,6 +3438,21 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     }
     return risersIn.get(key)!.find((b) => !rising.has(b.id));
   };
+  /** The land each farm town needs cleared (see landNeeded), worked out once a day. Nothing while the county has an empty building of the kind, or enough lots on the go. */
+  const landUses = new Map<string, LandUse | null>();
+  const workedAt = new Set(Object.values(markets).map((m) => m.buildingId));
+  const landUse = (townId: string): LandUse | null => {
+    if (!landUses.has(townId)) {
+      const county = countyOf(townId);
+      const need = landNeeded(townId, markets);
+      const idle = need && world.towns.some((t) => countyOf(t) === county && buildingsInWorld(t, built).some((b) => b.kind === need.use && !workedAt.has(b.id) && (b.kind !== 'mine' || TOWNS[t].industry === TOWNS[townId].industry)));
+      landUses.set(townId, idle ? null : need);
+    }
+    return landUses.get(townId)!;
+  };
+  const lotsOnTheGo = (county: string) => Object.keys(sites).filter((s) => sites[s].clearing && countyOf(townOfBuilding(s)) === county).length;
+  /** Counties with a farm or mine on cleared land too new to tell whether another is needed. */
+  const settling = new Set(Object.keys(built).filter((id) => world.day - built[id].day < TREE_RULES.settlingDays && readWoodBuildingId(id)).map((id) => countyOf(townOfBuilding(id))));
   for (const developerId of richestFirst()) {
     if (isPlayer(developerId)) continue;
     const savings = people[developerId].bank + inTheBank(developerId);
@@ -3398,12 +3461,26 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     const county = countyOf(people[developerId].townId);
     const firm = leastBusy(buildersIn.get(county) ?? [], sites, repairs);
     const required = requiredReturnPercent(people[developerId].traits, risk);
-    let best: { siteId: string; townId: string; loads: number; perLoad: number; gain: number; land: { price: number; sellerId: string | null } } | null = null;
+    let best: { siteId: string; townId: string; loads: number; perLoad: number; gain: number; land: { price: number; sellerId: string | null }; clearing?: Clearing } | null = null;
     const noLand = { price: 0, sellerId: null };
     // (The air above a building the council owns is paid for to the council: a land price with no seller.)
     for (const townId of world.towns) {
       if (countyOf(townId) !== county) continue;
       const free = plotsIn(townId).findIndex((_, i) => !plotTaken.has(`${townId}/${i}`));
+      // Woodland by a farm town, cleared for a farm or a mine where the county could do with one (and has a tree company).
+      const need = woodlandIn(townId).length > 0 && !settling.has(county) && lotsOnTheGo(county) < TREE_RULES.lotsAtOnce ? landUse(townId) : null;
+      const company = need ? freestTreeCompany(county, markets, sites) : null;
+      const lot = need && company ? woodlandIn(townId).findIndex((_, i) => !plotTaken.has(plotKey(woodBuildingId(townId, i, need.use)))) : -1;
+      if (need && company && lot >= 0) {
+        const trees = WOODLAND_RULES.width * WOODLAND_RULES.height;
+        const loads = loadsFor('barn');
+        const price = trees * TREE_RULES.pricePerTree + loads * loadPrice;
+        const brings = storefrontRent(openingBasePrice(townId)) + Math.floor((Math.max(0, need.profit) * TREE_RULES.profitCountedPercent) / 100);
+        const gain = buildingWorth(brings, required) - price;
+        if (gain > 0 && savings >= price + BUILD_RULES.keepAfterBuilding && (!best || gain > best.gain)) {
+          best = { siteId: woodBuildingId(townId, lot, need.use), townId, loads, perLoad: loadPrice, gain, land: noLand, clearing: { companyId: company.id, trees, cut: 0, pricePerTree: TREE_RULES.pricePerTree } };
+        }
+      }
       // (With no builder in the county yet, what one would charge there.)
       const perLoad = loadPrice;
       if (free < 0) {
@@ -3453,7 +3530,12 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       people[developerId] = { ...people[developerId], bank: people[developerId].bank - best.land.price };
       people[best.land.sellerId] = { ...people[best.land.sellerId], bank: people[best.land.sellerId].bank + best.land.price };
     }
-    sites[best.siteId] = { developerId, builderId: firm?.id ?? null, loads: best.loads, laid: 0, pricePerLoad: best.perLoad, startedDay: world.day };
+    sites[best.siteId] = { developerId, builderId: firm?.id ?? null, loads: best.loads, laid: 0, pricePerLoad: best.perLoad, startedDay: world.day, ...(best.clearing ? { clearing: best.clearing } : {}) };
+    if (best.clearing) {
+      // (The next landowner sees what this one is doing: one lot for each need at a time.)
+      landUses.clear();
+      for (const t of world.towns) if (countyOf(t) === county) landUses.set(t, null);
+    }
     plotTaken.add(plotKey(best.siteId));
     startedAt(best.siteId);
     events.push({
@@ -3463,13 +3545,14 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       ownerId: developerId,
       townId: best.townId,
       buildingId: best.siteId,
-      price: best.loads * best.perLoad + best.land.price,
+      price: best.loads * best.perLoad + best.land.price + (best.clearing ? best.clearing.trees * best.clearing.pricePerTree : 0),
+      ...(best.clearing ? { clearedById: markets[best.clearing.companyId!].ownerId } : {}),
       ...(firm ? { builderOwnerId: firm.ownerId } : {}),
       ...(best.land.sellerId ? { landSellerId: best.land.sellerId, landPrice: best.land.price } : {}),
     });
   }
 
-  const business = runBusinesses({ people, markets, gangs, officers, councils }, world.day, roll, world.towns, { inTheBank, takeOut }, built, sites, repairs, world.failedLately ?? {}, upkeep, loadPrice, { prices: world.prices, pledged: new Set([...Object.values(loans).map((l) => l.marketId), ...Object.keys(world.campaigns ?? {}), ...Object.keys(bargainsNow.bargains)]) });
+  const business = runBusinesses({ people, markets, gangs, officers, councils }, world.day, roll, world.towns, { inTheBank, takeOut }, built, sites, repairs, world.failedLately ?? {}, upkeep, loadPrice, { prices: world.prices, pledged: new Set([...Object.values(loans).map((l) => l.marketId), ...Object.keys(world.campaigns ?? {}), ...Object.keys(bargainsNow.bargains)]) }, property);
   ({ people, gangs, officers } = business);
   for (const id of Object.keys(markets)) delete markets[id];
   Object.assign(markets, business.markets);
@@ -4152,6 +4235,12 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     const firm = leastBusy(firmsIn.get(countyOf(townOfBuilding(siteId))) ?? [], sites, repairs);
     sites[siteId] = { ...site, builderId: firm?.id ?? null };
   }
+  // So does a lot whose tree company has gone.
+  for (const siteId of Object.keys(sites).sort()) {
+    const { clearing } = sites[siteId];
+    if (!clearing || !beingCleared(sites[siteId]) || (clearing.companyId && markets[clearing.companyId])) continue;
+    sites[siteId] = { ...sites[siteId], clearing: { ...clearing, companyId: freestTreeCompany(countyOf(townOfBuilding(siteId)), markets, sites)?.id ?? null } };
+  }
   // A repair of a business that's gone (or no longer wrecked) is called off;
   // one with no builder, or whose builder has closed, goes to the county's
   // least busy firm.
@@ -4377,6 +4466,8 @@ function runBusinesses(
   buildingPrice: number = BUILDING_INDUSTRY.price,
   /** Each industry's price today, and the businesses that keep their trade for now: they secure a bank loan, are being advertised, or are a bargain held for the player. */
   trade: { prices?: Readonly<Record<string, number>>; pledged: ReadonlySet<string> } = { pledged: new Set() },
+  /** Who owns each building: whoever paid to clear land has first go at working it. */
+  landowners: Readonly<Record<string, { ownerId: string }>> = {},
 ): {
   people: Record<string, PersonState>;
   markets: Record<string, FoodMarketState>;
@@ -4643,7 +4734,9 @@ function runBusinesses(
     if (roll() * 100 >= BUSINESS_RULES.openChancePercent) continue;
     // A farm, warehouse, depot, mine or factory opens only with a working link below it and room beside it (see openingRules.ts, 2026-12-10).
     const chainKind = businessKindFor(storefront.kind);
-    if (chainKind && !canOpenHere(chainKind, storefront.townId, markets)) continue;
+    // (On land someone cleared for it, one opens where its crop, or its mine, is still needed.)
+    const cleared = readWoodBuildingId(storefront.id) ? landNeeded(storefront.townId, markets) : null;
+    if (chainKind && cleared?.use !== chainKind && !canOpenHere(chainKind, storefront.townId, markets)) continue;
     // A kind that failed in this town lately is passed over: the storefront goes to the next kind on the list (2026-12-10).
     // Links in a supply chain never wait (the user, 2026-12-10): a broken link should be mended as soon as someone can.
     const fresh = (kind: BusinessKind) => isChainKind(kind) || !coolingOff(storefront.townId, kind);
@@ -4651,7 +4744,9 @@ function runBusinesses(
     const rolled = low + Math.min(high - low, Math.floor(roll() * (high - low + 1)));
     const basePrice = storefront.kind === 'warehouse' || storefront.kind === 'depot' ? middlemanPrice([low, high]) : rolled;
     const cost = openingCost(basePrice);
-    const ownerId = someoneToTakeOn(cost, storefront.townId);
+    // (Whoever paid to clear the land may work it themselves, if they can.)
+    const landowner = cleared ? landowners[storefront.id]?.ownerId : undefined;
+    const ownerId = landowner && people[landowner] && !isPlayer(landowner) && canOpenShop(withSavings(landowner), cost, day) ? landowner : someoneToTakeOn(cost, storefront.townId);
     // A builder firm, in a suburb or city of a county with none, or whose every firm is booked up.
     const county = countyOf(storefront.townId);
     const builderFirm =
@@ -4700,6 +4795,7 @@ function runBusinesses(
         ? pickNewChain(storefront.townId)
         : undefined;
     const word = builderFirm ? 'builder' : vetClinic ? 'vet' : creatureStore ? 'creature-store' : breeder ? 'breeder' : kennel ? 'kennel' : trainer ? 'trainer' : pit ? 'pit' : mediaCompany ? 'media' : luxuryStore ? 'luxury' : newChain ? newChain : storefront.kind === 'storefront' ? 'shop' : storefront.kind;
+    const crop = storefront.kind === 'farm' ? (cleared ? cleared.crop : cropFor(county, markets)) : undefined;
     const plainShop = storefront.kind === 'storefront' && !builderFirm && !vetClinic && !breeder && !kennel && !creatureStore && !trainer && !pit && !mediaCompany && !luxuryStore && !newChain;
     // A shop only opens where food can reach it from a working depot in its town or warehouse in its county, and where
     // every shop already there is thriving (2026-12-10, see openingRules.ts).
@@ -4707,12 +4803,13 @@ function runBusinesses(
     if (!ownerId || !raise(ownerId, cost)) continue;
     const before = people[ownerId];
     const material = industryOf(storefront.townId);
-    let marketId = `${storefront.townId}-${word}-1`;
-    for (let n = 2; markets[marketId]; n++) marketId = `${storefront.townId}-${word}-${n}`;
+    const idWord = crop && isTreeCompany({ kind: 'farm', crop }) ? 'tree-company' : word;
+    let marketId = `${storefront.townId}-${idWord}-1`;
+    for (let n = 2; markets[marketId]; n++) marketId = `${storefront.townId}-${idWord}-${n}`;
     // A new farm, warehouse or depot starts with its opening money in the till and an empty store; a shop spends some on its first stock.
     markets[marketId] =
       storefront.kind === 'farm'
-        ? { ...createFarm(marketId, ownerId, basePrice, storefront.id), cash: cost, ...withCrop(cropFor(countyOf(storefront.townId), markets)) }
+        ? { ...createFarm(marketId, ownerId, basePrice, storefront.id), cash: cost, ...withCrop(crop) }
         : storefront.kind === 'warehouse'
           ? { ...createDistributor(marketId, ownerId, basePrice, storefront.id), cash: cost }
           : storefront.kind === 'depot'
@@ -5978,11 +6075,16 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
       const what = floors
         ? `${floors.to - floors.from + 1} more floors on a building in ${TOWNS[event.townId]?.name ?? event.townId} (floors ${floors.from} to ${floors.to})`
         : `a new ${plotBuildingWord(event.buildingId)} in ${TOWNS[event.townId]?.name ?? event.townId}`;
+      if (event.clearedById) {
+        return `${nameOf(event.ownerId)} is clearing the woods by ${TOWNS[event.townId]?.name ?? event.townId} for a new ${plotBuildingWord(event.buildingId)}, for ${coins(event.price)}. ${nameOf(event.clearedById)}'s tree company has the axes.`;
+      }
       const land = event.landSellerId ? ` (${coins(event.landPrice ?? 0)} of it to ${nameOf(event.landSellerId)} for the air rights)` : '';
       return event.marketId
         ? `${nameOf(event.ownerId)} hired ${nameOf(event.builderOwnerId ?? '')}'s builders to put up ${what}, for ${coins(event.price)}${land}.`
         : `${nameOf(event.ownerId)} wants to put up ${what}, for ${coins(event.price)}${land}, once there's a builder in the county to do it.`;
     }
+    case 'land-cleared':
+      return `The last tree is down by ${TOWNS[event.townId]?.name ?? event.townId}. The land is ${nameOf(event.ownerId)}'s now, ${nameOf(event.companyOwnerId)}'s tree company is ${coins(event.price)} better off, and the squirrels have been given no notice at all.`;
     case 'building-finished': {
       const floors = readFloorsSiteId(event.buildingId);
       if (floors) {
@@ -6219,7 +6321,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         worker: `${who} gave up a job on the till and put`,
         unemployed: `${who} put`,
       };
-      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', builder: 'setting up as a builder', 'media company': 'opening a media company', vet: 'opening a vet clinic', 'creature store': 'opening a creature store', breeder: 'setting up as a breeder', kennel: 'opening a kennel', 'training company': 'opening a training company', 'fighting pit': 'opening a fighting pit', mill: 'opening a mill', workshop: 'opening a workshop', 'clothing store': 'opening a clothing store', brewery: 'opening a brewery', tavern: 'opening a tavern', barber: 'setting up as a barber', sawmill: 'opening a sawmill', joinery: 'opening a joinery', 'furniture store': 'opening a furniture store', 'paper mill': 'opening a paper mill', 'printing press': 'starting a newspaper', newsstand: 'opening a newsstand', 'coffee roaster': 'opening a coffee roaster', café: 'opening a café', shop: 'opening a shop' }[businessWord(event.marketId)];
+      const what = { 'tree company': 'starting a tree company', farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', builder: 'setting up as a builder', 'media company': 'opening a media company', vet: 'opening a vet clinic', 'creature store': 'opening a creature store', breeder: 'setting up as a breeder', kennel: 'opening a kennel', 'training company': 'opening a training company', 'fighting pit': 'opening a fighting pit', mill: 'opening a mill', workshop: 'opening a workshop', 'clothing store': 'opening a clothing store', brewery: 'opening a brewery', tavern: 'opening a tavern', barber: 'setting up as a barber', sawmill: 'opening a sawmill', joinery: 'opening a joinery', 'furniture store': 'opening a furniture store', 'paper mill': 'opening a paper mill', 'printing press': 'starting a newspaper', newsstand: 'opening a newsstand', 'coffee roaster': 'opening a coffee roaster', café: 'opening a café', shop: 'opening a shop' }[businessWord(event.marketId)];
       return `${before[event.formerRole] ?? `${who} put`} ${coins(event.cost)} of savings into ${what}.`;
     }
     case 'released':
@@ -6293,6 +6395,7 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
   switch (event.change) {
     case 'hired':
       return {
+        'tree company': `${boss} handed ${worker} an axe and a hard hat at the tree company, for ${coins(event.wage)} a day.`,
         farm:
           event.duty === 'driver'
             ? `${boss} took on ${worker} to drive the farm's truck for ${coins(event.wage)} a day.`
@@ -6335,6 +6438,7 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
       }[place];
     case 'fired':
       return {
+        'tree company': `With too little wood wanted, ${boss} let ${worker} go from the tree company.`,
         farm:
           event.duty === 'driver'
             ? `With little for the truck to carry, or money running short, ${boss} let ${worker} go from driving the farm's truck.`

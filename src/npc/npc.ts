@@ -84,6 +84,7 @@ export function newsKindFor(event: WorldEvent | null): NewsKind | null {
     case 'business-bought':
       return 'sold-shop';
     case 'building-started':
+    case 'land-cleared':
     case 'building-finished':
     case 'building-abandoned':
       return null;

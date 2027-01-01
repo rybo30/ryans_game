@@ -17,7 +17,7 @@ import type { BargainRefusal } from '../simulation/playerActions';
 import type { WorldState } from '../simulation/world';
 import { TOWNS } from '../world/worldMap';
 import { presidentEntry } from './presidentMenu';
-import { BUSINESS_KINDS } from './buildingLabels';
+import { kindInfo } from './buildingLabels';
 
 /** The bribe amounts offered, in coins. Only those the player can pay are listed. */
 export const BRIBE_AMOUNTS = [25, 50, 100, 250, 500, 1000] as const;
@@ -113,7 +113,7 @@ export function bargainChoices(world: WorldState): ChoiceOption[] {
     .filter((b) => b.until >= world.day && world.markets[b.marketId]?.ownerId === b.ownerId)
     .sort((a, b) => a.until - b.until || a.marketId.localeCompare(b.marketId))
     .map((b) => {
-      const kind = BUSINESS_KINDS[world.markets[b.marketId].kind]?.name ?? 'business';
+      const kind = kindInfo(world.markets[b.marketId]).name;
       const owner = knownAs(world.people[b.ownerId]);
       return { id: electionChoiceId({ kind: 'bargain', marketId: b.marketId }), label: `Buy ${owner}'s ${kind} for ${b.price} coins (until day ${b.until})` };
     });

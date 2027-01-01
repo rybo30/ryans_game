@@ -125,7 +125,7 @@ import { countOf, FOOD_IDS, type FoodId } from '../creatures/items';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
 import { isOpenableBuilding, openBusiness } from '../simulation/storefrontOpening';
-import { firmsMenu, developReply, plotMenu, readDevelopChoice, type DevelopChoice } from '../npc/developMenu';
+import { firmsMenu, developReply, plotMenu, woodsMenu, readDevelopChoice, type DevelopChoice } from '../npc/developMenu';
 import { canOnlyGrowUp, plotAt, startDevelopment } from '../simulation/playerDevelop';
 import { businessPayMenu, businessTermMenu, doorMenu, emptyBuildingName, floorsMenu, highRiseOf, homeMenu, openingMenu, openingReply, readStorefrontChoice, storefrontMenu, storefrontPayMenu, type DoorService, type StorefrontChoice } from '../npc/storefrontMenu';
 import type { WorldBuilding } from '../world/worldMap';
@@ -172,11 +172,13 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, floorsOf, readFloorsSiteId, readFloorUnitId, RESERVE_LAYOUT, TOWNS, WORLD_BUILDINGS, WORLD_DOCKS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import type { BuildingSite } from '../simulation/constructionSimulation';
+import { beingCleared } from '../simulation/treeCompanies';
+import { buildingById, buildingsInWorld, clearingTiles, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, floorsOf, readFloorsSiteId, readFloorUnitId, RESERVE_LAYOUT, TOWNS, WORLD_BUILDINGS, WORLD_DOCKS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { ShipTraffic } from '../entities/ShipTraffic';
 import { RESERVES } from '../world/reserves';
 import { UNDERGROUND } from '../world/worldSquares';
-import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, signWithFloors, MAP_FAMILIES, mapLegend, type MapFamily } from '../npc/buildingLabels';
+import { buildingColour, buildingSign, isPlayersBuilding, kindInfo, signWithFloors, MAP_FAMILIES, mapLegend, type MapFamily } from '../npc/buildingLabels';
 import { townPanel } from '../npc/mapTownList';
 import { townStatsPanel } from '../npc/townStatsPanel';
 import { coupMenu, gangMenu, gangPage, leanMenu, leanReply, ordersMenu, readOrdersChoice, type OrdersChoice } from '../npc/gangPage';
@@ -1149,7 +1151,7 @@ export class WorldScene extends Phaser.Scene {
     }
     // Sites are always drawn afresh, so ones in older saves get the gate in their fence (2026-12-12: the player who
     // ordered a build was shut inside it).
-    for (const id of Object.keys(this.world.sites ?? {})) this.drawOnGrid(this.constructionTiles(id, 'site'));
+    for (const id of Object.keys(this.world.sites ?? {})) this.drawOnGrid(this.constructionTiles(id, 'site', this.world.sites![id]));
     this.previousPeople = this.world.people;
 
     const map = this.make.tilemap({
@@ -7285,7 +7287,8 @@ export class WorldScene extends Phaser.Scene {
     const doneAfter = after.built ?? {};
     const sitesAfter = after.sites ?? {};
     for (const id of Object.keys(doneAfter)) if (!doneBefore[id]) this.drawOnMap(this.constructionTiles(id, 'done'));
-    for (const id of Object.keys(sitesAfter)) if (!sitesBefore[id]) this.drawOnMap(this.constructionTiles(id, 'site'));
+    // (A woodland lot changes as its trees come down, too.)
+    for (const id of Object.keys(sitesAfter)) if (!sitesBefore[id] || sitesBefore[id].clearing?.cut !== sitesAfter[id].clearing?.cut) this.drawOnMap(this.constructionTiles(id, 'site', sitesAfter[id]));
     for (const id of Object.keys(sitesBefore)) if (!sitesAfter[id] && !doneAfter[id]) this.drawOnMap(this.constructionTiles(id, 'empty'));
   }
 
@@ -7293,10 +7296,10 @@ export class WorldScene extends Phaser.Scene {
    * The tiles of a building on a plot, as world tiles and map characters:
    * finished, going up (a fenced site), or not there (as the map first had it).
    */
-  private constructionTiles(id: string, state: 'done' | 'site' | 'empty'): { x: number; y: number; ch: string }[] {
+  private constructionTiles(id: string, state: 'done' | 'site' | 'empty', site?: BuildingSite): { x: number; y: number; ch: string }[] {
     // Floors on a high-rise don't change the ground (how they look comes later).
     if (readFloorsSiteId(id) || readFloorUnitId(id)) return [];
-    const { x, y, rows } = state === 'done' ? plotBuildingTiles(id) : state === 'site' ? plotSiteTiles(id) : emptyPlotTiles(id);
+    const { x, y, rows } = state === 'done' ? plotBuildingTiles(id) : state === 'site' ? (site && beingCleared(site) ? clearingTiles(id, site.clearing!.cut) : plotSiteTiles(id)) : emptyPlotTiles(id);
     return rows.flatMap((row, dy) => [...row].map((ch, dx) => ({ x: x + dx, y: y + dy, ch })));
   }
 
@@ -7700,6 +7703,11 @@ export class WorldScene extends Phaser.Scene {
         else this.openStorefrontMenu(choice.buildingId);
         return;
       }
+      case 'woods': {
+        const menu = woodsMenu(this.world, choice.companyId);
+        this.openMenu('prop', 'Clear some land', menu.line, menu.choices);
+        return;
+      }
       case 'firms': {
         const menu = firmsMenu(this.world, choice.target);
         this.openMenu('prop', 'Hire a builder', menu.line, menu.choices);
@@ -7735,7 +7743,7 @@ export class WorldScene extends Phaser.Scene {
     if (floors > 1) return `Space  Visit the building (${floors} floors)`;
     if (building.kind === 'home') return 'Space  Look over this home';
     const market = Object.values(this.world.markets).find((m) => m.buildingId === building.id);
-    return market ? `Space  Visit the ${BUSINESS_KINDS[market.kind].name}` : `Space  Open or buy this empty ${emptyBuildingName(building.id)}`;
+    return market ? `Space  Visit the ${kindInfo(market).name}` : `Space  Open or buy this empty ${emptyBuildingName(building.id)}`;
   }
 
   /** The menu at an empty storefront: open a business here, or buy the building. */

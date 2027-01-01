@@ -7,7 +7,7 @@
  */
 
 import type { ChoiceOption } from '../dialogue/Conversation';
-import { BUSINESS_KINDS } from './buildingLabels';
+import { kindInfo } from './buildingLabels';
 import { LOAN_RULES, savingsOf } from '../simulation/bankSimulation';
 import { openingBasePrice, openingCost } from '../simulation/businessSimulation';
 import { buildingInfo } from '../simulation/landlord';
@@ -18,7 +18,7 @@ import { isOpenableKind, OPENABLE_NAMES, openingOptions, type OpenableKind, type
 import type { WorldState } from '../simulation/world';
 import { buildingById, floorsOf, floorUnits, readFloorUnitId, TOWNS } from '../world/worldMap';
 import { buyChoiceId } from './buildingMenu';
-import { floorsChoice } from './developMenu';
+import { clearLandChoice, floorsChoice } from './developMenu';
 
 /** What a choice in the storefront menus means. */
 export type StorefrontChoice =
@@ -232,7 +232,7 @@ export function doorMenu(world: WorldState, buildingId: string, canTalkTo: (pers
   const who = (personId: string) => (personId === PLAYER_ID ? 'you' : knownAs(world.people[personId]));
   const landlordIsCouncil = info.ownerId === null;
   const landlordText = landlordIsCouncil ? 'the council' : who(info.ownerId!);
-  const name = BUSINESS_KINDS[market.kind].name;
+  const name = kindInfo(market).name;
   const choices: ChoiceOption[] = doorServices(market.kind).map((s) => ({ id: choiceId({ kind: 'service', service: s.service }), label: s.label }));
 
   // Whoever runs the business, and whoever owns the building, always answers the door: they're talked to if they're
@@ -251,6 +251,8 @@ export function doorMenu(world: WorldState, buildingId: string, canTalkTo: (pers
     choices.push({ id: choiceId({ kind: 'pay-menu', marketId: market.id, share: true }), label: `Buy a ${PLAYER_RULES.partnerSharePercent}% share (${coins(sharePrice(world, market.id))})` });
   }
   if (info.price !== null) choices.push({ id: choiceId({ kind: 'pay', buildingId }), label: `Buy ${whatIsBought(buildingId)} (${coins(info.price)})` });
+  const clearLand = clearLandChoice(world, market.id);
+  if (clearLand) choices.push(clearLand);
   choices.push(...buildUp(world, buildingId));
   choices.push({ id: choiceId({ kind: 'done' }), label: 'Never mind' });
 
@@ -355,7 +357,7 @@ function unitLabel(world: WorldState, unit: { buildingId: string; floor: number;
   const market = Object.values(world.markets).find((m) => m.buildingId === unit.buildingId);
   if (!market) return `${where}: empty storefront`;
   const runner = market.ownerId === PLAYER_ID ? 'yours' : `run by ${knownAs(world.people[market.ownerId])}`;
-  return `${where}: ${BUSINESS_KINDS[market.kind].name}, ${runner}`;
+  return `${where}: ${kindInfo(market).name}, ${runner}`;
 }
 
 /** The list of a high-rise's floors: pick a storefront to visit it (buy it, open one), or a home to see who lives there. */

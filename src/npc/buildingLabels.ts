@@ -6,6 +6,7 @@
  * Words and colours only; the scene draws them. No Phaser code.
  */
 
+import { isTreeCompany } from '../simulation/treeCompanies';
 import type { BusinessKind, FoodMarketState } from '../simulation/foodMarketSimulation';
 import { PLAYER_ID } from '../simulation/people';
 import type { WorldBuilding } from '../world/worldMap';
@@ -106,6 +107,14 @@ export const BUSINESS_KINDS: Readonly<Record<BusinessKind, BuildingKindInfo>> = 
   cafe: { sign: 'CAFE', name: 'café' },
 };
 
+/** A tree company: a farm that grows wood, and clears land for whoever pays (see treeCompanies.ts). */
+const TREE_COMPANY: BuildingKindInfo = { sign: 'TREES', name: 'tree company' };
+
+/** A business's sign and name. */
+export function kindInfo(market: Pick<FoodMarketState, 'kind' | 'crop'>): BuildingKindInfo {
+  return isTreeCompany(market) ? TREE_COMPANY : BUSINESS_KINDS[market.kind];
+}
+
 /**
  * The sign on a building: its business's name, or an empty storefront's.
  * Null for homes and anything else, which have no sign.
@@ -113,7 +122,7 @@ export const BUSINESS_KINDS: Readonly<Record<BusinessKind, BuildingKindInfo>> = 
 export function buildingSign(building: WorldBuilding, market: FoodMarketState | undefined): BuildingKindInfo | null {
   if (building.kind === 'arena') return COLOSSEUM;
   if (building.kind === 'municipal') return MUNICIPAL;
-  if (market) return BUSINESS_KINDS[market.kind] ?? null;
+  if (market) return kindInfo(market);
   if (building.kind === 'storefront') return EMPTY;
   return null;
 }

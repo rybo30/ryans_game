@@ -58,6 +58,7 @@ import { livingWage, tillPrice } from './chainEngine';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import { bedsTakenPercent } from './migrationSimulation';
 import { townOfBuilding, type PersonState } from './people';
+import { beingCleared, type Clearing } from './treeCompanies';
 import { peoplePerHome, roofRent } from './propertySimulation';
 import { averageProfit, hiringLine } from './workSimulation';
 
@@ -113,6 +114,8 @@ export interface BuildingSite {
   pricePerLoad: number;
   /** The day the work was agreed. */
   startedDay: number;
+  /** On a woodland lot: its trees, which a tree company fells before the building starts (see treeCompanies.ts). */
+  clearing?: Clearing;
 }
 
 /** A wrecked business's repair, done by a builder firm (see the notes above), by the business's id. */
@@ -161,7 +164,7 @@ export function crewPace(firm: FoodMarketState): number {
 
 /** Loads still to lay at a firm's sites and repairs. */
 export function workWaiting(firmId: string, sites: Readonly<Record<string, BuildingSite>>, repairs: Readonly<Record<string, RepairJob>> = {}): number {
-  const building = Object.values(sites).reduce((sum, s) => sum + (s.builderId === firmId ? s.loads - s.laid : 0), 0);
+  const building = Object.values(sites).reduce((sum, s) => sum + (s.builderId === firmId && !beingCleared(s) ? s.loads - s.laid : 0), 0);
   return building + Object.values(repairs).reduce((sum, r) => sum + (r.builderId === firmId ? r.loads - r.laid : 0), 0);
 }
 

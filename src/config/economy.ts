@@ -1415,6 +1415,20 @@ export const KENNEL_RULES = {
   nearbyTowns: 3,
 } as const;
 
+/** Tree companies: what clearing land costs, and how fast it goes (the user, 2026-12-31). See treeCompanies.ts. */
+export const TREE_RULES = {
+  /** Trees one person fells in a day, the owner included. */
+  treesPerHand: 10,
+  /** What the landowner pays for each tree, in coins (a lot has 135). */
+  pricePerTree: 3,
+  /** Of what a farm or mine like it makes, the share someone counts on when deciding whether land is worth clearing, in percent: it's a risk, and it takes a while. */
+  profitCountedPercent: 50,
+  /** Lots one county can have on the go at once, being cleared or built on. */
+  lotsAtOnce: 1,
+  /** Days after a farm or mine goes up on cleared land before its county clears more: time for the newcomer to show whether there was work for it. */
+  settlingDays: 60,
+} as const;
+
 /** How NPCs' creatures grow without fighting (the user, 2026-12-31): level 99 in about 20 years with training. See trainingSimulation.ts. */
 export const TRAINING_RULES = {
   /** A creature learns by itself once every this many days, and can have one session as often. */

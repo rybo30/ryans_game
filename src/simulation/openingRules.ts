@@ -146,7 +146,7 @@ export function roomFor(kind: string, townId: string, markets: Markets, material
   const inArea = byTown ? sameTown(townId) : sameCounty(townId);
   const made = kind === 'mine' || kind === 'factory' ? industryOf(townId) : kind === 'luxury' ? material : undefined;
   const rivals = Object.values(markets).filter((m) => m.kind === kind && inArea(m) && (made === undefined || m.material === made));
-  return rivals.every(isThriving) && busyEnough(rivals);
+  return rivals.every(isThriving) && sharedWorkKeepsBusy(rivals);
 }
 
 /**
@@ -155,7 +155,7 @@ export function roomFor(kind: string, townId: string, markets: Markets, material
  * Without this, owners (who serve the first worker's worth themselves) open tiny businesses instead of taking jobs. Builders
  * staff for the work booked, not items, so they're always busy enough.
  */
-function busyEnough(rivals: readonly FoodMarketState[]): boolean {
+export function sharedWorkKeepsBusy(rivals: readonly FoodMarketState[]): boolean {
   if (rivals.length === 0) return true;
   const link = chainOf(rivals[0])?.link;
   if (!link || rivals[0].kind === 'builder') return true;

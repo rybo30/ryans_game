@@ -12,13 +12,14 @@ import { createFoodMarket, CROPS, type Crop, type FoodMarketState } from './food
 import { isPlayer } from './people';
 import { buildingById, countyOf } from '../world/worldMap';
 
-/** Whether a business id is a farm's: farms are always named "<town>-farm-<n>". */
+/** Whether a business id is a farm's: farms are always named "<town>-farm-<n>", or "<town>-tree-company-<n>" if they grow wood. */
 export function isFarmId(marketId: string): boolean {
-  return /-farm-\d+$/.test(marketId);
+  return /-(farm|tree-company)-\d+$/.test(marketId);
 }
 
 /** "farm", "warehouse", "depot" or "shop", for news about a business. */
-export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'builder' | 'media company' | 'vet' | 'creature store' | 'breeder' | 'kennel' | 'training company' | 'fighting pit' | 'mill' | 'workshop' | 'clothing store' | 'brewery' | 'tavern' | 'barber' | 'sawmill' | 'joinery' | 'furniture store' | 'paper mill' | 'printing press' | 'newsstand' | 'coffee roaster' | 'café' | 'shop' {
+export function businessWord(marketId: string): 'farm' | 'tree company' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'builder' | 'media company' | 'vet' | 'creature store' | 'breeder' | 'kennel' | 'training company' | 'fighting pit' | 'mill' | 'workshop' | 'clothing store' | 'brewery' | 'tavern' | 'barber' | 'sawmill' | 'joinery' | 'furniture store' | 'paper mill' | 'printing press' | 'newsstand' | 'coffee roaster' | 'café' | 'shop' {
+  if (/-tree-company-\d+$/.test(marketId)) return 'tree company';
   if (isFarmId(marketId)) return 'farm';
   if (isMineId(marketId)) return 'mine';
   if (isFactoryId(marketId)) return 'factory';

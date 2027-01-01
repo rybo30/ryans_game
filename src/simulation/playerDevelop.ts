@@ -19,8 +19,11 @@
  * site doesn't sit half built. No Phaser code.
  */
 
-import { buildingsInWorld, canRise, countyOf, inTown, plotBuildingId, plotsIn, readFloorsSiteId, readPlotBuildingId, floorsOf, floorsSiteId, TOWNS, type PlotBuildingUse } from '../world/worldMap';
-import { airRightsPrice, buildingDemand, crewPace, floorLoads, HIGH_RISE_RULES, loadPriceOn, loadsFor, templateFor, workWaiting } from './constructionSimulation';
+import { buildingsInWorld, canRise, countyOf, inTown, plotBuildingId, plotsIn, readFloorsSiteId, readPlotBuildingId, floorsOf, floorsSiteId, TOWNS, woodBuildingId, woodlandIn, type PlotBuildingUse } from '../world/worldMap';
+import { WOODLAND_RULES } from '../world/woodland';
+import { openingBasePrice } from './businessSimulation';
+import { isTreeCompany, landNeeded, TREE_RULES, type Clearing } from './treeCompanies';
+import { airRightsPrice, buildingDemand, crewPace, floorLoads, HIGH_RISE_RULES, loadPriceOn, loadsFor, storefrontRent, templateFor, workWaiting } from './constructionSimulation';
 import { rentLevels } from './propertySimulation';
 import { savingsOf } from './bankSimulation';
 import { missingTills } from './openingRules';
@@ -28,8 +31,8 @@ import { intoPocket, payFromSavings, record } from './playerActions';
 import { PLAYER_ID, townOfBuilding } from './people';
 import type { BuildingStartedEvent, WorldState } from './world';
 
-/** What the player wants built: a home or storefront on a plot, or floors on top of a storefront building. */
-export type DevelopTarget = { kind: 'plot'; townId: string; plotIndex: number; use: PlotBuildingUse } | { kind: 'floors'; baseId: string };
+/** What the player wants built: a home or storefront on a plot, floors on top of a storefront building, or a farm or mine on woodland a tree company clears first. */
+export type DevelopTarget = { kind: 'plot'; townId: string; plotIndex: number; use: PlotBuildingUse } | { kind: 'floors'; baseId: string } | { kind: 'wood'; townId: string; lot: number; companyId: string };
 
 /** What a development would cost and bring. */
 export interface DevelopPlan {
@@ -45,13 +48,15 @@ export interface DevelopPlan {
   buildCost: number;
   /** Air rights over someone else's building: paid now, to `sellerId` (null: the council). 0 if there's nothing to pay. */
   land: { price: number; sellerId: string | null };
+  /** On woodland: the felling, paid to the tree company for each tree as it comes down. */
+  clearing?: Clearing;
   /** The rent it would bring each day, full. */
   rent: number;
   /** Whether the town wants it now (as NPC developers judge it); if not, it may stand empty. */
   wanted: boolean;
 }
 
-export type DevelopRefusal = 'taken' | 'not-open' | 'not-a-base' | 'room-to-grow' | 'rising' | 'wrecked' | 'no-firm' | 'cannot-afford';
+export type DevelopRefusal = 'no-company' | 'taken' | 'not-open' | 'not-a-base' | 'room-to-grow' | 'rising' | 'wrecked' | 'no-firm' | 'cannot-afford';
 
 /** Whether a plot has a building on it or going up (any use or template). */
 function plotTaken(world: WorldState, townId: string, plotIndex: number): boolean {
@@ -99,6 +104,24 @@ export function developPlan(world: WorldState, target: DevelopTarget): { plan: D
     return { plan: { target, siteId: plotBuildingId(townId, plotIndex, use, template), townId, what: anA(template), loads, perLoad, buildCost: loads * perLoad, land, rent, wanted } };
   }
 
+  if (target.kind === 'wood') {
+    const { townId, lot, companyId } = target;
+    if (!woodlandIn(townId)[lot]) return { refusal: 'not-open' };
+    const use = TOWNS[townId].industry ? 'mine' : 'farm';
+    const siteId = woodBuildingId(townId, lot, use);
+    if (plotTaken(world, townId, readPlotBuildingId(siteId)!.plotIndex)) return { refusal: 'taken' };
+    const company = world.markets[companyId];
+    if (!company || !isTreeCompany(company) || company.wrecked || countyOf(townOfBuilding(company.buildingId)) !== countyOf(townId)) return { refusal: 'no-company' };
+    const loads = loadsFor('barn');
+    const clearing = { companyId, trees: WOODLAND_RULES.width * WOODLAND_RULES.height, cut: 0, pricePerTree: TREE_RULES.pricePerTree };
+    return {
+      plan: {
+        target, siteId, townId, what: `a ${use}`, loads, perLoad, buildCost: loads * perLoad, land: { price: 0, sellerId: null }, clearing,
+        rent: storefrontRent(openingBasePrice(townId)), wanted: landNeeded(townId, world.markets) !== null,
+      },
+    };
+  }
+
   const { baseId } = target;
   const townId = townOfBuilding(baseId);
   const base = TOWNS[townId] ? buildingsInWorld(townId, built).find((b) => b.id === baseId) : undefined;
@@ -131,6 +154,23 @@ export function developPlan(world: WorldState, target: DevelopTarget): { plan: D
       wanted: (stores > 0 && shop.wanted) || home.wanted,
     },
   };
+}
+
+/** What a whole development costs: the land, the felling and the building work. */
+export function wholePrice(plan: DevelopPlan): number {
+  return plan.land.price + plan.buildCost + (plan.clearing ? plan.clearing.trees * plan.clearing.pricePerTree : 0);
+}
+
+/** The woodland a tree company could clear for the player: the next free lot by each town in its county. */
+export function woodlandOffers(world: WorldState, companyId: string): Extract<DevelopTarget, { kind: 'wood' }>[] {
+  const company = world.markets[companyId];
+  if (!company || !isTreeCompany(company)) return [];
+  const county = countyOf(townOfBuilding(company.buildingId));
+  return world.towns.flatMap((townId) => {
+    if (countyOf(townId) !== county) return [];
+    const lot = woodlandIn(townId).findIndex((_, i) => 'plan' in developPlan(world, { kind: 'wood', townId, lot: i, companyId }));
+    return lot < 0 ? [] : [{ kind: 'wood' as const, townId, lot, companyId }];
+  });
 }
 
 /** A builder firm the player could hire, with how long its booked work would take. */
@@ -174,7 +214,7 @@ export function startDevelopment(world: WorldState, target: DevelopTarget, firmI
   const firms = firmOffers(world, plan.townId, plan.loads);
   const firm = firmId === null ? null : firms.find((f) => f.marketId === firmId);
   if (firm === undefined || (firm === null && firms.length > 0)) return { world, outcome: { done: false, reason: 'no-firm', plan } };
-  if (savingsOf(world, PLAYER_ID) < plan.land.price + plan.buildCost) return { world, outcome: { done: false, reason: 'cannot-afford', plan } };
+  if (savingsOf(world, PLAYER_ID) < wholePrice(plan)) return { world, outcome: { done: false, reason: 'cannot-afford', plan } };
 
   let next = world;
   if (plan.land.price > 0 && plan.land.sellerId) next = payFromSavings(next, plan.land.sellerId, plan.land.price);
@@ -188,7 +228,7 @@ export function startDevelopment(world: WorldState, target: DevelopTarget, firmI
       councils: { ...next.councils, [plan.townId]: { ...council, treasury: council.treasury + plan.land.price } },
     };
   }
-  const sites = { ...(next.sites ?? {}), [plan.siteId]: { developerId: PLAYER_ID, builderId: firm?.marketId ?? null, loads: plan.loads, laid: 0, pricePerLoad: plan.perLoad, startedDay: world.day } };
+  const sites = { ...(next.sites ?? {}), [plan.siteId]: { developerId: PLAYER_ID, builderId: firm?.marketId ?? null, loads: plan.loads, laid: 0, pricePerLoad: plan.perLoad, startedDay: world.day, ...(plan.clearing ? { clearing: plan.clearing } : {}) } };
   const event: BuildingStartedEvent = {
     type: 'building-started',
     day: world.day,
@@ -196,7 +236,8 @@ export function startDevelopment(world: WorldState, target: DevelopTarget, firmI
     ownerId: PLAYER_ID,
     townId: plan.townId,
     buildingId: plan.siteId,
-    price: plan.buildCost + plan.land.price,
+    price: wholePrice(plan),
+    ...(plan.clearing ? { clearedById: world.markets[plan.clearing.companyId!].ownerId } : {}),
     ...(firm ? { builderOwnerId: firm.ownerId } : {}),
     ...(plan.land.sellerId ? { landSellerId: plan.land.sellerId, landPrice: plan.land.price } : {}),
   };

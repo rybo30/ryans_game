@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDING_TEMPLATES } from '../world/templates/buildingTemplates';
-import { buildingById, buildingsInWorld, floorUnits, plotsIn, readFloorsSiteId, readPlotBuildingId, TOWNS } from '../world/worldMap';
+import { buildingById, buildingsInWorld, floorUnits, plotsIn, readFloorsSiteId, readPlotBuildingId, readWoodBuildingId, TOWNS } from '../world/worldMap';
 import {
   BUILD_RULES,
   buildingDemand,
@@ -126,7 +126,8 @@ describe('construction in a running world', () => {
       const soldOn = events.some((e) => (e.type === 'property-bought' || e.type === 'home-bought') && e.day === done.day && e.buildingId === done.buildingId);
       // (A developer who died that same day left it with their estate.)
       if (!soldOn && after.people[done.ownerId]) expect(after.property[done.buildingId]?.ownerId).toBe(done.ownerId);
-      expect(plotsIn(done.townId)[readPlotBuildingId(done.buildingId)!.plotIndex]).toBeDefined();
+      // (A cleared woodland lot isn't one of the town's plots: see treeCompanies.test.ts.)
+      if (!readWoodBuildingId(done.buildingId)) expect(plotsIn(done.townId)[readPlotBuildingId(done.buildingId)!.plotIndex]).toBeDefined();
     }
     expect(checkWorld(world)).toEqual([]);
   });
@@ -150,7 +151,7 @@ describe('construction in a running world', () => {
     const rising = of('building-started').flatMap((e) => (readFloorsSiteId(e.buildingId) ? [{ e, baseId: readFloorsSiteId(e.buildingId)!.baseId }] : []));
     expect(rising.length).toBeGreaterThan(0);
     for (const { e } of rising) {
-      const used = new Set(Object.keys({ ...states[e.day].built, ...states[e.day].sites }).flatMap((id) => (readPlotBuildingId(id)?.townId === e.townId ? [readPlotBuildingId(id)!.plotIndex] : [])));
+      const used = new Set(Object.keys({ ...states[e.day].built, ...states[e.day].sites }).flatMap((id) => (readPlotBuildingId(id)?.townId === e.townId && !readWoodBuildingId(id) ? [readPlotBuildingId(id)!.plotIndex] : [])));
       expect(used.size).toBe(plotsIn(e.townId).length);
       if (e.landSellerId) expect(e.landPrice).toBeGreaterThan(0);
     }

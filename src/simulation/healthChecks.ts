@@ -14,7 +14,8 @@ import { STOREFRONT_CHAIN_KINDS as CHAIN_KINDS_IN_STOREFRONTS } from './openingR
 import { JUSTICE_RULES } from './justiceSimulation';
 import { isPlayer, ROLES } from './people';
 import type { MoneyFlows, WorldState } from './world';
-import { buildingById, floorsOf, floorUnits, readFloorsSiteId, readFloorUnitId, readPlotBuildingId, TOWNS } from '../world/worldMap';
+import { buildingById, floorsOf, floorUnits, readFloorsSiteId, readFloorUnitId, readPlotBuildingId, readWoodBuildingId, TOWNS } from '../world/worldMap';
+import { beingCleared, isTreeCompany } from './treeCompanies';
 
 /** The clothing, tavern, coffee and other wants chains' businesses: all in storefronts. */
 const STOREFRONT_CHAIN_KINDS: readonly string[] = CHAIN_KINDS_IN_STOREFRONTS;
@@ -131,6 +132,11 @@ export function checkWorld(world: WorldState): string[] {
     if (!isPerson(site.developerId)) problem(`${id} is being built for ${site.developerId}, who doesn't exist`);
     if (site.builderId !== null && world.markets[site.builderId]?.kind !== 'builder') problem(`${id} is being built by ${site.builderId}, which isn't a builder`);
     if (!Number.isInteger(site.loads) || !Number.isInteger(site.laid) || site.laid < 0 || site.laid >= site.loads) problem(`${id} has ${site.laid} of ${site.loads} loads laid`);
+    const c = site.clearing;
+    if (c && !readWoodBuildingId(id)) problem(`${id} is being cleared, but isn't on a woodland lot`);
+    if (c && (!Number.isInteger(c.trees) || !Number.isInteger(c.cut) || c.cut < 0 || c.cut > c.trees)) problem(`${id} has ${c.cut} of ${c.trees} trees felled`);
+    if (c && beingCleared(site) && site.laid > 0) problem(`${id} is being built on before its trees are down`);
+    if (c && c.companyId !== null && beingCleared(site) && !(world.markets[c.companyId] && isTreeCompany(world.markets[c.companyId]))) problem(`${id} is being cleared by ${c.companyId}, which isn't a tree company`);
     if (!Number.isInteger(site.pricePerLoad) || site.pricePerLoad <= 0) problem(`${id} costs ${site.pricePerLoad} a load`);
   }
 
