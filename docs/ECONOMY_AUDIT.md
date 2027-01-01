@@ -58,7 +58,7 @@ Lines: 411. Files: 57. Lines are in the order of the file. "Values" lists the nu
 | Line | Values | Code |
 |---|---|---|
 | 16 | 2 | `importToHub: 2,` |
-| 20 | 50 | `storeBuyPercent: 50,` |
+| 20 | 70 | `storeBuyPercent: 70,` |
 | 22 | 3 | `storeStockTarget: 3,` |
 | 24 | 0.05 | `smugglingChance: 0.05,` |
 | 26 | 3 | `maxImport: 3,` |

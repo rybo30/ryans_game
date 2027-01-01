@@ -25,7 +25,7 @@ const rich = { bank: 5000 };
 
 /** The dice in the order given, then always `rest`. */
 const dice = (rolls: number[], rest: number) => () => rolls.shift() ?? rest;
-/** The smuggler sets out with 1 Glow Serum (worth 40 to a store). What follows is up to the rest of the dice. */
+/** The smuggler sets out with 1 Glow Serum (worth 56 to a store). What follows is up to the rest of the dice. */
 const RUN = [0, 0, 0];
 
 /** A night in a town where two well-off neighbours make the smuggler poor enough to smuggle. */
@@ -67,7 +67,7 @@ describe('gangs', () => {
     expect(robbed.people.smuggler.bank).toBe(97);
     expect(robbed.gangs.crew.lastProvided.thug).toBe(9);
     // The thug sold it on, and pays the gang no fee.
-    expect(robbed.people.thug.bank).toBe(5040);
+    expect(robbed.people.thug.bank).toBe(5056);
     expect(people.thug.bank).toBe(5000);
   });
 
@@ -75,12 +75,12 @@ describe('gangs', () => {
     const nervous = person({ traits: { ...TRAITS, nerve: 0 } });
     const cop = person({ ...rich, role: 'officer', traits: { ...TRAITS, ruthlessness: 0 } });
     const result = day({ smuggler: nervous, thug: thug(), cop }, { crew: gang() }, ['cop'], dice([...RUN], 0));
-    const fee = (40 * SMUGGLING_RULES.feePercent.usual) / 100;
+    const fee = (56 * SMUGGLING_RULES.feePercent.usual) / 100;
     expect(result.trouble).toMatchObject([{ outcome: 'looked-away', gangId: 'crew', officerId: 'cop', coins: SMUGGLING_RULES.bribe }]);
     expect(result.gangs.crew.clients).toEqual({ smuggler: fee });
     expect(result.gangs.crew.bank).toBe(100 + fee - SMUGGLING_RULES.bribe);
     expect(result.gangs.crew.lastProvided.thug).toBe(9);
-    expect(result.people.smuggler.bank).toBe(97 + 40 - fee);
+    expect(result.people.smuggler.bank).toBe(97 + 56 - fee);
     expect(result.people.cop.bank).toBe(5000 + SMUGGLING_RULES.bribe);
   });
 
@@ -92,7 +92,7 @@ describe('gangs', () => {
 
   it('protect their own members free, and drop clients who have left town', () => {
     const own = day({ thug: person({ role: 'gang-member' }) }, { crew: gang() }, [], dice([...RUN], 0));
-    expect(own.people.thug.bank).toBe(100 - 3 + 40);
+    expect(own.people.thug.bank).toBe(100 - 3 + 56);
     expect(own.gangs.crew.clients).toBeUndefined();
     const gone = day({ thug: thug() }, { crew: gang({ clients: { nobody: 12 } }) }, [], () => 0.99);
     expect(gone.gangs.crew.clients).toBeUndefined();

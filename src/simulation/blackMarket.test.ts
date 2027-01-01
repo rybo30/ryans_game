@@ -85,7 +85,7 @@ describe('a day of the black market', () => {
     expect(day.hubFees['port-east']).toBe(2);
     expect(day.ownerFees['port-east']).toBe(1);
     expect(day.stores['b-store'].goods).toEqual({ 'glow-serum': 1 });
-    expect(day.people.smuggler.bank).toBe(10 - 3 + 40);
+    expect(day.people.smuggler.bank).toBe(10 - 3 + 56);
     expect(day.people.smuggler.goods ?? {}).toEqual({});
     conserved(people, day);
   });
@@ -104,14 +104,14 @@ describe('a day of the black market', () => {
     expect(day.hubFees).toEqual({});
   });
 
-  it('a store restocks from a smuggler at half price, and a matching buyer takes goods off the shelf', () => {
+  it('a store restocks from a smuggler at 70% of the price, and a matching buyer takes goods off the shelf', () => {
     const people: Record<string, PersonState> = { smuggler: base({ bank: 10 }), buyer: base({ bank: 1000, traits: { ambition: 0.9, ruthlessness: 0.5, nerve: 0.9 } }) };
     const day = run(people, { 'b-store': store('b-store') });
-    expect(day.storeCosts['b-store']).toBe(40); // half of Glow Serum's 80
+    expect(day.storeCosts['b-store']).toBe(56); // 70% of Glow Serum's 80
     expect(day.storeTakings['b-store']).toBe(80);
     expect(day.stores['b-store'].goods).toEqual({});
     expect(day.people.buyer.bank).toBe(920);
-    expect(day.people.smuggler.bank).toBe(10 - 3 + 40);
+    expect(day.people.smuggler.bank).toBe(10 - 3 + 56);
     expect(day.sales).toEqual([{ storeId: 'b-store', ownerId: 'shopkeeper', buyerId: 'buyer', itemId: 'glow-serum', price: 80, quantity: 1 }]);
     conserved(people, day);
   });

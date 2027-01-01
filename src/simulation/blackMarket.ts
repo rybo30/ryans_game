@@ -20,7 +20,7 @@ export const BLACK_MARKET_RULES = {
   /** Per item imported: coins to the hub's owner (or the council, if the owner has left). */
   importToOwner: 1,
   /** A creature store pays a smuggler this percent of the item's price when it restocks. */
-  storeBuyPercent: 50,
+  storeBuyPercent: 70,
   /** A town's creature stores restock an item when they hold fewer than this many between them (each store its share, rounded up). */
   storeStockTarget: 3,
   /** The chance a smuggler brings goods in on a given day. */
