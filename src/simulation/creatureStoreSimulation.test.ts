@@ -124,7 +124,7 @@ describe('creature stores in the world', () => {
     expect(ended.world.markets[storeId]).toMatchObject({ kind: 'creatureStore', regulars: 0 });
   });
 
-  it('open in a town that has none, and a second only once the town's stores earn very well (the user, 2026-12-31)', () => {
+  it('open in a town that has none, and a second only once the stores there earn very well (the user, 2026-12-31)', () => {
     let world = withPlayer(createWorldState(5));
     const without = () => world.towns.filter((t) => !Object.values(world.markets).some((m) => m.kind === 'creatureStore' && townOfBuilding(m.buildingId) === t));
     const before = without().length;
