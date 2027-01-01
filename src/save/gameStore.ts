@@ -11,7 +11,7 @@
  * can't be used at all, the game saves in localStorage as it used to.
  */
 
-import { parseSave, type SaveData } from './saveData';
+import { parseSave, SAVE_VERSION, type SaveData } from './saveData';
 import {
   archiveGame,
   browserStore,
@@ -20,6 +20,7 @@ import {
   newSavedGame,
   readSavedGame,
   savedGameKey,
+  storedSave,
   SAVED_GAME_INDEX_KEY,
   type KeyValueStore,
   type LoadResult,
@@ -189,6 +190,25 @@ export class DatabaseStore implements GameStore {
     }
   }
 
+  /**
+   * Keeps an untouched copy of a game from an older version of the save file, before loading it upgrades it: an upgrade
+   * can move a whole town (v34), and can't be undone. Once for each such game. Returns whether it kept one.
+   */
+  async keepBeforeUpgrade(): Promise<boolean> {
+    const old = storedSave(this);
+    if (!old || typeof old.version !== 'number' || old.version >= SAVE_VERSION) return false;
+    try {
+      const savedAt = typeof old.savedAt === 'string' ? old.savedAt : new Date().toISOString();
+      const id = `${Date.parse(savedAt) || 0}-before-v${SAVE_VERSION}`;
+      if ((await this.db.get('copyInfo', id)) !== undefined) return false;
+      const info: SavedGameInfo = { id, label: `Before the update, ${new Date(savedAt).toLocaleString()}`, savedAt };
+      await this.db.write(copyChanges(info, await packed(JSON.stringify(old))));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async keepUnreadable(text: string): Promise<boolean> {
     try {
       const savedAt = new Date();
@@ -339,7 +359,9 @@ export async function openGameStore(): Promise<void> {
   try {
     const db = await openIndexedDb();
     if (local) await moveOldSaves(db, { getItem: (k) => local.getItem(k), setItem: (k, v) => local.setItem(k, v), removeItem: (k) => local.removeItem(k), keys: () => Object.keys(window.localStorage) });
-    opened = await DatabaseStore.open(db);
+    const store = await DatabaseStore.open(db);
+    await store.keepBeforeUpgrade();
+    opened = store;
   } catch {
     // Once the saves have moved, those left in localStorage are old ones: loading them would look like lost progress.
     savesUnreachable = local?.getItem(MOVED_KEY) != null;

@@ -18,6 +18,18 @@ export type LoadResult =
   | { status: 'loaded'; save: SaveData; salvaged?: string[] }
   | { status: 'broken'; error: string };
 
+/** The saved game exactly as it's stored, in one piece, before anything is upgraded; null if there is none, or it can't be read. */
+export function storedSave(store: KeyValueStore): Json | null {
+  try {
+    const raw: unknown = JSON.parse(store.getItem(SAVE_KEY) ?? 'null');
+    if (!isSplitSave(raw)) return raw as Json | null;
+    const parts = Object.fromEntries(raw.parts.map((name) => [name, JSON.parse(store.getItem(PART_KEY_PREFIX + name) ?? 'null') as Json]));
+    return assembleSave(raw, parts, new Set()) as Json;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Loads the saved game, if there is one. A save that can't be read is
  * moved aside to BROKEN_SAVE_KEY rather than deleted, and the game starts

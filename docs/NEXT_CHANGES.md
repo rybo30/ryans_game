@@ -50,6 +50,7 @@ Creatures that also fight get there sooner.
 - A town builds on its empty plots first. Then it grows upward: homes rise as well as storefronts, and every floor on top of a home is 2 homes. Farms, mines and factories stay on one floor.
 - Tall buildings look taller: a storey of windows for each floor, as many as fit, with the true number on the sign.
 - The rooms and islands that are somewhere else (the ranch, the mine's levels, the cave and so on) lie in a hidden strip south of the sea, which the world map doesn't show.
+- Before an older save is converted, the game keeps an untouched copy of it ("Before the update" in the list of saved games).
 - Older saves (v33 and before) move into the new towns: nobody loses a home, a business or a coin. If a town has more homes or shops than buildings, the rest go up on its empty plots, then as floors. Building work under way is dropped.
 
 **Decided (the user, 2026-12-31):** homes grow upward too; 5 empty plots in each farm town, suburb and city borough; above all, no more huge patches of empty grass. Houses look nicer than stacked bricks (`src/entities/homeArt.ts`).

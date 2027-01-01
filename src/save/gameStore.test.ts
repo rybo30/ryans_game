@@ -3,7 +3,7 @@ import { tutorialWorld } from '../simulation/tutorialWorld';
 import { WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { DatabaseStore, LocalStore, MOVED_KEY, moveOldSaves, packed, unpacked, type Database, type Table } from './gameStore';
 import { parseSave, SAVE_VERSION, type SaveData } from './saveData';
-import { archiveGame, deleteSave, loadGame, saveGame, type KeyValueStore } from './storage';
+import { archiveGame, deleteSave, loadGame, SAVE_KEY, saveGame, type KeyValueStore } from './storage';
 
 /** An in-memory database. `refuse` makes every write fail, changing nothing, as a full disk does. */
 function fakeDatabase(): Database & { refuse: boolean; writes: number; tables: Record<Table, Map<string, unknown>> } {
@@ -102,6 +102,26 @@ describe('the game store', () => {
 });
 
 describe('saves from before', () => {
+  it('are kept as they were, once, before an upgrade changes them; a game of today is not', async () => {
+    const db = fakeDatabase();
+    const store = await DatabaseStore.open(db);
+    saveGame(store, sampleSave(5));
+    expect(await store.keepBeforeUpgrade()).toBe(false);
+    const meta = JSON.parse(store.getItem(SAVE_KEY)!);
+    store.setItem(SAVE_KEY, JSON.stringify({ ...meta, version: 33 }));
+    await store.flush();
+    expect(await store.keepBeforeUpgrade()).toBe(true);
+    expect(await store.keepBeforeUpgrade()).toBe(false);
+    const [copy, ...others] = await store.listCopies();
+    expect(others).toEqual([]);
+    expect(copy.label).toMatch(/^Before the update/);
+    expect(copy.auto).toBeUndefined();
+    const kept = JSON.parse(await unpacked(db.tables.copies.get(copy.id)));
+    expect(kept.version).toBe(33);
+    expect(Object.keys(kept.world.people)).toEqual(Object.keys(sampleSave(5).world.people));
+    expect(await store.readCopy(copy.id)).toMatchObject({ status: 'loaded', save: { version: SAVE_VERSION, world: { day: 5 } } });
+  });
+
   it('are copied over once, game and copies alike, and the originals stay', async () => {
     const old = oldStore();
     saveGame(old, sampleSave(40));
