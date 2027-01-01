@@ -5,6 +5,7 @@
  * 90+; the bands between rise about 2.7 times each and can be tuned.
  */
 
+import { tenTimes } from '../config/realAmerica';
 import type { Creature } from './creature';
 
 /** [lowest level of the band, list price], highest band first. */
@@ -21,6 +22,9 @@ const PRICE_BANDS: readonly (readonly [number, number])[] = [
   [5, 50],
   [1, 20],
 ];
+
+// (Ten times as much in Real America.)
+for (const band of PRICE_BANDS) tenTimes(band as [number, number], 1);
 
 /** A creature's list price: what a creature store sells one of its level for. */
 export function listPrice(level: number): number {

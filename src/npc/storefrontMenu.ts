@@ -9,6 +9,7 @@
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { kindInfo } from './buildingLabels';
 import { LOAN_RULES, savingsOf } from '../simulation/bankSimulation';
+import { overWords } from './loanWords';
 import { openingBasePrice, openingCost } from '../simulation/businessSimulation';
 import { buildingInfo } from '../simulation/landlord';
 import { knownAs, PLAYER_ID, townOfBuilding } from '../simulation/people';
@@ -17,7 +18,7 @@ import { payQuestion, termQuestion } from './playerTalk';
 import { isOpenableKind, OPENABLE_NAMES, openingOptions, type OpenableKind, type OpeningOption, type OpenOutcome } from '../simulation/storefrontOpening';
 import type { WorldState } from '../simulation/world';
 import { buildingById, floorsOf, floorUnits, readFloorUnitId, TOWNS } from '../world/worldMap';
-import { buyChoiceId } from './buildingMenu';
+import { buyChoiceId, downChoiceId } from './buildingMenu';
 import { clearLandChoice, floorsChoice } from './developMenu';
 
 /** What a choice in the storefront menus means. */
@@ -161,7 +162,8 @@ export function storefrontPayMenu(world: WorldState, buildingId: string): { line
     choices: [
       { id: buyChoiceId(buildingId, 100, 0), label: `Pay cash (${coins(price)})` },
       ...LOAN_RULES.downPaymentPercents.map((down) => ({
-        id: buyChoiceId(buildingId, down, LOAN_RULES.termDays[0]),
+        // (A mortgage's length is worth choosing.)
+        id: LOAN_RULES.yearlyPercents ? downChoiceId(buildingId, down) : buyChoiceId(buildingId, down, LOAN_RULES.termDays[0]),
         label: `Bank loan, ${down}% down (${coins(Math.ceil((price * down) / 100))})`,
       })),
       { id: choiceId(buildingById(buildingId).kind === 'home' ? { kind: 'home', buildingId } : { kind: 'menu', buildingId }), label: 'Back' },
@@ -290,7 +292,7 @@ export function businessTermMenu(world: WorldState, marketId: string, share: boo
       ...LOAN_RULES.termDays.map((days) => {
         const offer = loanOffer(world, marketId, share, downPercent, days);
         const short = offer.payment > offer.earns ? ', more than it makes' : '';
-        return { id: choiceId({ kind: 'loan', marketId, share, downPercent, termDays: days }), label: `Over ${days} days: ${coins(offer.payment)} a day${short}` };
+        return { id: choiceId({ kind: 'loan', marketId, share, downPercent, termDays: days }), label: `${overWords(days)}: ${coins(offer.payment)} a day${short}` };
       }),
       { id: choiceId({ kind: 'done' }), label: 'Never mind' },
     ],

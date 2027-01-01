@@ -109,4 +109,4 @@ Creature stores made about 290 coins a day and pits about 90, when a food shop m
 
 **Built:** an Economy choice on the new-game screen. The numbers, their sources, what was measured and what was left alone are in `docs/REAL_AMERICA.md`.
 
-**To decide:** real home prices (about 82,000 coins each), which would need long mortgages.
+**Rebuilt the same day** on the user's own numbers: a coin is $1, with real home prices and 10, 20 or 30-year mortgages. Banks can always lend, in Classic too.

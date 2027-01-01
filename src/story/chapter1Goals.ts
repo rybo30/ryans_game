@@ -7,7 +7,7 @@
 import type { WorldState } from '../simulation/world';
 import { buildingsInWorld } from '../world/worldMap';
 import { OPENING_BEATS, OPENING_CAST } from './martaOpening';
-import { boughtDay, DOWNFALL_BEATS, LIFE_SAVINGS, playerBusinessesInTinStreet, WRECK_AFTER_DAYS } from './playerDownfall';
+import { boughtDay, DOWNFALL_BEATS, lifeSavings, playerBusinessesInTinStreet, WRECK_AFTER_DAYS } from './playerDownfall';
 import type { Objective } from './rockBottom';
 import { isDone, type StoryState } from './storyState';
 
@@ -38,7 +38,7 @@ export function chapter1Objective(world: WorldState, story: StoryState, hasCreat
   if (since === null || mine.length === 0) {
     const empty = emptyShopsInTinStreet(world);
     return {
-      text: `Goal: you have ${LIFE_SAVINGS} coins of life savings. Open a business in one of Tin Street's empty shops.`,
+      text: `Goal: you have ${lifeSavings()} coins of life savings. Open a business in one of Tin Street's empty shops.`,
       targets: empty.map((buildingId) => ({ buildingId })),
     };
   }

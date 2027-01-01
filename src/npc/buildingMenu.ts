@@ -8,7 +8,8 @@
  */
 
 import type { ChoiceOption } from '../dialogue/Conversation';
-import { BANK_RULES, LOAN_RULES } from '../simulation/bankSimulation';
+import { LOAN_RULES } from '../simulation/bankSimulation';
+import { interestWords, overWords, termWords } from './loanWords';
 import { usualRent } from '../simulation/foodMarketSimulation';
 import {
   buildingBids,
@@ -77,6 +78,9 @@ function choiceId(c: BuildingChoice): string {
 }
 
 /** The menu id of a purchase (cash is 100% down with no term), so other menus can offer the same buy. */
+/** The id of choosing how long to take over a loan, with this much down. */
+export const downChoiceId = (buildingId: string, downPercent: number): string => choiceId({ kind: 'down', buildingId, downPercent });
+
 export function buyChoiceId(buildingId: string, downPercent: number, termDays: number): string {
   return choiceId({ kind: 'buy', buildingId, downPercent, termDays });
 }
@@ -160,12 +164,12 @@ export function buildingTermMenu(world: WorldState, buildingId: string, downPerc
   const first = buildingTerms(world, buildingId, downPercent);
   if (!first) return null;
   return {
-    line: `The bank lends ${coins(first.borrowed)} at ${BANK_RULES.interestPercent}%, paid back daily. It brings in ${coins(first.rent)} a day, and the bank wants the rent to cover the payment. How long do you want?`,
+    line: `The bank lends ${coins(first.borrowed)} ${interestWords()}. It brings in ${coins(first.rent)} a day, and the bank wants the rent to cover the payment. How long do you want?`,
     choices: [
       ...LOAN_RULES.termDays.map((days) => {
         const terms = buildingTerms(world, buildingId, downPercent, days)!;
         const short = terms.payment > terms.rent ? ', more than the rent' : '';
-        return { id: choiceId({ kind: 'buy', buildingId, downPercent, termDays: days }), label: `Over ${days} days: ${coins(terms.payment)} a day${short}` };
+        return { id: choiceId({ kind: 'buy', buildingId, downPercent, termDays: days }), label: `${overWords(days)}: ${coins(terms.payment)} a day${short}` };
       }),
       { id: choiceId({ kind: 'pick', buildingId }), label: 'Back' },
     ],
@@ -176,7 +180,7 @@ export function buildingTermMenu(world: WorldState, buildingId: string, downPerc
 export function buildingReply(world: WorldState, buildingId: string, outcome: BuildingOutcome): string {
   if (outcome.done) {
     const t = outcome.terms;
-    const loan = t.borrowed > 0 ? ` You put down ${coins(t.down)} and owe the bank ${coins(t.owed)}: ${coins(t.payment)} a day for ${t.termDays} days.` : '';
+    const loan = t.borrowed > 0 ? ` You put down ${coins(t.down)} and owe the bank ${coins(t.owed)}: ${coins(t.payment)} a day for ${termWords(t.termDays)}.` : '';
     return `The ${buildingWord(world, buildingId)} is yours, for ${coins(t.price)}. Its rent comes to you from tomorrow.${loan} Landlord life suits you.`;
   }
   switch (outcome.reason) {
@@ -186,8 +190,6 @@ export function buildingReply(world: WorldState, buildingId: string, outcome: Bu
       return "You haven't got the money for that. Maybe lean on someone first.";
     case 'no-bank':
       return "There's no bank near enough to lend you the money.";
-    case 'bank-short':
-      return "The bank hasn't got that much to lend right now.";
     case 'not-covered':
       return "The bank says no: the rent wouldn't cover the payments. Put more down, or take longer.";
   }

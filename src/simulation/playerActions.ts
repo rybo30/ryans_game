@@ -11,6 +11,7 @@
  * lost, so the world's total stays what the daily money ledger expects.
  */
 
+import { tenTimes } from '../config/realAmerica';
 import { MEDIA_STAFF } from './mediaSimulation';
 import { VET_STAFF } from './vetSimulation';
 import { CREATURE_STORE_STAFF } from './creatureStoreSimulation';
@@ -22,7 +23,7 @@ import { FOOD_INDUSTRY } from '../config/economy';
 import { FOOD_MARKET_RULES, repairBill, type FoodMarketState } from './foodMarketSimulation';
 import { buildersWanted, crewPace } from './constructionSimulation';
 import { addNotoriety, isHireable, isJailed } from './justiceSimulation';
-import { canLend, LOAN_RULES, loanId, loanTerms, savingsOf, withdraw, type BusinessLoan } from './bankSimulation';
+import { lendInWorld, LOAN_RULES, loanId, loanTerms, savingsOf, withdraw, type BusinessLoan } from './bankSimulation';
 import { askingPrice, bidFor, businessReturnPercent, businessWorth, hasTrackRecord, marketRisk } from './investmentSimulation';
 import { SeededRandom } from './random';
 import { formGang, gangIdFor, isStruggling, joinGang, newGangName } from './careerSimulation';
@@ -272,6 +273,9 @@ export const PLAYER_RULES = {
   /** ...and never more than this. */
   maxGiveInChancePercent: 90,
 } as const;
+
+// (Ten times as much in Real America.)
+tenTimes(PLAYER_RULES, 'minBusinessPrice', 'minWreckedPrice');
 
 /** The gang someone is in, or null. */
 export function gangOf(world: WorldState, personId: string): GangState | null {
@@ -824,13 +828,12 @@ export function lenderFor(world: WorldState, townId: string): string | null {
  * Why the bank won't lend (on top of the reasons a business can't be
  * bought at all):
  * - `no-bank`: there's no bank within reach.
- * - `bank-short`: the bank hasn't that much to lend.
  * - `not-covered`: what the player would earn from it each day (its
  *   profit, or their share of it) wouldn't cover the daily payment: the
  *   business isn't "cash flowing" enough.
  * - `has-loan`: the player already has a loan on this business.
  */
-export type LoanRefusal = BuyRefusal | 'no-bank' | 'bank-short' | 'not-covered' | 'has-loan';
+export type LoanRefusal = BuyRefusal | 'no-bank' | 'not-covered' | 'has-loan';
 
 /** A loan the bank would offer: the price, the down payment, what's borrowed, and the daily payment against what the player would earn a day. */
 export interface LoanOffer {
@@ -869,7 +872,6 @@ export function loanRefusal(world: WorldState, marketId: string, share: boolean,
   if (!offer.lenderId || !world.banks[offer.lenderId]) return 'no-bank';
   if (savingsOf(world, PLAYER_ID) < offer.down) return 'cannot-afford';
   if (offer.earns < offer.payment) return 'not-covered';
-  if (!canLend(world.banks[offer.lenderId], offer.borrowed)) return 'bank-short';
   return null;
 }
 
@@ -894,14 +896,12 @@ export function buyOnLoan(
   if (refusal) return { world, outcome: { done: false, reason: refusal }, events: [] };
   const lenderId = offer.lenderId!;
   // The bank's money goes into the player's pocket, and on to the owner with the down payment.
-  const bank = world.banks[lenderId];
   const lent: WorldState = {
-    ...world,
-    banks: { ...world.banks, [lenderId]: { ...bank, vault: bank.vault - offer.borrowed } },
+    ...lendInWorld(world, lenderId, offer.borrowed),
     people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], bank: world.people[PLAYER_ID].bank + offer.borrowed } },
   };
   const terms = loanTerms(offer.borrowed, termDays);
-  const loan: BusinessLoan = { borrowerId: PLAYER_ID, marketId, share, lenderId, owed: terms.owed, interest: terms.interest, payment: terms.payment, missed: 0 };
+  const loan: BusinessLoan = { borrowerId: PLAYER_ID, marketId, share, lenderId, owed: terms.owed, interest: terms.interest, payment: terms.payment, missed: 0, ...(terms.ratePercent === undefined ? {} : { ratePercent: terms.ratePercent }) };
   const taken: WorldEvent = { type: 'business-loan', day: world.day, marketId, ownerId: PLAYER_ID, lenderId, act: 'taken', amount: offer.borrowed, share };
   const ownerId = world.markets[marketId].ownerId;
   let events: WorldEvent[];

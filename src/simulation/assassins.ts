@@ -102,7 +102,7 @@ export function worthOf(world: WorldState, id: string): number {
 /** What a gang asks to kill someone: a couple of months' rent where they live, whoever they are. */
 export function feeFor(world: WorldState, targetId: string): number {
   const rents = rentLevels(world.towns, world.people, world.markets, world.gangs, world.built ?? {});
-  return roofRent(rents.get(world.people[targetId].townId)) * ASSASSIN_RULES.rentDays;
+  return roofRent(rents.get(world.people[targetId].townId), world.people[targetId].townId) * ASSASSIN_RULES.rentDays;
 }
 /** The assassin's part of a fee. */
 export const shareOf = (fee: number): number => Math.floor((fee * ASSASSIN_RULES.sharePercent) / 100);

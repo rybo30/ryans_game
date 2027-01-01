@@ -15,6 +15,7 @@
  * stay as the generator made them.
  */
 
+import { MONEY } from '../config/economy';
 import { buildingsIn, TOWNS } from '../world/worldMap';
 import { createBuilder } from './constructionSimulation';
 import { createCreatureStore } from './creatureStoreSimulation';
@@ -134,7 +135,7 @@ function placeKind(
       world.people[ownerId] = { ...world.people[ownerId], bank: world.people[ownerId].bank - cost };
       removeShop(world, shop, ownerId);
     } else {
-      const made = inventPerson(roll, usedNames, usedIds, 'shop-owner', cost + between(profile.ownerSavings), buildingId, townId);
+      const made = inventPerson(roll, usedNames, usedIds, 'shop-owner', cost + between(profile.ownerSavings) * MONEY.times, buildingId, townId);
       world.people[made.id] = made.person;
       ownerId = made.id;
       world.people[ownerId] = { ...world.people[ownerId], bank: world.people[ownerId].bank - cost };

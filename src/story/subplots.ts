@@ -8,6 +8,7 @@
  * of the simulation: they act on it only as any person could, and never make or lose a coin.
  */
 
+import { MONEY } from '../config/economy';
 import { withItem, type ItemId } from '../creatures/items';
 import type { Creature } from '../creatures/creature';
 import { MAX_PARTY_SIZE } from '../player/playerState';
@@ -314,7 +315,7 @@ export function applyEffects(world: WorldState, effects: Effects, cast: Cast, cr
     const payer = who(from);
     const payee = who(to);
     if (!payer || !payee || payer === payee) continue;
-    const amount = Math.max(0, Math.min(coins, Math.floor(savingsOf(next, payer))));
+    const amount = Math.max(0, Math.min(coins * MONEY.times, Math.floor(savingsOf(next, payer))));
     if (amount === 0) continue;
     paid += amount;
     next = intoPocket(next, amount, payer);

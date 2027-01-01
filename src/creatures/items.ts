@@ -14,6 +14,7 @@
  *   A creature can have one of each in a battle.
  */
 
+import { tenTimes } from '../config/realAmerica';
 import type { ElementType } from './elements';
 import { ITEM_RULES } from '../config/economy';
 export { ITEM_RULES };
@@ -68,6 +69,9 @@ export const ITEMS: Readonly<Record<ItemId, ItemInfo>> = {
   'cold-cuts': { name: 'Tyson Spicy Cold Cuts', price: 50, soldAt: 'pit', does: `hits ${ITEM_RULES.strongerPercent}% harder` },
   'special-sauce': { name: 'Big Dawg Special Sauce', price: 25, soldAt: 'pit', does: 'nothing is super effective on it' },
 };
+
+// (Ten times as much in Real America.)
+for (const item of Object.values(ITEMS)) tenTimes(item, 'price');
 
 /** The health a healing item leaves a creature with. */
 export function healthAfter(item: HealId, creature: { health: number; level: number }): number {

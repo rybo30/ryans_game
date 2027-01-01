@@ -11,6 +11,7 @@
  * one exception: a fixed sum, once, from outside the world.
  */
 
+import { MONEY } from '../config/economy';
 import { buyoutPrice, gangEmptiesPockets, gangWrecks, politicianOffers } from '../simulation/directedActions';
 import { isJailed } from '../simulation/justiceSimulation';
 import { PLAYER_ID } from '../simulation/people';
@@ -21,6 +22,9 @@ import { choose, isDone, markDone, nextChapter, type StoryState } from './storyS
 
 /** The coins the player starts with: enough for a business in Tin Street (about 112 in a new world). */
 export const LIFE_SAVINGS = 150;
+
+/** The same, in this game's money (see MONEY in config/economy.ts). */
+export const lifeSavings = (): number => LIFE_SAVINGS * MONEY.times;
 
 /** The days between the player buying in Tin Street and the Crew coming for it. */
 export const WRECK_AFTER_DAYS = 2;
@@ -66,7 +70,7 @@ export function giveLifeSavings(world: WorldState, story: StoryState): { world: 
   const player = world.people[PLAYER_ID];
   if (isDone(story, DOWNFALL_BEATS.savings) || !player) return { world, story };
   return {
-    world: { ...world, people: { ...world.people, [PLAYER_ID]: { ...player, bank: player.bank + LIFE_SAVINGS } } },
+    world: { ...world, people: { ...world.people, [PLAYER_ID]: { ...player, bank: player.bank + lifeSavings() } } },
     story: markDone(story, DOWNFALL_BEATS.savings),
   };
 }

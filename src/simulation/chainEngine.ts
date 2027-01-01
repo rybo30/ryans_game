@@ -185,7 +185,7 @@ export function coffeeBoost(cups: number, people: number): number {
 
 /** A business's wage before it has one of its own: what its kind usually pays, or the minimum wage. */
 export function startingWage(kind?: string): number {
-  return JOB_PAY[kind as ChainLinkRule['kind']] ?? WORK_RULES.minimumWage;
+  return (kind === undefined ? undefined : JOB_PAY[kind]) ?? WORK_RULES.minimumWage;
 }
 
 /** What a worker is paid for a drifting wage: whole coins, never below the minimum wage. */

@@ -16,7 +16,8 @@ import { playersJob } from '../simulation/playerHits';
 import { doorServices, readStorefrontChoice, type DoorService } from './storefrontMenu';
 import { businessWord } from '../simulation/farmSimulation';
 import { PLAYER_ID } from '../simulation/people';
-import { BANK_RULES, LOAN_RULES } from '../simulation/bankSimulation';
+import { LOAN_RULES } from '../simulation/bankSimulation';
+import { interestWords, overWords, termWords } from './loanWords';
 import {
   businessesOwnedBy,
   damageOf,
@@ -188,7 +189,7 @@ export function termChoices(world: WorldState, marketId: string, share: boolean,
     ...LOAN_RULES.termDays.map((days) => {
       const offer = loanOffer(world, marketId, share, downPercent, days);
       const short = offer.payment > offer.earns ? ', more than it makes' : '';
-      return { id: `loan:${which(share)}:${downPercent}:${days}:${marketId}`, label: `Over ${days} days: ${coins(offer.payment)} a day${short}` };
+      return { id: `loan:${which(share)}:${downPercent}:${days}:${marketId}`, label: `${overWords(days)}: ${coins(offer.payment)} a day${short}` };
     }),
     NEVER_MIND_CHOICE,
   ];
@@ -197,7 +198,7 @@ export function termChoices(world: WorldState, marketId: string, share: boolean,
 /** The bank's terms, before the player picks how long to take. */
 export function termQuestion(world: WorldState, marketId: string, share: boolean, downPercent: number): string {
   const offer = loanOffer(world, marketId, share, downPercent, LOAN_RULES.termDays[0]);
-  return `The bank lends ${coins(offer.borrowed)} at ${BANK_RULES.interestPercent}%, paid back daily. It's making about ${coins(offer.earns)} a day. How long do you want?`;
+  return `The bank lends ${coins(offer.borrowed)} ${interestWords()}. It's making about ${coins(offer.earns)} a day. How long do you want?`;
 }
 
 /** What the player says when making an offer. */
@@ -407,7 +408,6 @@ export function panicLines(outcome: ThreatOutcome): string[] {
 
 const LOAN_REFUSALS: Record<Exclude<LoanRefusal, BuyRefusal>, string> = {
   'no-bank': "There's no bank anywhere near here to lend you a coin.",
-  'bank-short': "The bank's lent out all it can spare right now. Try again in a few days.",
   'not-covered': "The bank won't do it: what you'd make each day wouldn't cover the payments. Put more down, or take longer.",
   'has-loan': "You're still paying the bank for your last stake in this place.",
 };
@@ -419,7 +419,7 @@ export function loanReplyLines(outcome: LoanOutcome, marketId: string, share: bo
   const place = businessWord(marketId);
   return [
     share ? `The bank's paid me. A ${PLAYER_RULES.partnerSharePercent}% share of the ${place} is yours.` : `The bank's paid me. The ${place} is yours.`,
-    `You put down ${coins(offer.down)} and owe the bank ${coins(offer.owed)}: ${coins(offer.payment)} a day for ${offer.termDays} days, taken from your savings, good days and bad.`,
+    `You put down ${coins(offer.down)} and owe the bank ${coins(offer.owed)}: ${coins(offer.payment)} a day for ${termWords(offer.termDays)}, taken from your savings, good days and bad.`,
     `Miss ${LOAN_RULES.missedPaymentsToLose} payments in a row and the bank takes it back.`,
   ];
 }

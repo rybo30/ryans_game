@@ -17,6 +17,7 @@
  * under the same rules as any other owner. His personal money is kept in
  * the world's `people`, like any market owner's.
  */
+import { tenTimes } from '../config/realAmerica';
 
 export const POLITICS_RULES = {
   /** The politician's savings at the start. */
@@ -36,6 +37,9 @@ export const POLITICS_RULES = {
   /** How strongly desperation pushes an owner towards selling. */
   sellWeight: 1,
 } as const;
+
+// (Ten times as much in Real America.)
+tenTimes(POLITICS_RULES, 'startingBank');
 
 /**
  * A politician's dealings. The politician is a person (same id in the

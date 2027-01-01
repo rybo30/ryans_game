@@ -264,7 +264,7 @@ export function cutMenu(world: WorldState, marketId: string): { line: string; ch
 /** The wages to choose from, with what each means. */
 export function wageMenu(world: WorldState, marketId: string): { line: string; choices: ChoiceOption[] } {
   const m = world.markets[marketId];
-  const usual = offeredWage(averageProfit(m));
+  const usual = offeredWage(averageProfit(m), m.kind);
   const label = (w: number) => {
     const note = w === WORK_RULES.minimumWage ? 'the legal minimum' : w >= 30 ? 'generous' : w > usual ? 'above the usual' : 'about the usual';
     return `${w} a day (${note})${m.setWage === w ? ' ◀' : ''}`;

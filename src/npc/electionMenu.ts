@@ -15,12 +15,15 @@ import { ELECTION_RULES, electionsOn } from '../simulation/elections';
 import { bribeProblem, campaignFunds, campaignTown, playerSeats, type CampaignProblem } from '../simulation/playerElection';
 import type { BargainRefusal } from '../simulation/playerActions';
 import type { WorldState } from '../simulation/world';
+import { inAmerica, TIMES } from '../config/realAmerica';
 import { TOWNS } from '../world/worldMap';
 import { presidentEntry } from './presidentMenu';
 import { kindInfo } from './buildingLabels';
 
 /** The bribe amounts offered, in coins. Only those the player can pay are listed. */
 export const BRIBE_AMOUNTS = [25, 50, 100, 250, 500, 1000] as const;
+// (Ten times as much in Real America.)
+inAmerica(BRIBE_AMOUNTS, Object.fromEntries(BRIBE_AMOUNTS.map((coins, i) => [i, coins * TIMES])));
 
 const BACK = 'back';
 const DROP = 'drop-bribe';

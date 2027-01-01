@@ -19,6 +19,7 @@
  * site doesn't sit half built. No Phaser code.
  */
 
+import { payAsSavings } from './spending';
 import { buildingsInWorld, canRise, countyOf, inTown, plotBuildingId, plotsIn, readFloorsSiteId, readPlotBuildingId, floorsOf, floorsSiteId, TOWNS, woodBuildingId, woodlandIn, type PlotBuildingUse } from '../world/worldMap';
 import { WOODLAND_RULES } from '../world/woodland';
 import { openingBasePrice } from './businessSimulation';
@@ -90,7 +91,8 @@ export function developPlan(world: WorldState, target: DevelopTarget): { plan: D
   const built = world.built ?? {};
   const rents = rentLevels(world.towns, world.people, world.markets, world.gangs, built);
   const perLoad = loadPriceOn(world.prices, rents);
-  const savingsIn = (townId: string) => Object.keys(world.people).filter((id) => world.people[id].townId === townId).map((id) => savingsOf(world, id));
+  const fromPay = payAsSavings(world);
+  const savingsIn = (townId: string) => Object.keys(world.people).filter((id) => world.people[id].townId === townId).map((id) => savingsOf(world, id) + (fromPay.get(id) ?? 0));
   const demand = (townId: string, use: PlotBuildingUse) => buildingDemand(townId, use, world.people, world.markets, built, rents.get(townId) ?? 100, use === 'shop' && missingTills(townId, savingsIn(townId), world.markets, world.prices).length > 0);
 
   if (target.kind === 'plot') {

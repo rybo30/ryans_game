@@ -1,38 +1,94 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { savingsOf } from '../simulation/bankSimulation';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { listPrice } from '../creatures/pricing';
+import { ITEMS } from '../creatures/items';
+import { dueToday, financingFor, loanTerms, owedAfter, savingsOf, splitPayment, splitPayoff } from '../simulation/bankSimulation';
 import { livingWage, startingWage, tillPrice } from '../simulation/chainEngine';
+import { BUILD_RULES, loadsFor } from '../simulation/constructionSimulation';
 import { wealthTaxDue } from '../simulation/councilSimulation';
 import { checkMoney, checkWorld } from '../simulation/healthChecks';
+import { homeValue, peoplePerHome, roofRent } from '../simulation/propertySimulation';
+import { payAsSavings, wantsToday } from '../simulation/spending';
 import { createWorldState, endDay } from '../simulation/world';
-import { FOOD_INDUSTRY, HOME_RULES, INDUSTRIES, JOB_PAY, STARTING_SAVINGS, WORK_RULES } from './economy';
-import { coinsADay, US_PAY, useEconomy } from './realAmerica';
+import { offeredWage } from '../simulation/workSimulation';
+import * as E from './economy';
+import { HOME_PRICE, inMoney, payFor, useEconomy } from './realAmerica';
 
-const sheet = () => JSON.stringify([INDUSTRIES, JOB_PAY, HOME_RULES, WORK_RULES, STARTING_SAVINGS]);
+const sheet = () => JSON.stringify([E, BUILD_RULES, ITEMS, [1, 10, 90].map(listPrice)]);
 const ORDINARY = sheet();
 
+beforeEach(() => useEconomy('real-america'));
 afterEach(() => useEconomy(undefined));
 
 describe('Real America', () => {
-  it('pays real wages, on the same minimum wage, with no living wage', () => {
-    expect(startingWage('farm')).toBe(WORK_RULES.minimumWage);
-    useEconomy('real-america');
-    expect(startingWage('farm')).toBe(coinsADay(US_PAY.farmWorker));
-    expect(coinsADay(US_PAY.farmWorker)).toBe(20);
-    expect(WORK_RULES.minimumWage).toBe(coinsADay(7.25 * 40 * 52));
-    expect(livingWage(3)).toBe(WORK_RULES.minimumWage);
-    expect(livingWage(3)).toBeLessThan(3 + HOME_RULES.roofRent);
+  it("pays the user's wages: 200 on average, each job its real distance from that, and never under 120", () => {
+    expect(['allJobs', 'retailSalesperson', 'farmWorker', 'truckDriver', 'policeOfficer', 'vet'].map((j) => payFor(j as 'vet'))).toEqual([200, 140, 140, 230, 300, 510]);
+    expect(startingWage('farm')).toBe(140);
+    expect(startingWage('distributor')).toBe(230);
+    expect(offeredWage(0, 'vet')).toBe(510);
+    expect(offeredWage(0, 'never heard of it')).toBe(120);
+    expect(livingWage(25)).toBe(120);
+  });
+
+  it('charges his prices', () => {
+    const at = Object.fromEntries(E.INDUSTRIES.map((i) => [i.id, tillPrice(i)]));
+    expect(at).toMatchObject({ food: 25, coffee: 5, news: 5, tavern: 30, barber: 50, clothing: 50, furniture: 200, luxury: 300 });
+    expect(ITEMS.medicine.price).toBe(200);
+    expect(ITEMS.revive.price).toBe(250);
+    expect(listPrice(1)).toBe(200);
+    expect(inMoney('Pay for the coat (15 coins)')).toBe('Pay for the coat (150 coins)');
   });
 
   it('each worker still brings in more than their pay, in every link of every industry', () => {
-    useEconomy('real-america');
-    for (const industry of INDUSTRIES) {
-      for (const link of industry.links) expect((industry.price * link.sharePercent * link.itemsPerWorker) / 100, `${industry.id} ${link.kind}`).toBeGreaterThan(JOB_PAY[link.kind]!);
+    for (const industry of E.INDUSTRIES) {
+      for (const link of industry.links) expect((industry.price * link.sharePercent * link.itemsPerWorker) / 100, `${industry.id} ${link.kind}`).toBeGreaterThan(E.JOB_PAY[link.kind]);
     }
-    expect(tillPrice(FOOD_INDUSTRY)).toBe(3);
+  });
+
+  it('rents a home for 75 between the people in it, and sells it for what that returns', () => {
+    for (const town of ['tin-street', 'crestview', 'thornbury']) {
+      expect(roofRent(100, town) * peoplePerHome(town)).toBeCloseTo(75, 0);
+      expect(homeValue(town)).toBe(HOME_PRICE);
+    }
+    expect(HOME_PRICE).toBe(242_121);
+    // Building one costs about 65% of that.
+    expect((loadsFor('house') * 300) / HOME_PRICE).toBeCloseTo(0.65, 2);
+  });
+
+  it('pays a 30-year mortgage off in 30 years, at the payments shown', () => {
+    expect([10, 20, 30].map((years) => loanTerms(Math.round(HOME_PRICE * 0.95), years * 365).payment)).toEqual([85, 58, 52]);
+    const loan = { ...loanTerms(193_697, 10_950), missed: 0 };
+    let { owed } = loan;
+    let days = 0;
+    let interest = 0;
+    while (owed > 0 && days < 12_000) {
+      const now = { ...loan, owed };
+      const paid = dueToday(now);
+      interest += splitPayment(now, paid).interest;
+      owed = owedAfter(now, paid);
+      days++;
+    }
+    expect(days).toBeGreaterThan(10_000);
+    expect(days).toBeLessThan(11_000);
+    expect(interest).toBeGreaterThan(193_697);
+    // Selling up early costs only the balance.
+    expect(splitPayoff({ ...loan, owed: 150_000 })).toEqual({ interest: 0, principal: 150_000 });
+  });
+
+  it('has an NPC put down the most they can, and turns away one who would be broke, or has no job', () => {
+    const down = (savings: number, jobless = false) => financingFor('ada', { savings, jobless }, 200_000, 75, 'bank')?.down ?? null;
+    expect([500_000, 25_000, 12_000, 9_000].map((s) => down(s))).toEqual([40_000, 20_000, 10_000, null]);
+    expect(down(20_000, true)).toBeNull();
+  });
+
+  it('has working people spend nearly all their pay', () => {
+    const world = { people: {}, markets: { shop: { workers: [{ personId: 'ada', wage: 163, hiredDay: 0 }] } } } as unknown as Parameters<typeof payAsSavings>[0];
+    const fromPay = payAsSavings(world).get('ada')!;
+    expect(wantsToday(E.SPENDING_RULES.cushion + fromPay)).toBeCloseTo(95, -1);
+    useEconomy(undefined);
+    expect(payAsSavings(world).size).toBe(0);
   });
 
   it('puts every number back for an ordinary game', () => {
-    useEconomy('real-america');
     expect(sheet()).not.toBe(ORDINARY);
     useEconomy(undefined);
     expect(sheet()).toBe(ORDINARY);
@@ -42,11 +98,10 @@ describe('Real America', () => {
     const world = createWorldState(5, { economy: 'real-america' });
     const saved = Object.keys(world.people).filter((id) => world.people[id].townId !== 'tin-street').map((id) => savingsOf(world, id)).sort((a, b) => a - b);
     const middle = saved[Math.floor(saved.length / 2)];
-    expect(middle).toBeGreaterThan(500);
-    expect(middle).toBeLessThan(1300);
+    expect(middle).toBeGreaterThan(2500);
+    expect(middle).toBeLessThan(6500);
     expect(saved.at(-1)!).toBeGreaterThan(50 * middle);
-    const poor = Object.values(world.people).filter((p) => p.townId === 'tin-street' && p.role === 'unemployed').map((p) => p.bank);
-    expect(Math.max(...poor)).toBeLessThan(200);
+    expect(Math.max(...Object.values(world.people).filter((p) => p.townId === 'tin-street' && p.role === 'unemployed').map((p) => p.bank))).toBeLessThan(2000);
     expect(wealthTaxDue(1_000_000)).toBe(0);
   });
 
@@ -56,7 +111,7 @@ describe('Real America', () => {
     expect(startingWage('farm')).toBe(8);
     expect(ordinary.economy).toBeUndefined();
     const day = endDay(america);
-    expect(startingWage('farm')).toBe(20);
+    expect(startingWage('farm')).toBe(140);
     expect(day.world.economy).toBe('real-america');
     expect(checkMoney(america, day.world, day.money)).toBeNull();
     expect(checkWorld(day.world)).toEqual([]);

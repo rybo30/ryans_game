@@ -13,7 +13,7 @@
  */
 import { townProfile } from '../townTypes';
 import type { Town } from '../worldMap';
-import { FOOD_PRICE } from '../../config/economy';
+import { TOWN_BASE_PRICES } from '../../config/economy';
 
 export const CRESTVIEW: Town = {
   id: 'crestview',
@@ -29,7 +29,7 @@ export const CRESTVIEW: Town = {
     residentsPerHome: [1, 2],
     savings: [150, 900],
     ownerSavings: [300, 1200],
-    basePrice: [FOOD_PRICE.basePrice, FOOD_PRICE.basePrice],
+    basePrice: TOWN_BASE_PRICES.suburban,
     startsWithWorkerPercent: 70,
     emptyStorefronts: 1,
     // The empty storefront opens as an underground fighting pit (Chapter 2 of the story starts there; docs/STORYLINE.md).

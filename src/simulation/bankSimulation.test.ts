@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BANK_RULES, canLend, createVault, deposit, loanInterest, newLoan, savingsOf, splitPayment, totalDeposits, withdraw } from './bankSimulation';
+import { BANK_RULES, financingFor, lendFrom, createVault, deposit, loanInterest, newLoan, savingsOf, splitPayment, totalDeposits, withdraw } from './bankSimulation';
 import { payMortgage } from './propertySimulation';
 import { endDay, type WorldState } from './world';
 import { tutorialWorld } from './tutorialWorld';
@@ -21,11 +21,16 @@ describe('a bank', () => {
     expect(withdraw({ ...bank, vault: 10 }, 'ada', 50).got).toBe(10);
   });
 
-  it('only lends what it has beyond its reserve of deposits', () => {
+  it('never runs short: it makes only the money it lacks, and keeps its reserve of deposits', () => {
     const bank = deposit(createVault(), 'ada', 1000);
     const reserve = (1000 * BANK_RULES.reservePercent) / 100;
-    expect(canLend(bank, 1000 - reserve)).toBe(true);
-    expect(canLend(bank, 1000 - reserve + 1)).toBe(false);
+    expect(lendFrom(bank, 1000 - reserve)).toMatchObject({ made: 0, bank: { vault: reserve } });
+    expect(lendFrom(bank, 1000 - reserve + 7)).toMatchObject({ made: 7, bank: { vault: reserve } });
+    expect(lendFrom(createVault(), 500)).toMatchObject({ made: 500, bank: { vault: 0 } });
+  });
+
+  it('lends an NPC the whole price in an ordinary game', () => {
+    expect(financingFor('ada', { savings: 0, jobless: true }, 200, 4, 'bank')).toEqual({ down: 0, borrowed: 200, loan: newLoan('ada', 200, 4, 'bank') });
   });
 
   it('charges the interest on top of the price, and the payments split so the last one clears both', () => {

@@ -121,7 +121,7 @@ import { itemInfoLine, itemsPanelMenu, readItemChoice, treatMenu, treatReply, ty
 import { readShopChoice, shopMenu, type Counter } from '../npc/shopMenu';
 import { isFull, readPickerChoice, teachCreatureMenu, teachForgetMenu, teachMoveMenu, teachRefusalLine, type PickerChoice } from '../npc/goodsPicker';
 import { TEACHING_GOODS, useTeachingGood, type TeachPick } from '../simulation/playerStore';
-import { useEconomy, type EconomyId } from '../config/realAmerica';
+import { inMoney, useEconomy, type EconomyId } from '../config/realAmerica';
 import { countOf, FOOD_IDS, HEAL_IDS, type FoodId, type ItemId } from '../creatures/items';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
@@ -590,7 +590,7 @@ const STORY_CAST = [...WEIR_WOLVES, DIMMY, ...JUICE_GANG, ANNOUNCER, ...TOURNAME
 const GRAYS_AFTER_MS = 9000;
 import { applyEffect, nextOpeningScene, OPENING_BEATS, OPENING_CAST, skipOpening, type StagedScene } from '../story/martaOpening';
 import { MARTA_ID } from '../simulation/playerVet';
-import { answerOffer, applyDownfallEffect, giveLifeSavings, LIFE_SAVINGS, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
+import { answerOffer, applyDownfallEffect, giveLifeSavings, lifeSavings, nextDownfallScene, noteBusiness, type DownfallScene, type OfferAnswer } from '../story/playerDownfall';
 import {
   applyBetrayal,
   nextBetrayalScene,
@@ -1275,7 +1275,7 @@ export class WorldScene extends Phaser.Scene {
         if (effect === 'wreck') this.cameras.main.shake(500, 0.008);
         // Marta has lost everything: the player's turn to try Tin Street.
         if (effect === 'sell' && !isDownfall(scene)) {
-          this.ui.showNotice(`You have ${LIFE_SAVINGS} coins of life savings. Open a business in one of Tin Street's empty shops, and show them how it's done.`, 9000);
+          this.ui.showNotice(`You have ${lifeSavings()} coins of life savings. Open a business in one of Tin Street's empty shops, and show them how it's done.`, 9000);
         }
         if (effect === 'rob') this.ui.showNotice('The Crew emptied your pockets.', 5000);
         this.refreshStatus();
@@ -8132,7 +8132,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private openGameMenu(): void {
-    this.openMenu('menu', 'Game menu', `${this.world.economy === 'real-america' ? 'Real America: a coin is $5. ' : ''}Your game saves automatically. What would you like to do?`, [
+    this.openMenu('menu', 'Game menu', `${this.world.economy === 'real-america' ? 'Real America: a coin is $1. ' : ''}Your game saves automatically. What would you like to do?`, [
       { id: 'save-copy', label: 'Keep a copy of this game' },
       { id: 'load-menu', label: 'Load a saved game' },
       { id: 'delete-menu', label: 'Delete a saved game' },
@@ -8436,7 +8436,7 @@ export class WorldScene extends Phaser.Scene {
         this.world = world;
         if (ending.effects?.settles && ending.id !== 'ignored') this.badges = tally(this.badges, ending.effects.settles === 'gave-in' ? 'gaveIn' : 'heldOut');
         this.checkBadges();
-        if (notice && !(ending.effects?.pays && paid === 0)) this.ui.showNotice(notice.replaceAll('{paid}', String(paid)), 6000);
+        if (notice && !(ending.effects?.pays && paid === 0)) this.ui.showNotice(inMoney(notice).replaceAll('{paid}', String(paid)), 6000);
         this.refreshStatus();
         this.refreshBuildingLabels();
         this.saveNow();
@@ -8448,7 +8448,7 @@ export class WorldScene extends Phaser.Scene {
   private stepIntoSubplot(): void {
     const asked = this.subplots.question(this.playerState.party.some((c) => !isKnockedOut(c)), savingsOf(this.world, PLAYER_ID));
     if (!asked) return;
-    const choices = [...asked.options.map((o) => ({ id: `subplot:${o.id}`, label: o.label })), { id: 'subplot:leave', label: 'Leave them to it' }];
+    const choices = [...asked.options.map((o) => ({ id: `subplot:${o.id}`, label: inMoney(o.label) })), { id: 'subplot:leave', label: 'Leave them to it' }];
     this.openMenu('story-choice', 'Step in?', asked.line, choices);
   }
 

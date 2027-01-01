@@ -42,7 +42,7 @@ export { INVEST_RULES };
 
 /** The market's interest rate, in percent a day: the banks' charge on a loan, spread over its days. */
 export function interestPercentPerDay(): number {
-  return BANK_RULES.interestPercent / MARKET_RULES.valueDaysOfRent;
+  return INVEST_RULES.buildingReturnPercent ?? BANK_RULES.interestPercent / MARKET_RULES.valueDaysOfRent;
 }
 
 /** Whether a business has a full week of profits to judge it by (banks aren't for sale). */

@@ -14,11 +14,12 @@
  * generated here.
  */
 
+import { MONEY } from '../config/economy';
 import { WORLD_BUILDINGS, type WorldBuilding } from '../world/worldMap';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import { createPerson, townOfBuilding, type PersonState } from './people';
 import { SeededRandom } from './random';
-import { FOOD_PRICE } from '../config/economy';
+import { TOWN_BASE_PRICES } from '../config/economy';
 import { hire, WORK_RULES } from './workSimulation';
 
 /** How a town's people and shops start out. Numbers are inclusive ranges. */
@@ -44,7 +45,7 @@ export const TOWN_PROFILES: Readonly<Record<string, TownProfile>> = {
     residentsPerHome: [1, 2],
     savings: [150, 900],
     ownerSavings: [300, 1200],
-    basePrice: [FOOD_PRICE.basePrice, FOOD_PRICE.basePrice],
+    basePrice: TOWN_BASE_PRICES.suburban,
     startsWithWorkerPercent: 70,
     emptyStorefronts: 1,
   },
@@ -131,14 +132,14 @@ export function populateTowns(seed: number, existing: Readonly<Record<string, Pe
     for (const home of buildings.filter((b) => b.kind === 'home').sort(byDoor)) {
       if (takenHomes.has(home.id)) continue;
       const count = between(profile.residentsPerHome);
-      for (let i = 0; i < count; i++) residents.push(newPerson('unemployed', between(profile.savings), home.id));
+      for (let i = 0; i < count; i++) residents.push(newPerson('unemployed', between(profile.savings) * MONEY.times, home.id));
     }
 
     const storefronts = buildings.filter((b) => b.kind === 'storefront').sort(byDoor);
     storefronts
       .slice(0, storefronts.length - profile.emptyStorefronts)
       .forEach((shop, i) => {
-        const owner = voss && VOSS_SHOPS.includes(shop.id) ? voss : newPerson('shop-owner', between(profile.ownerSavings), shop.id);
+        const owner = voss && VOSS_SHOPS.includes(shop.id) ? voss : newPerson('shop-owner', between(profile.ownerSavings) * MONEY.times, shop.id);
         let market = createFoodMarket(`${townId}-shop-${i + 1}`, owner, between(profile.basePrice), shop.id);
         const free = residents.filter((id) => people[id].role === 'unemployed');
         if (free.length > 0 && roll() * 100 < profile.startsWithWorkerPercent) {

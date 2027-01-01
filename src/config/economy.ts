@@ -30,6 +30,9 @@ import type { TownType } from '../world/townTypes';
  * base price of each new shop is picked from it. Raised (2026-12-07) so
  * customers pay more and the chain has a margin to live on.
  */
+/** How many times the ordinary game's coins the story, creatures and items cost (Real America: 10). */
+export const MONEY: { readonly times: number } = { times: 1 };
+
 /**
  * THE FOOD PRICE (2026-12-09). The usual price of one item of food, in coins. Every town, shop and
  * starting business reads its price from here, so change it once to change the whole economy.
@@ -299,10 +302,10 @@ export const WORK_RULES = {
 } as const;
 
 /**
- * What a chain business starts paying, by its kind, in coins a day. A kind that isn't here (none are, in the ordinary
+ * What a business starts paying, by its kind, in coins a day. A kind that isn't here (none are, in the ordinary
  * game) starts at the minimum wage. Real America fills it in (realAmerica.ts).
  */
-export const JOB_PAY: Readonly<Partial<Record<ChainLinkRule['kind'], number>>> = {};
+export const JOB_PAY: Readonly<Record<string, number>> = {};
 
 /**
  * What people start with in the bank, if not their town's range (townTypes.ts): the middle person's savings and the
@@ -475,6 +478,8 @@ export const POLICY_RANGES = {
  * were found with the economy calculator (npm run economy).
  */
 export const SPENDING_RULES = {
+  /** Of a day's pay left after food and rent, the share spent on wants the same day, in percent, on top of the share of savings below (Real America: most people live on what they earn). */
+  wantsPercentOfPay: 0,
   /** Coins a person keeps aside before spending any on wants. */
   cushion: 100,
   /** Of a person's savings (wallet and bank accounts) above the cushion, the share spent on wants each day, in percent. */
@@ -545,6 +550,16 @@ export const BANK_RULES = {
 
 /** Loan terms for the player buying into a business or building. */
 export const LOAN_RULES = {
+  /**
+   * Mortgages (Real America): the yearly interest for each of `termDays`, in percent, charged each day on what's still
+   * owed. Null: every loan adds `BANK_RULES.interestPercent` at the start, and NPCs borrow the whole price.
+   */
+  yearlyPercents: null as readonly number[] | null,
+  /** With mortgages, an NPC keeps this many payments by after the down payment, or this many if they have no job. */
+  keepPayments: 30,
+  joblessPayments: 365,
+  /** What a developer pays of each load as it's laid, in percent, the bank lending the rest as a mortgage on the finished building. Null: all of it. */
+  buildDownPercent: null as number | null,
   /** The down payments the player can choose, as percentages of the price. */
   downPaymentPercents: [10, 25, 50],
   /** How many days the player can take to pay a loan off. */
@@ -560,6 +575,8 @@ export const LOAN_RULES = {
 export const HOME_RULES = {
   /** What each person living in a home pays for their roof each day, in coins, at the town's usual rent. Living cost minus food cost. */
   roofRent: WORK_RULES.livingCost - WORK_RULES.foodCost,
+  /** Rent for a whole home, shared by the people it's built for (Real America). Null: `roofRent` a person. */
+  homeRent: null as number | null,
   /** Before someone can buy a home, they need this many payments (each one a day's rent) saved. */
   paymentsToBuy: 3,
   /** The chance each day that someone who could afford a home buys one. More for the ambitious, less for the content. */
@@ -788,6 +805,8 @@ export const ROAD_RULES = {
  * their nerve and ambition traits.
  */
 export const INVEST_RULES = {
+  /** The yield a building has to promise, in percent of its price a day. Null: what the banks charge, over `valueDaysOfRent`. */
+  buildingReturnPercent: null as number | null,
   /** An investor wants this many times the return they'd get from lending money to a bank, because a business can fail. */
   businessRiskMultiple: 8,
   /** The most extra return an investor asks for, in percent a day, when every business is losing money. Scaled down by nerve. */

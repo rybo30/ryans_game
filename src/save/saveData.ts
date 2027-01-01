@@ -1112,6 +1112,7 @@ function asWorldState(value: unknown): WorldState {
       missed: asWholeNumber(owned.missed, `${what}.missed`, 0),
       ...(owned.lenderId !== undefined ? { lenderId: asString(owned.lenderId, `${what}.lenderId`) } : {}),
       ...(owned.interest !== undefined ? { interest: asWholeNumber(owned.interest, `${what}.interest`, 0) } : {}),
+      ...(owned.ratePercent !== undefined ? { ratePercent: asRate(owned.ratePercent, `${what}.ratePercent`) } : {}),
     };
   }
   const banks: Record<string, BankVault> = {};
@@ -1140,6 +1141,7 @@ function asWorldState(value: unknown): WorldState {
       interest: asWholeNumber(loan.interest, `${what}.interest`, 0),
       payment: asWholeNumber(loan.payment, `${what}.payment`, 1),
       missed: asWholeNumber(loan.missed, `${what}.missed`, 0),
+      ...(loan.ratePercent !== undefined ? { ratePercent: asRate(loan.ratePercent, `${what}.ratePercent`) } : {}),
     };
     if (!banks[loans[id].lenderId]) throw new Error(`${what} was lent by ${loans[id].lenderId}, which isn't a bank`);
   }
@@ -1321,6 +1323,8 @@ function asWorldState(value: unknown): WorldState {
       laid,
       pricePerLoad: asWholeNumber(site.pricePerLoad, `${what}.pricePerLoad`, 1),
       startedDay: asWholeNumber(site.startedDay, `${what}.startedDay`, 0),
+      ...(site.borrowed === undefined ? {} : { borrowed: asWholeNumber(site.borrowed, `${what}.borrowed`, 0) }),
+      ...(site.lenderId === undefined ? {} : { lenderId: asString(site.lenderId, `${what}.lenderId`) }),
       ...(site.clearing === undefined ? {} : { clearing: asClearing(site.clearing, `${what}.clearing`, markets) }),
     };
   }
@@ -1339,6 +1343,7 @@ function asWorldState(value: unknown): WorldState {
       : { upkeep: Object.fromEntries(Object.entries(asObject(world.upkeep, 'world.upkeep')).map(([c, n]) => [c, asWholeNumber(n, `world.upkeep.${c}`, 0)])) }),
     ...(world.debtsForgiven === undefined ? {} : { debtsForgiven: asWholeNumber(world.debtsForgiven, 'world.debtsForgiven', 0) }),
     ...(world.moneyPrinted === undefined ? {} : { moneyPrinted: asWholeNumber(world.moneyPrinted, 'world.moneyPrinted', 0) }),
+    ...(world.bankMoney === undefined ? {} : { bankMoney: asWholeNumber(world.bankMoney, 'world.bankMoney', 0) }),
     ...(world.economy === undefined ? {} : { economy: asEconomy(world.economy) }),
     // Each industry's drifting price (2026-12-10, see chainEngine.ts).
     ...(world.prices === undefined ? {} : { prices: asPrices(world.prices) }),
@@ -2434,6 +2439,12 @@ function asNonNegative(value: unknown, what: string): number {
   const n = asFiniteNumber(value, what);
   if (n < 0) throw new Error(`${what} must not be below 0`);
   return n;
+}
+
+/** A mortgage's yearly interest, in percent. */
+function asRate(raw: unknown, what: string): number {
+  if (typeof raw !== 'number' || !(raw > 0 && raw < 100)) throw new Error(`${what} is not an interest rate`);
+  return raw;
 }
 
 /** The economy a world was made with (config/realAmerica.ts). */

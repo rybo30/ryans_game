@@ -27,7 +27,7 @@ import type { OfficerState } from './policeSimulation';
 import { POLITICS_RULES, type PoliticianState } from './politicsSimulation';
 import { SeededRandom } from './random';
 import { hire, WORK_RULES } from './workSimulation';
-import { STARTING_SAVINGS } from '../config/economy';
+import { MONEY, STARTING_SAVINGS } from '../config/economy';
 import { LUXURY_RULES, luxuryPrice } from './luxurySimulation';
 import { createFactory, createMine, withLines } from './industrySimulation';
 
@@ -149,7 +149,7 @@ function generateTown(
   const random = townRandom(seed, townId);
   const roll = () => random.next();
   const between = ([min, max]: readonly [number, number]) => min + Math.floor(roll() * (max - min + 1));
-  const savings = (range: readonly [number, number]) => startingSavings(townId, roll) ?? between(range);
+  const savings = (range: readonly [number, number]) => startingSavings(townId, roll) ?? between(range) * MONEY.times;
   // The municipal building is the council's hall, not housing or a business, so it doesn't count toward police or council seats.
   const buildings = buildingsIn(townId).filter((b) => b.kind !== 'municipal');
   const byDoor = (a: WorldBuilding, b: WorldBuilding) => a.door.y - b.door.y || a.door.x - b.door.x;

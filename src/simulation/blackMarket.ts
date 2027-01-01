@@ -11,6 +11,7 @@
  * saved 1000 coins. Buyers are the people whose traits match an item.
  */
 
+import { tenTimes } from '../config/realAmerica';
 import { isJailed } from './justiceSimulation';
 import { isPlayer, type PersonState, type Traits } from './people';
 import { creditCollectors, type GangState } from './gangSimulation';
@@ -51,6 +52,9 @@ export const BLACK_MARKET_RULES = {
   lowTrait: 0.3,
 } as const;
 
+// (Ten times as much in Real America.)
+tenTimes(BLACK_MARKET_RULES, 'smugglerExitSavings');
+
 export type TraitName = keyof Traits;
 
 /** What a buyer must be like. Every requirement must hold (a mix). Empty means anyone buys it. */
@@ -83,6 +87,8 @@ export const BLACK_MARKET_ITEMS: readonly BlackMarketItem[] = [
   { id: 'easy-street', name: 'Easy Street', price: 10, buyers: [], effect: 'Learns one move of choice (not one that works outside battle)', weakness: 'Loses 50% of its health' },
   { id: 'buss-it-dern', name: 'Buss it Dern', price: 200, buyers: [], effect: '+5 attack, +1 level, -3 health', weakness: 'Weak to every Earth creature, permanently' },
 ];
+
+for (const item of BLACK_MARKET_ITEMS) tenTimes(item, 'price');
 
 export function blackMarketItem(id: string): BlackMarketItem {
   const item = BLACK_MARKET_ITEMS.find((i) => i.id === id);

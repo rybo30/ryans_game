@@ -157,6 +157,6 @@ export class CharacterScene extends Phaser.Scene {
       else value.setText(chosen ? `<  ${pickLabel(this.form, row)}  >` : `   ${pickLabel(this.form, row)}`);
       value.setColor(chosen ? '#ffffff' : '#c8d8b8');
     });
-    this.problemText.setColor(this.problem ? '#ff8a7a' : '#f2e35c').setText(this.problem ?? (current === 'economy' && economyOf(this.form) ? 'American pay, rent and savings. A coin is $5. It might all fall apart.' : ''));
+    this.problemText.setColor(this.problem ? '#ff8a7a' : '#f2e35c').setText(this.problem ?? (current === 'economy' && economyOf(this.form) ? 'American pay, rent and savings. A coin is $1. It might all fall apart.' : ''));
   }
 }

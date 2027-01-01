@@ -26,6 +26,7 @@
  */
 
 import { buildingById, buildingsInWorld, TOWNS } from '../world/worldMap';
+import { dueToday, owedAfter } from './bankSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import type { GangState } from './gangSimulation';
 import { townOfBuilding, type PersonState } from './people';
@@ -49,6 +50,8 @@ export interface PropertyState {
   lenderId?: string;
   /** Of what's owed, how much is the bank's interest. */
   interest?: number;
+  /** A mortgage's yearly interest, in percent, charged each day on what's owed (Real America). Missing: the interest was added at the start. */
+  ratePercent?: number;
 }
 
 /** How many people a home in this town is built for, on average (from its profile). */
@@ -99,13 +102,15 @@ export function rentLevels(
 }
 
 /** What each person living in a home pays for their roof a day, at this rent level: whole coins, at least one. */
-export function roofRent(rentPercent = 100): number {
-  return Math.max(1, Math.round((HOME_RULES.roofRent * rentPercent) / 100));
+export function roofRent(rentPercent = 100, townId?: string): number {
+  // (Where rent is for each home, its people share it.)
+  const each = HOME_RULES.homeRent !== null && townId !== undefined ? HOME_RULES.homeRent / peoplePerHome(townId) : HOME_RULES.roofRent;
+  return Math.max(1, Math.round((each * rentPercent) / 100));
 }
 
 /** What a home in a town is worth at this rent level: `valueDaysOfRent` days of the rent it brings in, full. */
 export function homeValue(townId: string, rentPercent = 100): number {
-  const dailyRent = (HOME_RULES.roofRent * rentPercent * peoplePerHome(townId)) / 100;
+  const dailyRent = ((HOME_RULES.homeRent ?? HOME_RULES.roofRent * peoplePerHome(townId)) * rentPercent) / 100;
   return Math.round(dailyRent * MARKET_RULES.valueDaysOfRent);
 }
 
@@ -148,7 +153,7 @@ export function housingFor(personId: string, person: PersonState, property: Read
   if (person.homeId === null) return { kind: 'free' };
   const owned = property[person.homeId];
   if (owned?.ownerId === personId) return { kind: 'free' };
-  return { kind: 'rent', amount: roofRent(rentPercent), landlordId: owned?.ownerId ?? null, townId: townOfBuilding(person.homeId) };
+  return { kind: 'rent', amount: roofRent(rentPercent, townOfBuilding(person.homeId)), landlordId: owned?.ownerId ?? null, townId: townOfBuilding(person.homeId) };
 }
 
 /**
@@ -158,9 +163,9 @@ export function housingFor(personId: string, person: PersonState, property: Read
  * was paid, and the owner's money after.
  */
 export function payMortgage(owned: PropertyState, ownerBank: number): { property: PropertyState | null; paid: number; bank: number } {
-  const due = Math.min(owned.payment, owned.owed);
+  const due = owned.owed === 0 ? 0 : dueToday(owned);
   if (due === 0) return { property: owned, paid: 0, bank: ownerBank };
-  if (ownerBank >= due) return { property: { ...owned, owed: owned.owed - due, missed: 0 }, paid: due, bank: ownerBank - due };
+  if (ownerBank >= due) return { property: { ...owned, owed: owedAfter(owned, due), missed: 0 }, paid: due, bank: ownerBank - due };
   if (owned.missed + 1 >= HOME_RULES.missedPaymentsToLose) return { property: null, paid: 0, bank: ownerBank };
   return { property: { ...owned, missed: owned.missed + 1 }, paid: 0, bank: ownerBank };
 }

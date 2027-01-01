@@ -48,6 +48,7 @@
  *   wants (a storefront, two homes) on each pair of floors.
  */
 
+import { AMERICAN_BUILDING, inAmerica, tenTimes } from '../config/realAmerica';
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from '../world/templates/buildingTemplates';
 import { TOWN_PLANS } from '../world/townBuilder';
 import { TOWNS, type PlotBuildingUse } from '../world/worldMap';
@@ -65,6 +66,9 @@ import { averageProfit, hiringLine } from './workSimulation';
 export const BUILD_RULES = {
   /** A building takes a load of bricks for every this many tiles of it (walls and door). */
   tilesPerLoad: 5,
+  /** Loads in every new building, and in each new floor of a high-rise, whatever their size (Real America). Null: by size. */
+  loadsPerBuilding: null as number | null,
+  loadsPerFloor: null as number | null,
   /** Loads the owner and each builder lay in a day. */
   loadsPerBuilderPerDay: 1,
   /** The most builders a firm takes on. */
@@ -84,6 +88,9 @@ export const BUILD_RULES = {
   keepAfterBuilding: 200,
 } as const;
 
+inAmerica(BUILD_RULES, AMERICAN_BUILDING);
+tenTimes(BUILD_RULES, 'keepAfterBuilding');
+
 export const HIGH_RISE_RULES = {
   /** Floors put up at once (always even, so storefronts grow with homes), by the kind of town. */
   floorsAtOnce: { rural: 2, suburban: 4, urban: 6 } as Readonly<Record<'rural' | 'suburban' | 'urban', number>>,
@@ -93,7 +100,7 @@ export const HIGH_RISE_RULES = {
 
 /** Loads of bricks one floor takes: the building's footprint, a load for every `tilesPerLoad` tiles. */
 export function floorLoads(base: { width: number; height: number }): number {
-  return Math.ceil((base.width * base.height) / BUILD_RULES.tilesPerLoad);
+  return BUILD_RULES.loadsPerFloor ?? Math.ceil((base.width * base.height) / BUILD_RULES.tilesPerLoad);
 }
 
 /** What the air rights above a building cost someone else: a share of the floors' cost, at least a coin. */
@@ -110,6 +117,9 @@ export interface BuildingSite {
   /** Loads of bricks it takes, and how many are in. */
   loads: number;
   laid: number;
+  /** What the bank has lent towards it so far, and which bank (with mortgages: see LOAN_RULES.buildDownPercent). */
+  borrowed?: number;
+  lenderId?: string;
   /** What the developer pays for each load laid. */
   pricePerLoad: number;
   /** The day the work was agreed. */
@@ -143,7 +153,7 @@ export function repairDone(job: RepairJob): boolean {
 /** Loads of bricks a building takes. */
 export function loadsFor(template: BuildingTemplateName): number {
   const tiles = BUILDING_TEMPLATES[template].rows.join('').length;
-  return Math.ceil(tiles / BUILD_RULES.tilesPerLoad);
+  return BUILD_RULES.loadsPerBuilding ?? Math.ceil(tiles / BUILD_RULES.tilesPerLoad);
 }
 
 /** What goes up in a town: its first kind of home or storefront. */
@@ -159,7 +169,7 @@ export function createBuilder(id: string, ownerId: string, basePrice: number, bu
 
 /** Loads a firm's people can lay in a day: the owner and each builder (none while wrecked). */
 export function crewPace(firm: FoodMarketState): number {
-  return firm.wrecked ? 0 : (firm.workers.length + 1) * BUILD_RULES.loadsPerBuilderPerDay;
+  return firm.wrecked ? 0 : Math.floor((firm.workers.length + 1) * BUILD_RULES.loadsPerBuilderPerDay);
 }
 
 /** Loads still to lay at a firm's sites and repairs. */
@@ -170,7 +180,7 @@ export function workWaiting(firmId: string, sites: Readonly<Record<string, Build
 
 /** Builders a firm takes on (the owner lays too): enough to lay its booked work in about `daysOfWorkToStaff` days. */
 export function buildersWanted(firmId: string, sites: Readonly<Record<string, BuildingSite>>, repairs: Readonly<Record<string, RepairJob>> = {}): number {
-  return Math.min(BUILD_RULES.maxBuilders, Math.ceil(workWaiting(firmId, sites, repairs) / BUILD_RULES.daysOfWorkToStaff));
+  return Math.min(BUILD_RULES.maxBuilders, Math.ceil(workWaiting(firmId, sites, repairs) / (BUILD_RULES.daysOfWorkToStaff * BUILD_RULES.loadsPerBuilderPerDay)));
 }
 
 /** The firm with least work waiting for each load it can lay (then by id), or null if there are none. */
@@ -186,7 +196,7 @@ export function wantsAnotherBuilder(firms: readonly FoodMarketState[], sites: Re
 
 /** The rent a new home would bring in a day, full, at the town's rent level (percent). */
 export function homeRent(townId: string, rentPercent: number): number {
-  return roofRent(rentPercent) * peoplePerHome(townId);
+  return roofRent(rentPercent, townId) * peoplePerHome(townId);
 }
 
 /** The rent a new storefront would bring in a day: what a business at this base price pays. */

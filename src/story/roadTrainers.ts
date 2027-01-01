@@ -13,6 +13,7 @@
  * made": a fixed, small amount (`ROAD_PRIZES_TOTAL`), once each.
  */
 
+import { tenTimes } from '../config/realAmerica';
 import type { Creature } from '../creatures/creature';
 import type { CharacterAppearance } from '../world/appearance';
 import type { Side } from '../world/gates';
@@ -202,6 +203,9 @@ export const TRAINER_ROADS: readonly TrainerRoad[] = [
   { id: 'tin-street-to-crestview', from: { town: 'tin-street', side: 'north' }, to: { town: 'crestview', side: 'south' }, trainers: ROAD_TRAINERS, isOpen: () => true },
   { id: 'crestview-to-millwick', from: { town: 'crestview', side: 'east' }, to: { town: 'millwick', side: 'west' }, trainers: MILLWICK_ROAD_TRAINERS, isOpen: (story) => story.chapter >= 3 },
 ];
+
+// (Ten times as much in Real America.)
+for (const road of TRAINER_ROADS) for (const trainer of road.trainers) tenTimes(trainer, 'prize');
 
 /** All the coins the road trainers will ever pay: the money that comes into the world from outside it. */
 export const ROAD_PRIZES_TOTAL = TRAINER_ROADS.reduce((sum, road) => sum + road.trainers.reduce((s, t) => s + t.prize, 0), 0);

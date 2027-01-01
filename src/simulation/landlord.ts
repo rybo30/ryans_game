@@ -23,7 +23,7 @@
  */
 
 import { buildingById, buildingsInWorld, countyOf } from '../world/worldMap';
-import { canLend, loanTerms, LOAN_RULES, newLoan, savingsOf } from './bankSimulation';
+import { financingFor, lendInWorld, loanTerms, LOAN_RULES, savingsOf, withdraw, type Financing } from './bankSimulation';
 import { usualRent } from './foodMarketSimulation';
 import { businessWord } from './farmSimulation';
 import { storefrontIndustryOf } from './openingRules';
@@ -73,7 +73,7 @@ export function buildingInfo(world: WorldState, buildingId: string, levels: Map<
   const residents = business ? [] : Object.keys(world.people).filter((id) => world.people[id].homeId === buildingId);
   const living = residents.length;
   // (An owner living in their own home pays no rent.)
-  const rent = business ? business.rent : residents.filter((id) => id !== ownerId).length * roofRent(levels.get(townId));
+  const rent = business ? business.rent : residents.filter((id) => id !== ownerId).length * roofRent(levels.get(townId), townId);
   // An empty storefront is worth what a new business there would bring in (its base price a day), not a home's worth.
   const emptyStorefront = !business && buildingById(buildingId).kind === 'storefront';
   const value = business ? commercialValue(business.rent) : emptyStorefront ? commercialValue(openingBasePrice(townId)) : homeValue(townId, levels.get(townId));
@@ -108,7 +108,7 @@ export function buildingsOwned(world: WorldState, personId: string = PLAYER_ID):
 }
 
 /** Why the player can't buy a building (or not on these terms). */
-export type BuildingRefusal = 'not-for-sale' | 'cannot-afford' | 'no-bank' | 'bank-short' | 'not-covered';
+export type BuildingRefusal = 'not-for-sale' | 'cannot-afford' | 'no-bank' | 'not-covered';
 
 /** The terms of buying a building: cash (`downPercent` 100), or a bank loan with the rest. */
 export interface BuildingTerms {
@@ -120,6 +120,8 @@ export interface BuildingTerms {
   interest: number;
   /** Due each day (0 for cash). */
   payment: number;
+  /** A mortgage's yearly interest (see LOAN_RULES.yearlyPercents). */
+  ratePercent?: number;
   termDays: number;
   /** The rent it brings in a day, which the bank wants to cover the payment. */
   rent: number;
@@ -143,7 +145,6 @@ export function buildingRefusal(world: WorldState, terms: BuildingTerms | null):
   if (terms.borrowed === 0) return null;
   if (!terms.lenderId || !world.banks[terms.lenderId]) return 'no-bank';
   if (terms.rent < terms.payment) return 'not-covered';
-  if (!canLend(world.banks[terms.lenderId], terms.borrowed)) return 'bank-short';
   return null;
 }
 
@@ -169,11 +170,10 @@ export function buyBuilding(world: WorldState, buildingId: string, downPercent: 
   const townId = info.townId;
 
   // The down payment from the player's savings, and the bank's loan, together pay the price.
-  let next = intoPocket(world, terms.down);
+  let next = intoPocket(terms.lenderId ? lendInWorld(world, terms.lenderId, terms.borrowed) : world, terms.down);
   const banks = { ...next.banks };
   const people: WorldState['people'] = { ...next.people, [PLAYER_ID]: { ...next.people[PLAYER_ID], bank: next.people[PLAYER_ID].bank - terms.down } };
   const councils = { ...next.councils };
-  if (terms.lenderId) banks[terms.lenderId] = { ...banks[terms.lenderId], vault: banks[terms.lenderId].vault - terms.borrowed };
 
   const sellerId = info.ownerId;
   const owned = world.property[buildingId];
@@ -191,7 +191,7 @@ export function buyBuilding(world: WorldState, buildingId: string, downPercent: 
 
   const property: PropertyState =
     terms.borrowed > 0
-      ? { ownerId: PLAYER_ID, owed: terms.owed, payment: terms.payment, missed: 0, lenderId: terms.lenderId!, interest: terms.interest }
+      ? { ownerId: PLAYER_ID, owed: terms.owed, payment: terms.payment, missed: 0, lenderId: terms.lenderId!, ...(terms.ratePercent === undefined ? { interest: terms.interest } : { ratePercent: terms.ratePercent }) }
       : { ownerId: PLAYER_ID, owed: 0, payment: 0, missed: 0 };
   next = { ...next, banks, people, councils, property: { ...next.property, [buildingId]: property } };
 
@@ -268,13 +268,15 @@ function bidOf(value: number, ambition: number): number {
   return Math.max(1, Math.round((value * (low + (high - low) * ambition)) / 100));
 }
 
-/** Whether `buyerId` could buy the building at `price`: savings enough to invest, and their bank able to lend it all. */
-function couldBuy(world: WorldState, buyerId: string, price: number, value: number): string | null {
+/** How `buyerId` would pay for the building at `price`, or null if they couldn't: they need savings enough to invest, and a bank near enough. */
+function couldBuy(world: WorldState, buyerId: string, price: number, value: number): (Financing & { lenderId: string }) | null {
   const buyer = world.people[buyerId];
   if (!buyer || isPlayer(buyerId) || buyer.role === 'officer') return null;
   if (!canInvest(buyer, savingsOf(world, buyerId), price, dailyPayment(value))) return null;
   const lender = lenderFor(world, buyer.townId);
-  return lender && world.banks[lender] && canLend(world.banks[lender], price) ? lender : null;
+  if (!lender || !world.banks[lender]) return null;
+  const financing = financingFor(buyerId, { savings: savingsOf(world, buyerId), jobless: buyer.role === 'unemployed' }, price, dailyPayment(value), lender);
+  return financing ? { ...financing, lenderId: lender } : null;
 }
 
 /** The best few bids for one of the player's buildings, highest first. */
@@ -308,14 +310,24 @@ function sellBuilding(world: WorldState, buildingId: string, buyerId: string, pr
   const owned = world.property[buildingId];
   if (owned?.ownerId !== PLAYER_ID) return no('not-yours');
   const info = buildingInfo(world, buildingId);
-  const lenderId = couldBuy(world, buyerId, price, info.value);
-  if (!lenderId) return no('no-buyer');
+  const financing = couldBuy(world, buyerId, price, info.value);
+  if (!financing) return no('no-buyer');
+  const { lenderId, down, borrowed, loan } = financing;
   // The price and the player's savings must clear their loan on it.
   if (owned.owed > price + savingsOf(world, PLAYER_ID)) return no('loan-too-big');
 
-  const banks = { ...world.banks };
-  banks[lenderId] = { ...banks[lenderId], vault: banks[lenderId].vault - price };
-  let next: WorldState = { ...world, banks, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], bank: world.people[PLAYER_ID].bank + price } } };
+  // The buyer puts down their share, from their pocket and then their accounts.
+  const lent = lendInWorld(world, lenderId, borrowed);
+  const banks = { ...lent.banks };
+  let fromAccounts = Math.max(0, down - world.people[buyerId].bank);
+  const pocket = down - fromAccounts;
+  for (const id of Object.keys(banks).sort()) {
+    const taken = withdraw(banks[id], buyerId, fromAccounts);
+    banks[id] = taken.bank;
+    fromAccounts -= taken.got;
+  }
+  if (fromAccounts > 0) return no('no-buyer');
+  let next: WorldState = { ...lent, banks, people: { ...world.people, [PLAYER_ID]: { ...world.people[PLAYER_ID], bank: world.people[PLAYER_ID].bank + price }, [buyerId]: { ...world.people[buyerId], bank: world.people[buyerId].bank - pocket } } };
   if (owned.owed > 0) {
     next = intoPocket(next, owned.owed);
     const loanBank = owned.lenderId && next.banks[owned.lenderId] ? owned.lenderId : null;
@@ -329,7 +341,6 @@ function sellBuilding(world: WorldState, buildingId: string, buyerId: string, pr
       next = { ...next, people, councils: { ...next.councils, [info.townId]: { ...council, treasury: council.treasury + owned.owed } } };
     }
   }
-  const loan = newLoan(buyerId, price, dailyPayment(info.value), lenderId);
   const buildingOffers = Object.fromEntries(Object.entries(next.buildingOffers ?? {}).filter(([, o]) => o.buildingId !== buildingId));
   const { buildingOffers: _old, ...rest } = next;
   next = { ...rest, ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}), property: { ...next.property, [buildingId]: loan } };

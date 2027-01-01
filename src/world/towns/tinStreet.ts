@@ -12,7 +12,7 @@
  */
 import { townProfile } from '../townTypes';
 import type { Town } from '../worldMap';
-import { FOOD_PRICE } from '../../config/economy';
+import { TOWN_BASE_PRICES } from '../../config/economy';
 
 export const TIN_STREET: Town = {
   id: 'tin-street',
@@ -25,7 +25,7 @@ export const TIN_STREET: Town = {
     residentsPerHome: [3, 3],
     savings: [0, 60],
     ownerSavings: [0, 100],
-    basePrice: [FOOD_PRICE.basePrice, FOOD_PRICE.basePrice],
+    basePrice: TOWN_BASE_PRICES.rural,
     startsWithWorkerPercent: 0,
     startingGangs: 1,
     // The two shops by the main road start empty, for the player's first business (Chapter 1, 2026-12-13).

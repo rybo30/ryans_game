@@ -48,7 +48,7 @@ export const TIN_STREET_STORY: StorySeed = {
     [`owner:${CRESTVIEW_PIT}`]: PIT_BOSS,
   },
   markets: {
-    [`market:${MARTAS_SHOP}`]: { id: 'marta-shop', basePrice: FOOD_PRICE.basePrice },
+    [`market:${MARTAS_SHOP}`]: { id: 'marta-shop', get basePrice() { return FOOD_PRICE.basePrice; } },
     [`market:${CRESTVIEW_PIT}`]: { id: 'crestview-pit' },
   },
   gangs: {

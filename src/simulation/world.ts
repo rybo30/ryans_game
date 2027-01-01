@@ -101,7 +101,7 @@ import {
   shareTakings,
   willTakeOn,
 } from './careerSimulation';
-import { routeToShops, spendToday, wantsAt } from './spending';
+import { payAsSavings, routeToShops, spendToday, wantsAt } from './spending';
 import { runShippingHub, startingHubs, type ShippingHub } from './shippingSimulation';
 import { blackMarketItem, runBlackMarket } from './blackMarket';
 import { sellJokeGoods, worksIn, type GoodsSold } from './jokeGoods';
@@ -120,7 +120,7 @@ const FOOD_CHAIN_RESERVE_DAYS = 3;
 
 /** A food shop's weight in an empty storefront's draw against the new chains (their weights are their shares of wants): food is everyone's need, so it counts as well over its 40% of wants. */
 const FOOD_STOREFRONT_WEIGHT = 100;
-import { chainOf, coffeeBoost, linkFor, livingWage, roomRent, nextPrice, nextWage, shareUpChain, smoothedHandled, startingWage, tillLink, tillPrice, wagePaid, workersNeeded, type TillSale } from './chainEngine';
+import { chainOf, coffeeBoost, linkFor, livingWage, nextPrice, nextWage, shareUpChain, smoothedHandled, startingWage, tillLink, tillPrice, wagePaid, workersNeeded, type TillSale } from './chainEngine';
 import { addFoodFlow, emptyFoodFlows, type FoodFlows, type FoodLink } from './foodStats';
 import { BUSINESS_RULES, canOpenShop, hasFailed, keennessToOpen, middlemanPrice, newShopPrices, openingBasePrice, openingCost, openShop } from './businessSimulation';
 import { BANKRUPTCY_RULES, hasLosingWeek } from './bankruptcy';
@@ -154,7 +154,7 @@ import {
   roofRent,
   type PropertyState,
 } from './propertySimulation';
-import { BANK_RULES, canLend, createVault, heldByBank, LOAN_RULES, newLoan, savingsOf, splitPayment, type BankVault, type BusinessLoan } from './bankSimulation';
+import { BANK_RULES, createVault, dueToday, financingFor, heldByBank, lendFrom, loanTerms, LOAN_RULES, owedAfter, savingsOf, splitPayment, splitPayoff, type BankVault, type BusinessLoan } from './bankSimulation';
 import { businessValue } from './politicsSimulation';
 import { electionsOn } from './elections';
 import { electionSeed, runCouncilElection } from './councilElections';
@@ -322,6 +322,8 @@ export interface WorldState {
   debtsForgiven?: number;
   /** Money printed by councils for their food chains, quantitative easing (2026-12-08). Subtracted in totalMoney. Missing: none. */
   moneyPrinted?: number;
+  /** Of `moneyPrinted`, what the banks made to lend when they were short (see lendFrom in bankSimulation.ts). */
+  bankMoney?: number;
   /**
    * Each industry's price, by industry id, where it has drifted to (2026-12-10, see chainEngine.ts): the till charges it
    * rounded to a whole coin. Missing: the industry's starting price.
@@ -1817,6 +1819,13 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   };
   /** What someone has in the bank. */
   const inTheBank = (personId: string) => (accountsOf.get(personId) ?? []).reduce((sum, b) => sum + (banks[b].accounts[personId] ?? 0), 0);
+  /** New money the banks made to lend today. */
+  let bankMoneyToday = 0;
+  const lend = (bankId: string, amount: number): void => {
+    const { bank, made } = lendFrom(banks[bankId], amount);
+    banks[bankId] = bank;
+    bankMoneyToday += made;
+  };
   /** Takes up to `want` coins out of someone's accounts, as far as the banks' vaults allow; returns what came out (for the caller to put in their pocket). */
   const takeOut = (personId: string, want: number): number => {
     let got = 0;
@@ -2183,6 +2192,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
    * one more for what's left over, so on average they spend just their share. Returns what each till sold, and who
    * bought each item there.
    */
+  const fromPay = payAsSavings(world);
   const buyWants = (industry: IndustryRule, price: number): { sales: Record<string, TillSale>; buyers: Record<string, string[]> } => {
     const till = tillLink(industry);
     const tillsIn = new Map<string, string[]>();
@@ -2209,7 +2219,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       if (open.length === 0) continue;
       const tillId = pickWeighted(open.map((s) => ({ item: s, weight: luxuryAppeal(priceAt(s)) })), roll)!;
       const each = priceAt(tillId);
-      const budget = wantsAt(industry.id, people[id].bank + inTheBank(id)) / each;
+      const budget = wantsAt(industry.id, people[id].bank + inTheBank(id) + (fromPay.get(id) ?? 0)) / each;
       const items = Math.floor(budget) + (roll() < budget - Math.floor(budget) ? 1 : 0);
       if (items === 0) continue;
       if (people[id].bank < items * each) withdrawFor(id, items * each - people[id].bank);
@@ -2307,31 +2317,44 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       const developerId = site.developerId;
       let loads = Math.min(hands, site.loads - site.laid);
       if (loads <= 0 || !people[developerId]) continue;
-      const due = loads * site.pricePerLoad;
+      // With mortgages, the bank pays most of each load as it's laid, and is owed it on the finished building.
+      const lender = LOAN_RULES.buildDownPercent === null || isPlayer(developerId) ? null : (site.lenderId ?? bankFor(people[developerId].townId));
+      const lentPerLoad = lender && banks[lender] ? Math.floor((site.pricePerLoad * (100 - (LOAN_RULES.buildDownPercent ?? 100))) / 100) : 0;
+      const ownPerLoad = site.pricePerLoad - lentPerLoad;
+      const due = loads * ownPerLoad;
       if (people[developerId].bank < due) withdrawFor(developerId, due - Math.max(0, people[developerId].bank));
-      loads = Math.min(loads, Math.floor(Math.max(0, people[developerId].bank) / site.pricePerLoad));
+      loads = Math.min(loads, Math.floor(Math.max(0, people[developerId].bank) / ownPerLoad));
       if (loads <= 0) continue;
-      people[developerId] = { ...people[developerId], bank: people[developerId].bank - loads * site.pricePerLoad };
+      people[developerId] = { ...people[developerId], bank: people[developerId].bank - loads * ownPerLoad };
+      const borrowed = (site.borrowed ?? 0) + loads * lentPerLoad;
+      if (lentPerLoad > 0) lend(lender!, loads * lentPerLoad);
+      const onLoan = lentPerLoad > 0 ? { lenderId: lender!, borrowed } : {};
       takings += loads * site.pricePerLoad;
       hands -= loads;
       laid += loads;
       if (site.laid + loads < site.loads) {
-        sites[siteId] = { ...site, laid: site.laid + loads };
+        sites[siteId] = { ...site, laid: site.laid + loads, ...onLoan };
         continue;
       }
       delete sites[siteId];
+      /** A finished building's share of what its developer borrowed, as a mortgage. */
+      const mortgaged = (share: number): PropertyState => {
+        if (borrowed === 0 || !lender || !banks[lender] || share === 0) return { ownerId: developerId, owed: 0, payment: 0, missed: 0 };
+        const { owed, payment, ratePercent } = loanTerms(share, Math.max(...LOAN_RULES.termDays));
+        return { ownerId: developerId, owed, payment, missed: 0, lenderId: lender, ratePercent };
+      };
       if (readFloorsSiteId(siteId)) {
         // New floors on a high-rise: each storefront and home on them is the developer's.
         const floors = readFloorsSiteId(siteId)!;
-        for (let floor = floors.from; floor <= floors.to; floor++) {
-          for (const unit of floorUnits(floors.baseId, floor)) {
-            built[unit] = { day: world.day };
-            property[unit] = { ownerId: developerId, owed: 0, payment: 0, missed: 0 };
-          }
-        }
+        const units: string[] = [];
+        for (let floor = floors.from; floor <= floors.to; floor++) units.push(...floorUnits(floors.baseId, floor));
+        units.forEach((unit, i) => {
+          built[unit] = { day: world.day };
+          property[unit] = mortgaged(Math.floor(borrowed / units.length) + (i < borrowed % units.length ? 1 : 0));
+        });
       } else {
         built[siteId] = { day: world.day };
-        property[siteId] = { ownerId: developerId, owed: 0, payment: 0, missed: 0 };
+        property[siteId] = mortgaged(borrowed);
       }
       events.push({ type: 'building-finished', day: world.day, marketId: id, ownerId: developerId, townId: townOfBuilding(siteId), buildingId: siteId });
     }
@@ -2347,7 +2370,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   }
   const buildingShortPercent = settleChain(BUILDING_INDUSTRY, loadPrice, builderSales, {
     // A firm staffs for its booked work and its share of the county's upkeep, a load a day for each hand.
-    neededAt: (b) => (b.kind === 'builder' ? Math.min(BUILD_RULES.maxBuilders, buildersWanted(b.id, sites, repairs) + (upkeepLoadsFor[b.id] ?? 0)) : undefined),
+    neededAt: (b) => (b.kind === 'builder' ? Math.min(BUILD_RULES.maxBuilders, buildersWanted(b.id, sites, repairs) + Math.ceil((upkeepLoadsFor[b.id] ?? 0) / BUILD_RULES.loadsPerBuilderPerDay)) : undefined),
   });
   // Clearing land (the user, 2026-12-31; see treeCompanies.ts): each tree company fells trees on the lots it's booked for,
   // oldest first, the landowner paying for each as it comes down. Their wood sales went through the chains above.
@@ -3119,7 +3142,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       delete loans[id];
       continue;
     }
-    const due = Math.min(loan.payment, loan.owed);
+    const due = dueToday(loan);
     const base = { type: 'business-loan' as const, day: world.day, marketId: loan.marketId, ownerId: loan.borrowerId, lenderId: loan.lenderId, share: loan.share };
     if (people[loan.borrowerId].bank < due) withdrawFor(loan.borrowerId, due - Math.max(0, people[loan.borrowerId].bank));
     if (people[loan.borrowerId].bank >= due) {
@@ -3127,7 +3150,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       people[loan.borrowerId] = { ...people[loan.borrowerId], bank: people[loan.borrowerId].bank - due };
       banks[loan.lenderId] = { ...banks[loan.lenderId], vault: banks[loan.lenderId].vault + split.principal };
       bankIncome(loan.lenderId, split.interest);
-      const left = { ...loan, owed: loan.owed - due, interest: loan.interest - split.interest, missed: 0 };
+      const left = { ...loan, owed: owedAfter(loan, due), interest: loan.ratePercent === undefined ? loan.interest - split.interest : 0, missed: 0 };
       if (left.owed <= 0) {
         delete loans[id];
         events.push({ ...base, act: 'repaid', amount: due });
@@ -3517,6 +3540,8 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     const county = countyOf(people[developerId].townId);
     const firm = leastBusy(buildersIn.get(county) ?? [], sites, repairs);
     const required = requiredReturnPercent(people[developerId].traits, risk);
+    /** What they need in hand for building work at this price: all of it, or their share with a mortgage. */
+    const inHand = (work: number) => (LOAN_RULES.buildDownPercent === null || !bankFor(people[developerId].townId) ? work : Math.ceil((work * LOAN_RULES.buildDownPercent) / 100));
     let best: { siteId: string; townId: string; loads: number; perLoad: number; gain: number; land: { price: number; sellerId: string | null }; clearing?: Clearing } | null = null;
     const noLand = { price: 0, sellerId: null };
     // (The air above a building the council owns is paid for to the council: a land price with no seller.)
@@ -3533,7 +3558,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
         const price = trees * TREE_RULES.pricePerTree + loads * loadPrice;
         const brings = storefrontRent(openingBasePrice(townId)) + Math.floor((Math.max(0, need.profit) * TREE_RULES.profitCountedPercent) / 100);
         const gain = buildingWorth(brings, required) - price;
-        if (gain > 0 && savings >= price + BUILD_RULES.keepAfterBuilding && (!best || gain > best.gain)) {
+        if (gain > 0 && savings >= trees * TREE_RULES.pricePerTree + inHand(loads * loadPrice) + BUILD_RULES.keepAfterBuilding && (!best || gain > best.gain)) {
           best = { siteId: woodBuildingId(townId, lot, need.use), townId, loads, perLoad: loadPrice, gain, land: noLand, clearing: { companyId: company.id, trees, cut: 0, pricePerTree: TREE_RULES.pricePerTree } };
         }
       }
@@ -3554,7 +3579,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
           const air = ownerId === developerId ? 0 : airRightsPrice(loads * perLoad);
           const price = loads * perLoad + air;
           const gain = buildingWorth((perPair * floors) / 2, required) - price;
-          if (gain <= 0 || savings < price + BUILD_RULES.keepAfterBuilding || (best && gain <= best.gain)) continue;
+          if (gain <= 0 || savings < inHand(loads * perLoad) + air + BUILD_RULES.keepAfterBuilding || (best && gain <= best.gain)) continue;
           const top = floorsOf(base.id, built);
           best = { siteId: floorsSiteId(base.id, top + 1, top + floors), townId, loads, perLoad, gain, land: { price: air, sellerId: ownerId && ownerId !== developerId && people[ownerId] ? ownerId : null } };
         }
@@ -3567,7 +3592,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
         const loads = loadsFor(template);
         const price = loads * perLoad;
         const gain = buildingWorth(rent, required) - price;
-        if (gain <= 0 || savings < price + BUILD_RULES.keepAfterBuilding || (best && gain <= best.gain)) continue;
+        if (gain <= 0 || savings < inHand(price) + BUILD_RULES.keepAfterBuilding || (best && gain <= best.gain)) continue;
         best = { siteId: plotBuildingId(townId, free, use, template), townId, loads, perLoad, gain, land: noLand };
       }
     }
@@ -3763,7 +3788,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     }
   }
 
-  const careers = runCareers(people, gangs, markets, world.day, roll, world.towns, creatureRoll, livingWageIn, (townId) => roomRent(rents.get(townId) ?? 100));
+  const careers = runCareers(people, gangs, markets, world.day, roll, world.towns, creatureRoll, livingWageIn, (townId) => roofRent(rents.get(townId) ?? 100, townId));
   ({ people, gangs } = careers);
   // Anyone out of a gang (it fell apart, or they were jailed) who owns a business runs it.
   const ownsBusiness = new Set(Object.values(markets).map((m) => m.ownerId));
@@ -3806,7 +3831,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   for (const id of Object.keys(people).sort()) {
     const p = people[id];
     if (!p.homeless || p.jailedUntil !== null || p.role === 'gang-member' || full.has(p.townId)) continue;
-    if (p.bank + inTheBank(id) < roofRent(rents.get(p.townId) ?? 100) * HOME_RULES.paymentsToBuy) continue;
+    if (p.bank + inTheBank(id) < roofRent(rents.get(p.townId) ?? 100, p.townId) * HOME_RULES.paymentsToBuy) continue;
     const homeId = homeWithRoom(p.townId, people, built);
     if (homeId) people[id] = { ...p, homeId, homeless: false };
     else full.add(p.townId);
@@ -3886,7 +3911,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
         : housingFor(id, people[id], property, people[id].homeId ? rents.get(townOfBuilding(people[id].homeId!)) : 100);
       // Anyone short in hand (say, after a luxury) takes the rest from the bank.
       // Needs (a meal at today's price) plus a share of everything they have above a cushion, so the rich spend the most.
-      const pre = spendToday(people[id], people[id].bank + inTheBank(id), isPlayer(id), mealPrice);
+      const pre = spendToday(people[id], people[id].bank + inTheBank(id), isPlayer(id), mealPrice, fromPay.get(id));
       const due = pre + (housing.kind === 'rent' ? housing.amount : 0);
       if (people[id].bank < due) withdrawFor(id, due - Math.max(0, people[id].bank));
       const person = people[id];
@@ -3903,7 +3928,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       } else if (person.homeId && property[person.homeId]?.ownerId === id && !freeBeds.has(id)) {
         // Someone in a home of their own pays its upkeep, and nothing more.
         const town = townOfBuilding(person.homeId);
-        const due = Math.round((roofRent(rents.get(town) ?? 100) * HOME_RULES.upkeepSharePercent) / 100);
+        const due = Math.round((roofRent(rents.get(town) ?? 100, town) * HOME_RULES.upkeepSharePercent) / 100);
         const paid = Math.min(due, Math.max(0, bank));
         bank -= paid;
         upkeep[countyOf(town)] = (upkeep[countyOf(town)] ?? 0) + paid;
@@ -3931,7 +3956,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       const split = splitPayment(owned, paid.paid);
       banks[lender] = { ...banks[lender], vault: banks[lender].vault + split.principal };
       bankIncome(lender, split.interest);
-      if (paid.property) paid.property = { ...paid.property, interest: (owned.interest ?? 0) - split.interest };
+      if (paid.property && owned.ratePercent === undefined) paid.property = { ...paid.property, interest: (owned.interest ?? 0) - split.interest };
     } else payCouncil(townId, paid.paid);
     if (paid.property) property[buildingId] = paid.property;
     else {
@@ -4010,7 +4035,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   const paySeller = (sellerId: string, buildingId: string, owned: PropertyState, price: number): void => {
     const loanBank = owned.lenderId && banks[owned.lenderId] ? owned.lenderId : null;
     if (owned.owed > 0 && loanBank) {
-      const split = splitPayment(owned, owned.owed);
+      const split = splitPayoff(owned);
       banks[loanBank] = { ...banks[loanBank], vault: banks[loanBank].vault + split.principal };
       bankIncome(loanBank, split.interest);
     } else if (owned.owed > 0) payCouncil(townOfBuilding(buildingId), owned.owed);
@@ -4044,7 +4069,9 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     // Nobody sells to another landlord unless they have to (see buildingBids.ts); a tenant or a shopkeeper may still talk them round.
     if (fromPerson && !toPlayer && purpose === 'let' && !mustSell(people[sellerId].bank + inTheBank(sellerId))) return false;
     const lender = bankFor(buyer.townId);
-    if (!lender || !canLend(banks[lender], price)) return false;
+    if (!lender) return false;
+    const financing = financingFor(buyerId, { savings: buyer.bank + inTheBank(buyerId), jobless: buyer.role === 'unemployed' }, price, payment, lender);
+    if (!financing) return false;
     // The player's buildings are sold only when they choose to: the buyer
     // makes an offer instead, good for two days, if it beats any standing.
     if (toPlayer) {
@@ -4056,11 +4083,14 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       return false;
     }
 
-    banks[lender] = { ...banks[lender], vault: banks[lender].vault - price };
+    if (people[buyerId].bank < financing.down) withdrawFor(buyerId, financing.down - people[buyerId].bank);
+    if (people[buyerId].bank < financing.down) return false;
+    people[buyerId] = { ...people[buyerId], bank: people[buyerId].bank - financing.down };
+    lend(lender, financing.borrowed);
     if (sellerId === null) councilSale(townOfBuilding(buildingId), price);
     else if (fromBank) banks[sellerId] = { ...banks[sellerId], vault: banks[sellerId].vault + price };
     else paySeller(sellerId, buildingId, owned!, price);
-    property[buildingId] = newLoan(buyerId, price, payment, lender);
+    property[buildingId] = financing.loan;
     soldToday.add(buildingId);
     const business = businessIn.get(buildingId);
     const sale = { day: world.day, ownerId: buyerId, townId: townOfBuilding(buildingId), buildingId, price, value, sellerId, lenderId: lender, owed: property[buildingId].owed };
@@ -4465,7 +4495,8 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       upkeep,
       departed,
       debtsForgiven: (world.debtsForgiven ?? 0) + debtsForgivenToday + business.forgiven,
-      moneyPrinted: (world.moneyPrinted ?? 0) + moneyPrintedToday,
+      moneyPrinted: (world.moneyPrinted ?? 0) + moneyPrintedToday + bankMoneyToday,
+      ...((world.bankMoney ?? 0) + bankMoneyToday > 0 ? { bankMoney: (world.bankMoney ?? 0) + bankMoneyToday } : {}),
       ...(Object.keys(built).length > 0 ? { built } : {}),
       ...(Object.keys(sites).length > 0 ? { sites } : {}),
       ...(Object.keys(loans).length > 0 ? { loans } : {}),
@@ -4689,8 +4720,9 @@ function runBusinesses(
     });
   }
 
-  /** What each person living in a town has, wallet and bank together. */
-  const savingsIn = (townId: string) => Object.keys(people).filter((id) => people[id].townId === townId).map((id) => people[id].bank + bank.inTheBank(id));
+  /** What each person living in a town has, wallet and bank together (and what their pay adds to their spending). */
+  const fromPay = payAsSavings({ people, markets });
+  const savingsIn = (townId: string) => Object.keys(people).filter((id) => people[id].townId === townId).map((id) => people[id].bank + bank.inTheBank(id) + (fromPay.get(id) ?? 0));
   /**
    * Whether a county's upkeep pot holds more work than its firms can lay in the days that count as booked up (2026-12-10):
    * room for another firm.

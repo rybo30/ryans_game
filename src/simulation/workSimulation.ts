@@ -12,7 +12,7 @@
 
 import type { FoodMarketState } from './foodMarketSimulation';
 import type { PersonState } from './people';
-import { WORK_RULES, DRIVER_BONUS } from '../config/economy';
+import { DRIVER_BONUS, JOB_PAY, WORK_RULES } from '../config/economy';
 export { WORK_RULES, DRIVER_BONUS };
 
 /** Someone employed at a business. */
@@ -76,9 +76,9 @@ export function hiringLine(): number {
  * The daily wage an owner offers, given how well the business has been
  * doing: the minimum wage, plus a share of any profit above the hiring line.
  */
-export function offeredWage(averageDailyProfit: number): number {
+export function offeredWage(averageDailyProfit: number, kind?: string): number {
   const extra = Math.max(0, averageDailyProfit - hiringLine());
-  const wage = WORK_RULES.minimumWage + Math.floor((extra * WORK_RULES.wageShareOfExtraProfitPercent) / 100);
+  const wage = ((kind === undefined ? undefined : JOB_PAY[kind]) ?? WORK_RULES.minimumWage) + Math.floor((extra * WORK_RULES.wageShareOfExtraProfitPercent) / 100);
   return Math.min(maxWage(), wage);
 }
 
@@ -88,7 +88,7 @@ export function offeredWage(averageDailyProfit: number): number {
 export function wageToOffer(market: FoodMarketState): number {
   // An owner who sets the wage by hand offers that, and nothing else.
   if (market.setWage !== undefined) return market.setWage;
-  return Math.max(offeredWage(averageProfit(market)), market.wageOffer ?? 0);
+  return Math.max(offeredWage(averageProfit(market), market.kind), market.wageOffer ?? 0);
 }
 
 /**
@@ -99,7 +99,7 @@ export function wageToOffer(market: FoodMarketState): number {
  * usual offer.
  */
 export function mostToBid(market: FoodMarketState, workerEarns?: number): number {
-  const usual = offeredWage(averageProfit(market));
+  const usual = offeredWage(averageProfit(market), market.kind);
   const most = workerEarns !== undefined ? Math.floor(workerEarns) - 1 : usual + Math.max(0, Math.floor(averageProfit(market)));
   return Math.max(usual, most);
 }
@@ -108,14 +108,14 @@ export function mostToBid(market: FoodMarketState, workerEarns?: number): number
 export function raiseOffer(market: FoodMarketState, most: number): FoodMarketState {
   if (market.setWage !== undefined) return market;
   const next = Math.min(most, wageToOffer(market) + WORK_RULES.bidStepCoins);
-  return next > offeredWage(averageProfit(market)) ? { ...market, wageOffer: next } : market;
+  return next > offeredWage(averageProfit(market), market.kind) ? { ...market, wageOffer: next } : market;
 }
 
 /** Plenty came for the job: the owner offers a step less next time, back down to the usual offer. */
 export function easeOffer(market: FoodMarketState): FoodMarketState {
   if (market.wageOffer === undefined) return market;
   const next = market.wageOffer - WORK_RULES.bidStepCoins;
-  if (next > offeredWage(averageProfit(market))) return { ...market, wageOffer: next };
+  if (next > offeredWage(averageProfit(market), market.kind)) return { ...market, wageOffer: next };
   const { wageOffer: _done, ...usual } = market;
   return usual;
 }

@@ -1,3 +1,4 @@
+import { totalDeposits } from './bankSimulation';
 import { EXPERIENCE_RULES, experienceToLevel } from '../creatures/experience';
 import { isItemId } from '../creatures/items';
 import { CREATURE_STORE_RULES } from './creatureStoreSimulation';
@@ -45,7 +46,9 @@ export function totalMoney(world: WorldState): number {
  * as the population grows, and with it spending and wages: 300 was less than most have, and thinned the money out.
  */
 export function averageShare(world: WorldState): number {
-  const all = totalMoney(world) + (world.moneyPrinted ?? 0) + (world.debtsForgiven ?? 0);
+  // (Not what banks made to lend and have had back: it's nobody's savings.)
+  const spare = Object.values(world.banks).reduce((sum, b) => sum + Math.max(0, b.vault - totalDeposits(b)), 0);
+  const all = totalMoney(world) + (world.moneyPrinted ?? 0) + (world.debtsForgiven ?? 0) - spare;
   return Math.max(0, Math.round(all / Math.max(1, Object.keys(world.people).length)));
 }
 
