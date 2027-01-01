@@ -10,7 +10,7 @@ Gangs run the black market. Creature stores sell only ordinary goods.
 * **Every gang has a stash** that any member not in the cells can sell from, to the player too ("What have you got?"). When it runs low on an item the gang buys more, if its kitty can pay. What it keeps grows with the towns it works. Goods it hijacks go in the stash for nothing.
 * **Territory.** People buy only from a gang working their town. Where two do, the one with more businesses paying it there gets more of the customers. Towns differ a lot in how much they buy, so some are worth far more.
 * **Wars over customers.** A gang doing well will still attack one that sells much more than it does. The winner takes the stash. **No gang in a town means no black market there.**
-* The gang page (G) shows each gang's stash, about what it sells a day, and its best town.
+* The gang page (K) shows each gang's stash, about what it sells a day, and its best town.
 * **Idea for later, not built:** a Smuggling Cartel storyline, now that smugglers supply every gang.
 
 ## How it works (agreed 2026-12-08)
