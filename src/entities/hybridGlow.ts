@@ -7,6 +7,8 @@ const GLOW_COLORS: Readonly<Record<string, number>> = {
   coop: 0xff5a7a,
   jaggededge: 0x4de8ff,
   tigron: 0xb06bff,
+  stingwolf: 0xff3b2f,
+  'little-grey': 0x9dffd0,
 };
 
 /**

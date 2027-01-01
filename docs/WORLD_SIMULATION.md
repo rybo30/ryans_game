@@ -450,7 +450,7 @@ The user's design (see CREATURES.md): a creature store in every town, a private 
 
 - **Opening:** an empty storefront in a town with no creature store opens as one (after a builder firm and a vet; before a media company or luxury store).
 - **Customers:** for now only the player, from the creatures panel (**C**, then **1** to **6**) while standing in a town with one. The money goes straight into the till. NPCs will buy once they own creatures (catchers, step 4).
-- **Using them:** foods are put out in battle (a food of the wild creature's own element doubles its chance to eat, up to 95%; free scraps halve it; below 3 health it eats anything). Medicine (**H**) heals the most hurt creature still standing, fully; a revive (**R**) wakes the first knocked-out one at half health. Both work anywhere.
+- **Using them:** foods are put out in battle (a food of the wild creature's own element doubles its chance to eat, up to 95%; free scraps halve it; below 3 health it eats anything; facing a creature of 3 times its level it always eats, and the chance climbs toward that as the gap grows). Medicine (**H**) heals the most hurt creature still standing, fully; a revive (**R**) wakes the first knocked-out one at half health. Both work anywhere.
 - **For now** stores, like vets, earn almost nothing and their owners pay the rent. In 2 generated worlds over 2 years, about 13 stores stood after the first year and 1 to 3 closed a year. Health checks clean.
 
 ## Breeders (creatures step 4, part 1, 2026-12-04)
@@ -707,6 +707,28 @@ Births rise with the population (2026-12-23, the user: "just like real families 
 - **The player for hire** (`playerHits.ts`): a gang offers jobs from pairs of people in the county on -20 or worse, where the more ruthless one can pay. It's an ordinary contract with the player as the assassin, never settled overnight, and given up after 5 days.
 - **A subplot can kill for real:** an ending's `kills` goes through the same code (the story "Wrong place, wrong time").
 - **Checked** on a copy of a real save (day 166, 100 days): 21 killed, 2 beaten and 1 stopped among about 900 people, 3 sent over wars, the player hunted three times, one assassin retired and one started a gang; an assassin made about 165 coins a job from the cut, plus 60 to 90 from the price; population, gangs and shops about the same, and no money made or lost. With friends and greed added, 220 days: killings steady at about 3 every 20 days, 15 killers found, 4 of them talking, 3 assassins coming back for more, 942 people at the end, no money made or lost.
+
+## Everybody invests (2026-12-30)
+
+The user: "every person should at least strive to buy a business or a building and then reinvest their earnings into buying more."
+
+- **The bar was too high.** Buying a business or developing took 1,000 coins (`INVEST_RULES.minInvestorSavings`), exactly where the wealth tax starts taking 75%, when a typical person has about 250. It's 150 now (the user), and buyers keep 50 back.
+- **Bidding for buildings** (`simulation/buildingBids.ts`, `BUILDING_BID_RULES`): each day some of the people with 150 coins or more go looking, the ambitious more often, keeping 50 back. On sale is whatever the council or a bank owns, and whatever an owner with under 25 coins has to let go (never the home they live in, nor while they're paying for a new building). The highest bid wins, for a coin more than the next would have paid. Bids are up to half of someone's spare cash, and never over three times what the building is worth. No loans.
+- **Owners don't sell to other landlords** unless they have to. A tenant can still buy their home, and a shopkeeper their shop, with a loan as before.
+- **The deepest pockets go first** when businesses are for sale and when plots are up for development.
+- **The player's** buildings and businesses are never sold for them; offers come as before.
+- **What limits it is supply:** nearly everything has an owner who won't sell, so about 30% of ordinary people own a building or a business after a year (25% after a month). Lowering the bar from 300 to 150 didn't change that.
+
+## The vampires (2026-12-30)
+
+`simulation/vampires.ts`, `VAMPIRE_RULES`. The user's joke about who owns everything: about 45 of the county's 814 people (half the councillors, and people living on their rents) start a new game with 85% of all buildings between them, the oldest few with far the most. They're pale and blond (`npc/townsfolk.ts`), never die of old age, never take a job, and only sell for 15% over what a building is worth. Apart from what's below, they live by everybody's rules, the wealth tax included. Nothing in the game explains it yet.
+
+- **Ten families** (`VAMPIRE_FAMILIES`): they keep their first names and share ten invented Nordic surnames, which nobody else is ever given.
+- **New games only** (`createWorldState(seed, { vampires: true })`): the tests, the reports and older saves run without them.
+- **Assassins always lose to them** (the user, 2026-12-30; `carryOut` in `assassins.ts`): the assassin's creatures are knocked out, and the hirer has wasted the money. The player is never offered the job, and no story turns on it (`canBeKilled`). Gang wars and coups can still kill one. Before this, assassins killed 31 in two three-year worlds, and whoever hired them got the buildings.
+- **They invest by everybody's rules** (see "Everybody invests" below), and start with an ambition of 1, so they look for buildings more often than most.
+- **Measured (seeds 7 and 11):** 83% of buildings after a month, 63 and 65% after a year, while the county grew from 471 buildings to about 710. (With the bar at 300, 52 and 63% after two years.) No council in debt, hardly anybody out of work, no problems found by the health check. A rule of their own (only vampires reinvesting) held them at 83 to 90% for three years, but the user wants investing to be everybody's pursuit.
+- **They don't count as out of work.** At first they did, and two dozen idle landlords kept the world's joblessness above the 3% where prices come down: prices sank to the floor and stayed, builder firms went from 8 to about 40, and closures and job changes soared.
 
 ## The uprising (2026-12-28)
 

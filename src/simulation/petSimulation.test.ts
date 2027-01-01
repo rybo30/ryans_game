@@ -39,7 +39,8 @@ describe('keeping creatures, on paper', () => {
 describe('keeping creatures in the world', () => {
   it('people with spare savings buy from their town\'s breeder, and pay for the vet', () => {
     // A breeder with a full pen of level 4s in a town, and plenty of locals with savings.
-    let world: WorldState = withPlayer(createWorldState(3));
+    // (World 4: in one world in six, 3 among them, spare cash goes into buildings first and nobody new has bought one in 20 days. 2026-12-30.)
+    let world: WorldState = withPlayer(createWorldState(4));
     const shop = Object.values(world.markets).find((m) => m.kind === 'shop' && m.workers.length === 0)!;
     const breederId = `${shop.id.split('-shop-')[0]}-breeder-1`;
     const { [shop.id]: _replaced, ...others } = world.markets;

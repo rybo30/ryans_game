@@ -21,6 +21,9 @@ import type { NewsKind, NpcDefinition } from './npc';
 
 const SKINS = [0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffdbac, 0xa0662f];
 const HAIR = [0x2b1d0e, 0x4a2f1b, 0x8a5a2b, 0xd6b370, 0xb8b8b8, 0x1a1a1a, 0x7a3b1e];
+/** The vampires, all of them, whoever they say they are. */
+export const VAMPIRE_SKIN = 0xf7efe9;
+export const VAMPIRE_HAIR = [0xf3e3a1, 0xf7edc4, 0xe9d488];
 const EVERYDAY_SHIRTS = [0x3d7dd9, 0x4f9a5a, 0xc9a227, 0x9a4fb0, 0xd9713d, 0x4fa6a6, 0xa83f4a, 0x7d8a3d];
 const EVERYDAY_LEGS = [0x3a3a48, 0x4a3b2a, 0x2f3f5a, 0x55504a];
 
@@ -46,8 +49,8 @@ export function appearanceFor(id: string, person: PersonState): CharacterAppeara
   if (person.look) return person.look;
   const uniform = UNIFORMS[person.role];
   return {
-    skin: pick(SKINS, id, 'skin'),
-    hair: pick(HAIR, id, 'hair'),
+    skin: person.vampire ? VAMPIRE_SKIN : pick(SKINS, id, 'skin'),
+    hair: pick(person.vampire ? VAMPIRE_HAIR : HAIR, id, 'hair'),
     shirt: uniform?.shirt ?? pick(EVERYDAY_SHIRTS, id, 'shirt'),
     legs: uniform?.legs ?? pick(EVERYDAY_LEGS, id, 'legs'),
     ...(uniform?.hat ? { hat: uniform.hat } : {}),

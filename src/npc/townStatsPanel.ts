@@ -1,6 +1,7 @@
 /**
- * The county statistics screen (T): every county figure from townStats.ts,
- * one stat per line, under a few headings. The scene draws the lines. No
+ * The county statistics screen (T): the figures of the town the
+ * player is in, then every county figure from townStats.ts, one stat per
+ * line, under a few headings. The scene draws the lines. No
  * Phaser code.
  */
 
@@ -14,7 +15,7 @@ export interface StatsPanel {
 }
 
 /** The names of the business kinds, as the screen shows them. */
-const KIND_LABELS: Record<BusinessKind, string> = {
+export const KIND_LABELS: Record<BusinessKind, string> = {
   shop: 'Shops',
   farm: 'Farms',
   distributor: 'Warehouses',
@@ -125,11 +126,30 @@ function countyScreen(c: CountyStats): { title: string; lines: string[] }[] {
   ];
 }
 
-/** The county screen: a day line, then the county's figures. */
-export function townStatsPanel(world: WorldState, stats: readonly TownStats[]): StatsPanel {
+/** One town's figures: everything its people ask about in a debate (story/campaign.ts). */
+function townSection(t: TownStats, name: string): { title: string; lines: string[] } {
+  const kinds = BUSINESS_KINDS.filter((k) => t.businessesByKind[k] > 0).map((k) => `${KIND_LABELS[k]}: ${t.businessesByKind[k]}`);
+  return {
+    title: `${name} (you're here)`,
+    lines: [
+      `Population: ${t.population}`,
+      `Gang members: ${t.gangMembers}`,
+      `Police: ${t.officers}`,
+      `Homeless: ${t.homeless}`,
+      `Jobless: ${t.jobless}`,
+      `Wage, average: ${coins(t.averageWage)} a day`,
+      `Businesses, all kinds: ${t.businesses}`,
+      ...kinds,
+    ],
+  };
+}
+
+/** The county screen: a day line, the town the player is in (if any), then the county's figures. */
+export function townStatsPanel(world: WorldState, stats: readonly TownStats[], here: { id: string; name: string } | null = null): StatsPanel {
   const county = countyStats(world, stats);
+  const town = here && stats.find((t) => t.townId === here.id);
   return {
     summary: [`Day ${world.day}: the county, ${county.towns} ${county.towns === 1 ? 'town' : 'towns'}, as it stands now.`],
-    sections: countyScreen(county),
+    sections: [...(town ? [townSection(town, here.name)] : []), ...countyScreen(county)],
   };
 }

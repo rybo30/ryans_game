@@ -15,7 +15,8 @@ const base = ((): WorldState => {
   for (let i = 0; i < 12; i++) w = endDay(w).world;
   return w;
 })();
-const shop = Object.values(base.markets).filter((m) => m.kind === 'shop' && !isPlayer(m.ownerId) && !isShut(m)).sort((a, b) => b.workers.length - a.workers.length || (a.id < b.id ? -1 : 1))[0];
+// (The one with the most in its till, so a day's boycott doesn't close it.)
+const shop = Object.values(base.markets).filter((m) => m.kind === 'shop' && !isPlayer(m.ownerId) && !isShut(m)).sort((a, b) => b.cash - a.cash || (a.id < b.id ? -1 : 1))[0];
 const farm = Object.values(base.markets).find((m) => m.workers.length > 0 && m.kind !== 'builder' && !isPlayer(m.ownerId))!;
 const withNerve = (w: WorldState, id: string, nerve: number): WorldState => ({ ...w, people: { ...w.people, [id]: { ...w.people[id], traits: { ...w.people[id].traits, nerve } } } });
 const at = (w: WorldState, id: string, change: object): WorldState => ({ ...w, markets: { ...w.markets, [id]: { ...w.markets[id], ...change } } });

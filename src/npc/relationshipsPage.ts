@@ -58,6 +58,8 @@ const SAYS: Record<Cause, (w: Words) => string> = {
   helped: (w) => `${w.who} helped ${w.them} out in the campaign`,
   'pulled-together': (w) => `${w.who} got ${w.them} through some trouble in town`,
   'fair-pay': (w) => `${w.who} paid ${w.them} fairly`,
+  'spoke-well': (w) => `${w.who} did well in ${w.their} town's debate`,
+  'spoke-badly': (w) => `${w.who} made a mess of ${w.their} town's debate`,
 };
 
 function reasonWords(world: WorldState, a: string, b: string, reason: Reason): string {

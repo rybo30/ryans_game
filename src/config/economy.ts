@@ -588,6 +588,36 @@ export const MARKET_RULES = {
   investorSavingsPercent: 20,
 } as const;
 
+/** The vampires who own nearly everything at the start of a new game (the user, 2026-12-30; see vampires.ts). */
+export const VAMPIRE_RULES = {
+  /** How many of every thousand people are vampires: about 45 in the whole county. */
+  perThousand: 55,
+  /** The share of all buildings they start with. */
+  ownPercent: 85,
+  /** The share of the councils' seats they start in. The other vampires live on their rents. */
+  politiciansPercent: 50,
+  /** They only sell for at least this many percent more than a building is worth (anybody else: MARKET_RULES.sellAbovePercent). Offers stop at offerSpreadPercent, unless they like the buyer. */
+  sellAbovePercent: 15,
+  /** How evenly it's shared out among them: lower, and the oldest few own far more than the rest. */
+  evenness: 6,
+} as const;
+
+/** Everybody with cash to spare invests it in buildings, and bids against everybody else (the user, 2026-12-30; see buildingBids.ts). */
+export const BUILDING_BID_RULES = {
+  /** Anybody with this many coins saved goes looking (the user, 2026-12-30). */
+  from: 150,
+  /** What they keep back for themselves, in coins. */
+  cushion: 50,
+  /** The chance each day that someone with that much goes looking, in percent, at middling ambition. */
+  looksPercent: 5,
+  /** An owner with less than this in savings has to sell what they own (never the home they live in). */
+  sellBelow: 25,
+  /** The share of their spare cash someone will bid for one building, in percent. */
+  bidPercent: 50,
+  /** The most anybody bids, as a percentage of what a building is worth. (At 300 it still pays for itself in three months.) */
+  mostPercent: 300,
+} as const;
+
 export const COMMERCIAL_RULES = {
   /** Before a business owner can buy the building they trade from, they need this many payments (each a day's rent) saved. */
   paymentsToBuy: 3,
@@ -754,11 +784,11 @@ export const INVEST_RULES = {
   /** ...and asks this much more again when they live above the business. */
   homeAttachmentPercent: 25,
   /** Only people with at least this many coins saved look at buying a business. */
-  minInvestorSavings: 1000,
+  minInvestorSavings: 150, // (the user, 2026-12-30: was 1000, right where the wealth tax starts, so hardly anybody ever got there)
   /** Chance, in percent, that a person with the savings looks around on a given day. Scaled by ambition. */
   lookChancePercent: 5,
   /** An investor keeps at least this many coins after buying. */
-  keepAfterBuying: 200,
+  keepAfterBuying: 50,
   /** A bidder offers this much under what a business is worth to them, in percent, to get a bargain. */
   bidMarginPercent: 10,
 } as const;

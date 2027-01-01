@@ -1,11 +1,12 @@
 import * as Phaser from 'phaser';
 import { characterTextureKey, ensureCharacterTextures } from '../entities/character';
+import { drawRings } from '../entities/rings';
 import { SpeechBubble } from '../entities/SpeechBubble';
 import { allFreed, isIslandOpen, isSold } from '../story/island';
 import { AFTER_SALE, BIDDING } from '../story/islandLines';
 import { isDone, type StoryState } from '../story/storyState';
 import type { CharacterAppearance } from '../world/appearance';
-import { AUCTION_BLOCK, COUNCIL_SEATS_KEPT, isInPavilion, onIsland, SEATS } from '../world/islandMap';
+import { AUCTION_BLOCK, COUNCIL_SEATS_KEPT, isInPavilion, ISLAND_RINGS, onIsland, SEATS } from '../world/islandMap';
 import { TILE_SIZE } from '../world/tiles';
 
 type Cell = { x: number; y: number };
@@ -116,7 +117,7 @@ export class AuctionStage {
     const g = this.scene.add.graphics({ x: block.x, y: block.y }).setDepth(0.8);
     g.fillStyle(0x4a3018).fillRect(-13, -4, 26, 9).fillStyle(0x6b4726).fillRect(-13, -7, 26, 5).fillStyle(0x8a6236).fillRect(-10, -9, 20, 4);
     g.fillStyle(0xf4efe0).fillRect(-4, -1, 8, 5).fillStyle(0x1c1c22).fillRect(-2, 0, 1, 3).fillRect(0, 0, 3, 3).fillStyle(0xf4efe0).fillRect(1, 1, 1, 1);
-    this.drawn.push(dark, light, g);
+    this.drawn.push(dark, light, g, drawRings(this.scene, ISLAND_RINGS, [1.3, 2.4, 3.5]));
     const kept = new Set(COUNCIL_SEATS_KEPT.map((c) => `${c.x},${c.y}`));
     SEATS.forEach((seat, i) => {
       const at = px(seat);

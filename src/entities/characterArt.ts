@@ -73,9 +73,32 @@ const cloakedArt = (cloak: number, mask: number, dir: Direction): CharacterRect[
   ...paint(0x0d0d12, ...MASK_EYES[dir]),
 ];
 
+const GRAY_EYES: Readonly<Record<Direction, readonly Shape[]>> = {
+  down: [[2, 6, 3, 2], [3, 8, 2, 1], [7, 6, 3, 2], [7, 8, 2, 1]],
+  up: [],
+  left: [[1, 6, 3, 2], [2, 8, 2, 1]],
+  right: [[8, 6, 3, 2], [8, 8, 2, 1]],
+};
+/** Little, with a very big head and very big eyes. */
+const grayArt = ({ skin, shirt, legs }: CharacterAppearance, dir: Direction): CharacterRect[] => [
+  ...paint(legs, [4, 14, 1, 2], [7, 14, 1, 2]),
+  ...paint(shirt, [4, 11, 4, 3]),
+  ...paint(skin, [3, 11, 1, 3], [8, 11, 1, 3], [2, 2, 8, 1], [1, 3, 10, 5], [2, 8, 8, 1], [3, 9, 6, 1], [4, 10, 4, 1]),
+  ...paint(0x101418, ...GRAY_EYES[dir]),
+];
+/** Enormous, and fur from top to toe. */
+const bigfootArt = ({ skin, hair, legs }: CharacterAppearance, dir: Direction): CharacterRect[] => [
+  ...paint(legs, [1, 13, 4, 3], [7, 13, 4, 3]),
+  ...paint(hair, [3, 0, 6, 1], [2, 1, 8, 6], [0, 6, 12, 7], [0, 13, 1, 1], [11, 13, 1, 1]),
+  ...(dir === 'up' ? [] : paint(skin, dir === 'down' ? [4, 2, 4, 4] : dir === 'left' ? [2, 2, 3, 4] : [7, 2, 3, 4])),
+  ...paint(0x1a1a1a, ...({ down: [[4, 3, 1, 1], [7, 3, 1, 1]], up: [], left: [[3, 3, 1, 1]], right: [[8, 3, 1, 1]] } as Record<Direction, Shape[]>)[dir]),
+];
+
 /** Everything to draw for a character facing this way, back to front. */
 export function characterArt(look: CharacterAppearance, dir: Direction): CharacterRect[] {
   if (look.mask !== undefined) return cloakedArt(look.shirt, look.mask, dir);
+  if (look.kind === 'gray') return grayArt(look, dir);
+  if (look.kind === 'bigfoot') return bigfootArt(look, dir);
   const mohawk = look.hairStyle === 'mohawk';
   const hair = paint(look.hair, ...(mohawk ? MOHAWK : look.hairStyle === 'long' ? LONG : SHORT)[dir]);
   return [

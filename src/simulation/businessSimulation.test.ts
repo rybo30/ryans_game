@@ -120,6 +120,8 @@ describe('money and shops across whole worlds', () => {
       expect(savingsOf(after, e.ownerId)).toBeGreaterThanOrEqual(0);
       // (A shop that closed in the red the same day has its owner in debt and at work for the council instead; 2026-12-08.)
       if (!after.markets[e.marketId]) continue;
+      // (Sold on the very day it opened: anybody with the money may be buying, 2026-12-30.)
+      if (after.events.some((b) => b.day === e.day && b.marketId === e.marketId && (b.type === 'business-bought' || (b.type === 'buyout-offer' && b.accepted)))) continue;
       expect(after.markets[e.marketId]).toMatchObject({ ownerId: e.ownerId });
       if (e.formerRole === 'gang-member') {
         // A gang member stays in the gang and its house: the business is a front, which no gang squeezes.

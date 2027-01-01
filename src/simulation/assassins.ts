@@ -119,6 +119,9 @@ export function canBeTarget(world: WorldState, id: string): boolean {
   return !isPlayer(id) || (world.day >= ASSASSIN_RULES.playerNotBeforeDay && !world.uprising);
 }
 
+/** Whether a killing could succeed: nobody has ever managed it on a vampire (the user, 2026-12-30), so the player is never offered the job, and no story turns on it. */
+export const canBeKilled = (world: WorldState, id: string): boolean => canBeTarget(world, id) && !world.people[id].vampire;
+
 const standing = (world: WorldState, id: string) => (world.people[id]?.creatures ?? []).filter((c) => c.health > 0).sort((a, b) => strength(b) - strength(a));
 
 /** Who the gang would send: whichever of its members has the strongest creature. Never the boss, the player, or anybody in the job already. */
@@ -249,6 +252,11 @@ const withTeam = (world: WorldState, id: string, creatures: readonly Creature[])
 
 /** What the target can do about it, and who came out on top. NPCs only: the player fights their own fights. */
 export function carryOut(world: WorldState, contract: Contract, roll: () => number): Out & { spotted: boolean; fought: boolean } {
+  // A vampire always wins, creatures or not, and nobody who was there can say how.
+  if (world.people[contract.targetId].vampire) {
+    const beaten = (world.people[contract.assassinId].creatures ?? []).map((c) => ({ ...c, health: 0 }));
+    return { ...sawOff(withTeam(world, contract.assassinId, beaten), contract), spotted: true, fought: true };
+  }
   const theirs = world.people[contract.targetId].creatures ?? [];
   const spotted = roll() * 100 < ASSASSIN_RULES.spottedPercent;
   if (!theirs.some((c) => c.health > 0)) return { ...killed(world, contract), spotted: false, fought: false };

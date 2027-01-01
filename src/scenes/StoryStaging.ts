@@ -54,6 +54,8 @@ export interface StoryStagingHooks {
   bring: (ids: readonly string[], door: { x: number; y: number }) => void;
   /** A line with an effect has been said: the world changes now. */
   onEffect: (scene: StagedScene, effect: StagedEffect, door: { x: number; y: number }) => void;
+  /** The tile of whoever walks with the player, if anybody does. */
+  companion?: () => { x: number; y: number } | null;
   /** The player's sprite, for the lines the player says. */
   player: () => Player;
   /** The scene is over (everyone has gone back to their day). */
@@ -102,6 +104,9 @@ export class StoryStaging {
     const player = this.hooks.player().feetCenter;
     const under = { x: Math.floor(player.x / TILE_SIZE), y: Math.floor(player.y / TILE_SIZE) };
     taken.add(`${under.x},${under.y}`);
+    // Nor on whoever is walking with them.
+    const beside = this.hooks.companion?.();
+    if (beside) taken.add(`${beside.x},${beside.y}`);
     // ...or walks through them: the player is held still, so anyone waiting for them to move would wait for good.
     const round = grid.map((row, y) => (y === under.y ? row.map((id, x) => (x === under.x ? TILE.WALL : id)) : row));
     // Round the player (perhaps on a road), any open tile will do; at a door, the usual spots beside it.

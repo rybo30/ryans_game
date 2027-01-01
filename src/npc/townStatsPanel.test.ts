@@ -21,6 +21,16 @@ describe('the county statistics screen', () => {
     for (const section of sections) for (const line of section.lines) expect(line).toMatch(/: /);
   });
 
+  it('puts the town the player is in first, and only when they’re in one', () => {
+    const world = tutorialWorld(2);
+    const stats = Object.values(allTownStats(world));
+    const [town] = stats;
+    const { sections } = townStatsPanel(world, stats, { id: town.townId, name: 'Somewhere' });
+    expect(sections[0].title).toBe("Somewhere (you're here)");
+    expect(sections[0].lines).toContain(`Population: ${town.population}`);
+    expect(sections.slice(1)).toEqual(townStatsPanel(world, stats).sections);
+  });
+
   it('lists every business kind on its own line', () => {
     const world = tutorialWorld(2);
     const { sections } = townStatsPanel(world, Object.values(allTownStats(world)));

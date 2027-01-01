@@ -409,7 +409,7 @@ export class BattleScene extends Phaser.Scene {
         });
       } else if ((event.kind === 'attack' || event.kind === 'ally-attack') && event.hit) {
         // Show the damage on the bar at the same time as the "took N damage" line.
-        const gust = event.kind === 'attack' && event.glow === 'out';
+        const gust = event.glow === 'out';
         lines.slice(0, -1).forEach((text, i) => messages.push({ text, health: { ...health }, wildMax, ...(gust && i === 1 ? { glowOut: true } : {}) }));
         const target: Side = event.kind === 'ally-attack' || event.side === 'player' ? 'wild' : 'player';
         health[target] = Math.max(0, health[target] - event.damage);
@@ -604,7 +604,7 @@ export class BattleScene extends Phaser.Scene {
       if (this.specialFood) return this.battle.wild.health > eatsAtHealth(this.battle.wild)
           ? ['It eats only the special food,', 'and not while it is this strong.', `Wear it down to ${eatsAtHealth(this.battle.wild)} health first,`, "but don't knock it out!"].join('\n')
           : ['It eats only the special food.', 'If it turns you down, just', 'offer it again.'].join('\n');
-      return ['Put out food to win it over.', 'Free scraps, or store food', '(twice as tempting if it matches', "the creature's element)."].join('\n');
+      return ['Put out food to win it over.', 'Free scraps, or store food', '(twice as tempting if it matches', "the creature's element). Weak ones", 'are scared of high levels.'].join('\n');
     }
     const food = foodOf(option);
     if (food) {
@@ -614,7 +614,7 @@ export class BattleScene extends Phaser.Scene {
         what,
         'If it eats, it trusts you and joins',
         'your party. If not, it attacks.',
-        `Chance it eats right now: ${eatChancePercent(this.battle.wild, food)}%`,
+        `Chance it eats right now: ${eatChancePercent(this.battle.wild, food, this.battle.player.level)}%`,
       ].join('\n');
     }
     const move = getMove(option);

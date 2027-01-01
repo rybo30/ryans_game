@@ -43,9 +43,9 @@ export function fadeNotoriety(person: PersonState, day: number, isPlayer = false
   return { ...person, notoriety: Math.max(0, person.notoriety - JUSTICE_RULES.notorietyFadesPerDay) };
 }
 
-/** Whether a shop owner would hire this person: free, and without a bad name. */
+/** Whether a shop owner would hire this person: free, without a bad name, and not a vampire (who has never worked, and won't start now). */
 export function isHireable(person: PersonState): boolean {
-  return person.jailedUntil === null && person.notoriety < JUSTICE_RULES.unhireableFrom;
+  return !person.vampire && person.jailedUntil === null && person.notoriety < JUSTICE_RULES.unhireableFrom;
 }
 
 /** Whether someone is in the cells. */

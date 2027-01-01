@@ -4,7 +4,7 @@
  */
 
 import { canDispute } from '../simulation/disputes';
-import { canBeTarget } from '../simulation/assassins';
+import { canBeKilled } from '../simulation/assassins';
 import { warsOf } from '../simulation/gangWars';
 import { PLAYER_ID } from '../simulation/people';
 import type { WorldState } from '../simulation/world';
@@ -41,6 +41,6 @@ export function factsFor(world: WorldState, cast: Cast, townId: string): Fact[] 
     }
   }
   const { target, killer, client } = cast;
-  if (target && killer && client && world.people[client] && gangWith(world, killer) && canBeTarget(world, target)) facts.push('@can-be-killed');
+  if (target && killer && client && world.people[client] && gangWith(world, killer) && canBeKilled(world, target)) facts.push('@can-be-killed');
   return facts;
 }

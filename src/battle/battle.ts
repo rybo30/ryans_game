@@ -3,7 +3,7 @@ import { getSpecies } from '../creatures/creatures';
 import { SUPER_EFFECTIVE_PERCENT } from '../creatures/elements';
 import { getMove } from '../creatures/moves';
 import { ITEMS } from '../creatures/items';
-import { willEat, type Food } from '../creatures/recruit';
+import { intimidation, willEat, type Food } from '../creatures/recruit';
 
 /** Which side of the battle: the player's creature or the wild one. */
 export type Side = 'player' | 'wild';
@@ -84,7 +84,7 @@ export type BattleEvent =
     }
   | { kind: 'knockout'; side: Side }
   /** The ally's creature attacked the opponent's. */
-  | { kind: 'ally-attack'; moveId: string; hit: boolean; damage: number }
+  | { kind: 'ally-attack'; moveId: string; hit: boolean; damage: number; glow?: 'lit' | 'out' }
   /** The ally put the player's fallen creature back on its feet. */
   | { kind: 'revive'; healed: number }
   | { kind: 'switch'; from: string; to: string }
@@ -195,11 +195,11 @@ export function takeTurn(state: BattleState, moveId: string, random: () => numbe
  * The player puts out food (free scraps, or a store food) instead of
  * attacking. If the wild creature eats, it joins the player and the battle
  * ends. If not, it attacks. See `creatures/recruit.ts` for how likely it is
- * to eat. Taking a store food out of the player's bag is the caller's job.
+ * to eat (a much stronger creature facing it scares it into eating). Taking a store food out of the player's bag is the caller's job.
  */
 export function offerFood(state: BattleState, food: Food = 'scraps', random: () => number = Math.random): TurnResult {
   if (state.outcome !== 'ongoing') throw new Error('The battle is already over');
-  if (willEat(state.wild, food, random)) {
+  if (willEat(state.wild, food, state.player.level, random)) {
     return { state: { ...state, outcome: 'recruited' }, events: [{ kind: 'food', food, ate: true }] };
   }
   return wildResponds(state, [{ kind: 'food', food, ate: false }], random);
@@ -244,8 +244,9 @@ function allyAttack(ally: Ally, wild: Creature, random: () => number): { wild: C
   const moveId = chooseWildMove(ally.creature, random);
   const result = useMove(ally.creature, moveId, wild, random);
   const health = Math.max(floor, result.defender.health);
-  const next = { ...wild, health };
-  const events: BattleEvent[] = [{ kind: 'ally-attack', moveId, hit: result.hit, damage: wild.health - health }];
+  const next = { ...result.defender, health };
+  const glow = wild.glow && result.hit ? { glow: next.glow ? ('lit' as const) : ('out' as const) } : {};
+  const events: BattleEvent[] = [{ kind: 'ally-attack', moveId, hit: result.hit, damage: wild.health - health, ...glow }];
   if (isKnockedOut(next)) events.push({ kind: 'knockout', side: 'wild' });
   return { wild: next, events };
 }
@@ -311,7 +312,11 @@ export function describeEvent(event: BattleEvent, state: BattleState, owned = fa
       return lines;
     }
     case 'ally-attack': {
-      const lines = [`${state.ally?.name}'s ${getSpecies(state.ally?.creature.speciesId ?? 'aquacrab').name} joins in with ${getMove(event.moveId).name}!`];
+      // (A Little Grey does its own fighting.)
+      const { name, creature } = state.ally!;
+      const who = creature.speciesId === 'little-grey' ? name : `${name}'s ${getSpecies(creature.speciesId).name}`;
+      const lines = [`${who} joins in with ${getMove(event.moveId).name}!`];
+      if (event.glow) lines.push(event.glow === 'out' ? `WHOOSH! ${wildName}'s glow blows out like a candle!` : `${wildName}'s glow soaks most of it up!`);
       return [...lines, event.hit ? `${wildName} took ${event.damage} damage.` : 'It missed!'];
     }
     case 'revive':
@@ -326,6 +331,9 @@ export function describeEvent(event: BattleEvent, state: BattleState, owned = fa
       return [`You gave your ${playerName} some medicine, and it is back to full health.`];
     case 'food': {
       const put = event.food === 'scraps' ? 'You put out some food scraps.' : event.food === 'special' ? 'You put out the special food.' : `You put out some ${ITEMS[event.food].name.toLowerCase()}.`;
+      if (event.ate && intimidation(state.wild, state.player.level) >= 1) {
+        return [put, `${wildName} took one look at your ${playerName}... and ate every bite!`, `${wildName} joined your party!`];
+      }
       return event.ate
         ? [put, `${wildName} sniffed it... and ate every bite!`, `${wildName} joined your party!`]
         : [put, `${wildName} turned its nose up at it!`];

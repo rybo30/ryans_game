@@ -14,6 +14,8 @@ export interface CharacterAppearance {
   hairStyle?: HairStyle;
   /** A mask of this colour, with a hooded cloak (in the shirt's colour) over everything else: the ranch's and the island's guests. */
   mask?: number;
+  /** Not a person at all: one of the little Grays, or Bigfoot (story/graysLines.ts). Missing: a person. */
+  kind?: 'gray' | 'bigfoot';
 }
 
 /** Hair that isn't short: women wear it long, and non-binary people wear a mohawk. Men's is short. */

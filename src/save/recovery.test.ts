@@ -105,6 +105,13 @@ describe('automatic copies', () => {
 });
 
 describe('every world the simulation makes', () => {
+  it('loads even if a clinic closed with coins in its till, before that was recorded properly', () => {
+    const closed = { type: 'shop-closed', day: 1, marketId: 'dunford-vet-council', ownerId: 'dell-rudd', debt: -254, buildingId: 'dunford/building-30-15' } as const;
+    const result = parseSave(JSON.parse(JSON.stringify(saveOf({ ...world, events: [closed] }))));
+    if (!result.ok) throw new Error(result.error);
+    expect(result.save.world.events).toEqual([{ ...closed, debt: 0 }]);
+  });
+
   it('can be saved and loaded, all through 90 days with council clinics open', () => {
     let now: WorldState = {
       ...world,

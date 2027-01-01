@@ -143,7 +143,7 @@ export const RANCH_GUESTS: readonly RanchGuest[] = [
   guest('Councillor Pruett', 'Her sworn enemy, on the telly', [21, 45], 0xa8432a, BONE, "On the telly we're sworn enemies. We share a boat."),
   // The store yard: helping themselves.
   guest('The Duke of Somewhere', 'Duke', [15, 39], 0x3a1f4a, GOLD, "They've branded a guard with my initials. I didn't ask. I was TOUCHED."),
-  guest('Mr Smiles', 'Charity', [20, 39], 0xf4efe0, SILVER, "I run a charity for orphans. It's how we find the orphans.", "Every coin you give me goes straight to a good home. I've got four good homes."),
+  guest('Mr Smiles', 'Charity', [20, 39], 0xf4efe0, SILVER, "I run a charity for people with nobody. It's how we find the people with nobody.", "Every coin you give me goes straight to a good home. I've got four good homes."),
   guest('Mrs Smiles', 'Also charity', [21, 40], 0xf4efe0, SILVER, "He's terribly generous. He gave me a hospital. I'm turning it into a bigger hospital, for me."),
   // The paddock: they've bets on.
   guest('Colonel Bracket', 'Weapons', [7, 34], 0x4a5a3a, BONE, 'I sell to both sides. It would be rude to leave one out.', 'Is this the fight? Are YOU the fight? Ten thousand on the ranch hand!'),
@@ -151,9 +151,9 @@ export const RANCH_GUESTS: readonly RanchGuest[] = [
   guest('Sir Digby Wrench', 'Factories', [26, 34], 0x6a4a2a, SILVER, "Twenty thousand on the one who isn't staff. Nobody TELL him he isn't staff.", "They asked for a chair to sit on. At WORK. We laughed until lunch."),
   guest('The Bishop of Bath Mats', 'Collects', [27, 34], 0x6b2f5a, GOLD, "I'm not here. And if I am here, I'm here to disapprove."),
   // The garden, round the ponds: lunch.
-  again('story-guest-gilt', [8, 29], 0x6b2f5a, GOLD, "I've ordered a bear with a boat's bottom. For the lake house.", 'Delicious lunch. What was it? No, no. WHO was it?'),
+  again('story-guest-gilt', [8, 29], 0x6b2f5a, GOLD, "I've ordered a bear with a boat's bottom. For the lake house.", 'I never stay for lunch. I like to be able to say I never stayed for lunch.'),
   again('story-guest-vole', [27, 29], 0x1c1c22, BONE, "If anyone asks, I'm in court.", "It's perfectly legal here. I should know. I was asked not to check."),
-  guest('Contessa Bellweather', 'Owns the moon, she says', [10, 30], 0xbb6bd9, GOLD, 'Is it cruel? Oh, I expect so. Is there more cake?', 'The help here is so MOODY.'),
+  guest('Contessa Bellweather', 'Owns the moon, she says', [10, 30], 0xbb6bd9, GOLD, 'Delicious lunch. What was it? No, no. WHO was it?', 'The help here is so MOODY.'),
   guest('General Pomfret', 'Medals', [11, 28], 0x4a5a3a, SILVER, "I got this one for bravery. It was two hundred coins. That's quite brave."),
   guest('Young Master Gilt', 'Nephew', [24, 30], 0x2f6f5f, BONE, "Uncle says if I'm good, I can have a town. I've picked one with a slide."),
   guest('Dowager Lady Sprocket', 'Has always been here', [25, 28], 0x4a4a4a, GOLD, "They've gone in to do the chanting. I don't go in. I've got the knees for lunch, not chanting."),
@@ -179,6 +179,10 @@ const CHATTER: readonly string[] = [
   "Somebody said 'police', and I said 'which one of ours?'",
   "Lose an election? Darling, I own both of them.",
   'I adore the poor. I keep a photograph of one.',
+  'Those rings are back in the bushes. We had them flattened on Tuesday.',
+  'Somebody put GARLIC in the canapes. Eleven people have gone home.',
+  "I can't come in unless somebody asks me to. It's my own house. It's terribly awkward.",
+  "Is it light out yet? Do tell me before it's light out.",
 ];
 /** More of them, standing about in every yard with a glass. */
 const CROWD: readonly (readonly [number, number])[] = [
@@ -255,9 +259,14 @@ export const LOOKS: readonly { at: readonly [number, number]; prompt: string; sa
   { at: [8, 41], prompt: 'Look in the crates', says: "Straw, and more juice. It's addressed to the Colosseum." },
   { at: [6, 15], prompt: 'Read the guest book', says: "The guest book. Every page is signed 'Nobody'. One of them has added a phone number." },
   { at: [27, 15], prompt: 'Read the contract', says: "'We, the undersigned, agree to be on opposite sides.' It's signed by both sides." },
+  { at: [4, 15], prompt: 'Look at the mirror', says: "Every mirror in the house has been turned to face the wall. There's a label: 'Unhelpful.'" },
+  { at: [30, 15], prompt: 'Look at the painting', says: "A painting of the garden party of 1742. You've seen two of those faces this year. They were on election posters." },
   { at: [2, 20], prompt: 'Look at the tray', says: 'A silver tray of house keys. They are not for swapping houses. They are for swapping TOWNS.' },
-  { at: [32, 20], prompt: 'Look at the frame', says: "A group photo of last year's party. Everyone is masked. Somebody has still scratched out one face." },
+  { at: [32, 20], prompt: 'Look at the frame', says: "Last year's menu, in a gold frame. 'To start: soup. To follow: Geoffrey.' Nobody you've met here has mentioned a Geoffrey." },
 ];
+/** The first clues to who they really are (graysLines.ts). Nobody says the word: the player isn't to know until the very end. */
+export const RINGS_PROMPT = 'Look at the rings';
+export const RINGS = "The bushes have been cut into rings, one inside another, and the ground in the middle is still warm. There's a note from the gardener: 'I went to LUNCH. I did not do this.'";
 export const TANK_PROMPT = 'Look in the tank';
 export const TANK = "Something that's half one creature and half another. It's asleep. A draught comes in at the window, and its glow gutters like a candle.";
 export const TANK_EMPTY = 'Only water now. Somebody has written a name on the glass, and crossed it out.';

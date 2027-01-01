@@ -99,6 +99,9 @@ export const SEATS: readonly Cell[] = [0, 2, 4, 6, 8].flatMap((y) => [15, 16, 17
 /** The five in the middle of the front row that are always kept, and always empty tonight. */
 export const COUNCIL_SEATS_KEPT: readonly Cell[] = [17, 18, 19, 20, 21].map((x) => onIsland(x, 0));
 
+/** Where somebody has left rings in the golf course (story/grays.ts). */
+export const ISLAND_RINGS: Cell = onIsland(15, 22);
+
 /** Where the submarine puts the player ashore, on the jetty. */
 export const JETTY: Cell = onIsland(1, 16);
 export const ISLAND_MIDDLE: Cell = onIsland(24, 9);

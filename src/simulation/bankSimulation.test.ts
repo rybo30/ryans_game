@@ -81,7 +81,9 @@ describe('banks in the world', () => {
     const { world, events } = run(2, 60);
     const bought = events.filter((e) => e.type === 'home-bought' || e.type === 'property-bought');
     expect(bought.length).toBeGreaterThan(0);
-    for (const e of bought) expect(e.lenderId).toBe('crestview-bank-1');
+    // (Some pay cash, with nothing owed; see buildingBids.ts. Whoever borrows borrows from the bank.)
+    for (const e of bought) expect(e.lenderId).toBe(e.owed === 0 ? undefined : 'crestview-bank-1');
+    expect(bought.some((e) => e.lenderId)).toBe(true);
     const loans = Object.values(world.property).filter((p) => p.lenderId);
     expect(loans.length).toBeGreaterThan(0);
     for (const loan of loans) expect(loan.interest).toBeLessThanOrEqual(loan.owed);
@@ -103,8 +105,8 @@ describe('banks in the world', () => {
     };
     const ended = endDay(broke);
     expect(ended.events).toContainEqual(expect.objectContaining({ type: 'home-lost', buildingId, lenderId: bankId }));
-    // The bank holds it, or has already sold it on to someone else with a new loan.
+    // The bank holds it, or has already sold it on to someone else, for cash or with a new loan.
     const now = ended.world.property[buildingId];
-    expect(now.ownerId === bankId || (now.ownerId !== loan.ownerId && now.lenderId !== undefined)).toBe(true);
+    expect(now.ownerId === bankId || (now.ownerId !== loan.ownerId && (now.lenderId !== undefined || now.owed === 0))).toBe(true);
   });
 });

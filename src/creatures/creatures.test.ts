@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CREATURES, HYBRIDS, LEGENDARIES, STARTER_IDS, getSpecies } from './creatures';
+import { CREATURES, FINALISTS, HYBRIDS, LEGENDARIES, STARTER_IDS, getSpecies } from './creatures';
 import { ELEMENT_TYPES } from './elements';
 import { LEGENDARY_MOVES, MOVES, getMove } from './moves';
 
@@ -29,7 +29,7 @@ describe('move definitions', () => {
 
 describe('creature definitions', () => {
   it('have unique ids', () => {
-    const ids = [...CREATURES, ...LEGENDARIES, ...HYBRIDS].map((c) => c.id);
+    const ids = [...CREATURES, ...LEGENDARIES, ...HYBRIDS, ...FINALISTS].map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
@@ -37,7 +37,7 @@ describe('creature definitions', () => {
     for (const id of STARTER_IDS) expect(() => getSpecies(id)).not.toThrow();
   });
 
-  for (const species of [...CREATURES, ...LEGENDARIES, ...HYBRIDS]) {
+  for (const species of [...CREATURES, ...LEGENDARIES, ...HYBRIDS, ...FINALISTS]) {
     describe(species.id, () => {
       it('knows four different moves that all exist', () => {
         expect(species.moveIds).toHaveLength(4);

@@ -140,7 +140,7 @@ describe('bank loans, for businesses and buildings alike', () => {
     // (The first building for sale whose rent covers the loan: an empty one, or one with a cheap tenant, doesn't. 2026-12-10.)
     const bought = buildingsForSale(w, town)
       .filter((b) => b.price !== null && b.price > 0)
-      .map((b) => buyBuilding(w, b.buildingId, 10))
+      .map((b) => buyBuilding(w, b.buildingId, 10, 90))
       .find((r) => r.outcome.done === true);
     if (!bought) throw new Error('no building for sale in the player town that a loan would cover');
     w = bought.world;

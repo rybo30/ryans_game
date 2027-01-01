@@ -62,9 +62,9 @@ export const RIVAL_WINS: readonly Chapter10Line[] = [
 ];
 
 export const AFTER_WIN =
-  "THE END... of the story. You're County President: press G to set special taxes and run again. {rival} has lost everything and is sleeping rough in Tin Street. Go and say hello. The world is yours now, for as long as you like.";
+  "You're County President: press G to set special taxes and run again. {rival} has lost everything and is sleeping rough in Tin Street. ...And there's something else up there, where the cloud was.";
 export const AFTER_LOSS =
-  "THE END... of the story. The cloud has rolled over {towns}: {dead} people are gone, {survivors} got out, and every building is wrecked. {rival} owns nearly all of it, and is already putting the rent up. Press G to run against {them} next time. The world goes on, for as long as you like.";
+  "The cloud has rolled over {towns}: {dead} people are gone, {survivors} got out, and every building is wrecked. {rival} owns nearly all of it, and is already putting the rent up. Press G to run against {them} next time. ...And there's something else up there, where the cloud was.";
 
 /** Captions as the cloud goes: out to sea, or over the towns one by one. */
 export const CLOUD_OUT_TO_SEA = 'The cloud shudders, turns round, and blows out to sea. Somewhere, a very surprised whale sneezes.';

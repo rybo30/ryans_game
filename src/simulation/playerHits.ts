@@ -9,7 +9,7 @@
 
 import { ASSASSIN_RULES } from '../config/economy';
 import { countyOf } from '../world/worldMap';
-import { ambushed, callOff, canBeTarget, contractsIn, feeFor, pays, shareOf, soured, takeJob, withContract, type Contract } from './assassins';
+import { ambushed, callOff, canBeKilled, contractsIn, feeFor, pays, shareOf, soured, takeJob, withContract, type Contract } from './assassins';
 import type { GangState } from './gangSimulation';
 import { isJailed } from './justiceSimulation';
 import { isPlayer, PLAYER_ID, STORY_CHARACTERS } from './people';
@@ -38,7 +38,7 @@ export function jobsGoing(world: WorldState, gang: GangState, townId: string): J
     const [hirerId, targetId] = world.people[a].traits.ruthlessness >= world.people[b].traits.ruthlessness ? [a, b] : [b, a];
     const hirer = world.people[hirerId];
     if (hirer.role === 'officer' || STORY_CHARACTERS.has(hirerId) || isJailed(hirer) || gang.memberIds.includes(targetId) || contractsIn(world).some((c) => c.hirerId === hirerId)) continue;
-    if (!canBeTarget(world, targetId) || cashFor(world, hirerId) < feeFor(world, targetId)) continue;
+    if (!canBeKilled(world, targetId) || cashFor(world, hirerId) < feeFor(world, targetId)) continue;
     jobs.push({ hirerId, targetId, score });
   }
   const seen = new Set<string>();

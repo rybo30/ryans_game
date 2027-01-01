@@ -89,7 +89,7 @@ describe('offerFood', () => {
   });
 
   it('lets the wild creature attack when it refuses', () => {
-    // Full health: 10% chance. Roll 0.5 refuses; wild picks Turf Stomp (last move) and hits.
+    // Level 4 with 3 health: well under 50% for scraps. Roll 0.5 refuses; wild picks Turf Stomp (last move) and hits.
     const state = startBattle(creature('dragon', 5, 5), creature('rhino', 4, 3));
     const { state: after, events } = offerFood(state, 'scraps', rolls(0.5, 0.9999, HIT));
     expect(events).toEqual([
@@ -110,6 +110,15 @@ describe('offerFood', () => {
     const state = startBattle(creature('dragon', 5, 5), creature('rhino', 4, 4));
     expect(offerFood(state, 'earth-food', rolls(0.19)).state.outcome).toBe('recruited');
     expect(offerFood(state, 'scraps', rolls(0.19, 0.9999, HIT)).state.outcome).toBe('ongoing');
+  });
+
+  it('a level 5 creature facing a level 50 one eats at once, and nobody is hurt', () => {
+    const state = startBattle(creature('dragon', 50, 50), creature('rhino', 5, 5));
+    const { state: after, events } = offerFood(state, 'scraps', rolls(0.9999));
+    expect(after.outcome).toBe('recruited');
+    expect(after.wild.health).toBe(5);
+    expect(after.player.health).toBe(50);
+    expect(describeEvent(events[0], after)[1]).toBe('Wild Rhino took one look at your Dragon... and ate every bite!');
   });
 
   it('describes the food that was put out', () => {

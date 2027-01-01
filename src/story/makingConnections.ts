@@ -14,7 +14,7 @@
  * and the hideout are, so they stay the same all chapter.
  */
 
-import { canBeTarget, feeFor, shareOf, worthOf } from '../simulation/assassins';
+import { canBeKilled, feeFor, shareOf, worthOf } from '../simulation/assassins';
 import { playersJob, takeStoryJob, type Job } from '../simulation/playerHits';
 import { cashFor } from '../simulation/playerActions';
 import { isJailed } from '../simulation/justiceSimulation';
@@ -164,7 +164,7 @@ export function wolfJob(world: WorldState, story: StoryState): Job | null {
   if (!hirerId || playersJob(world)) return null;
   const hideout = chapter3Hideout(world, story);
   const owners = [...new Set(Object.values(world.markets).filter((m) => m.kind !== 'bank' && m.kind !== 'pit').map((m) => m.ownerId))]
-    .filter((id) => world.people[id]?.townId === CHAPTER_3_TOWN && id !== PLAYER_ID && id !== hirerId && !world.politicians[id] && canBeTarget(world, id))
+    .filter((id) => world.people[id]?.townId === CHAPTER_3_TOWN && id !== PLAYER_ID && id !== hirerId && !world.politicians[id] && canBeKilled(world, id))
     .filter((id) => !Object.values(world.markets).some((m) => m.ownerId === id && m.buildingId === hideout));
   const worth = new Map(owners.map((id) => [id, worthOf(world, id)]));
   const targetId = owners.sort((a, b) => worth.get(b)! - worth.get(a)! || a.localeCompare(b))[0];

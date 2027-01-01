@@ -1,7 +1,7 @@
 /**
  * How a business building looks from above (graphics, phase E, started
  * 2026-12-06): a roof over its walls in a colour for what it does, and a
- * front row of windows along its bottom edge. Homes keep their brick. The
+ * front row of windows along its bottom edge. Homes have their own look (homeArt.ts). The
  * geometry is pure: it turns a building's wall tiles into pixel rectangles,
  * and the scene draws them (see WorldScene.refreshBuildingArt). Trees,
  * grass, flowers and the rest of the ground are not touched.

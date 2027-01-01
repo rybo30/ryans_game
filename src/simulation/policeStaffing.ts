@@ -32,9 +32,9 @@ export function bribesForRank(rank: number): number {
   return (STAFFING_RULES.bribesPerRank * rank * (rank + 1)) / 2;
 }
 
-/** Whether a person may take the officer's job: jobless or working, free, and not in the cells. The player isn't asked. */
+/** Whether a person may take the officer's job: jobless or working, free, and not in the cells. The player and the vampires aren't asked. */
 export function mayJoinForce(id: string, person: PersonState): boolean {
-  return (person.role === 'unemployed' || person.role === 'worker') && !isPlayer(id) && person.jailedUntil === null;
+  return (person.role === 'unemployed' || person.role === 'worker') && !person.vampire && !isPlayer(id) && person.jailedUntil === null;
 }
 
 /** The seeded roll for a town on a day, so the same world always staffs the same way. */

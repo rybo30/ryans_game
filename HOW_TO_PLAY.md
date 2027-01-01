@@ -72,7 +72,7 @@ The game saves itself in your browser. From the **Esc** menu you can export a ba
 | **G** | Your council campaign: stand in the next election of the town you're in, or bribe a gang to supervise the vote |
 | **H** | Shout **"Assassin!"**, when there's one on the screen (see [Assassins](#assassins)) |
 | **N** | The town news |
-| **T** | Town statistics for every town |
+| **T** | Statistics for the town you're in, and for the whole county |
 | **R** | Relationships: who hates you most and why, who likes you most, and which NPCs hate each other |
 | **Esc** | Game menu (saves, backups, new game) |
 
@@ -472,7 +472,7 @@ People remember how you treat them, and **it never fades**. Each person's feelin
 
 ### Catching
 - Wild creatures roam the grass and the **creature reserves**: the **Volcano** (fire), **Blue Lagoon** (water), **Abandoned Mine** (earth), **Skyreach Cliffs** (air), and the **Great Forest Reserve**, which has every kind. **Creature businesses:** walk up to a vet, creature store, breeder, kennel or fighting pit and press Space: its service is the first choice (heal, shop, buy or sell a creature, board or fetch creatures, or enter the pit). The same pages are in the creatures panel (C). Reserve creatures run from level 5 to 20. A giant level 75 **Sharky** guards the Blue Lagoon's far side, the way out to Stonegate: you can fight it, and food wins it over, but only 1 time in 100. **Police roadblocks** open the map one town at a time: you can't leave Tin Street until Chapter 1 ends, Crestview until Chapter 2 ends, or go past Millwick until Chapter 4 ends (a council seat in one of the three towns and 3 businesses or buildings owned). From Chapter 3 you can move freely between Tin Street, Crestview and Millwick. Creatures' powers can't break the trees round a town until the map opens. Then every roadblock comes down, the giant Sharky wanders off, and the whole map is open. Catching the Sharky clears the Lagoon, but not the roadblocks.
-- In battle, **offer food**. The more hurt a creature is, the likelier it eats and joins you. **Food of its own element doubles the chance**; free scraps work at half the chance.
+- In battle, **offer food**. The more hurt a creature is, the likelier it eats and joins you. **Food of its own element doubles the chance**; free scraps work at half the chance. **A stronger creature scares a weaker one into eating:** the further yours outlevels it, the better the chance, and at three times its level it always eats, unhurt. (Legendaries aren't scared of anyone.)
 
 ### Keeping them
 - You carry **6**. The rest board at a **kennel** for a daily fee (manage it from anywhere with **C → K**). A creature caught with a full party goes straight to the kennel.

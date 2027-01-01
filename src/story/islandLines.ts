@@ -126,7 +126,7 @@ export const ISLAND_HOSTS: Readonly<Record<string, RoadTrainer>> = {
   golf: {
     id: 'story-guest-swing',
     name: 'Baron Swingle',
-    occupation: 'Landlord. Sportsman, he says',
+    occupation: 'Sportsman, he says',
     appearance: { skin: 0xf1c27d, hair: 0x3a2618, shirt: 0xeb5757, legs: 0xf4f4f4 },
     team: [
       { speciesId: 'pyroraptor', level: 90 },
@@ -162,6 +162,9 @@ export const FREED_BY_FIGHT: readonly string[] = ["Nell: 'She had a RECEIPT for 
 export const BLOCK_PROMPT = 'Get her down from there';
 export const BLOCK_NOT_YET = "Not with seventy people watching. Nell shakes her head at you, very slightly, and looks at the pen beside the stage. Get the others out first.";
 export const PEN_PROMPT = 'Deal with the guard on the pen';
+/** A clue to who has been watching the place (graysLines.ts). */
+export const RINGS_PROMPT = 'Look at the rings';
+export const RINGS = "Rings in the grass, one inside another, with bushes growing along them. They weren't planted. A groundsman has left a sign: 'PLEASE STOP.'";
 export const KEPT_PROMPT = 'Look at the empty seats';
 export const KEPT_SEATS = "Five seats in the front row, with gold cards on them. 'RESERVED: THE PRESIDENTIAL COUNCIL.' The cushions are worn in.";
 export const PAVILION = 'The pavilion is packed: seventy people in their best, all facing the stage. Nobody looks round. They think you work here.';
@@ -243,12 +246,12 @@ export const ISLAND_GUARDS: readonly RoadTrainer[] = [
 /** The guests, all of them invented. They think the player is staff. `at` is on the island. Some are hosts (`ISLAND_HOSTS`): beaten, they're gone. */
 export const GUESTS: readonly (StoryCharacter & { at: readonly [number, number]; says: readonly string[] })[] = [
   { id: 'story-guest-gilt', name: 'Lord Fenwick Gilt', occupation: 'Banker', appearance: { skin: 0xf6d5b8, hair: 0xdddddd, shirt: 0x6b2f5a, legs: 0x1e1e1e }, at: [36, 9], says: ['Mind the lamp. The last one cried on the rug.', "I don't think of them as people. It's so much kinder that way."] },
-  { id: 'story-guest-bunt', name: 'Senator Bunting', occupation: 'Politician', appearance: { skin: 0xf1c27d, hair: 0x9a9a9a, shirt: 0x2f4a8a, legs: 0x2f4a8a }, at: [31, 19], says: ["Ten thousand on the old boy lasting two minutes. Do push him in gently. We aren't savages.", "I voted to end homelessness. This is how."] },
+  { id: 'story-guest-bunt', name: 'Senator Bunting', occupation: 'Politician', appearance: { skin: 0xf1c27d, hair: 0x9a9a9a, shirt: 0x2f4a8a, legs: 0x2f4a8a }, at: [31, 19], says: ["Ten thousand on the old boy lasting two minutes. Do push him in gently. We aren't savages.", "I voted to end homelessness. This is how.", 'Do hold that parasol still. I burn. No, you misunderstand me. I BURN.'] },
   { id: 'story-guest-crust', name: 'Dame Hortensia Crust', occupation: 'Owns all the bread', appearance: { skin: 0xf6d5b8, hair: 0xc0a0d0, shirt: 0xe58fb0, legs: 0x6b4a7a, hairStyle: 'long' }, at: [24, 0], says: ["I bought two last year. I can't think where I put them.", "A baker! I own all the bread. I've always wanted to own the baker."] },
   { id: 'story-guest-lockett', name: 'Mr Lockett', occupation: 'Minds the pen', appearance: { skin: 0xe0ac69, hair: 0x1c1a19, ...BLAZER }, at: [14, -2], says: ["Quiet in there. You're next.", 'Three in, three out. I only do the counting.'] },
   { id: 'story-guest-vole', name: 'Judge Vole', occupation: 'Judge, and auctioneer', appearance: { skin: 0xe0ac69, hair: 0xf2f2f2, shirt: 0x1c1c22, legs: 0x1c1c22 }, at: [21, -5], says: ['Going once. Going twice. Gone, and nobody will ever ask where.', "It's only a crime if somebody reports them missing. We check first."] },
   { id: 'story-guest-daz', name: 'Chip Dazzle', occupation: 'That man off the telly', appearance: { skin: 0xd19a66, hair: 0xe0c068, shirt: 0xf2c94c, legs: 0xf4f4f4 }, at: [35, 24], says: ['Last orders for bets, please! Thank you SO much!', "On the telly I raise money for them. Isn't that funny? I think it's funny."] },
-  { id: 'story-guest-swing', name: 'Baron Swingle', occupation: 'Landlord. Sportsman, he says', appearance: { skin: 0xf1c27d, hair: 0x3a2618, shirt: 0xeb5757, legs: 0xf4f4f4 }, at: [19, 23], says: ['Do be quiet. They hide in the bushes, you know. Clever little things.', "I evict them in the spring, and I hunt them in the summer. It's called joined-up thinking."] },
+  { id: 'story-guest-swing', name: 'Baron Swingle', occupation: 'Sportsman, he says', appearance: { skin: 0xf1c27d, hair: 0x3a2618, shirt: 0xeb5757, legs: 0xf4f4f4 }, at: [19, 23], says: ['Do be quiet. They hide in the bushes, you know. Clever little things.', "Who keeps drawing those RINGS on my golf course? I've had them mown out three times.", "I feed them up in the spring, and I hunt them in the summer. One does like a bit of flavour."] },
 ];
 
 export const HELM_PROMPT = 'Set sail for the island';
@@ -294,8 +297,8 @@ export interface IslandLine {
 }
 
 export const COUNCILLORS: readonly StoryCharacter[] = [
-  { id: 'story-council-sneed', name: 'High Councillor Sneed', occupation: 'Presidential Council', appearance: { skin: 0xf6d5b8, hair: 0x9a9a9a, shirt: 0x3a1f4a, legs: 0x1c1c22 } },
-  { id: 'story-council-frost', name: 'Councillor Ottoline Frost', occupation: 'Presidential Council', appearance: { skin: 0xf1c27d, hair: 0xf2f2f2, shirt: 0x1f3a5a, legs: 0x1c1c22, hairStyle: 'long' } },
+  { id: 'story-council-sneed', name: 'High Councillor Sneed', occupation: 'Presidential Council', appearance: { skin: 0xf7efe9, hair: 0xf7edc4, shirt: 0x3a1f4a, legs: 0x1c1c22 } },
+  { id: 'story-council-frost', name: 'Councillor Ottoline Frost', occupation: 'Presidential Council', appearance: { skin: 0xf7efe9, hair: 0xf3e3a1, shirt: 0x1f3a5a, legs: 0x1c1c22, hairStyle: 'long' } },
 ];
 
 /** On the steps of the Presidential building: the player tells the Council. */

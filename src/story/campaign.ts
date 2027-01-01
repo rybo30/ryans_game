@@ -1,25 +1,29 @@
 /**
- * Chapter 10's town-by-town campaign (agreed with the user, 2026-12-27).
- * Before the county votes, the player and the rival fight over six towns and
- * then the capital.
+ * Chapter 10's town-by-town campaign (agreed with the user, 2026-12-27;
+ * changed by the user 2026-12-31: no more fighting the rival's heavies, and a
+ * debate in every town). Before the county votes, the player and the rival
+ * argue over six towns and then the capital.
  *
  * - **A town** has a problem between two of its real people. The player
  *   hears one side, walks over to the other, and then says what they'd do.
  *   How that goes depends on what's really so: how brave the person is, who
  *   the town likes, what the player is known for.
- * - **The rival** takes a town of their own every time the player finishes
- *   with one, and says which is next. Going to that one instead means
- *   getting past the rival's heavies, but then the rival gets nothing.
+ * - **Then the town's debate:** the rival turns up, and the locals ask three
+ *   questions about their own town. The problem and the debate together
+ *   decide who the town votes for, and the crowd like the player more or
+ *   less for it.
  * - **The capital** has more people than the six put together, and is
- *   decided last, by a debate: three questions about the real county.
+ *   decided last, by the Great Debate: five questions about the whole county.
  * - **What it's worth:** a share of each town's voters are told how to vote
  *   on election night (presidentRace.ts).
  *
- * Money only changes hands, and strikes and boycotts are the simulation's
- * own (disputes.ts). No Phaser code here.
+ * Every answer in the debates is on the statistics screen (T). Money only
+ * changes hands, and strikes and boycotts are the simulation's own
+ * (disputes.ts). No Phaser code here.
  */
 
 import type { Creature } from '../creatures/creature';
+import { KIND_LABELS } from '../npc/townStatsPanel';
 import type { MadeCharacter } from '../player/character';
 import { pays } from '../simulation/assassins';
 import { canDispute, settleDispute, startDispute, type DisputeKind } from '../simulation/disputes';
@@ -28,18 +32,17 @@ import { PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { cashFor } from '../simulation/playerActions';
 import { feel } from '../simulation/reasons';
 import { scoreBetween } from '../simulation/relationships';
-import { townStats } from '../simulation/townStats';
+import { allTownStats, BUSINESS_KINDS, countyStats, townStats } from '../simulation/townStats';
 import type { WorldState } from '../simulation/world';
 import { TOWNS, WORLD_BUILDINGS } from '../world/worldMap';
 import {
-  DEBATE_ENDS, DEBATE_OPENS, FIRST_RIDE, HEAVIES, HEAVIES_ARRIVE, HEAVIES_ASK, LAST_RIDE, NEXT_RIDE, OUTCOME_NOTICE, PROBLEMS, RIGHT_ANSWER, RIVAL_TAKES, WRONG_ANSWER,
-  type Answer, type AnswerKind, type CampaignLine, type ProblemId,
+  CROWD_NOTICE, DEBATE_ENDS, DEBATE_OPENS, FIRST_RIDE, LAST_RIDE, LOCAL_ASKS, NEEDS, NEXT_RIDE, OUTCOME_NOTICE, PROBLEMS, READ_UP, RIGHT_ANSWER, RIVAL_FUMBLES, RIVAL_SCORES, SOLVED_NOTICE, TOWN_DEBATE_ENDS, TOWN_DEBATE_OPENS, WRONG_ANSWER,
+  type Answer, type AnswerKind, type CampaignLine, type LocalTopic, type ProblemId,
 } from './campaignLines';
 import { POLICE_CHIEF } from './chapter9Lines';
 import { rivalName, storyWords } from './colosseum';
 import { COUNCIL_BUILDING } from './island';
 import type { StagedScene } from './martaOpening';
-import { levelAgainst } from './levelAgainst';
 import { usualLimit } from './raceMoney';
 import { CHAPTER_2_TOWN, CHAPTER_3_TOWN, RIVAL_ID, type Objective } from './rockBottom';
 import { isDone, markDone, type StoryState } from './storyState';
@@ -49,52 +52,64 @@ export const CAMPAIGN_RULES = {
   towns: 6,
   /** The share of a town's voters who go with whoever won it, in percent. */
   townPercent: 65,
-  /** The share of the capital's voters who go with the winner of the debate, by how many answers were right. Under two right, the rival wins it. */
-  debatePercent: [45, 30, 30, 45],
+  /** Questions in a town's debate. */
+  townQuestions: 3,
+  /** What solving the problem is worth towards a town. Each right answer in its debate is worth 1 more. */
+  solvedPoints: { won: 2, split: 1, lost: 0 },
+  /** The points that win a town. One short of it, nobody does. */
+  pointsToWin: 3,
+  /** The most people in a town's crowd, and how much each likes the player more or less for every answer. */
+  crowd: 15,
+  impressed: 6,
+  unimpressed: -4,
+  /** The share of the capital's voters who go with the winner of the Great Debate, by how many of the five answers were right. */
+  debatePercent: [45, 40, 30, 30, 40, 45],
+  /** Right answers that win the Great Debate. */
+  debateToWin: 3,
   /** What each kind of answer costs the player (or b pays them), in percent of the race's usual limit (raceMoney.ts). */
   costPercent: { pay: 80, 'buy-off': 40, side: 40 } as Partial<Record<AnswerKind, number>>,
   /** Whoever has less nerve than this gives in when they're leaned on. */
   timidBelow: 0.5,
   /** The most notorious anyone can be and still get away with owning up. */
   honestBelow: 30,
-  /** How strong the rival's heavies are beside the player's best four, each time they turn up; and a town's gang. (Measured: a good team wins about 95% at 1.45, and past 1.65 a team without Legendaries nearly always loses.) */
-  heavies: [1.45, 1.5, 1.55, 1.6, 1.65, 1.65],
-  gang: 1.55,
-  heavyTeam: ['ashlynx', 'hydroctopus', 'terragator', 'pterohawk', 'pyrowasp'],
+  /** The level of a town's gang. Fixed, whatever the player has: they're local toughs, and never above 50 (the user, 2026-12-31). */
+  gang: 45,
   gangTeam: ['mastowolf', 'pyrowasp', 'cragwombat', 'stratojay'],
   /** How a and b feel about the player afterwards. */
   grateful: 25,
   cross: -20,
 } as const;
 
-/** How a town went: for the player, neither, for the rival after the player tried, or to the rival unopposed. */
+/** How a town went: for the player, neither, for the rival after the player tried, or to the rival unopposed (nobody went; or, in older saves, the rival got there first). */
 export type TownOutcome = 'won' | 'split' | 'lost' | 'taken';
+type Solved = Exclude<TownOutcome, 'taken'>;
 export const CAPITAL = COUNCIL_BUILDING?.townId ?? '';
 
 const TOWNS_KEY = 'ch10-towns';
-const NEXT_KEY = 'ch10-rival-next';
-const DEBATE_KEY = 'ch10-debate';
+/** How many of the Great Debate's five were right. (`ch10-debate` was out of three, before 2026-12-31.) */
+const DEBATE_KEY = 'ch10-great-debate';
+const OLD_DEBATE_KEY = 'ch10-debate';
+const OUT_OF_FIVE = [0, 1, 3, 5];
 const outcomeKey = (townId: string) => `ch10-town:${townId}`;
+const solvedKey = (townId: string) => `ch10-solved:${townId}`;
 const problemKey = (townId: string) => `ch10-problem:${townId}`;
 const castKey = (townId: string) => `ch10-cast:${townId}`;
 const openedBeat = (townId: string) => `ch10-opened:${townId}`;
 const heardBeat = (townId: string) => `ch10-heard:${townId}`;
-const clearedBeat = (townId: string) => `ch10-cleared:${townId}`;
-const HEAVIES_SCENE = 'ch10-heavies:';
+const TOWN_DEBATE_SCENE = 'ch10-town-debate:';
 const DEBATE_SCENE = 'ch10-debate-opens';
 
 const note = (story: StoryState, key: string, value: string): StoryState => ({ ...story, choices: { ...story.choices, [key]: value } });
-const without = (story: StoryState, key: string): StoryState => {
-  const { [key]: _gone, ...choices } = story.choices;
-  return { ...story, choices };
-};
-
 export const campaignTowns = (story: StoryState): string[] => (story.choices[TOWNS_KEY] ?? '').split(',').filter(Boolean);
 export const outcomeOf = (story: StoryState, townId: string) => story.choices[outcomeKey(townId)] as TownOutcome | undefined;
 export const townsLeft = (story: StoryState): string[] => campaignTowns(story).filter((t) => !outcomeOf(story, t));
-/** Where the rival is off to next, or null once there's nowhere left. */
-export const rivalNext = (story: StoryState): string | null => (townsLeft(story).includes(story.choices[NEXT_KEY] ?? '') ? story.choices[NEXT_KEY] : null);
-export const debated = (story: StoryState): number | null => (story.choices[DEBATE_KEY] === undefined ? null : Number(story.choices[DEBATE_KEY]));
+/** How the player did with a town's problem, once they've decided. */
+export const solvedOf = (story: StoryState, townId: string) => story.choices[solvedKey(townId)] as Solved | undefined;
+/** How many of the Great Debate's questions the player got right, or null before it. */
+export function debated(story: StoryState): number | null {
+  if (story.choices[DEBATE_KEY] !== undefined) return Number(story.choices[DEBATE_KEY]);
+  return story.choices[OLD_DEBATE_KEY] === undefined ? null : (OUT_OF_FIVE[Number(story.choices[OLD_DEBATE_KEY])] ?? 0);
+}
 /** Every town is spoken for, and the debate is still to come. */
 export const isDebateDue = (story: StoryState): boolean => campaignTowns(story).length > 0 && townsLeft(story).length === 0 && debated(story) === null;
 
@@ -174,7 +189,7 @@ export function townCast(world: WorldState, story: StoryState, townId: string): 
   return null;
 }
 
-/** The race has begun: which six towns, what's wrong in each, and where the rival goes first. The same story if it's been done. */
+/** The race has begun: which six towns, and what's wrong in each. The same story if it's been done. */
 export function startCampaign(world: WorldState, story: StoryState): StoryState {
   if (story.choices[TOWNS_KEY] !== undefined) return story;
   const size = (id: string) => votersIn(world, id).length;
@@ -194,7 +209,7 @@ export function startCampaign(world: WorldState, story: StoryState): StoryState 
     const [least] = ORDER.filter((p) => castFor(world, t, p)).sort((x, y) => used(x) - used(y));
     next = note(next, problemKey(t), least ?? 'smear');
   }
-  return towns.length > 0 ? note(next, NEXT_KEY, towns[0]) : next;
+  return next;
 }
 
 // --- words ---
@@ -220,11 +235,8 @@ export interface CampaignContext {
   isNear: (buildingId: string) => boolean;
 }
 
-/** Whether the rival's heavies are in the way in this town. */
-export const heaviesWait = (story: StoryState, townId: string): boolean => rivalNext(story) === townId && !isDone(story, clearedBeat(townId)) && !isDone(story, openedBeat(townId));
-
 /** The next scene of the campaign, if the player is standing where it happens. */
-export function nextCampaignScene(world: WorldState, story: StoryState, player: MadeCharacter, context: CampaignContext, heaviesMet: boolean): StagedScene | null {
+export function nextCampaignScene(world: WorldState, story: StoryState, player: MadeCharacter, context: CampaignContext): StagedScene | null {
   if (isDebateDue(story)) {
     if (!COUNCIL_BUILDING || !context.isNear(COUNCIL_BUILDING.id)) return null;
     const ids = { chief: POLICE_CHIEF.id, rival: RIVAL_ID, player: PLAYER_ID };
@@ -238,10 +250,6 @@ export function nextCampaignScene(world: WorldState, story: StoryState, player: 
   const opened = isDone(story, openedBeat(townId));
   const place = opened ? cast.second : cast.first;
   if (isDone(story, heardBeat(townId)) || !context.isNear(place)) return null;
-  if (heaviesWait(story, townId)) {
-    if (heaviesMet) return null;
-    return { beatId: `${HEAVIES_SCENE}${townId}`, buildingId: place, actorIds: HEAVIES.map((h) => h.id), lines: HEAVIES_ARRIVE.map((l) => ({ speakerId: l.speaker === 'player' ? PLAYER_ID : HEAVIES[l.speaker].id, text: say(l.text, world, story, player, townId) })) };
-  }
   const { opening, other, timid, bold } = PROBLEMS[problem];
   const clue = isTimid(world, cast.b) ? timid : bold;
   const lines: readonly CampaignLine[] = opened ? [...other, ...(clue ? [{ speaker: 'b' as const, text: clue }] : [])] : opening;
@@ -251,17 +259,17 @@ export function nextCampaignScene(world: WorldState, story: StoryState, player: 
 
 const isTimid = (world: WorldState, id: string) => (world.people[id]?.traits.nerve ?? 1) < CAMPAIGN_RULES.timidBelow;
 
-export const isCampaignScene = (scene: StagedScene): boolean => scene.beatId === DEBATE_SCENE || scene.beatId.startsWith(HEAVIES_SCENE) || scene.beatId.startsWith('ch10-opened:') || scene.beatId.startsWith('ch10-heard:');
-export const isHeaviesScene = (scene: StagedScene): boolean => scene.beatId.startsWith(HEAVIES_SCENE);
+export const isCampaignScene = (scene: StagedScene): boolean => scene.beatId === DEBATE_SCENE || isTownDebateScene(scene) || scene.beatId.startsWith('ch10-opened:') || scene.beatId.startsWith('ch10-heard:');
+export const isTownDebateScene = (scene: StagedScene): boolean => scene.beatId.startsWith(TOWN_DEBATE_SCENE);
 export const isDebateScene = (scene: StagedScene): boolean => scene.beatId === DEBATE_SCENE;
 export const isHeardScene = (scene: StagedScene): boolean => scene.beatId.startsWith('ch10-heard:');
 
 const DISPUTES: Partial<Record<ProblemId, DisputeKind>> = { strike: 'strike', boycott: 'boycott' };
 
-/** A scene has played. Hearing the first side fixes who's in it, and a strike or boycott really begins. (The heavies and the debate are done with when they're settled.) */
+/** A scene has played. Hearing the first side fixes who's in it, and a strike or boycott really begins. (The debates are done with when they're settled.) */
 export function playedCampaignScene(world: WorldState, story: StoryState, scene: StagedScene): { world: WorldState; story: StoryState } {
   const townId = scene.beatId.slice(scene.beatId.indexOf(':') + 1);
-  if (isHeaviesScene(scene) || isDebateScene(scene)) return { world, story };
+  if (isTownDebateScene(scene) || isDebateScene(scene)) return { world, story };
   const found = townCast(world, story, townId);
   if (!found || isHeardScene(scene)) return { world, story: markDone(story, scene.beatId) };
   const { a, b, first, second, marketId } = found.cast;
@@ -270,21 +278,6 @@ export function playedCampaignScene(world: WorldState, story: StoryState, scene:
   return { world: kind && marketId ? startDispute(world, marketId, kind) : world, story: markDone(kept, scene.beatId) };
 }
 
-// --- the heavies ---
-
-/** The rival's heavies: tougher every time they're met. */
-export function heaviesTeam(story: StoryState, party: readonly Creature[]): Creature[] {
-  const met = story.done.filter((d) => d.startsWith('ch10-cleared:')).length;
-  const level = levelAgainst(party, CAMPAIGN_RULES.heavies[Math.min(met, CAMPAIGN_RULES.heavies.length - 1)]);
-  return CAMPAIGN_RULES.heavyTeam.map((speciesId) => ({ speciesId, level, attack: level, health: level }));
-}
-export const heaviesMenu = (world: WorldState, story: StoryState, player: MadeCharacter, townId: string): Menu => ({
-  line: say(HEAVIES_ASK, world, story, player, townId),
-  choices: [{ id: `camp:heavies:${townId}`, label: 'Fight' }, { id: 'camp:later', label: 'Not yet' }],
-});
-/** The heavies have been beaten; or they've won, and the rival has the town. */
-export const foughtHeavies = (world: WorldState, story: StoryState, townId: string, won: boolean): StoryState => (won ? markDone(story, clearedBeat(townId)) : settle(world, story, townId, 'lost').story);
-
 // --- the decision ---
 
 type Menu = { line: string; choices: { id: string; label: string }[] };
@@ -292,7 +285,7 @@ type Menu = { line: string; choices: { id: string; label: string }[] };
 /** The town the player could decide on from where they are: they've heard both sides, and they're outside the second place. */
 export function townToDecide(world: WorldState, story: StoryState, context: CampaignContext): string | null {
   const townId = context.townHere;
-  if (!townId || !townsLeft(story).includes(townId) || !isDone(story, heardBeat(townId))) return null;
+  if (!townId || !townsLeft(story).includes(townId) || !isDone(story, heardBeat(townId)) || solvedOf(story, townId)) return null;
   const found = townCast(world, story, townId);
   return found && context.isNear(found.cast.second) ? townId : null;
 }
@@ -330,8 +323,8 @@ export function decisionMenu(world: WorldState, story: StoryState, player: MadeC
 }
 
 /** The gang the player takes on over a squeezed town. */
-export function gangTeam(party: readonly Creature[]): Creature[] {
-  const level = levelAgainst(party, CAMPAIGN_RULES.gang);
+export function gangTeam(): Creature[] {
+  const level = CAMPAIGN_RULES.gang;
   return CAMPAIGN_RULES.gangTeam.map((speciesId) => ({ speciesId, level, attack: level, health: level }));
 }
 
@@ -365,9 +358,9 @@ export interface Decided {
   notices: string[];
 }
 
-/** The player tells the town what they'd do. Null if they can't. */
+/** The player tells the town what they'd do. Its debate comes next. Null if they can't. */
 export function decide(world: WorldState, story: StoryState, player: MadeCharacter, townId: string, kind: AnswerKind, wonFight = false): Decided | null {
-  const found = townsLeft(story).includes(townId) && isDone(story, heardBeat(townId)) ? townCast(world, story, townId) : null;
+  const found = townsLeft(story).includes(townId) && isDone(story, heardBeat(townId)) && !solvedOf(story, townId) ? townCast(world, story, townId) : null;
   const answer = found && PROBLEMS[found.problem].answers.find((x) => x.kind === kind);
   if (!found || !answer) return null;
   const { cast, problem } = found;
@@ -381,7 +374,7 @@ export function decide(world: WorldState, story: StoryState, player: MadeCharact
   }
   const well = goesWell(world, townId, cast, kind, wonFight);
   // Being turned down by somebody stubborn isn't the player's fault: the town's in two minds. Everything else that goes wrong costs it.
-  const outcome: Exclude<TownOutcome, 'taken'> = kind === 'side' ? 'lost' : kind === 'buy-off' || (kind === 'press' && !well) ? 'split' : well ? 'won' : 'lost';
+  const outcome: Solved = kind === 'side' ? 'lost' : kind === 'buy-off' || (kind === 'press' && !well) ? 'split' : well ? 'won' : 'lost';
   const line = say((well || !answer.bad ? answer.good : answer.bad).text, world, story, player, townId, cast);
   const speaker = world.people[(well || !answer.bad ? answer.good : answer.bad).speaker === 'a' ? cast.a : cast.b].name;
   const forA = kind === 'side' || kind === 'judge-b' ? CAMPAIGN_RULES.cross : outcome === 'won' ? CAMPAIGN_RULES.grateful : 0;
@@ -391,31 +384,17 @@ export function decide(world: WorldState, story: StoryState, player: MadeCharact
     if (outcome === 'won') next = settleDispute(next, cast.marketId, 'gave-in');
     else if (kind === 'side') next = settleDispute(next, cast.marketId, 'held-out');
   }
-  const done = settle(next, story, townId, outcome);
-  const own = say(OUTCOME_NOTICE[outcome], next, story, player, townId, cast, { votes: votesIn(next, townId) });
-  const taken = done.taken ? [say(RIVAL_TAKES[campaignTowns(story).indexOf(done.taken) % RIVAL_TAKES.length], next, story, player, done.taken)] : [];
-  return { world: next, story: done.story, speaker, line, notices: [own, ...taken] };
+  const notices = [SOLVED_NOTICE[outcome], READ_UP].map((text) => say(text, next, story, player, townId, cast));
+  return { world: next, story: note(story, solvedKey(townId), outcome), speaker, line, notices };
 }
 
-/** A town is decided, and the rival takes the one they were off to, unless this was it. */
-export function settle(world: WorldState, story: StoryState, townId: string, outcome: TownOutcome): { story: StoryState; taken: string | null } {
-  const target = rivalNext(story);
-  let next = note(story, outcomeKey(townId), outcome);
-  const taken = target && target !== townId ? target : null;
-  if (taken) next = note(next, outcomeKey(taken), 'taken');
-  // They go for the biggest town left.
-  const left = townsLeft(next).sort((x, y) => votersIn(world, y).length - votersIn(world, x).length || (x < y ? -1 : 1));
-  return { story: left.length > 0 ? note(next, NEXT_KEY, left[0]) : without(next, NEXT_KEY), taken };
-}
+/** A town has made up its mind. */
+export const settle = (story: StoryState, townId: string, outcome: TownOutcome): StoryState => note(story, outcomeKey(townId), outcome);
 
 /** A town whose people have all gone can't be won: it's in two minds for good. (So nothing ever gets stuck.) */
 export function skipEmptyTowns(world: WorldState, story: StoryState): StoryState {
   const empty = townsLeft(story).filter((t) => !townCast(world, story, t));
-  return empty.reduce((s, t) => {
-    const next = note(s, outcomeKey(t), 'split');
-    const [left] = townsLeft(next);
-    return rivalNext(next) ? next : left ? note(next, NEXT_KEY, left) : without(next, NEXT_KEY);
-  }, story);
+  return empty.reduce((s, t) => settle(s, t, 'split'), story);
 }
 
 // --- Tuppence's van ---
@@ -428,15 +407,14 @@ export function rideMenu(world: WorldState, story: StoryState, player: MadeChara
   const left = townsLeft(story);
   if (isDebateDue(story)) return { line: say(LAST_RIDE, world, story, player, CAPITAL), choices: [{ id: `camp:ride:${CAPITAL}`, label: 'To the debate' }, { id: 'camp:later', label: 'Not yet' }] };
   if (left.length === 0) return null;
-  const next = rivalNext(story);
   const fresh = left.length === campaignTowns(story).length;
   return {
-    ...(fresh ? { before: say(FIRST_RIDE, world, story, player, next ?? left[0]) } : {}),
-    line: say(NEXT_RIDE, world, story, player, next ?? left[0]),
+    ...(fresh ? { before: say(FIRST_RIDE, world, story, player, left[0]) } : {}),
+    line: say(NEXT_RIDE, world, story, player, left[0]),
     choices: [
       ...left.map((t) => {
         const problem = PROBLEMS[townCast(world, story, t)?.problem ?? 'smear'].title;
-        return { id: `camp:ride:${t}`, label: `${TOWNS[t].name}: ${problem}, ${votesIn(world, t)} votes${t === next ? ` (${rivalName(story)} is on the way)` : ''}` };
+        return { id: `camp:ride:${t}`, label: `${TOWNS[t].name}: ${problem}, ${votesIn(world, t)} votes${solvedOf(story, t) ? ' (ready for the debate)' : ''}` };
       }),
       { id: 'camp:later', label: "I'll walk" },
     ],
@@ -450,7 +428,7 @@ export function rideTo(world: WorldState, story: StoryState, townId: string): st
   return found ? (isDone(story, openedBeat(townId)) ? found.cast.second : found.cast.first) : null;
 }
 
-// --- the debate ---
+// --- the debates ---
 
 export interface Question {
   ask: string;
@@ -458,54 +436,188 @@ export interface Question {
   right: number;
 }
 
-/** Three questions about the real county, the same all day: every answer is on the town screen (T). */
-export function debateQuestions(world: WorldState, story: StoryState): Question[] {
-  const roll = politicsRoll('debate', world.day, 'questions');
-  const pick = <T,>(all: readonly T[]): T => all[Math.min(all.length - 1, Math.floor(roll() * all.length))];
+/** Makes questions, the same all day for the same `id`. */
+function questioner(world: WorldState, id: string) {
+  const roll = politicsRoll(id, world.day, 'questions');
   const shuffled = <T,>(all: readonly T[]): T[] => {
     const left = [...all];
     return all.map(() => left.splice(Math.min(left.length - 1, Math.floor(roll() * left.length)), 1)[0]);
   };
-  const towns = campaignTowns(story).filter((t) => TOWNS[t]);
-  const stats = Object.fromEntries(towns.map((t) => [t, townStats(world, t)]));
-  const name = (t: string) => TOWNS[t].name;
   const asked = (ask: string, right: string, wrong: readonly string[]): Question => {
     const options = shuffled([right, ...wrong]);
     return { ask, options, right: options.indexOf(right) };
   };
   /** A number, and two that are plainly not it. */
-  const howMany = (ask: string, n: number): Question => {
-    const near = [Math.round(n * 0.55), Math.round(n * 1.6), Math.round(n * 2.2)].map((x, i) => (x === n ? n + i + 1 : x));
-    return asked(ask, String(n), shuffled([...new Set(near)].filter((x) => x !== n)).slice(0, 2).map(String));
+  const howMany = (ask: string, n: number, unit = ''): Question => {
+    const near = shuffled([0.55, 1.6, 2.2].map((times) => Math.round(n * times)).filter((x) => Math.abs(x - n) >= 2));
+    const wrong = [...new Set([...near, n + 3, n + 6])].slice(0, 2);
+    return asked(ask, `${n}${unit}`, wrong.map((x) => `${x}${unit}`));
   };
-  /** Which of three towns has the most of something: only asked where there's a clear winner. */
-  const whichTown = (ask: string, of: (t: string) => number): Question | null => {
-    const three = shuffled(towns).slice(0, 3).sort((x, y) => of(y) - of(x));
-    return three.length === 3 && of(three[0]) > of(three[1]) ? asked(ask, name(three[0]), three.slice(1).map(name)) : null;
+  /** Which of three there's most of. Only asked where there's a clear winner. */
+  const mostOf = (ask: string, all: readonly { name: string; n: number }[]): Question | null => {
+    const three = shuffled(all).slice(0, 3).sort((x, y) => y.n - x.n);
+    return three.length === 3 && three[0].n > three[1].n ? asked(ask, three[0].name, three.slice(1).map((x) => x.name)) : null;
   };
-  const [one, two] = shuffled(towns);
-  const first = howMany(`How many people live in ${name(one)}?`, stats[one].population);
-  const second = whichTown('Which of these towns has the most gang members?', (t) => stats[t].gangMembers) ?? whichTown('Which of these towns has the most people?', (t) => stats[t].population) ?? howMany(`How many people live in ${name(two)}?`, stats[two].population);
-  const last = pick([0, 1]) === 0 ? null : whichTown('Which of these towns has the most businesses?', (t) => stats[t].businesses);
-  return [first, second, last ?? howMany(`How many businesses are there in ${name(two)}?`, stats[two].businesses)];
+  return { shuffled, asked, howMany, mostOf };
 }
 
-/** One of the three questions. `note`: what came of the last. */
-export function debateMenu(world: WorldState, story: StoryState, index: number, right: number, said = ''): Menu {
-  const question = debateQuestions(world, story)[index];
+// --- a town's debate ---
+
+const TOPICS: readonly LocalTopic[] = ['people', 'found', 'gang', 'businesses', 'need', 'homeless', 'police', 'wage'];
+
+/** Three questions about one town, all on the statistics screen (T) while the player's there. Each of the six towns starts at a different topic. */
+export function townQuestions(world: WorldState, story: StoryState, townId: string): Question[] {
+  const stats = townStats(world, townId);
+  const { shuffled, asked, howMany } = questioner(world, townId);
+  const turn = turnOf(story, townId);
+  const make = (topic: LocalTopic, ask: string): Question | null => {
+    switch (topic) {
+      case 'people':
+        return howMany(ask, stats.population);
+      case 'businesses':
+        return howMany(ask, stats.businesses);
+      case 'gang':
+        return howMany(ask, stats.gangMembers);
+      case 'homeless':
+        return howMany(ask, stats.homeless);
+      case 'police':
+        return howMany(ask, stats.officers);
+      case 'wage':
+        return howMany(ask, stats.averageWage, ' coins');
+      case 'found': {
+        const [here] = shuffled(BUSINESS_KINDS.filter((k) => stats.businessesByKind[k] > 0));
+        const not = shuffled(BUSINESS_KINDS.filter((k) => stats.businessesByKind[k] === 0));
+        return here && not.length > 1 ? asked(ask, KIND_LABELS[here], not.slice(0, 2).map((k) => KIND_LABELS[k])) : null;
+      }
+      case 'need': {
+        // (The gangs, the homeless and the jobless are all counted on the same screen: whichever there's most of.)
+        const [most, next, last] = [{ name: NEEDS.gangs, n: stats.gangMembers }, { name: NEEDS.homes, n: stats.homeless }, { name: NEEDS.jobs, n: stats.jobless }].sort((x, y) => y.n - x.n);
+        return most.n > next.n ? asked(ask, most.name, [next.name, last.name]) : null;
+      }
+    }
+  };
+  const first = turn * CAMPAIGN_RULES.townQuestions;
+  return TOPICS.map((_, i) => {
+    const at = first + i;
+    const topic = TOPICS[at % TOPICS.length];
+    return make(topic, LOCAL_ASKS[topic][Math.floor(at / TOPICS.length) % 2].replaceAll('{town}', TOWNS[townId].name));
+  })
+    .filter((q): q is Question => q !== null)
+    .slice(0, CAMPAIGN_RULES.townQuestions);
+}
+
+/** The town whose debate the player could start from where they are: its problem is dealt with, and they're outside the second place. */
+export function townToDebate(world: WorldState, story: StoryState, context: CampaignContext): string | null {
+  const townId = context.townHere;
+  if (!townId || !townsLeft(story).includes(townId) || !solvedOf(story, townId)) return null;
+  const found = townCast(world, story, townId);
+  return found && context.isNear(found.cast.second) ? townId : null;
+}
+
+const turnOf = (story: StoryState, townId: string) => Math.max(0, campaignTowns(story).indexOf(townId));
+
+/** The rival turns up, and the town gathers. */
+export function townDebateScene(world: WorldState, story: StoryState, player: MadeCharacter, townId: string): StagedScene | null {
+  const found = townCast(world, story, townId);
+  if (!found || !solvedOf(story, townId)) return null;
+  const { a, b, second } = found.cast;
+  const ids = { a, rival: RIVAL_ID, player: PLAYER_ID };
+  const lines = TOWN_DEBATE_OPENS[turnOf(story, townId) % TOWN_DEBATE_OPENS.length];
+  return { beatId: `${TOWN_DEBATE_SCENE}${townId}`, buildingId: second, actorIds: [a, b, RIVAL_ID], lines: lines.map((l) => ({ speakerId: ids[l.speaker], text: say(l.text, world, story, player, townId, found.cast) })) };
+}
+
+/** The people who've come to listen: the same ones all day. */
+function crowdIn(world: WorldState, townId: string): string[] {
+  const roll = politicsRoll(townId, world.day, 'crowd');
+  return votersIn(world, townId).map((id) => ({ id, at: roll() })).sort((x, y) => x.at - y.at).slice(0, CAMPAIGN_RULES.crowd).map(({ id }) => id);
+}
+
+/** One of a town's questions, and which of the locals asks it. `said`: what came of the last. */
+export function townDebateMenu(world: WorldState, story: StoryState, townId: string, index: number, right: number, said = ''): Menu & { speaker: string } {
+  const question = townQuestions(world, story, townId)[index];
+  const cast = townCast(world, story, townId)?.cast;
+  const others = crowdIn(world, townId).filter((id) => id !== cast?.a && id !== cast?.b);
+  const asker = [cast?.a, others[0] ?? cast?.b, cast?.b][index];
+  return {
+    speaker: (asker && world.people[asker]?.name) || TOWNS[townId].name,
+    line: `${said ? `${said} ` : ''}${question.ask}`,
+    choices: question.options.map((o, i) => ({ id: `camp:town-debate:${townId}:${index}:${right}:${i}`, label: o })),
+  };
+}
+
+/** The player's answer to a town's question: how it goes down, and how many they've got right so far. */
+export function answerTown(world: WorldState, story: StoryState, player: MadeCharacter, townId: string, index: number, right: number, option: number): { right: number; said: string } {
+  const question = townQuestions(world, story, townId)[index];
+  const ok = option === question.right;
+  const lines = ok ? RIVAL_FUMBLES : RIVAL_SCORES;
+  const line = lines[(turnOf(story, townId) * CAMPAIGN_RULES.townQuestions + index) % lines.length];
+  return { right: right + (ok ? 1 : 0), said: say(line, world, story, player, townId, undefined, { answer: question.options[question.right] }) };
+}
+
+/** Who a town goes with: how its problem went, and how many answers were right. */
+export function townVerdict(solved: Solved, right: number): Solved {
+  const points = CAMPAIGN_RULES.solvedPoints[solved] + right;
+  return points >= CAMPAIGN_RULES.pointsToWin ? 'won' : points === CAMPAIGN_RULES.pointsToWin - 1 ? 'split' : 'lost';
+}
+
+/** The town's debate is over: it makes up its mind, and the crowd go home liking the player more, or less. */
+export function endTownDebate(world: WorldState, story: StoryState, player: MadeCharacter, townId: string, right: number): Decided | null {
+  const solved = solvedOf(story, townId);
+  const found = townCast(world, story, townId);
+  if (!solved || !found || outcomeOf(story, townId)) return null;
+  const outcome = townVerdict(solved, right);
+  const crowd = crowdIn(world, townId);
+  const delta = right * CAMPAIGN_RULES.impressed + (CAMPAIGN_RULES.townQuestions - right) * CAMPAIGN_RULES.unimpressed;
+  const next = feel(world, crowd.map((id) => ({ a: PLAYER_ID, b: id, delta, what: delta > 0 ? ('spoke-well' as const) : ('spoke-badly' as const), by: PLAYER_ID })));
+  const words = (text: string) => say(text, next, story, player, townId, found.cast, { right, votes: votesIn(next, townId), count: crowd.length });
+  return {
+    world: next,
+    story: settle(story, townId, outcome),
+    speaker: world.people[found.cast.a].name,
+    line: words(TOWN_DEBATE_ENDS[outcome][turnOf(story, townId) % 2]),
+    notices: [OUTCOME_NOTICE[outcome], CROWD_NOTICE[delta > 0 ? 'up' : 'down']].map(words),
+  };
+}
+
+// --- the Great Debate ---
+
+/** Five questions about the whole county, the same all day: every answer is on the statistics screen (T). */
+export function debateQuestions(world: WorldState): Question[] {
+  const county = countyStats(world, Object.values(allTownStats(world)));
+  const { shuffled, howMany, mostOf } = questioner(world, 'debate');
+  const [oneCount, otherCount] = shuffled([
+    howMany('How many businesses are there in the whole county?', county.businesses),
+    howMany('How many gang members are there in the whole county?', county.gangMembers),
+    howMany('How many police are there in the whole county?', county.officers),
+    howMany('How many people in the county have nowhere to live?', county.homeless),
+  ]);
+  const people = mostOf('Which does the county have the most of?', [{ name: 'Police', n: county.officers }, { name: 'Gang members', n: county.gangMembers }, { name: 'Homeless people', n: county.homeless }]);
+  const trades = mostOf('And which of THESE does the county have the most of?', BUSINESS_KINDS.map((k) => ({ name: KIND_LABELS[k], n: county.businessesByKind[k] })));
+  return [
+    howMany('How many people live in the whole county?', county.population),
+    people ?? otherCount,
+    trades ?? howMany('How many shops are there in the whole county?', county.shops),
+    oneCount,
+    howMany('What does the average worker in this county earn a day?', county.averageWage, ' coins'),
+  ];
+}
+
+/** One of the five questions. `said`: what came of the last. */
+export function debateMenu(world: WorldState, index: number, right: number, said = ''): Menu {
+  const question = debateQuestions(world)[index];
   return { line: `${said ? `${said} ` : ''}Question ${index + 1}: ${question.ask}`, choices: question.options.map((o, i) => ({ id: `camp:debate:${index}:${right}:${i}`, label: o })) };
 }
 
 /** The player's answer to one question: what the Chief says, and how many they've got right so far. */
 export function answerDebate(world: WorldState, story: StoryState, player: MadeCharacter, index: number, right: number, option: number): { right: number; said: string } {
-  const question = debateQuestions(world, story)[index];
+  const question = debateQuestions(world)[index];
   const ok = option === question.right;
   return { right: right + (ok ? 1 : 0), said: say((ok ? RIGHT_ANSWER : WRONG_ANSWER)[index], world, story, player, CAPITAL, undefined, { answer: question.options[question.right] }) };
 }
 
 export function endDebate(world: WorldState, story: StoryState, player: MadeCharacter, right: number): { story: StoryState; line: string } {
   const votes = votesIn(world, CAPITAL, CAMPAIGN_RULES.debatePercent[right]);
-  return { story: note(story, DEBATE_KEY, String(right)), line: say(DEBATE_ENDS[right >= 2 ? 'won' : 'lost'], world, story, player, CAPITAL, undefined, { right, votes }) };
+  return { story: note(story, DEBATE_KEY, String(right)), line: say(DEBATE_ENDS[right >= CAMPAIGN_RULES.debateToWin ? 'won' : 'lost'], world, story, player, CAPITAL, undefined, { right, votes }) };
 }
 
 // --- election night, and the goal ---
@@ -525,28 +637,28 @@ export function campaignVotes(world: WorldState, story: StoryState, taken: Reado
     if (outcome !== 'split') give(t, CAMPAIGN_RULES.townPercent, outcome === 'won' ? PLAYER_ID : RIVAL_ID);
   }
   const right = debated(story) ?? 0;
-  give(CAPITAL, CAMPAIGN_RULES.debatePercent[right], right >= 2 ? PLAYER_ID : RIVAL_ID);
+  give(CAPITAL, CAMPAIGN_RULES.debatePercent[right], right >= CAMPAIGN_RULES.debateToWin ? PLAYER_ID : RIVAL_ID);
   return told;
 }
 
 /** Where the campaign points the player, or null when there's nothing left of it. */
 export function campaignObjective(world: WorldState, story: StoryState): Objective | null {
   if (campaignTowns(story).length === 0) return null;
-  if (isDebateDue(story)) return { text: `Goal: debate ${rivalName(story)} outside the Presidential building. They'll ask about the towns, so press T and read up.`, targets: COUNCIL_BUILDING ? [{ buildingId: COUNCIL_BUILDING.id }] : [] };
+  if (isDebateDue(story)) return { text: `Goal: debate ${rivalName(story)} outside the Presidential building. It's five questions about the whole county, so press T and read up.`, targets: COUNCIL_BUILDING ? [{ buildingId: COUNCIL_BUILDING.id }] : [] };
   const left = townsLeft(story);
   if (left.length === 0) return null;
   const under = townUnderWay(story);
   if (under && townCast(world, story, under)) {
     const { cast, problem } = townCast(world, story, under)!;
     const heard = isDone(story, heardBeat(under));
+    if (solvedOf(story, under)) return { text: `Goal: debate ${rivalName(story)} in ${TOWNS[under].name}. The locals ask about their town, so press T here and read up.`, targets: [{ buildingId: cast.second }] };
     return { text: heard ? `Goal: decide what to tell ${TOWNS[under].name} about ${PROBLEMS[problem].title}.` : `Goal: hear ${world.people[cast.b].name}'s side of it in ${TOWNS[under].name}.`, targets: [{ buildingId: cast.second }] };
   }
   const all = campaignTowns(story).map((t) => outcomeOf(story, t));
   const mine = all.filter((o) => o === 'won').length;
   const theirs = all.filter((o) => o === 'lost' || o === 'taken').length;
-  const next = rivalNext(story);
   return {
-    text: `Goal: win over the towns (you ${mine}, ${rivalName(story)} ${theirs}, ${left.length} to go).${next ? ` ${rivalName(story)} takes ${TOWNS[next].name} next, unless you get there first.` : ''}`,
+    text: `Goal: win over the towns (you ${mine}, ${rivalName(story)} ${theirs}, ${left.length} to go). Solve each town's problem, then win its debate.`,
     targets: left.flatMap((t) => {
       const to = rideTo(world, story, t);
       return to ? [{ buildingId: to }] : [];

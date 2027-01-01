@@ -16,7 +16,7 @@ import type { WorldEvent, WorldState } from './world';
 export const CAUSES = [
   'fired', 'pay-cut', 'rent-rise', 'robbed', 'extorted', 'demanded-job', 'demanded-cut', 'forced-sale', 'wrecked', 'leaned-on',
   'sent-assassin', 'spoilt-killing', 'never-did-it', 'killed-friend', 'paid-for-friend', 'would-not-say', 'gave-name', 'toppled', 'opposed', 'crossed', 'fell-out',
-  'saved-life', 'told-who', 'backed', 'gave-business', 'helped', 'pulled-together', 'fair-pay',
+  'saved-life', 'told-who', 'backed', 'gave-business', 'helped', 'pulled-together', 'fair-pay', 'spoke-well', 'spoke-badly',
 ] as const;
 export type Cause = (typeof CAUSES)[number];
 

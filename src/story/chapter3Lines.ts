@@ -106,7 +106,7 @@ export const GANG_FLEES: readonly Ch3Line[] = [
   { speaker: 'story-gang-fenna', text: "We're the good guys, {name}." },
   { speaker: 'story-gang-fenna', text: 'You think this sleazy politician is worth fighting for?' },
   { speaker: 'story-gang-fenna', text: "Somebody's trafficking creatures out of Millwick. Crates of them, every night. We've been trying to stop it." },
-  { speaker: 'story-gang-fenna', text: "Ask who signs for the crates. Then ask who's paid for it." },
+  { speaker: 'story-gang-fenna', text: "Ask who signs for the crates. Then ask who's paid for it. Then ask why one of them said 'excuse me'." },
   { speaker: 'story-gang-sprocket', text: 'Leg it!' },
 ];
 

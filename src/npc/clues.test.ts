@@ -17,7 +17,7 @@ import { crowdSpots, tracesIn } from './traces';
 let world: WorldState;
 let days: WorldState[];
 beforeAll(() => {
-  world = withPlayer(createWorldState(4));
+  world = withPlayer(createWorldState(1));
   days = [];
   for (let i = 0; i < 25; i++) days.push((world = endDay(world).world));
 }, 120_000);

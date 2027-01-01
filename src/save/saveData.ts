@@ -797,6 +797,7 @@ function asWorldState(value: unknown): WorldState {
       traits: asTraits(person.traits, `world.people.${id}.traits`),
       notoriety: asWholeNumber(person.notoriety, `world.people.${id}.notoriety`, 0),
       ...(person.hits === undefined ? {} : { hits: asWholeNumber(person.hits, `world.people.${id}.hits`, 1) }),
+      ...(person.vampire === undefined ? {} : asBoolean(person.vampire, `world.people.${id}.vampire`) ? { vampire: true as const } : {}),
       ...(person.goods === undefined ? {} : { goods: asGoods(person.goods, `world.people.${id}.goods`) }),
       jailedUntil: person.jailedUntil === null ? null : asWholeNumber(person.jailedUntil, `world.people.${id}.jailedUntil`, 1),
       ...(person.threatenedDay === undefined ? {} : { threatenedDay: asWholeNumber(person.threatenedDay, `world.people.${id}.threatenedDay`, 1) }),
@@ -2086,7 +2087,8 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     return {
       type: 'shop-closed',
       ...base,
-      debt: asWholeNumber(e.debt, `${what}.debt`, 0),
+      // (Until 2026-12-30 a council clinic that closed with coins in its till was saved as owing less than nothing, and the save wouldn't load.)
+      debt: Math.max(0, asWholeNumber(e.debt, `${what}.debt`, -Number.MAX_SAFE_INTEGER)),
       ...(typeof e.buildingId === 'string' ? { buildingId: e.buildingId } : {}),
       ...(e.bankrupt === true ? { bankrupt: true } : {}),
       ...(e.writtenOff === undefined ? {} : { writtenOff: asWholeNumber(e.writtenOff, `${what}.writtenOff`, 0) }),

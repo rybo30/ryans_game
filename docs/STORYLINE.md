@@ -324,9 +324,12 @@ A beaten host is gone for good, and losing puts the player back on the jetty, he
 - **Six towns:** Crestview, Millwick and the four biggest others outside the capital. Tuppence drives, or the player walks.
 - **Six problems, one each where they fit:** a strike, a boycott (both real ones), a gang squeezing a shop, somebody with nowhere to live, a rumour the rival paid for, and a feud. Real people play both sides. The player hears one, walks to the other, and decides.
 - **What works depends on what's true:** leaning on somebody works if they've little nerve (their own words give it away), owning up works if the player's notoriety is under 30, and a feud goes the way of whoever more people like. Paying always works but costs about 8% of what the player had. Backing the powerful side pays the player and loses the town.
-- **The rival** says where they're going next, and takes that town whenever the player finishes another. Going there first means beating their heavies (Clip and Board), who get tougher each time.
-- **The debate** settles the capital, which has more people than the other six together: three questions about the real county, all answered on the T screen. Two right wins it.
-- **What it's worth:** 65% of a town's voters, and 30% or 45% of the capital's. The story's three backers went from 12% to 7% each, so every backer with no campaign loses, half the towns and the debate need one or two backers, and a perfect campaign can win with no bribes at all.
+- **A debate in every town** (*the user, 2026-12-31, after finishing the game: fighting the rival's heavies in every town got repetitive, and the debate was the best part*). The heavies are gone, and the rival no longer takes a town whenever the player finishes another. Instead, once the player has dealt with a town's problem, the rival turns up and the locals ask three questions about their own town. The player starts it when they're ready, so they can read up first.
+- **Who wins a town:** the problem and the debate together. A problem solved well needs 1 right answer out of 3, one left in two minds needs 2, and one that went badly needs all 3. One short of that, nobody wins the town. Up to 15 people in the crowd also like the player more (+6) or less (-4) for each answer, for good.
+- **The one fight left** is the player's own choice: one of three answers to a town squeezed by a gang (level 45).
+- **The Great Debate** settles the capital, which has more people than the other six together: five questions about the whole county. Three right wins it.
+- **Every answer is on the T screen**, which now shows the town the player is in above the county. (Before 2026-12-31 it had only the county's totals, so the old questions about single towns couldn't be looked up.)
+- **What it's worth:** 65% of a town's voters, and 30%, 40% or 45% of the capital's. The story's three backers went from 12% to 7% each, so every backer with no campaign loses, half the towns and the debate need one or two backers, and a perfect campaign can win with no bribes at all.
 - Nothing can get stuck: people who die are recast, an emptied town is passed over, and the vote can be held at any time (what's left goes to the rival).
 
 - **Win:** the cloud blows out to sea, and the rival is sleeping rough in Tin Street with nothing.
@@ -342,6 +345,27 @@ Either way the rival is a real person in the world from then on, and the player 
 - A bidding war develops as both candidates spend enormous amounts to secure political support.
 
 The player must win the presidency to protect the population, reserves, Legendary creatures, businesses, and institutions.
+
+### After the election: the last fight (the user's design, 2026-12-30)
+
+*Built 2026-12-30* (`src/story/grays.ts`, the fight in `src/story/finalFight.ts`, lines in `src/story/graysLines.ts`, the look in `src/scenes/GraysStage.ts`). **Decided with the user:**
+- **The reveal.** The Little Greys land three ships outside the Presidential building. They've been at war for 500 years with other aliens hidden on Earth: the Presidential Council, the politicians and the rich guests from the island are all Nordic-looking **vampires**. The hybrids were bred to keep the Greys out of the sky, and the player beat them, so now the Greys can land. The vampires have to come out from all over the map and gather in the square.
+- **What they are.** Not landlords who happen to be aliens: they own nearly everything only because they've been here 500 years and can't die. They're hiding on Earth, and they **eat people**. That's why poor people are trafficked, and it's why the island and its auction exist. The reveal says so plainly.
+- **The humans who helped are exposed**, for money, at every step: the judge, the drivers, the ranch hands, and above all **the rival**. The "shipping business" at the end of Chapter 3 was people under the crates of creatures, and it paid for the juice and the badges. The rival thought they'd be made a vampire. ("There isn't a list. There's a menu.") The Greys win: washing-up. The vampires win: invited to dinner. It's talk only, and nothing happens to the rival in the simulation. If somebody has killed them, their lines are left out.
+- **The eating stays off screen**, only ever talked about, and always grown-ups.
+- **Ten old families** (`VAMPIRE_FAMILIES`): in new games the 45 vampires share ten invented Nordic surnames nobody else has, so the player meets them on deeds and in elections all game. Real families' names were considered and turned down.
+- **The player doesn't find out until this scene.** Nothing before it says "vampire", "alien" or "Grey" (a test checks the lines of Chapters 6, 8 and 9).
+- **The player picks a side**, and either way it's the final fight:
+  - **Beside the Greys:** against the vampires' six strongest hybrids, level 95 to 99, with Oo, a level 99 Little Grey, striking beside the player as the love interest does.
+  - **Defending the vampires:** against six Little Greys, level 95 to 99, with the Council's level 99 hybrid beside the player.
+- **Whoever wins decides the ending**, not which side the player took:
+  - **The Greys win:** the treaty. No more hybrids, nobody taken or sold, nobody eaten, and the vampires accept the 75% tax on idle money. That's the wealth tax, which has been in the simulation all along and doesn't change: the treaty is only talk.
+  - **The vampires win:** the Greys are killed (nothing shown), their ships are stolen, and the trafficking carries on.
+- The Greys come whoever wins the election. If the rival won, they're **too late**: the cloud has already been over the two towns.
+- **Claude's choices to fill the gaps:** the fight happens once, and a loss stands. The sixth hybrid is the **Stingwolf** (Magmascorpion + Mastowolf). A player who defends the vampires and wins is bitten: they turn pale, and no assassin can ever finish them. The three biggest Greys glow as hybrids do, because without that any team beat them. Bigfoot turns up.
+- **Clues, never explained:** rings cut in the bushes of a new garden just inside the ranch, and in the island's golf course; the ranch's mirrors turned to the wall, a painting from 1742, and things overheard about garlic, daylight and being asked in; a senator who burns; Lady Thorne's thick curtains; Fenna's crate that said "excuse me"; a menu with a Geoffrey on it, and a guest asking WHO lunch was; Baron Swingle feeding people up before he hunts them; and Councillor Frost calling the cloud "a waste of good... lives", and saying the hybrids were for "whoever keeps drawing the CIRCLES".
+- **The joke is on very polite aliens and greedy helpers.** No real families, religion, ethnicity, secret bankers or blood rituals.
+- A game whose story was already over gets this scene too: go to the Presidential building.
 
 **Final irony:** The player must become a corruptible, transactional politician to defeat the corrupt political system.
 

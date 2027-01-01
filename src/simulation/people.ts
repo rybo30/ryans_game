@@ -70,6 +70,8 @@ export interface PersonState {
   notoriety: number;
   /** How many people they've killed for money. Their notoriety barely fades (see fadeNotoriety). Missing means none. */
   hits?: number;
+  /** A vampire: owns a great many buildings to start with, never dies of old age, and has never had a job (see vampires.ts). Missing means they aren't. */
+  vampire?: true;
   /** Black-market goods this person is holding (smugglers only; see blackMarket.ts). Missing means none. */
   goods?: Partial<Record<string, number>>;
   /** The day they get out of the cells, or null if they're free. */
@@ -134,12 +136,12 @@ export function ageKey(id: string, person: PersonState): number {
  */
 export const STORY_CHARACTERS: ReadonlySet<string> = new Set(['marta', 'councillor-voss', 'officer-pike']);
 
-/** The oldest NPC (never the player, a story character, nor anyone in `exclude`), by id, or null if there's no one. */
+/** The oldest NPC (never the player, a story character, a vampire, nor anyone in `exclude`), by id, or null if there's no one. */
 export function oldestNpc(people: Readonly<Record<string, PersonState>>, exclude: ReadonlySet<string> = new Set()): string | null {
   let best: string | null = null;
   let bestKey = Infinity;
   for (const id of Object.keys(people).sort()) {
-    if (id === PLAYER_ID || exclude.has(id) || STORY_CHARACTERS.has(id)) continue;
+    if (id === PLAYER_ID || exclude.has(id) || STORY_CHARACTERS.has(id) || people[id].vampire) continue;
     const key = ageKey(id, people[id]);
     if (key < bestKey) {
       best = id;

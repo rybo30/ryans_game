@@ -30,7 +30,7 @@ import type { FoodMarketState } from './foodMarketSimulation';
 import type { GangState } from './gangSimulation';
 import { townOfBuilding, type PersonState } from './people';
 import { averageProfit, hiringLine } from './workSimulation';
-import { HOME_RULES, MARKET_RULES, COMMERCIAL_RULES } from '../config/economy';
+import { HOME_RULES, MARKET_RULES, COMMERCIAL_RULES, VAMPIRE_RULES } from '../config/economy';
 export { HOME_RULES, MARKET_RULES, COMMERCIAL_RULES };
 
 /**
@@ -124,9 +124,12 @@ export function offerFor(value: number, roll: number): number {
   return Math.round(value * (1 + ((roll * 2 - 1) * MARKET_RULES.offerSpreadPercent) / 100));
 }
 
-/** Whether an owner takes an offer: only for at least `sellAbovePercent` more than the building is worth, and enough to pay off what they still owe on it. */
-export function acceptsOffer(offer: number, value: number, owed: number): boolean {
-  return offer * 100 >= value * (100 + MARKET_RULES.sellAbovePercent) && offer >= owed;
+/** How much more than a building is worth its owner wants for it, in percent: a vampire has all the time in the world. */
+export const sellsAbove = (owner: PersonState | undefined): number => (owner?.vampire ? VAMPIRE_RULES.sellAbovePercent : MARKET_RULES.sellAbovePercent);
+
+/** Whether an owner takes an offer: only for at least `abovePercent` more than the building is worth, and enough to pay off what they still owe on it. */
+export function acceptsOffer(offer: number, value: number, owed: number, abovePercent: number = MARKET_RULES.sellAbovePercent): boolean {
+  return offer * 100 >= value * (100 + abovePercent) && offer >= owed;
 }
 
 /** What someone pays for their roof today, and to whom. */

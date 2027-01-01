@@ -645,6 +645,12 @@ export const LEGENDARY_MOVES: readonly MoveDefinition[] = [
   { id: 'hurricane-talons', name: 'Hurricane Talons', type: 'air', accuracyPercent: 100, damagePercent: 90, usableOutsideBattle: false },
   { id: 'thunder-shriek', name: 'Thunder Shriek', type: 'air', accuracyPercent: 100, damagePercent: 80, usableOutsideBattle: false },
   { id: 'eye-of-the-storm', name: 'Eye of the Storm', type: 'air', accuracyPercent: 90, damagePercent: 100, usableOutsideBattle: false },
+
+  // The Little Greys (story/grays.ts), who aren't Legendaries, but whose moves can't be taught either
+  { id: 'glowing-finger', name: 'Glowing Finger', type: 'air', accuracyPercent: 100, damagePercent: 55, usableOutsideBattle: false },
+  { id: 'crop-circle', name: 'Crop Circle', type: 'air', accuracyPercent: 100, damagePercent: 65, usableOutsideBattle: false },
+  { id: 'tractor-beam', name: 'Tractor Beam', type: 'air', accuracyPercent: 95, damagePercent: 75, usableOutsideBattle: false },
+  { id: 'saucer-spin', name: 'Saucer Spin', type: 'air', accuracyPercent: 85, damagePercent: 90, usableOutsideBattle: false },
 ];
 
 /** Looks up a move by id. Throws if it doesn't exist, which means a typo in the data. */

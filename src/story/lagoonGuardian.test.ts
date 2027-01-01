@@ -22,8 +22,8 @@ describe("The Blue Lagoon's guardian", () => {
   it('is a level 75 Sharky that eats food 1 time in 100, however hurt', () => {
     const guardian = guardianCreature();
     expect(guardian).toMatchObject({ speciesId: 'sharky', level: 75, health: 75 });
-    expect(eatChancePercent(guardian, 'scraps')).toBe(1);
-    expect(eatChancePercent({ ...guardian, health: 1 })).toBe(GUARDIAN.catchPercent);
+    expect(eatChancePercent(guardian, 'scraps', 99)).toBe(1);
+    expect(eatChancePercent({ ...guardian, health: 1 }, 'scraps', 99)).toBe(GUARDIAN.catchPercent);
     expect(asCaught(guardian)).not.toHaveProperty('catchPercent');
   });
 

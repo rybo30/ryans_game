@@ -83,7 +83,7 @@ export function councilClinics(world: WorldState): { world: WorldState; events: 
         const staffed = Object.values(world.councils).some((c) => c.staff.some((w) => w.personId === id));
         if (!employed && !staffed) people[id] = { ...person, role: 'unemployed' };
       }
-      events.push({ type: 'shop-closed', day, marketId: clinicId, ownerId: clinic.ownerId, debt: -clinic.cash, buildingId: clinic.buildingId });
+      events.push({ type: 'shop-closed', day, marketId: clinicId, ownerId: clinic.ownerId, debt: Math.max(0, -clinic.cash), buildingId: clinic.buildingId });
       continue;
     }
 

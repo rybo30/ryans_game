@@ -30,7 +30,7 @@ import { storefrontIndustryOf } from './openingRules';
 import { openingBasePrice } from './businessSimulation';
 import { isPlayer, PLAYER_ID, townOfBuilding } from './people';
 import { intoPocket, lenderFor, playerOf } from './playerActions';
-import { canInvest, councilPrice, commercialValue, dailyPayment, homeValue, MARKET_RULES, rentLevels, roofRent, type PropertyState } from './propertySimulation';
+import { canInvest, councilPrice, commercialValue, dailyPayment, homeValue, rentLevels, roofRent, type PropertyState, sellsAbove } from './propertySimulation';
 import { MAX_EVENTS, type BuildingOffer, type WorldEvent, type WorldState } from './world';
 import { feltBy } from './reasons';
 import { RENT_RULES, BUILDING_SALE_RULES } from '../config/economy';
@@ -82,7 +82,7 @@ export function buildingInfo(world: WorldState, buildingId: string, levels: Map<
   else if (ownerId === null) price = councilPrice(value);
   else if (world.banks[ownerId]) price = value;
   // Anyone else sells only for well over what it's worth, and enough to clear what they owe on it.
-  else price = Math.max(Math.ceil((value * (100 + MARKET_RULES.sellAbovePercent)) / 100), owned.owed);
+  else price = Math.max(Math.ceil((value * (100 + sellsAbove(world.people[ownerId]))) / 100), owned.owed);
   return { buildingId, townId, marketId: business?.id ?? null, ownerId, value, price, rent, living };
 }
 

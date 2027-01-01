@@ -37,7 +37,7 @@ function buy(world: WorldState, story: StoryState, id: string) {
 /** The story with the campaign over: this many of the six towns won and the rest the rival's, and this many right in the debate. */
 const campaigned = (story: StoryState, towns: number, right: number): StoryState => ({
   ...story,
-  choices: { ...story.choices, ...Object.fromEntries(campaignTowns(story).map((t, i) => [`ch10-town:${t}`, i < towns ? 'won' : 'taken'])), 'ch10-debate': String(right) },
+  choices: { ...story.choices, ...Object.fromEntries(campaignTowns(story).map((t, i) => [`ch10-town:${t}`, i < towns ? 'won' : 'taken'])), 'ch10-great-debate': String(right) },
 });
 
 describe('the bidding war', () => {
@@ -97,13 +97,13 @@ describe('the bidding war', () => {
     for (const c of all) expect(raceChoiceId(readRaceChoice(c.id)!)).toBe(c.id);
     expect(chapter10Objective(world, story)?.text).toContain('win over the towns');
     expect(voteMenu(world, story, [{ id: 'crestview', name: 'Crestview' }]).line).toContain('6 towns nobody has won yet');
-    expect(chapter10Objective(world, campaigned(story, 6, 3))?.text).toContain('0 of');
+    expect(chapter10Objective(world, campaigned(story, 6, 5))?.text).toContain('0 of');
   });
 });
 
 describe('election night', () => {
   /** Out of 10 elections, how many the player wins. */
-  const wins = (bought: readonly string[], friends = 0, enemies = 0, adverts = 0, towns = 3, right = 2) => {
+  const wins = (bought: readonly string[], friends = 0, enemies = 0, adverts = 0, towns = 3, right = 3) => {
     let won = 0;
     for (let seed = 1; seed <= 10; seed++) {
       let world = worldWith(5000, seed);
@@ -129,7 +129,7 @@ describe('election night', () => {
     // Every backer and no campaign.
     expect(wins(all, 0, 0, 0, 0, 0)).toBeLessThanOrEqual(1);
     // Every town and the debate, and not a coin in bribes; and all that thrown away on the debate.
-    expect(wins([], 0, 0, 0, 6, 3)).toBeGreaterThanOrEqual(9);
+    expect(wins([], 0, 0, 0, 6, 5)).toBeGreaterThanOrEqual(9);
     expect(wins([], 0, 0, 0, 6, 0)).toBeLessThanOrEqual(1);
   });
 

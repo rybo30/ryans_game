@@ -9,7 +9,7 @@ import { createWorldState } from '../simulation/world';
 import { withCouncilRoom } from '../world/councilRoom';
 import { withIsland } from '../world/islandMap';
 import { withHollows } from '../world/legendHollows';
-import { HALL_MIDDLE, isInHall, isInRanch, MUSEUM_AT, MUSEUM_DOOR, MUSEUM_PARKING, onRanch, RANCH_AT, RANCH_DESK, RANCH_ENTRANCE, RANCH_EXIT, RANCH_GAPS, RANCH_SIZE, RANCH_TANKS, withRanch } from '../world/ranchMap';
+import { HALL_MIDDLE, isInHall, isInRanch, MUSEUM_AT, MUSEUM_DOOR, MUSEUM_PARKING, onRanch, RANCH_AT, RANCH_DESK, RANCH_ENTRANCE, RANCH_EXIT, RANCH_GAPS, RANCH_RINGS, RANCH_SIZE, RANCH_TANKS, withRanch } from '../world/ranchMap';
 import { withSubmarine } from '../world/submarineRoom';
 import { parseAsciiMap, SOLID_TILES, TILE } from '../world/tiles';
 import { withTownHall } from '../world/townHallRoom';
@@ -49,6 +49,18 @@ describe('the ranch on the map', () => {
   it('covers nothing but forest, and laying it twice changes nothing', () => {
     for (let y = RANCH_AT.y - 6; y < RANCH_AT.y + RANCH_SIZE.height + 6; y++) for (let x = RANCH_AT.x - 14; x < RANCH_AT.x + RANCH_SIZE.width + 14; x++) expect(before[y][x], `${x},${y}`).toBe(TILE.TREE);
     expect(withRanch(grid, false)).toEqual(grid);
+  });
+
+  it('leaves nothing behind where it used to be, in an older save', () => {
+    const old = before.map((row, y) => row.map((t, x) => (x >= 140 && x < 175 && y >= 54 && y < 116 ? TILE.FENCE : t)));
+    expect(withRanch(old, false)).toEqual(grid);
+  });
+
+  it('has a garden with rings in it just inside, and nobody can be shut in between them', () => {
+    expect(isInRanch(RANCH_RINGS)).toBe(true);
+    for (let y = RANCH_AT.y + 61; y < RANCH_EXIT.y; y++) {
+      for (let x = RANCH_AT.x; x < RANCH_AT.x + RANCH_SIZE.width; x++) if (!SOLID_TILES.includes(grid[y][x])) expect(findPath(grid, { x, y }, RANCH_EXIT), `${x},${y}`).toBeTruthy();
+    }
   });
 
   it("is reached down a path from Hollowford's gate, behind a museum nobody can walk through", () => {

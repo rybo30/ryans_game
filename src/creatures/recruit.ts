@@ -1,5 +1,5 @@
 import type { Creature } from './creature';
-import { getSpecies } from './creatures';
+import { getSpecies, isLegendary } from './creatures';
 import { ITEMS, type FoodId } from './items';
 
 /** A wild creature with less health than this always eats food it's offered, even scraps. */
@@ -23,8 +23,27 @@ export const WEAR_DOWN_PERCENT = 25;
 /** The most health a Legendary can have left and still take the special food. */
 export const eatsAtHealth = (creature: Creature) => Math.floor((creature.level * (100 - WEAR_DOWN_PERCENT)) / 100);
 
+/**
+ * A wild creature facing one of at least this many times its level is too
+ * scared to refuse food (the user, 2026-12-31: a strong creature knocks a weak
+ * one out in one hit, so it could never be worn down and caught).
+ */
+export const FULLY_INTIMIDATED_AT_TIMES_LEVEL = 3;
+
 /** What the player puts out: free scraps, a food from a creature store, or the researcher's special food (only for a Legendary, story/firstLegendary.ts). */
 export type Food = 'scraps' | 'special' | FoodId;
+
+/**
+ * How intimidated a wild creature is by the one facing it, from 0 (the same
+ * level or lower) to 1 (FULLY_INTIMIDATED_AT_TIMES_LEVEL times its level or
+ * more), rising evenly between. Legendaries, and creatures with a fixed
+ * `catchPercent`, aren't scared of anyone.
+ */
+export function intimidation(creature: Creature, facingLevel: number): number {
+  if (creature.catchPercent !== undefined || isLegendary(creature.speciesId)) return 0;
+  const over = (facingLevel / creature.level - 1) / (FULLY_INTIMIDATED_AT_TIMES_LEVEL - 1);
+  return Math.min(1, Math.max(0, over));
+}
 
 /**
  * How likely a wild creature is to eat what the player puts out, as a
@@ -33,11 +52,20 @@ export type Food = 'scraps' | 'special' | FoodId;
  * health drops. Food of the creature's own element doubles that (at most
  * 95%); free scraps halve it. Below 3 health it eats anything. A creature
  * with a fixed `catchPercent` (the Lagoon's guardian) eats at that chance.
+ *
+ * `facingLevel` is the level of the player's creature in the fight.
+ * Intimidation closes that share of the gap between the chance above and 100%.
  */
-export function eatChancePercent(creature: Creature, food: Food = 'scraps'): number {
+export function eatChancePercent(creature: Creature, food: Food, facingLevel: number): number {
   if (creature.catchPercent !== undefined) return creature.catchPercent;
   if (creature.health < ALWAYS_EATS_BELOW_HEALTH) return 100;
   if (food === 'special') return creature.health <= eatsAtHealth(creature) ? SPECIAL_EAT_PERCENT : 0;
+  const calm = calmEatPercent(creature, food);
+  return Math.round(calm + (100 - calm) * intimidation(creature, facingLevel));
+}
+
+/** The chance it eats, from its health and the food alone. */
+function calmEatPercent(creature: Creature, food: Exclude<Food, 'special'>): number {
   const missing = Math.max(0, creature.level - creature.health) / creature.level;
   const base = FULL_HEALTH_EAT_PERCENT + (NEARLY_BEATEN_EAT_PERCENT - FULL_HEALTH_EAT_PERCENT) * missing;
   if (food === 'scraps') return Math.round(base / 2);
@@ -46,6 +74,6 @@ export function eatChancePercent(creature: Creature, food: Food = 'scraps'): num
 }
 
 /** Rolls whether the creature eats. `random` works like Math.random. */
-export function willEat(creature: Creature, food: Food = 'scraps', random: () => number = Math.random): boolean {
-  return random() * 100 < eatChancePercent(creature, food);
+export function willEat(creature: Creature, food: Food, facingLevel: number, random: () => number = Math.random): boolean {
+  return random() * 100 < eatChancePercent(creature, food, facingLevel);
 }

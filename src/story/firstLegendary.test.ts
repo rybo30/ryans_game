@@ -76,8 +76,8 @@ describe('the first Legendary', () => {
   it('never eats until it has lost a quarter of its health, then eats three times in four', () => {
     const legend = legendaryCreature('volcanoth');
     expect(eatsAtHealth(legend)).toBe(37);
-    for (const health of [50, 45, 38]) expect(eatChancePercent({ ...legend, health }, 'special')).toBe(0);
-    for (const health of [37, 20, 3]) expect(eatChancePercent({ ...legend, health }, 'special')).toBe(75);
+    for (const health of [50, 45, 38]) expect(eatChancePercent({ ...legend, health }, 'special', 99)).toBe(0);
+    for (const health of [37, 20, 3]) expect(eatChancePercent({ ...legend, health }, 'special', 99)).toBe(75);
   });
 
   it('is usually won over by a team fresh from Chapter 5 that wears it down first', () => {

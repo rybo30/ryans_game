@@ -7,11 +7,36 @@ Current goods in `src/creatures/items.ts`: four foods (1 coin), Medicine (3 coin
 
 | Good | Price (coins) | Effect | Needs new mechanics? |
 |---|---|---|---|
-| Bandage | 1 | Heals a creature by a quarter of its full health | No (uses the existing health rules) |
-| Big Medicine | 8 | Heals a creature fully, and clears any black-market weakness once those exist | Partly: the clearing part waits for weakness moves |
-| Full Revive | 15 | Brings a knocked-out creature back at full health | No (same as Revive, at 100% instead of 50%) |
-| Training Treat | 4 | Gives a creature 10 experience | No (uses experience.ts) |
-| Mega Food | 3 | Any creature's chance to eat is doubled, whatever its element | Yes: a change to recruit.ts |
+| Bandage | 5 | Heals a creature by 5 health | No (uses the existing health rules) |
+| Big Medicine | 25 | Heals a creature fully, and clears any black-market weakness once those exist | Partly: the clearing part waits for weakness moves |
+| Full Revive | 50 | Brings a knocked-out creature back at full health | No (same as Revive, at 100% instead of 50%) |
+| Training Treat | 50 | Gives a creature 10 experience, up to level 50 | No (uses experience.ts) |
+| Mega Food | 50 | Any creature's chance to eat is doubled, whatever its element | Yes: a change to recruit.ts |
+
+## Ryan Proposed Additions
+
+| Good | Price (coins) | Effect |
+|---|---|---|
+|Tourniquet|25|Creature can't lose health for 2 turns|
+|Patch|20|Heals a creature by 15 health|
+|Cassius Shuffle Truffle|50|Creature makes opponent miss approximately 25% of all attacks for 1 battle|
+|Tyson Spicy Cold Cuts|50|Creature attacks become 25% stronger for 1 battle|
+|Big Dawg Special Sauce|25|Creature avoids super effectiveness for 1 battle|
+
+## The plan for all ten (Claude, 2026-12-31; the user handed over the lead)
+
+Not built yet. Effects and prices are the user's, above. What they need to work together:
+
+- **Medicine and Revive go up.** Medicine heals fully for 3 coins, so nobody would pay 5 for a Bandage or 20 for a Patch. Suggested: Medicine 20, Revive 25, and Patch down from 20 to 12.
+- **Training Treat: only up to level 50, at 50 coins (the user, 2026-12-31).** Anyone can buy their way from level 5 to 50 (122 treats, 6,100 coins); everything after that has to be earned.
+- **Tourniquet:** the creature can't lose health for 2 turns (the user, 2026-12-31).
+- **Cassius Shuffle Truffle, Tyson Spicy Cold Cuts, Big Dawg Special Sauce:** given before or during a battle, and gone when it ends. One of each at a time.
+
+| Where it's sold | Items | Why an NPC buys it |
+|---|---|---|
+| Creature store | Bandage, Patch, Big Medicine, Full Revive, Tourniquet | Owners of hurt guards and pit fighters, when their town has no vet |
+| Creature store | Training Treat, Mega Food | Owners who want a stronger creature; catchers |
+| Fighting pit | Cassius Shuffle Truffle, Tyson Spicy Cold Cuts, Big Dawg Special Sauce | Fighters on fight night |
 
 ## Why these
 

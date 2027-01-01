@@ -486,6 +486,16 @@ export const HYBRIDS: readonly CreatureSpecies[] = [
   { id: 'tigron', name: 'Tigron', type: 'water', secondType: 'fire', moveIds: ['bubble-bazooka', 'rip-current', 'flamethrower', 'fire-slice'], startingLevel: 50, startingAttack: 50 },
 ];
 
+/**
+ * Only in the story's last fight (story/grays.ts; the user, 2026-12-30): the
+ * vampires' sixth hybrid, and the Little Greys, who fight for themselves.
+ */
+export const FINALISTS: readonly CreatureSpecies[] = [
+  // Magmascorpion + Mastowolf
+  { id: 'stingwolf', name: 'Stingwolf', type: 'fire', secondType: 'earth', moveIds: ['flame-pincer', 'ember-stinger', 'tusk-swipe', 'loam-bite'], startingLevel: 50, startingAttack: 50 },
+  { id: 'little-grey', name: 'Little Grey', type: 'air', moveIds: ['glowing-finger', 'crop-circle', 'tractor-beam', 'saucer-spin'], startingLevel: 50, startingAttack: 50 },
+];
+
 /** Whether a kind of creature is a Legendary: it can't be sold, or turned out of a kennel. */
 export function isLegendary(speciesId: string): boolean {
   return LEGENDARIES.some((c) => c.id === speciesId);
@@ -496,7 +506,7 @@ export const STARTER_IDS: readonly string[] = ['dragon', 'sharky', 'rhino'];
 
 /** Looks up a creature by id. Throws if it doesn't exist, which means a typo in the data. */
 export function getSpecies(id: string): CreatureSpecies {
-  const species = CREATURES.find((c) => c.id === id) ?? LEGENDARIES.find((c) => c.id === id) ?? HYBRIDS.find((c) => c.id === id);
+  const species = CREATURES.find((c) => c.id === id) ?? LEGENDARIES.find((c) => c.id === id) ?? HYBRIDS.find((c) => c.id === id) ?? FINALISTS.find((c) => c.id === id);
   if (!species) throw new Error(`Unknown creature: ${id}`);
   return species;
 }

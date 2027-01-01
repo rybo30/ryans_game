@@ -1,5 +1,5 @@
 import * as Phaser from 'phaser';
-import { CREATURES, HYBRIDS, LEGENDARIES } from '../creatures/creatures';
+import { CREATURES, FINALISTS, HYBRIDS, LEGENDARIES } from '../creatures/creatures';
 import type { ElementType } from '../creatures/elements';
 
 /** Creature textures are 16x16, drawn facing left. Scale them up for battles. */
@@ -544,6 +544,25 @@ const DRAWINGS: Readonly<Record<string, Draw>> = {
     g.fillStyle(0xf2e35c).fillTriangle(1, 6, 2, 3, 3, 6).fillTriangle(3, 6, 5, 3, 5, 6); // horns
     g.fillStyle(0xffffff).fillRect(2, 7, 1, 1).fillRect(0, 10, 1, 2).fillRect(2, 10, 1, 2); // eye and teeth
   },
+  stingwolf: (g) => {
+    g.fillStyle(0x6b5a4a).fillRect(4, 6, 9, 6); // wolf body, shaggy
+    g.fillTriangle(5, 6, 7, 3, 9, 6).fillTriangle(8, 6, 10, 3, 12, 6);
+    g.fillRect(0, 5, 5, 5).fillTriangle(1, 5, 2, 2, 3, 5).fillTriangle(3, 5, 4, 2, 5, 5); // head and ears
+    g.fillStyle(0x4a1f1a).fillRect(12, 5, 2, 4).fillRect(12, 2, 2, 3).fillRect(9, 0, 4, 2); // scorpion tail, over its back
+    g.fillStyle(0xff7a1a).fillTriangle(6, 0, 9, 0, 9, 3).fillRect(6, 8, 1, 3).fillRect(9, 8, 1, 3); // burning sting and cracks
+    g.fillStyle(0x4a1f1a).fillRect(0, 11, 4, 2).fillRect(0, 10, 1, 1).fillRect(0, 13, 1, 1); // pincer
+    g.fillStyle(0x4f4237).fillRect(5, 12, 2, 4).fillRect(10, 12, 2, 4); // legs
+    g.fillStyle(0xf2ead8).fillTriangle(0, 10, 1, 13, 2, 10); // tusk
+    g.fillStyle(0xffe14d).fillRect(2, 6, 1, 1); // eye
+  },
+  'little-grey': (g) => {
+    g.fillStyle(0xbcc6c2).fillEllipse(7, 5, 12, 9).fillRect(5, 8, 4, 2); // an enormous head
+    g.fillStyle(0xa3aeab).fillRect(5, 10, 4, 4).fillRect(5, 14, 1, 2).fillRect(8, 14, 1, 2).fillRect(9, 10, 1, 4); // hardly any body
+    g.fillRect(2, 10, 3, 1).fillRect(1, 9, 1, 1);
+    g.fillStyle(0xffd060).fillCircle(1, 8, 1.4); // the finger
+    g.fillStyle(0x101418).fillEllipse(4, 6, 4, 4).fillEllipse(9, 6, 3, 4); // eyes
+    g.fillStyle(0xffffff).fillRect(3, 5, 1, 1).fillRect(8, 5, 1, 1);
+  },
 };
 
 /** A simple round creature in its type's colour. */
@@ -558,7 +577,7 @@ export const DRAWN_SPECIES: readonly string[] = Object.keys(DRAWINGS);
 
 /** Creates a placeholder texture for every creature in creatures.ts. */
 export function createCreatureTextures(scene: Phaser.Scene): void {
-  for (const species of [...CREATURES, ...LEGENDARIES, ...HYBRIDS]) {
+  for (const species of [...CREATURES, ...LEGENDARIES, ...HYBRIDS, ...FINALISTS]) {
     const g = scene.add.graphics();
     const draw = DRAWINGS[species.id];
     if (draw) draw(g);

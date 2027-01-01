@@ -133,9 +133,11 @@ import { countyOf } from '../world/worldMap';
 import { bestBuy, bidFor, businessReturnPercent, businessWorth, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
 import { inventPerson } from './population';
 import { councilClinics } from './clinicSimulation';
+import { highestBid, looksChance, mustSell, settleBids, spareCash } from './buildingBids';
+import { withVampires } from './vampires';
 import { allowanceEach, wealthTaxDue, COUNCIL_RULES,  councilJobs, createCouncil, policiesOf, runCouncil, salesTaxOn, transferTaxOn, luxuryTaxOn, betTaxOn, utilityFeeOn, WEALTH_RULES, type CouncilState } from './councilSimulation';
 import {
-  acceptsOffer,
+  acceptsOffer, sellsAbove,
   buyChance,
   canBuyCommercial,
   canBuyHome,
@@ -1500,7 +1502,7 @@ export type WorldEvent =
  */
 export function createWorldState(
   seed: number,
-  options: { story?: StorySeed | null; towns?: readonly string[]; guaranteed?: boolean } = {},
+  options: { story?: StorySeed | null; towns?: readonly string[]; guaranteed?: boolean; vampires?: boolean } = {},
 ): WorldState {
   const towns = [...(options.towns ?? Object.keys(TOWNS))].sort();
   for (const id of towns) if (!TOWNS[id]) throw new Error(`Unknown town: ${id}`);
@@ -1508,7 +1510,7 @@ export function createWorldState(
   // Experiment: at least one of each storefront business kind from the start (see guaranteedBusinesses.ts).
   if (options.guaranteed) guaranteeBusinesses(generated, seed >>> 0, towns);
   const shipping = startingHubs(towns, generated.people, seed >>> 0);
-  return {
+  const world: WorldState = {
     day: 1,
     towns,
     msIntoDay: 0,
@@ -1527,6 +1529,8 @@ export function createWorldState(
     ...(Object.keys(shipping).length > 0 ? { shipping } : {}),
     events: [],
   };
+  // The game's own new worlds: a few dozen people own nearly every building (the user, 2026-12-30).
+  return options.vampires ? withVampires(world) : world;
 }
 
 /**
@@ -1853,9 +1857,10 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   const hubFees: Record<string, number> = {};
 
   // Out of work, as a percent of everyone holding or looking for a job, by county: wages come down while it's high.
+  // (Vampires never look for one: counted here, two dozen idle landlords read as a slump that never ended, 2026-12-30.)
   const labourIn = new Map<string, { jobless: number; all: number }>();
   for (const p of Object.values(world.people)) {
-    if (p.role !== 'unemployed' && p.role !== 'worker') continue;
+    if ((p.role !== 'unemployed' && p.role !== 'worker') || p.vampire) continue;
     const county = countyOf(p.townId);
     const row = labourIn.get(county) ?? { jobless: 0, all: 0 };
     row.all += 1;
@@ -3283,7 +3288,12 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       return;
     }
   };
-  for (const buyerId of Object.keys(people).sort()) {
+  /** Everybody, the deepest pockets first: they get the pick of what's for sale, and of the plots (the user, 2026-12-30: "they can outbid people"). */
+  const richestFirst = (): string[] => {
+    const has = new Map(Object.keys(people).map((id) => [id, people[id].bank + inTheBank(id)]));
+    return [...has.keys()].sort((a, b) => has.get(b)! - has.get(a)! || a.localeCompare(b));
+  };
+  for (const buyerId of richestFirst()) {
     if (isPlayer(buyerId)) continue;
     const chance = lookChance(people[buyerId], people[buyerId].bank + inTheBank(buyerId));
     if (chance <= 0 || roll() >= chance) continue;
@@ -3364,7 +3374,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     }
     return risersIn.get(townId)!;
   };
-  for (const developerId of Object.keys(people).sort()) {
+  for (const developerId of richestFirst()) {
     if (isPlayer(developerId)) continue;
     const savings = people[developerId].bank + inTheBank(developerId);
     const chance = lookChance(people[developerId], savings);
@@ -3853,6 +3863,18 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
    * price, if it can. An owner who sells pays off what they owe on it
    * (interest and all) and keeps the rest. Returns whether they bought it.
    */
+  /** The money for a building someone has just sold: they pay off what they owe on it in full, the transfer tax comes out of the rest (to the town's council), and they keep what's left. */
+  const paySeller = (sellerId: string, buildingId: string, owned: PropertyState, price: number): void => {
+    const loanBank = owned.lenderId && banks[owned.lenderId] ? owned.lenderId : null;
+    if (owned.owed > 0 && loanBank) {
+      const split = splitPayment(owned, owned.owed);
+      banks[loanBank] = { ...banks[loanBank], vault: banks[loanBank].vault + split.principal };
+      bankIncome(loanBank, split.interest);
+    } else if (owned.owed > 0) payCouncil(townOfBuilding(buildingId), owned.owed);
+    const tax = Math.min(transferTaxOn(price), Math.max(0, price - owned.owed));
+    people[sellerId] = { ...people[sellerId], bank: people[sellerId].bank + price - owned.owed - tax };
+    if (tax > 0) payCouncil(townOfBuilding(buildingId), tax);
+  };
   const tryToBuy = (buyerId: string, buildingId: string, purpose: 'home' | 'business' | 'let'): boolean => {
     const owned = property[buildingId];
     if (owned?.ownerId === buyerId || soldToday.has(buildingId) || gangHouses.has(buildingId)) return false;
@@ -3875,7 +3897,9 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
           : canInvest(buyer, buyer.bank + inTheBank(buyerId), price, payment);
     if (!canAfford) return false;
     // Acceptance is judged on the owner's own price, boosted if they like the buyer; hate doesn't stop it.
-    if (fromPerson && !acceptsOffer(base * acceptanceBoost(rel, sellerId, buyerId), value, owned.owed)) return false;
+    if (fromPerson && !acceptsOffer(base * acceptanceBoost(rel, sellerId, buyerId), value, owned.owed, sellsAbove(people[sellerId]))) return false;
+    // Nobody sells to another landlord unless they have to (see buildingBids.ts); a tenant or a shopkeeper may still talk them round.
+    if (fromPerson && !toPlayer && purpose === 'let' && !mustSell(people[sellerId].bank + inTheBank(sellerId))) return false;
     const lender = bankFor(buyer.townId);
     if (!lender || !canLend(banks[lender], price)) return false;
     // The player's buildings are sold only when they choose to: the buyer
@@ -3892,19 +3916,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     banks[lender] = { ...banks[lender], vault: banks[lender].vault - price };
     if (sellerId === null) councilSale(townOfBuilding(buildingId), price);
     else if (fromBank) banks[sellerId] = { ...banks[sellerId], vault: banks[sellerId].vault + price };
-    else {
-      // The seller pays off their loan in full, and keeps the rest.
-      const loanBank = owned.lenderId && banks[owned.lenderId] ? owned.lenderId : null;
-      if (owned.owed > 0 && loanBank) {
-        const split = splitPayment(owned, owned.owed);
-        banks[loanBank] = { ...banks[loanBank], vault: banks[loanBank].vault + split.principal };
-        bankIncome(loanBank, split.interest);
-      } else if (owned.owed > 0) payCouncil(townOfBuilding(buildingId), owned.owed);
-      // The transfer tax comes out of what's left after the loan, and goes to the town's council.
-      const tax = Math.min(transferTaxOn(price), Math.max(0, price - owned.owed));
-      people[sellerId] = { ...people[sellerId], bank: people[sellerId].bank + price - owned.owed - tax };
-      if (tax > 0) payCouncil(townOfBuilding(buildingId), tax);
-    }
+    else paySeller(sellerId, buildingId, owned!, price);
     property[buildingId] = newLoan(buyerId, price, payment, lender);
     soldToday.add(buildingId);
     const business = businessIn.get(buildingId);
@@ -3948,6 +3960,44 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     if (roll() < commercialBuyChance(person, false)) {
       const choices = lettable.get(person.townId) ?? [];
       if (choices.length > 0) tryToBuy(id, choices[Math.min(choices.length - 1, Math.floor(roll() * choices.length))], 'let');
+    }
+  }
+
+  // Then everybody with cash to spare who went looking today bids for what's on sale (see buildingBids.ts), one building each. The dice are its own.
+  const investDice = new SeededRandom((world.rngSeed ^ 0x1a5e57) >>> 0);
+  const savingsNow = (id: string) => people[id].bank + inTheBank(id);
+  const looking = new Set(Object.keys(people).sort().filter((id) => investDice.next() < looksChance(people[id]) && !isPlayer(id) && people[id].jailedUntil === null && spareCash(savingsNow(id)) > 0));
+  if (looking.size > 0) {
+    // (Someone short because they're paying for a new building isn't hard up.)
+    const building = new Set(Object.values(sites).map((s) => s.developerId));
+    const onSale = [...lettable.values()].flat().filter((b) => {
+      const owner = property[b]?.ownerId;
+      if (soldToday.has(b) || (owner !== undefined && isPlayer(owner))) return false;
+      return owner === undefined || banks[owner] !== undefined || (people[owner] !== undefined && people[owner].homeId !== b && !building.has(owner) && mustSell(savingsNow(owner)));
+    });
+    for (const buildingId of onSale.map((b) => ({ b, at: investDice.next() })).sort((x, y) => x.at - y.at || x.b.localeCompare(y.b)).map((x) => x.b)) {
+      const owned = property[buildingId];
+      const sellerId = owned?.ownerId ?? null;
+      // (One sale may have been all they needed.)
+      if (sellerId !== null && !banks[sellerId] && !mustSell(savingsNow(sellerId))) continue;
+      const value = valueOf(buildingId);
+      const asking = sellerId === null ? councilPrice(value) : Math.max(value, banks[sellerId] ? 0 : owned.owed);
+      const won = settleBids([...looking].filter((id) => id !== sellerId).map((id) => ({ id, most: highestBid(savingsNow(id), value) })), asking);
+      if (!won) continue;
+      const { id: buyerId, price } = won;
+      if (people[buyerId].bank < price) withdrawFor(buyerId, price - people[buyerId].bank);
+      if (people[buyerId].bank < price) continue;
+      people[buyerId] = { ...people[buyerId], bank: people[buyerId].bank - price };
+      if (sellerId === null) councilSale(townOfBuilding(buildingId), price);
+      else if (banks[sellerId]) banks[sellerId] = { ...banks[sellerId], vault: banks[sellerId].vault + price };
+      else paySeller(sellerId, buildingId, owned, price);
+      property[buildingId] = { ownerId: buyerId, owed: 0, payment: 0, missed: 0 };
+      soldToday.add(buildingId);
+      looking.delete(buyerId);
+      const business = businessIn.get(buildingId);
+      const sale = { day: world.day, ownerId: buyerId, townId: townOfBuilding(buildingId), buildingId, price, value, sellerId, owed: 0 };
+      if (business) events.push({ type: 'property-bought', ...sale, marketId: business.id, ownBusiness: business.ownerId === buyerId });
+      else events.push({ type: 'home-bought', ...sale, marketId: null, toLet: people[buyerId].homeId !== buildingId });
     }
   }
 

@@ -16,7 +16,7 @@ import { addNotoriety, isJailed } from '../simulation/justiceSimulation';
 import { canDispute, settleDispute, startDispute, type DisputeKind, type DisputeOutcome } from '../simulation/disputes';
 import type { BusinessKind } from '../simulation/foodMarketSimulation';
 import { PLAYER_ID, STORY_CHARACTERS, townOfBuilding, type Role } from '../simulation/people';
-import { canBeTarget, killed } from '../simulation/assassins';
+import { canBeKilled, killed } from '../simulation/assassins';
 import { intoPocket } from '../simulation/playerActions';
 import { otherSide, sideOf, warOfGang, warsOf, type WarSide } from '../simulation/gangWars';
 import { feel, type Feeling } from '../simulation/reasons';
@@ -358,7 +358,7 @@ export function applyEffects(world: WorldState, effects: Effects, cast: Cast, cr
   if (effects.kills) {
     const [targetId, hirerId, assassinId] = [who(effects.kills.target), who(effects.kills.hirer), who(effects.kills.by)];
     const gang = assassinId && gangWith(next, assassinId);
-    if (targetId && hirerId && gang && canBeTarget(next, targetId)) next = killed(next, { hirerId, targetId, gangId: gang.id, assassinId, fee: 0, why: 'paid', dueDay: next.day, waited: 0 }).world;
+    if (targetId && hirerId && gang && canBeKilled(next, targetId)) next = killed(next, { hirerId, targetId, gangId: gang.id, assassinId, fee: 0, why: 'paid', dueDay: next.day, waited: 0 }).world;
   }
   return { world: next, paid };
 }

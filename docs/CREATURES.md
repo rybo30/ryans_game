@@ -10,7 +10,7 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
 - **Elements** (`elements.ts`): fire, water, earth, air. Water beats fire, fire beats earth, earth beats water (150% / 75% damage; 200% / 50% until 2026-12-28). Air has no matchups (neutral against everything) but is harder to hit: attacks against it miss 15 points more often (`AIR_EVASION_POINTS`, the user's design, 2026-12-05).
 - **Moves** (`moves.ts`): each has a type, accuracy and damage percent. One move per species (Baby Nuke, Tsunami, Earthquake) is usable outside battle: it wrecks the businesses it reaches, and frightens nearby owners into paying.
 - **A creature** (`creature.ts`): species, level (also its max health), attack, health, and experience towards the next level (`exp`, since step 1).
-- **Battles** (`src/battle/battle.ts`, `BattleScene`): turn-based against wild creatures. Fight, offer food, or flee. A wild creature eats store food more readily the more hurt it is (10% at full health, up to 90%; double for food of its own element, at most 95%; half for free scraps; always below 3 health), and if it eats, it joins the party.
+- **Battles** (`src/battle/battle.ts`, `BattleScene`): turn-based against wild creatures. Fight, offer food, or flee. A wild creature eats store food more readily the more hurt it is (10% at full health, up to 90%; double for food of its own element, at most 95%; half for free scraps; always below 3 health; more when the player's creature outlevels it, always at 3 times its level), and if it eats, it joins the party.
 - **Wild creatures** (`src/world/wildCreatures.ts`): appear in grass. Any of the 3 species, level 4.
 - **Items** (`items.ts`, since step 3): 4 element foods, medicine and revives, carried in `PersonState.items`. Bought at creature stores.
 - **Owners** (since step 1): anyone's creatures are on their `PersonState` (`creatures`, in order); the player's are their party, up to 6 (the party helpers in `src/player/playerState.ts` work on that list). The party heals in full in one place (`healParty`).
@@ -51,6 +51,7 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
 - **Creature stores** (replacing "bait shops"; the user, 2026-12-03, numbers 2026-12-04):
   - **4 creature foods**, one per element, for winning over wild creatures. **A food of the creature's own element doubles the chance it eats** (at most 95%); another element's food works at the plain chance. **1 coin each.**
   - **Free food scraps stay, but at half the plain chance**, so bought food is clearly better and the player is never stuck.
+  - **Intimidation** (the user, 2026-12-31): a wild creature is likelier to eat the further the player's creature in the fight outlevels it. The chance climbs evenly from the usual one at equal levels to 100% at 3 times its level, whatever the food or its health, so a strong player can still catch weak creatures. Legendaries and the Lagoon's guardian aren't intimidated (`intimidation` in `recruit.ts`). NPC catchers don't use this.
   - **Medicine** heals one creature fully, anywhere (the most hurt one still standing). **3 coins.**
   - **Revives** bring a knocked-out creature back **at half health**. **5 coins.**
   - **No supplier**: like a vet, a store's only costs are rent and staff. One in every town.
