@@ -1147,8 +1147,13 @@ export const PIT_RULES = {
   entrySavingsTimes: 0,
   /** The chance, in percent, an owner with a creature on its feet enters. 100: all of them (2026-12-08). */
   enterChancePercent: 100,
-  /** A creature (NPCs’; the player keeps theirs) that loses this many bouts in a row goes back to the wild (2026-12-08). */
+  /** A creature (NPCs’; the player keeps theirs) that loses this many bouts in a row goes back to the wild (2026-12-08)... */
   defeatsToLeaveWild: 2,
+  /**
+   * ...if it's below this level (the user, 2026-12-31: champions stay, so strong creatures add up). 0: none ever leave; but then
+   * half the catchers and breeders go out of business, with nobody needing a new creature (2 worlds, 3 years).
+   */
+  leavesBelowLevel: 10,
   /** The most bouts on one fight night (40 since 2026-12-08, so most owners fight). */
   boutsPerNight: 40,
   /** The pit's cut of every betting pool, in percent: always 5 (the user's call, 2026-12-05). Pits earn from admission and tickets. */

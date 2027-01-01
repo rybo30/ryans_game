@@ -179,7 +179,7 @@ import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatur
 import { BREEDER_RULES, BREEDER_STAFF, breederHands, breederOffer, createBreeder } from './breederSimulation';
 import { catcherEarnings, caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
 import { creaturesWanted, CREATURE_OWNER_RULES, scuffled } from './petSimulation';
-import { ARENA_RULES, arenaTierFor, attendChance, boutTeam, createPit, fighterOf, findFighter, isFightNight, ladderAfterBout, ladderReach, LADDER_RULES, nextStreak, pairBouts, pitSeats, PIT_RULES, PIT_STAFF, pitHands, settlePool, stakeFor, teamBackingChance, type ArenaTier, type Bet, type CardFighter, type Entrant, type PitCard } from './pitSimulation';
+import { ARENA_RULES, arenaTierFor, attendChance, boutTeam, createPit, fighterOf, findFighter, isFightNight, ladderAfterBout, ladderReach, LADDER_RULES, nextStreak, pairBouts, pitSeats, PIT_RULES, PIT_STAFF, pitHands, settlePool, stakeFor, teamBackingChance, type ArenaTier, type Bet, type CardFighter, type Entrant, type PitCard, staysAfterLosing } from './pitSimulation';
 import { createTrainer, learned, learningDay, openTrainers, reviewedTrainingFee, TRAINER_STAFF, trained, trainerHands, TRAINING_RULES, trainingAfforded } from './trainingSimulation';
 import { affordableBoard, arranged, cheapestKennel, createKennel, KENNEL_RULES, KENNEL_STAFF, kennelHands, kennelOpen, openKennels, reviewedFee } from './kennelSimulation';
 import { gangBeast, guardFor, GUARD_RULES, guardReady, hiredMuscle } from './guardSimulation';
@@ -2870,7 +2870,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       // Creatures that have lost too many bouts in a row go back to the wild (2026-12-08): their owners let them go.
       for (const id of new Set(bouts.flatMap(([a, b]) => [a.personId, b.personId]))) {
         if (isPlayer(id) || !people[id]?.creatures) continue;
-        const kept = people[id].creatures!.filter((c) => (c.defeats ?? 0) < PIT_RULES.defeatsToLeaveWild);
+        const kept = people[id].creatures!.filter(staysAfterLosing);
         if (kept.length !== people[id].creatures!.length) people[id] = { ...people[id], creatures: kept };
       }
       pitTakings[pitId] = takings;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Creature } from '../creatures/creature';
-import { attendChance, backingChance, BET_RULES, isFightNight, ladderAfterBout, ladderReach, LADDER_RULES, nextStreak, pairBouts, PIT_RULES, pitSeats, settlePool, stakeFor, stakeProblem, type Bet, type Entrant } from './pitSimulation';
+import { attendChance, backingChance, BET_RULES, isFightNight, ladderAfterBout, ladderReach, LADDER_RULES, nextStreak, pairBouts, PIT_RULES, pitSeats, settlePool, stakeFor, stakeProblem, type Bet, type Entrant, staysAfterLosing } from './pitSimulation';
 
 const beast = (level: number, health = level): Creature => ({ speciesId: 'dragon', level, attack: level, health });
 const entrant = (personId: string, level: number): Entrant => ({ personId, index: 0, creature: beast(level) });
@@ -118,5 +118,14 @@ describe('pit seats', () => {
       expect(seats).toBeLessThanOrEqual(300);
       expect(pitSeats(town, 'suburban')).toBe(seats);
     }
+  });
+});
+
+describe('losing at the pits (the user, 2026-12-31: more champions)', () => {
+  it('sends a weak creature back to the wild after two losses in a row, and never a strong one', () => {
+    expect(staysAfterLosing({ level: PIT_RULES.leavesBelowLevel - 1, defeats: PIT_RULES.defeatsToLeaveWild - 1 })).toBe(true);
+    expect(staysAfterLosing({ level: PIT_RULES.leavesBelowLevel - 1, defeats: PIT_RULES.defeatsToLeaveWild })).toBe(false);
+    expect(staysAfterLosing({ level: PIT_RULES.leavesBelowLevel, defeats: 20 })).toBe(true);
+    expect(staysAfterLosing({ level: 1 })).toBe(true);
   });
 });

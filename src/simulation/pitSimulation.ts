@@ -281,3 +281,8 @@ export function settlePool(bets: readonly Bet[], winner: 'a' | 'b', cutPercent: 
 export function houseStable(): Creature[] {
   return PIT_RULES.houseStable.map(({ speciesId, level }) => ({ ...createCreature(getSpecies(speciesId)), level, attack: level, health: level }));
 }
+
+/** Whether an NPC keeps a creature after its bouts: one that keeps losing goes back to the wild, unless it's strong enough to be worth keeping. */
+export function staysAfterLosing(creature: { level: number; defeats?: number }): boolean {
+  return creature.level >= PIT_RULES.leavesBelowLevel || (creature.defeats ?? 0) < PIT_RULES.defeatsToLeaveWild;
+}

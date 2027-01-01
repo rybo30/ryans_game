@@ -23,8 +23,9 @@ Creatures that also fight get there sooner.
 
 **Found while checking (2 worlds, 3 years, with and without training):** the economy held: nobody went hungry, wages and gang numbers stayed about the same, and 5 to 7 training companies stood per world. But fighting pits already grow champions far faster than 20 years. They fight almost daily for 15 to 26 experience a win. Before training, the best NPC creature was level 99 in one world by year 3 and 62 in the other; with training, both had one at 99 by year 2. Only 1 or 2 creatures per world were at level 50 or more.
 
+**Decided 2026-12-31:** pits stay the fast way up, and there should be more champions. A creature at level 10 or higher no longer goes back to the wild for losing (`PIT_RULES.leavesBelowLevel`); weaker ones still do after two losses in a row, which keeps breeders and catchers in work. Creatures at level 50 or higher after 1, 2 and 3 years went from 1, 2 and 1 to about 10, 85 and 180 in a world.
+
 **Still to decide:**
-- Should pits give less experience, so 99 takes champions many years, or stay as the fast way up?
 - The player's guards, at 4 a day, go from 5 to 99 in about 3.3 years. Lower that, or leave it?
 - Should the player be able to send creatures to training? At 1 experience every 3 days it would barely show in a playthrough, so Training Treats (item 4) suit the player better.
 - Gangs, pits and hired muscle get stronger as the years pass. Should anything hold them back near a new player?
