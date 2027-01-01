@@ -675,7 +675,7 @@ describe('the politician', () => {
         // 2026-12-10 the wealth tax fills the treasury, so this is often paid. Never more than the treasury held. (It can cover the day's spending exactly, leaving no change.)
         const town = days[i].before.people[buyer].townId;
         if (after >= before && after - before <= (days[i].before.councils[town]?.treasury ?? 0)) continue;
-        // Goods smuggled in through a port (see blackMarket.ts) are paid for without news; the goods they hold show it.
+        // Goods smuggled in through a port and not yet sold to a gang (see blackMarket.ts) are paid for without news; the goods they hold show it.
         const held = (day: WorldState) => Object.values(day.people[buyer]?.goods ?? {}).reduce((n: number, c) => n + (c ?? 0), 0);
         if (held(days[i + 1].before) > held(days[i].before)) continue;
         // Every way money reaches or leaves them is in the news that day: a sale, their shops, wages, the council's allowance,

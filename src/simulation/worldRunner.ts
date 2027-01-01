@@ -133,7 +133,7 @@ export interface WorldSnapshot {
   blackUnits: number;
   blackCoins: number;
   goodsHeld: number;
-  goodsOnShelves: number;
+  goodsInStashes: number;
   portFees: number;
   /** Mines and factories open, their miners and makers, and everyone driving their trucks. */
   mines: number;
@@ -390,7 +390,7 @@ export function snapshot(world: WorldState): WorldSnapshot {
     blackUnits: 0,
     blackCoins: 0,
     goodsHeld: Object.values(world.people).reduce((sum, p) => sum + goodsCount(p.goods), 0),
-    goodsOnShelves: Object.values(world.markets).reduce((sum, m) => sum + goodsCount(m.goods), 0),
+    goodsInStashes: Object.values(world.gangs).reduce((sum, g) => sum + goodsCount(g.stash), 0),
     portFees: 0,
     mines: Object.values(world.markets).filter((m) => m.kind === 'mine').length,
     factories: Object.values(world.markets).filter((m) => m.kind === 'factory').length,

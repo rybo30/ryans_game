@@ -288,3 +288,46 @@ describe('a dead member\'s creatures', () => {
     expect(passOnCreatures(people, people[dead], [heir]).people[heir].creatures).toHaveLength(6);
   });
 });
+
+describe('the black market', () => {
+  const selling = (coins: Partial<Record<'red' | 'blue', number>>, share = 20): WorldState => ({
+    ...base,
+    gangs: { ...base.gangs, red: { ...base.gangs.red, recentShare: share, trade: { [town]: coins.red ?? 0 } }, blue: { ...base.gangs.blue, trade: { [town]: coins.blue ?? 0 } } },
+  });
+  const armedReds = (world: WorldState) => ids.red.reduce((w, id) => armed(armed(w, id), id), world);
+  /** Whether red goes for blue within ten years of looking. */
+  const attacks = (world: WorldState) => {
+    for (let d = 1; d < 3650 / WAR_RULES.lookEveryDays; d++) {
+      const day = DAY - (DAY % WAR_RULES.lookEveryDays) + d * WAR_RULES.lookEveryDays;
+      if (night(world, day - 1).events.concat(night(world, day).events).some((e) => e.type === 'gang-war' && e.act === 'declared' && e.attackerId === 'red')) return true;
+    }
+    return false;
+  };
+
+  it('makes a well-off gang fight for better customers, and only for those', () => {
+    expect(attacks(armedReds(selling({ red: 20, blue: 400 })))).toBe(true);
+    expect(attacks(armedReds(selling({ red: 300, blue: 320 })))).toBe(false);
+  });
+
+  it("leaves the loser's stash to the winner", () => {
+    const world = { ...declared(), gangs: { ...declared().gangs, blue: { ...base.gangs.blue, stash: { 'glow-serum': 2, 'easy-street': 1 } }, red: { ...base.gangs.red, stash: { 'glow-serum': 1 } } } };
+    expect(endWar(world, warOf(world), 'attack').world.gangs.red.stash).toEqual({ 'glow-serum': 3, 'easy-street': 1 });
+  });
+
+  it('is on the gang page and in the save, and older saves lose what creature stores had on their shelves', () => {
+    const world = selling({ blue: 120 });
+    const stocked: WorldState = { ...world, gangs: { ...world.gangs, blue: { ...world.gangs.blue, stash: { 'glow-serum': 2 } } } };
+    const lines = gangPage(stocked, null).sections.flatMap((s) => s.lines);
+    expect(lines).toContain('Stash: 2 Glow Serum');
+    expect(lines.some((l) => l.startsWith('Sells about 120 coins of it a day'))).toBe(true);
+    const save = (version: number, w: unknown) => parseSave(JSON.parse(JSON.stringify({ version, savedAt: '2026-12-31', mapId: WORLD_MAP_ID, map: [...WORLD_MAP], player: { x: 8, y: 8, facing: 'down' }, npcs: {}, world: w })));
+    const kept = save(SAVE_VERSION, stocked);
+    if (!kept.ok) throw new Error(kept.error);
+    expect(kept.save.world.gangs.blue).toEqual(stocked.gangs.blue);
+    const shop = Object.keys(base.markets)[0];
+    const old = save(34, { ...base, markets: { ...base.markets, [shop]: { ...base.markets[shop], goods: { 'glow-serum': 1 } } }, events: [{ type: 'black-market-sales', day: 1, marketId: shop, ownerId: 'x', buyerId: 'y', itemId: 'glow-serum', price: 80, quantity: 1 }] });
+    if (!old.ok) throw new Error(old.error);
+    expect(old.save.world.markets[shop]).not.toHaveProperty('goods');
+    expect(old.save.world.events).toEqual([]);
+  });
+});

@@ -17,7 +17,7 @@ import { countOf, ITEMS, REVIVE_HEALTH_PERCENT, withItem, type ItemId } from '..
 import { savingsOf } from './bankSimulation';
 import { PLAYER_ID, townOfBuilding } from './people';
 import { gangOf, intoPocket } from './playerActions';
-import { blackMarketItem, BLACK_MARKET_ITEMS } from './blackMarket';
+import { addGoods, blackMarketItem, BLACK_MARKET_ITEMS } from './blackMarket';
 import type { PersonState } from './people';
 import { movesOf, MAX_MOVES } from '../creatures/creature';
 import { BABY_NUKE_ID, teachBabyNuke, teachInBattleMove } from '../creatures/teaching';
@@ -110,7 +110,7 @@ export interface HeldGood {
 }
 
 /** The black-market goods someone is holding, by kind, in catalogue order (empty if none). */
-export function goodsHeld(person: PersonState | undefined): HeldGood[] {
+export function goodsHeld(person: Pick<PersonState, 'goods'> | undefined): HeldGood[] {
   if (!person?.goods) return [];
   return BLACK_MARKET_ITEMS.filter((item) => (person.goods?.[item.id] ?? 0) > 0).map((item) => ({ id: item.id, name: item.name, count: person.goods?.[item.id] ?? 0 }));
 }
@@ -120,31 +120,25 @@ export type GoodsRefusal = 'not-a-gang-member' | 'none-left' | 'cannot-afford';
 export type GoodsOutcome = { done: true; goodId: string; price: number; gangId: string } | { done: false; goodId: string; reason: GoodsRefusal };
 
 /**
- * The player buys one black-market good from a gang member who is holding some (2026-12-08). The price goes into the
- * gang's bank, not the seller's pocket: the gang runs the trade. Only members of a gang can sell.
+ * The player buys one black-market good from a gang member, out of the gang's stash (the user, 2026-12-31: any member can
+ * sell). The price goes into the gang's bank, not the seller's pocket: the gang runs the trade.
  */
 export function buyBlackMarketGood(world: WorldState, sellerId: string, goodId: string): { world: WorldState; outcome: GoodsOutcome } {
   const no = (reason: GoodsRefusal) => ({ world, outcome: { done: false as const, goodId, reason } });
   const gang = gangOf(world, sellerId);
   if (!gang) return no('not-a-gang-member');
-  const seller = world.people[sellerId];
-  if ((seller?.goods?.[goodId] ?? 0) < 1) return no('none-left');
+  if ((gang.stash?.[goodId] ?? 0) < 1) return no('none-left');
   const { price } = blackMarketItem(goodId);
   if (savingsOf(world, PLAYER_ID) < price) return no('cannot-afford');
   const paying = intoPocket(world, price);
   const player = paying.people[PLAYER_ID];
-  const left = (seller.goods?.[goodId] ?? 0) - 1;
-  const sellerGoods = { ...seller.goods };
-  if (left === 0) delete sellerGoods[goodId];
-  else sellerGoods[goodId] = left;
   const next: WorldState = {
     ...paying,
     people: {
       ...paying.people,
       [PLAYER_ID]: { ...player, bank: player.bank - price, goods: { ...player.goods, [goodId]: (player.goods?.[goodId] ?? 0) + 1 } },
-      [sellerId]: { ...paying.people[sellerId], goods: sellerGoods },
     },
-    gangs: { ...paying.gangs, [gang.id]: { ...paying.gangs[gang.id], bank: paying.gangs[gang.id].bank + price } },
+    gangs: { ...paying.gangs, [gang.id]: { ...paying.gangs[gang.id], bank: paying.gangs[gang.id].bank + price, stash: addGoods(gang.stash, goodId, -1) } },
   };
   return { world: next, outcome: { done: true, goodId, price, gangId: gang.id } };
 }

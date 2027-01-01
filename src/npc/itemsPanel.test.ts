@@ -36,18 +36,22 @@ describe('the items panel', () => {
 });
 
 describe('buying black-market goods from a gang member', () => {
-  it('a gang member holding goods offers "What have you got?"; others do not', () => {
+  it('any member of a gang with a stash offers "What have you got?"; nobody else does', () => {
     const base = withPlayer(tutorialWorld(1));
     const seller = base.gangs[CREW].memberIds.find((id) => id !== PLAYER_ID)!;
-    const world = { ...base, people: { ...base.people, [seller]: { ...base.people[seller], goods: { 'glow-serum': 1 } } } };
+    const world = { ...base, gangs: { ...base.gangs, [CREW]: { ...base.gangs[CREW], stash: { 'glow-serum': 1 } } } };
     expect(approachChoices(world as WorldState, seller).map((c) => c.id)).toContain('goods');
-    expect(approachChoices(world as WorldState, base.gangs[CREW].memberIds.find((id) => id !== seller && id !== PLAYER_ID)!).map((c) => c.id)).not.toContain('goods');
+    expect(approachChoices(base, seller).map((c) => c.id)).not.toContain('goods');
+    const other = base.gangs[CREW].memberIds.find((id) => id !== seller && id !== PLAYER_ID);
+    if (other) expect(approachChoices(world as WorldState, other).map((c) => c.id)).toContain('goods');
+    const outsider = Object.keys(base.people).find((id) => id !== PLAYER_ID && !Object.values(base.gangs).some((g) => g.memberIds.includes(id)))!;
+    expect(approachChoices(world as WorldState, outsider).map((c) => c.id)).not.toContain('goods');
   });
 
   it('the seller menu lists each good with its price, and reads back as a purchase', () => {
     const base = withPlayer(tutorialWorld(1));
     const seller = base.gangs[CREW].memberIds.find((id) => id !== PLAYER_ID)!;
-    const world = { ...base, people: { ...base.people, [seller]: { ...base.people[seller], goods: { 'glow-serum': 2 } } } } as WorldState;
+    const world = { ...base, gangs: { ...base.gangs, [CREW]: { ...base.gangs[CREW], stash: { 'glow-serum': 2 } } } } as WorldState;
     const menu = goodsForSaleMenu(world, seller);
     expect(menu.choices[0].label).toBe('Glow Serum: 80 coins (2 left)');
     expect(readPlayerTalkChoice(menu.choices[0].id)).toEqual({ kind: 'buy-good', sellerId: seller, goodId: 'glow-serum' });

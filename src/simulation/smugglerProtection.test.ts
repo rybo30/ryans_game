@@ -4,7 +4,6 @@ import { gangPage } from '../npc/gangPage';
 import { parseSave, SAVE_VERSION } from '../save/saveData';
 import { WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { runBlackMarket } from './blackMarket';
-import { createCreatureStore } from './creatureStoreSimulation';
 import type { GangState } from './gangSimulation';
 import { JUSTICE_RULES } from './justiceSimulation';
 import { PLAYER_ID, type PersonState } from './people';
@@ -19,74 +18,71 @@ const [someoneId, someone] = Object.entries(start.people).find(([, p]) => p.role
 const person = (over: Partial<PersonState> = {}): PersonState => ({ ...someone, role: 'unemployed', bank: 100, townId: 'town', traits: TRAITS, notoriety: 0, goods: undefined, ...over });
 const gang = (over: Partial<GangState> = {}): GangState => ({ id: 'crew', name: 'the Crew', bank: 100, memberIds: ['thug'], homeId: null, lastProvided: { thug: 1 }, rackets: {}, orders: { squeeze: 'usual', refusals: 'usual', skim: 'fair' }, ...over });
 const hub = { id: 'port-east', kind: 'port' as const, ownerId: null, townId: 'town', staff: [], income: [] };
-const store = { ...createCreatureStore('store', 'keeper', 5, 'b-store') };
 
 const rich = { bank: 5000 };
 
 /** The dice in the order given, then always `rest`. */
 const dice = (rolls: number[], rest: number) => () => rolls.shift() ?? rest;
-/** The smuggler sets out with 1 Glow Serum (worth 56 to a store). What follows is up to the rest of the dice. */
+/** The smuggler sets out with 1 Glow Serum (worth 56 to a gang). What follows is up to the rest of the dice. */
 const RUN = [0, 0, 0];
 
 /** A night in a town where two well-off neighbours make the smuggler poor enough to smuggle. */
-function day(cast: Record<string, PersonState>, gangs: Record<string, GangState>, officers: string[], roll: () => number, stores = { store }) {
+function day(cast: Record<string, PersonState>, gangs: Record<string, GangState>, officers: string[], roll: () => number) {
   const people: Record<string, PersonState> = { ...cast, neighbour1: person(rich), neighbour2: person(rich) };
-  const result = runBlackMarket({ people, stores, storeTown: { store: 'town' }, hubs: [hub], towns: ['town'], savingsOf: (id) => people[id].bank, roll, day: 9, gangs, gangsIn: () => Object.keys(gangs), officersIn: () => officers });
+  const result = runBlackMarket({ people, hubs: [hub], towns: ['town'], savingsOf: (id) => people[id].bank, roll, day: 9, gangs, gangsIn: () => Object.keys(gangs), officersIn: () => officers });
   const sum = (r: Record<string, number>) => Object.values(r).reduce((a, b) => a + b, 0);
   const held = (ps: Record<string, PersonState>, gs: Record<string, GangState>) => Object.values(ps).reduce((n, p) => n + p.bank, 0) + Object.values(gs).reduce((n, g) => n + g.bank, 0);
   // Every coin is somewhere.
-  expect(held(result.people, result.gangs) + sum(result.hubFees) + sum(result.ownerFees) + sum(result.fines) + sum(result.storeTakings) - sum(result.storeCosts)).toBe(held(people, gangs));
+  expect(held(result.people, result.gangs) + sum(result.hubFees) + sum(result.ownerFees) + sum(result.fines)).toBe(held(people, gangs));
   return result;
 }
 const thug = () => person({ role: 'gang-member', bank: 5000 });
 
+const honest = { ...TRAITS, ruthlessness: 0 };
+const cop = (traits = honest) => person({ ...rich, role: 'officer', traits });
+const fearless = { ...TRAITS, nerve: 1 };
+
 describe('the police', () => {
   it('take the goods and fine the smuggler when an honest officer searches them', () => {
-    const { people, trouble, fines } = day({ smuggler: person(), cop: person({ ...rich, role: 'officer', traits: { ...TRAITS, ruthlessness: 0 } }) }, {}, ['cop'], dice([...RUN], 0));
+    const { people, trouble, fines } = day({ smuggler: person({ traits: fearless }), thug: thug(), cop: cop() }, { crew: gang({ bank: 0 }) }, ['cop'], dice([...RUN], 0));
     expect(trouble).toMatchObject([{ outcome: 'busted', smugglerId: 'smuggler', officerId: 'cop', coins: JUSTICE_RULES.fine }]);
     expect(people.smuggler).toMatchObject({ bank: 100 - 3 - JUSTICE_RULES.fine, goods: {}, notoriety: JUSTICE_RULES.notorietyForArrest });
     expect(fines).toEqual({ town: JUSTICE_RULES.fine });
   });
 
   it('do nothing if the officer is as bent as they come, or there are none', () => {
-    const bent = person({ ...rich, role: 'officer', traits: { ...TRAITS, ruthlessness: 1 } });
-    expect(day({ smuggler: person(), cop: bent }, {}, ['cop'], dice([...RUN], 0)).trouble).toEqual([]);
-    expect(day({ smuggler: person() }, {}, [], dice([...RUN], 0)).trouble).toEqual([]);
+    const quiet = { crew: gang({ orders: { squeeze: 'heavy', refusals: 'usual', skim: 'fair' } }) };
+    const smuggler = person({ traits: fearless });
+    const after = () => dice([...RUN, 0, 0.99], 0.99);
+    expect(day({ smuggler, thug: thug(), cop: cop({ ...TRAITS, ruthlessness: 1 }) }, quiet, ['cop'], after()).trouble).toEqual([]);
+    expect(day({ smuggler, thug: thug() }, quiet, [], dice([...RUN], 0.99)).trouble).toEqual([]);
   });
 });
 
 describe('gangs', () => {
-  it('hijack a run nobody protects, and end up with the goods', () => {
-    const fearless = person({ traits: { ...TRAITS, nerve: 1 } });
-    const { people, trouble, gangs } = day({ smuggler: fearless, thug: thug() }, { crew: gang({ orders: { squeeze: 'heavy', refusals: 'usual', skim: 'fair' } }) }, [], dice([...RUN], 0), {} as { store: typeof store });
-    // (With no store in town there's nothing to bring in.)
-    expect(trouble).toEqual([]);
-    expect(gangs.crew.clients).toBeUndefined();
-    const robbed = day({ smuggler: fearless, thug: thug() }, { crew: gang({ orders: { squeeze: 'heavy', refusals: 'usual', skim: 'fair' } }) }, [], dice([...RUN], 0));
+  it('hijack a run nobody protects, and the goods go in the stash for nothing', () => {
+    const robbed = day({ smuggler: person({ traits: fearless }), thug: thug() }, { crew: gang({ orders: { squeeze: 'heavy', refusals: 'usual', skim: 'fair' } }) }, [], dice([...RUN], 0));
     expect(robbed.trouble).toMatchObject([{ outcome: 'robbed', gangId: 'crew' }]);
     expect(robbed.people.smuggler.bank).toBe(97);
-    expect(robbed.gangs.crew.lastProvided.thug).toBe(9);
-    // The thug sold it on, and pays the gang no fee.
-    expect(robbed.people.thug.bank).toBe(5056);
-    expect(people.thug.bank).toBe(5000);
+    expect(robbed.gangs.crew).toMatchObject({ bank: 100, stash: { 'glow-serum': 1 }, lastProvided: { thug: 9 } });
+    // With no gang in town, nobody is buying, so nothing is brought in.
+    expect(day({ smuggler: person() }, {}, [], () => 0).people.smuggler.bank).toBe(100);
   });
 
   it('protect a nervous smuggler for a cut of the sale, and pay the officer to find nothing', () => {
     const nervous = person({ traits: { ...TRAITS, nerve: 0 } });
-    const cop = person({ ...rich, role: 'officer', traits: { ...TRAITS, ruthlessness: 0 } });
-    const result = day({ smuggler: nervous, thug: thug(), cop }, { crew: gang() }, ['cop'], dice([...RUN], 0));
+    const result = day({ smuggler: nervous, thug: thug(), cop: cop() }, { crew: gang() }, ['cop'], dice([...RUN], 0));
     const fee = (56 * SMUGGLING_RULES.feePercent.usual) / 100;
     expect(result.trouble).toMatchObject([{ outcome: 'looked-away', gangId: 'crew', officerId: 'cop', coins: SMUGGLING_RULES.bribe }]);
     expect(result.gangs.crew.clients).toEqual({ smuggler: fee });
-    expect(result.gangs.crew.bank).toBe(100 + fee - SMUGGLING_RULES.bribe);
+    expect(result.gangs.crew.bank).toBe(100 - 56 + fee - SMUGGLING_RULES.bribe);
     expect(result.gangs.crew.lastProvided.thug).toBe(9);
     expect(result.people.smuggler.bank).toBe(97 + 56 - fee);
     expect(result.people.cop.bank).toBe(5000 + SMUGGLING_RULES.bribe);
   });
 
   it("can't save a smuggler with an empty kitty", () => {
-    const cop = person({ ...rich, role: 'officer', traits: { ...TRAITS, ruthlessness: 0 } });
-    const { trouble } = day({ smuggler: person({ traits: { ...TRAITS, nerve: 0 } }), thug: thug(), cop }, { crew: gang({ bank: 0 }) }, ['cop'], dice([...RUN], 0));
+    const { trouble } = day({ smuggler: person({ traits: { ...TRAITS, nerve: 0 } }), thug: thug(), cop: cop() }, { crew: gang({ bank: 0 }) }, ['cop'], dice([...RUN], 0));
     expect(trouble[0].outcome).toBe('busted');
   });
 
@@ -112,7 +108,7 @@ describe('gangs', () => {
 describe('the player and the record', () => {
   it("never has their coins spent or goods sold by the night's trade", () => {
     const player = person({ bank: 5000, traits: { ambition: 1, ruthlessness: 1, nerve: 1 }, goods: { 'burning-bush': 1 } });
-    const { people, sales } = day({ [PLAYER_ID]: player }, {}, [], () => 0, { store: { ...store, goods: { 'nuclear-material': 3 } } });
+    const { people, sales } = day({ [PLAYER_ID]: player, thug: thug() }, { crew: gang({ stash: { 'nuclear-material': 3 } }) }, [], () => 0);
     expect(people[PLAYER_ID]).toEqual(player);
     expect(sales.map((s) => s.buyerId)).not.toContain(PLAYER_ID);
   });

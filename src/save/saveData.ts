@@ -93,7 +93,7 @@ import { parseCharacter, parseLook, type MadeCharacter } from '../player/charact
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 34;
+export const SAVE_VERSION = 35;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -542,6 +542,16 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
   // v34 (2026-12-31) made every generated town compact: everyone who lived or traded in one moves into its new buildings, and
   // the streets towns grew by are gone (they grow upward now). (v33 moved the city alone, which this does too.)
   33: (old) => ({ ...old, version: 34, world: withCompactTowns(asObject(old.world, 'world') as unknown as WorldState) }),
+  // v35 (2026-12-31) moved black-market goods from creature stores to the gangs: what was on the shelves is gone, with the news of what stores sold.
+  34: (old) => {
+    const world = asObject(old.world, 'world');
+    const markets = Object.fromEntries(Object.entries(asObject(world.markets, 'world.markets')).map(([id, m]) => {
+      const { goods: _goods, ...market } = m as Record<string, unknown>;
+      return [id, market];
+    }));
+    const events = asArray(world.events, 'world.events').filter((e) => (e as { type?: unknown }).type !== 'black-market-sales');
+    return { ...old, version: 35, world: { ...world, markets, events } };
+  },
 };
 
 /** The world with everyone in its generated towns moved into the towns as they are today (see movedCity.ts). */
@@ -850,7 +860,6 @@ function asWorldState(value: unknown): WorldState {
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),
-      ...(market.goods === undefined ? {} : { goods: asGoods(market.goods, `${what}.goods`) }),
       cash: asInteger(market.cash, `${what}.cash`),
       rent: asWholeNumber(market.rent, `${what}.rent`, 0),
       wrecked: asBoolean(market.wrecked, `${what}.wrecked`),
@@ -937,6 +946,8 @@ function asWorldState(value: unknown): WorldState {
       rackets,
       ...(gang.recentShare === undefined ? {} : { recentShare: asFiniteNumber(gang.recentShare, `world.gangs.${id}.recentShare`) }),
       ...(gang.goodsSold === undefined ? {} : { goodsSold: asGoodsSold(gang.goodsSold, `world.gangs.${id}.goodsSold`) }),
+      ...(gang.stash === undefined ? {} : { stash: asGoods(gang.stash, `world.gangs.${id}.stash`) }),
+      ...(gang.trade === undefined ? {} : { trade: Object.fromEntries(Object.entries(asObject(gang.trade, `world.gangs.${id}.trade`)).map(([town, n]) => [town, asFiniteNumber(n, `world.gangs.${id}.trade.${town}`)])) }),
       ...(gang.lastWarDay === undefined ? {} : { lastWarDay: asWholeNumber(gang.lastWarDay, `world.gangs.${id}.lastWarDay`, 0) }),
       ...(gang.clients === undefined
         ? {}
@@ -1786,8 +1797,11 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
     return {
       type: 'black-market-sales',
       day: asWholeNumber(e.day, `${what}.day`, 1),
-      marketId: asString(e.marketId, `${what}.marketId`),
+      marketId: null,
       ownerId: asString(e.ownerId, `${what}.ownerId`),
+      gangId: asString(e.gangId, `${what}.gangId`),
+      gangName: asString(e.gangName, `${what}.gangName`),
+      townId: asTown(e.townId, `${what}.townId`),
       buyerId: asString(e.buyerId, `${what}.buyerId`),
       itemId: asString(e.itemId, `${what}.itemId`),
       price: asWholeNumber(e.price, `${what}.price`, 0),

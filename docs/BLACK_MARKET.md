@@ -2,7 +2,18 @@
 
 Fill in the tables and answer the questions. Anything left blank, I'll decide myself and note it here.
 
-## How it works (agreed)
+## Who sells it (the user, 2026-12-31; built)
+
+Gangs run the black market. Creature stores sell only ordinary goods.
+
+* **A supply chain with two links**, like the honest industries: smugglers bring goods in and sell them to gangs at 70% of the price, and gangs sell them to people at the full price, keeping 30%. (`BLACK_MARKET_RULES` in `simulation/blackMarket.ts`.)
+* **Every gang has a stash** that any member not in the cells can sell from, to the player too ("What have you got?"). When it runs low on an item the gang buys more, if its kitty can pay. What it keeps grows with the towns it works. Goods it hijacks go in the stash for nothing.
+* **Territory.** People buy only from a gang working their town. Where two do, the one with more businesses paying it there gets more of the customers. Towns differ a lot in how much they buy, so some are worth far more.
+* **Wars over customers.** A gang doing well will still attack one that sells much more than it does. The winner takes the stash. **No gang in a town means no black market there.**
+* The gang page (G) shows each gang's stash, about what it sells a day, and its best town.
+* **Idea for later, not built:** a Smuggling Cartel storyline, now that smugglers supply every gang.
+
+## How it works (agreed 2026-12-08)
 
 * **Imports are free to bring in.** Smugglers (people on the allowance) pay the port or railroad **1 coin per item** they bring in. They can bring in as many as they want.
 * **Smugglers sell each item for 10–250 coins**, depending on the item (set per item below).

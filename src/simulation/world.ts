@@ -1189,14 +1189,16 @@ export interface HomeLostEvent {
   lenderId?: string | null;
 }
 
-/** A smuggler's deal in a day: goods brought in through a hub, and who bought them (2026-12-08; see blackMarket.ts). */
+/** Somebody bought black-market goods from a gang (see blackMarket.ts). */
 export interface BlackMarketSalesEvent {
   type: 'black-market-sales';
   day: number;
-  /** The creature store the goods were bought at. */
-  marketId: string;
-  /** The store's owner, who takes the takings. */
+  marketId: null;
+  /** The gang member who sold them; the takings go in the gang's kitty. */
   ownerId: string;
+  gangId: string;
+  gangName: string;
+  townId: string;
   buyerId: string;
   itemId: string;
   price: number;
@@ -2927,35 +2929,9 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     }
   }
 
-  // The black market (2026-12-08; see blackMarket.ts): smugglers import goods through the nearest hub and keep them until a
-  // creature store restocks; buyers take them off the store's shelves. The hubs and their owners are paid here; the stores'
-  // takings and what they paid smugglers go through their till in the store loop below.
-  const blackMarketStores = Object.fromEntries(
-    Object.values(world.markets)
-      .filter((m) => m.kind === 'creatureStore' && !m.wrecked)
-      .map((m) => [m.id, m] as const),
-  );
-  const storeTown = Object.fromEntries(Object.values(blackMarketStores).map((m) => [m.id, townOfBuilding(m.buildingId)] as const));
   // (A gang works a town it's based in, or, after a war, one where it has taken turf.)
   const gangsIn = (townId: string) => Object.keys(gangs).filter((g) => worksIn(gangs[g], townId, people, world.markets)).sort();
-  const blackMarket = runBlackMarket({
-    people,
-    stores: blackMarketStores,
-    storeTown,
-    hubs: hubList,
-    towns: world.towns,
-    savingsOf: (id) => people[id].bank + inTheBank(id),
-    roll,
-    day: world.day,
-    gangs,
-    gangsIn,
-    officersIn: (townId) => Object.keys(world.officers).filter((o) => people[o]?.townId === townId).sort(),
-  });
-  Object.assign(people, blackMarket.people);
-  gangs = blackMarket.gangs;
-  for (const [townId, fine] of Object.entries(blackMarket.fines)) payCouncil(townId, fine);
-
-  // The gangs' joke goods (see jokeGoods.ts): their customers pay up, and the coins go into the kitties to be shared out.
+  // The gangs' joke goods (see jokeGoods.ts): their customers pay up, and the coins go into the kitties.
   const goods = sellJokeGoods(people, gangs, gangsIn, (id) => people[id].bank + inTheBank(id));
   Object.assign(people, goods.people);
   gangs = goods.gangs;
@@ -2964,6 +2940,27 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       if (gang.goodsSold) events.push({ type: 'joke-goods', day: world.day, marketId: null, ownerId: gang.leaderId ?? null, gangId: gang.id, gangName: gang.name, sold: gang.goodsSold });
     }
   }
+
+  // The black market (see blackMarket.ts): smugglers import goods through the nearest hub and sell them to the gangs, which
+  // keep a stash and sell to anyone who wants some. The hubs and their owners are paid here. What a gang doesn't spend on its
+  // stash is shared out with the rest of its kitty.
+  const turfIn = (gangId: string, townId: string) => Object.keys(gangs[gangId]?.rackets ?? {}).filter((m) => world.markets[m] && townOfBuilding(world.markets[m].buildingId) === townId).length;
+  const blackMarket = runBlackMarket({
+    people,
+    hubs: hubList,
+    towns: world.towns,
+    savingsOf: (id) => people[id].bank + inTheBank(id),
+    roll,
+    day: world.day,
+    gangs,
+    gangsIn,
+    turfIn,
+    officersIn: (townId) => Object.keys(world.officers).filter((o) => people[o]?.townId === townId).sort(),
+  });
+  Object.assign(people, blackMarket.people);
+  gangs = blackMarket.gangs;
+  for (const [townId, fine] of Object.entries(blackMarket.fines)) payCouncil(townId, fine);
+
   for (const { smugglerId, gangId, ...t } of blackMarket.trouble) {
     events.push({ type: 'smuggling', day: world.day, marketId: null, ownerId: smugglerId, ...t, ...(gangId ? { gangId, gangName: gangs[gangId].name } : {}) });
   }
@@ -2975,7 +2972,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     else payCouncil(hub.townId, fee);
   }
   for (const sale of blackMarket.sales) {
-    events.push({ type: 'black-market-sales', day: world.day, marketId: sale.storeId, ownerId: sale.ownerId, buyerId: sale.buyerId, itemId: sale.itemId, price: sale.price, quantity: sale.quantity });
+    events.push({ type: 'black-market-sales', day: world.day, marketId: null, ownerId: sale.sellerId, gangId: sale.gangId, gangName: gangs[sale.gangId].name, townId: sale.townId, buyerId: sale.buyerId, itemId: sale.itemId, price: sale.price, quantity: sale.quantity });
   }
 
   // Creature stores (see creatureStoreSimulation.ts) and breeders (see
@@ -2983,11 +2980,10 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   // through the till and pens; the catchers' and owners' trade comes in here. Each pays
   // its rent and staff, and takes on or lets go a hand by how busy it was.
   for (const id of Object.keys(world.markets).sort()) {
-    const store = blackMarket.stores[id] ?? world.markets[id];
+    const store = world.markets[id];
     if (store.kind !== 'creatureStore' && store.kind !== 'breeder' && store.kind !== 'kennel' && store.kind !== 'trainer' && store.kind !== 'pit') continue;
     const wages = wageBill(store);
-    const bought = blackMarket.storeCosts[id] ?? 0;
-    const takings = (foodTakings[id] ?? 0) + (petTakings[id] ?? 0) + (kennelTakings[id] ?? 0) + (trainingTakings[id] ?? 0) + (pitTakings[id] ?? 0) + (blackMarket.storeTakings[id] ?? 0);
+    const takings = (foodTakings[id] ?? 0) + (petTakings[id] ?? 0) + (kennelTakings[id] ?? 0) + (trainingTakings[id] ?? 0) + (pitTakings[id] ?? 0);
     const customers =
       store.kind === 'breeder'
         ? (sellers[id] ?? 0) + (petBuyers[id] ?? 0)
@@ -3003,7 +2999,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       : store.kind === 'trainer' && store.setPrice === undefined && world.day % TRAINING_RULES.priceReviewDays === 0 ? reviewedTrainingFee(store.price, customers) : store.price;
     let shop: FoodMarketState = {
       ...store,
-      cash: store.cash + takings - bought - (paidFromTill[id] ?? 0) - store.rent - wages,
+      cash: store.cash + takings - (paidFromTill[id] ?? 0) - store.rent - wages,
       regulars: customers,
       price: fee,
       ...(store.kind === 'breeder' ? { pens: pens[id] } : {}),
@@ -3015,8 +3011,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     // The day's profit: food sales, or a breeder's margin on the creatures it sold, less rent and wages
     // (creatures bought in are stock, not a loss).
     const hands = store.kind === 'breeder' ? breederHands(store) : store.kind === 'kennel' ? kennelHands(store) : store.kind === 'trainer' ? trainerHands(store) : store.kind === 'pit' ? pitHands(store) : storeHands(store);
-    // (Goods bought from smugglers are a cost, not a loss on the day's trade: the store keeps the margin on what it sold.)
-    const earned = (store.kind === 'breeder' ? (petMargin[id] ?? 0) : takings) - bought;
+    const earned = (store.kind === 'breeder' ? (petMargin[id] ?? 0) : takings);
     // (A pit is only busy one night a week: it judges its staff by fight nights alone.)
     const quietNight = store.kind === 'pit' && pitCrowds[id] === undefined;
     settleAndStaff(shop, earned - store.rent - wages, quietNight ? { short: false, idle: 0 } : { short: customers > hands, idle: Math.max(0, hands - customers) });
@@ -6273,7 +6268,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         : `${nameOf(event.ownerId)} bought a ${businessWord(event.marketId)}'s building ${sellerWord(event.sellerId, nameOf)}for ${coins(event.price)}${loan}, and its rent now goes to them.`;
     }
     case 'black-market-sales':
-      return `${nameOf(event.buyerId)} bought ${event.quantity} ${blackMarketItem(event.itemId).name} from ${nameOf(event.ownerId)}'s creature store, at ${coins(event.price)} each.`;
+      return `${nameOf(event.buyerId)} bought ${event.quantity} ${blackMarketItem(event.itemId).name} from ${nameOf(event.ownerId)} of ${event.gangName}, at ${coins(event.price)} each. No receipt was offered.`;
     case 'luxury-sales':
       return `${nameOf(event.ownerId)}'s luxury store sold ${event.buyerIds.length === 1 ? 'a fine thing' : `${event.buyerIds.length} fine things`} at ${coins(event.price)} each, to ${event.buyerIds.map(nameOf).join(', ')}.`;
     case 'media-sales':

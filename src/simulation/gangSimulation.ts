@@ -57,6 +57,10 @@ export interface GangState {
   clients?: Record<string, number>;
   /** What it sold of its joke goods last evening, in coins (see jokeGoods.ts). Missing: nothing. */
   goodsSold?: GoodsSold;
+  /** The gang's black-market goods, by item id, which any member can sell from (see blackMarket.ts). Missing: none. */
+  stash?: Partial<Record<string, number>>;
+  /** About what it takes a day for black-market goods in each town, lately. Missing: nothing. */
+  trade?: Record<string, number>;
   /** The last day of its last war (see gangWars.ts): it stays out of others for a while. Missing: never. */
   lastWarDay?: number;
   /** The player's campaign for the next vote (see gangElections.ts). Missing: none. */

@@ -17,6 +17,7 @@
  * the day, not the world's own.
  */
 
+import { addGoods } from './blackMarket';
 import { WAR_RULES } from '../config/economy';
 import { countyOf } from '../world/worldMap';
 import type { Creature } from '../creatures/creature';
@@ -116,6 +117,8 @@ export function sideChance(world: WorldState, war: GangWar, side: WarSide, extra
 
 /** What a gang brings in a day. */
 export const incomeOf = (gang: GangState): number => (gang.recentShare ?? 0) * gang.memberIds.length;
+/** What a gang takes a day for black-market goods, lately, over every town it works. */
+export const tradeOf = (gang: GangState): number => Object.values(gang.trade ?? {}).reduce((a, b) => a + b, 0);
 /** What winning a gang's turf is worth. */
 export const prizeOf = (gang: GangState): number => Math.round(incomeOf(gang) * WAR_RULES.prizeDays);
 /** What a gang puts up by fighting: its people's upkeep, and what it brings in if it loses everything. */
@@ -240,9 +243,12 @@ export function payOff(world: WorldState, war: GangWar, payerId: string, coins: 
 function lookForWar(world: WorldState, gang: GangState, roll: () => number): { world: WorldState; events: WorldEvent[] } | null {
   const boss = bossOf(world, gang);
   if (!boss || isPlayer(gang.leaderId!) || !canFight(world, gang) || gang.memberIds.length < WAR_RULES.leastMembers) return null;
-  if ((gang.recentShare ?? 0) >= WAR_RULES.hungryBelowShare || roll() * 100 >= WAR_RULES.lookChancePercent * (0.5 + boss.traits.nerve)) return null;
+  const poor = (gang.recentShare ?? 0) < WAR_RULES.hungryBelowShare;
+  if (roll() * 100 >= WAR_RULES.lookChancePercent * (0.5 + boss.traits.nerve)) return null;
   for (const target of targetsFor(world, gang)) {
     if (incomeOf(target) <= incomeOf(gang)) break;
+    // A gang doing well only fights for better customers than its own (the user, 2026-12-31: turf is worth what its people buy).
+    if (!poor && tradeOf(target) < tradeOf(gang) * WAR_RULES.envyTimes + WAR_RULES.leastTrade) continue;
     // They ask around first, and only go ahead if it pays with the help they'd get.
     const plan = newWar(world, gang, target);
     const helped = callAllies(withWar(world, plan), plan.id, 'attack', WAR_RULES.sharePercent, WAR_RULES.mostAllies);
@@ -483,8 +489,9 @@ export function endWar(world: WorldState, war: GangWar, winner: WarSide): { worl
   let next = shareTurf(world, war, winner);
   let spoils = 0;
   const turfTaken = Object.keys(loser.rackets).length;
-  // The kitty goes to the winner's.
-  next = { ...next, gangs: { ...next.gangs, [winnerId]: { ...next.gangs[winnerId], leaderId: bossId, bank: next.gangs[winnerId].bank + loser.bank } } };
+  // The kitty goes to the winner's, and the stash to theirs.
+  const stash = Object.entries(loser.stash ?? {}).reduce((all, [item, n]) => addGoods(all, item, n ?? 0), next.gangs[winnerId].stash);
+  next = { ...next, gangs: { ...next.gangs, [winnerId]: { ...next.gangs[winnerId], leaderId: bossId, bank: next.gangs[winnerId].bank + loser.bank, ...(stash ? { stash } : {}) } } };
   const { [loserId]: _gone, ...left } = next.gangs;
   const homeOf = (person: PersonState) => (loser.homeId !== null && person.homeId === loser.homeId ? { homeId: null, homeless: true } : {});
   next = { ...next, gangs: left };

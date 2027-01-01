@@ -135,7 +135,7 @@ export function approachChoices(world: WorldState, personId: string): ChoiceOpti
     .filter((s, i, all) => all.findIndex((o) => o.service === s.service) === i)
     .map((s) => ({ id: `service:${s.service}`, label: s.label }));
   // A gang member holding black-market goods will say what they have.
-  const selling = gangOf(world, personId) && goodsHeld(world.people[personId]).length > 0 ? [{ id: 'goods', label: 'What have you got?' }] : [];
+  const selling = goodsHeld({ goods: gangOf(world, personId)?.stash }).length > 0 ? [{ id: 'goods', label: 'What have you got?' }] : [];
   const [stolen] = heldBy(world, personId);
   const back = stolen ? [{ id: 'take-back', label: `Give me back my ${getSpecies(stolen.creature.speciesId).name}!` }] : [];
   const hits = gangOf(world, personId) ? [{ id: 'hit-page:0', label: 'I need somebody gone' }, { id: 'hit-work', label: 'Got any work for me?' }] : [];
@@ -426,9 +426,9 @@ export function loanReplyLines(outcome: LoanOutcome, marketId: string, share: bo
 }
 
 
-/** A gang member's black-market goods for sale, with prices and how many are left. */
+/** What a gang member can sell from the gang's stash, with prices and how many are left. */
 export function goodsForSaleMenu(world: WorldState, sellerId: string): { line: string; choices: ChoiceOption[] } {
-  const goods = goodsHeld(world.people[sellerId]);
+  const goods = goodsHeld({ goods: gangOf(world, sellerId)?.stash });
   const choices: ChoiceOption[] = goods.map((good) => ({
     id: `buy-good:${sellerId}:${good.id}`,
     label: `${good.name}: ${coins(blackMarketItem(good.id).price)} (${good.count} left)`,

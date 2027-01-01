@@ -926,6 +926,9 @@ export const WAR_RULES = {
   lookEveryDays: 7,
   lookChancePercent: 25,
   hungryBelowShare: 10,
+  /** Better-off bosses fight only for customers: a gang selling this many times what theirs does in black-market goods, and this many coins a day more. */
+  envyTimes: 1.5,
+  leastTrade: 50,
   /** The fewest members a gang attacks with. */
   leastMembers: 2,
   /** How many nearby towns a gang looks for a target in, and how many it could draw allies from. */
