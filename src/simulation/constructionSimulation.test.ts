@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDING_TEMPLATES } from '../world/templates/buildingTemplates';
-import { buildingById, buildingsInWorld, floorUnits, plotsIn, readFloorsSiteId, readPlotBuildingId, readStreetId, streetId, TOWNS } from '../world/worldMap';
+import { buildingById, buildingsInWorld, floorUnits, plotsIn, readFloorsSiteId, readPlotBuildingId, TOWNS } from '../world/worldMap';
 import {
   BUILD_RULES,
   buildingDemand,
@@ -8,7 +8,6 @@ import {
   createBuilder,
   crewPace,
   homeRent,
-  landPrice,
   leastBusy,
   repairDone,
   repairLoads,
@@ -16,7 +15,6 @@ import {
   buildersWanted,
   loadsFor,
   storefrontRent,
-  streetLoads,
   templateFor,
   wantsAnotherBuilder,
   workWaiting,
@@ -51,11 +49,6 @@ describe('what a building takes and costs', () => {
     expect(buildersWanted('f', {})).toBe(0);
     expect(buildersWanted('f', { a: site('f', 12) })).toBe(Math.ceil(12 / BUILD_RULES.daysOfWorkToStaff));
     expect(buildersWanted('f', { a: site('f', 1000) })).toBe(BUILD_RULES.maxBuilders);
-  });
-
-  it('a street takes a load of paving for every few tiles of road; its owner asks its cost shared over its plots, with a margin', () => {
-    expect(streetLoads(95)).toBe(Math.ceil(95 / BUILD_RULES.roadTilesPerLoad));
-    expect(landPrice(1000, 10)).toBe(Math.ceil((1000 * (100 + BUILD_RULES.landMarginPercent)) / 100 / 10));
   });
 
     it('a building is worth its rent over the return required, and nothing if it brings none', () => {
@@ -114,11 +107,6 @@ describe('construction in a running world', () => {
     expect(of('building-finished').length).toBeGreaterThan(0);
     for (const done of of('building-finished')) {
       const after = states[done.day];
-      if (readStreetId(done.buildingId)) {
-        // A street: the town has grown, and the developer owns its plots.
-        expect(after.streets?.[done.buildingId]).toMatchObject({ ownerId: done.ownerId, day: done.day });
-        continue;
-      }
       const floors = readFloorsSiteId(done.buildingId);
       if (floors) {
         // Floors on a high-rise: every storefront and home on them is built, and the developer's (unless sold on that day).
@@ -158,27 +146,15 @@ describe('construction in a running world', () => {
     }
   });
 
-  it("towns with no plot left grow by a street; its plots are its developer's, and others pay them for one", () => {
-    const laid = of('building-finished').filter((e) => readStreetId(e.buildingId));
-    expect(laid.length).toBeGreaterThan(0);
-    for (const e of laid) {
-      const { townId, n } = readStreetId(e.buildingId)!;
-      // Laid in order, and only once the town had no plot left.
-      if (n > 1) expect(states[e.day - 1].streets?.[streetId(townId, n - 1)]).toBeDefined();
+  it('a town builds on its empty plots first, and grows upward, shops and homes alike, only once they are gone (the user, 2026-12-31)', () => {
+    const rising = of('building-started').flatMap((e) => (readFloorsSiteId(e.buildingId) ? [{ e, baseId: readFloorsSiteId(e.buildingId)!.baseId }] : []));
+    expect(rising.length).toBeGreaterThan(0);
+    for (const { e } of rising) {
+      const used = new Set(Object.keys({ ...states[e.day].built, ...states[e.day].sites }).flatMap((id) => (readPlotBuildingId(id)?.townId === e.townId ? [readPlotBuildingId(id)!.plotIndex] : [])));
+      expect(used.size).toBe(plotsIn(e.townId).length);
+      if (e.landSellerId) expect(e.landPrice).toBeGreaterThan(0);
     }
-    for (const e of of('building-started')) {
-      const where = readPlotBuildingId(e.buildingId);
-      if (!where) continue;
-      const growth = plotsIn(where.townId)[where.plotIndex].growth;
-      // (A street may have been finished earlier that same day: builders work before developers look.)
-      const that = states[e.day];
-      // Never on a street not yet laid; on someone else's street, they're paid for the land.
-      if (growth) expect(that.streets?.[streetId(where.townId, growth)]).toBeDefined();
-      const owner = growth ? that.streets?.[streetId(where.townId, growth)]?.ownerId : undefined;
-      if (owner && owner !== e.ownerId && states[e.day - 1].people[owner]) expect(e).toMatchObject({ landSellerId: owner, landPrice: that.streets![streetId(where.townId, growth!)].landPrice });
-      else expect(e.landSellerId).toBeUndefined();
-    }
-    expect(of('building-started').some((e) => e.landSellerId)).toBe(true);
+    expect(rising.some(({ baseId }) => buildingById(baseId).kind === 'home')).toBe(true);
   });
 
   it('builder firms open, take on builders, and lay loads', () => {
@@ -204,7 +180,7 @@ describe('construction in a running world', () => {
 describe('building to a town\'s size (2026-12-23)', () => {
   const world = createWorldState(1);
   const city = world.towns.find((t) => TOWNS[t].type === 'urban')!;
-  const village = world.towns.find((t) => TOWNS[t].type === 'rural' && buildingsInWorld(t, {}).filter((b) => b.kind === 'home').length === 3)!;
+  const village = world.towns.find((t) => TOWNS[t].type === 'rural' && buildingsInWorld(t, {}).filter((b) => b.kind === 'home').length === 2)!;
   const homesOf = (t: string) => buildingsInWorld(t, {}).filter((b) => b.kind === 'home');
   /** A town with this many people in each home, but `empty` beds free in its first homes. */
   const lived = (t: string, empty: number) => {

@@ -14,7 +14,7 @@ const elsewhere = (world: WorldState): WorldState => JSON.parse(JSON.stringify(w
 
 describe('a city whose buildings have moved', () => {
   const start = withPlayer(createWorldState(2));
-  const shop = Object.values(start.markets).find((m) => m.kind === 'shop' && m.buildingId.startsWith(`${city}/`))!;
+  const shop = Object.values(start.markets).find((m) => m.kind === 'shop' && m.buildingId.startsWith(`${city}/`) && start.people[m.ownerId].role === 'shop-owner')!;
   // The player owns a shop there and lives above it, and a hundred more households than there are homes live there too.
   const seller = shop.ownerId;
   const people: WorldState['people'] = { ...start.people, [PLAYER_ID]: { ...start.people[PLAYER_ID], townId: city, homeId: shop.buildingId, homeless: false, role: 'shop-owner' as const } };

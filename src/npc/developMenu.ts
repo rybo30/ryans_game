@@ -85,13 +85,11 @@ function landText(world: WorldState, plan: DevelopPlan): string {
 /** The menu on an empty plot: a home or a storefront, each with what it costs and what it would bring. */
 export function plotMenu(world: WorldState, townId: string, plotIndex: number): { line: string; choices: ChoiceOption[] } {
   const choices: ChoiceOption[] = [];
-  let landNote = '';
   for (const use of ['home', 'shop'] as const) {
     const target: DevelopTarget = { kind: 'plot', townId, plotIndex, use };
     const planned = developPlan(world, target);
     if ('refusal' in planned) continue;
     const { plan } = planned;
-    if (plan.land.price > 0) landNote = ` The land is ${whoOf(world, plan.land.sellerId!)}'s: ${coins(plan.land.price)} for this plot.`;
     const word = use === 'home' ? 'A home' : 'A storefront';
     choices.push({
       id: developChoiceId({ kind: 'firms', target }),
@@ -100,7 +98,7 @@ export function plotMenu(world: WorldState, townId: string, plotIndex: number): 
   }
   choices.push({ id: developChoiceId({ kind: 'done' }), label: 'Never mind' });
   return {
-    line: `An empty plot in ${townName(townId)}.${landNote} What should go up? You have ${coins(savingsOf(world, PLAYER_ID))} saved. It's yours when it's finished, and its rent comes to you.`,
+    line: `An empty plot in ${townName(townId)}. What should go up? You have ${coins(savingsOf(world, PLAYER_ID))} saved. It's yours when it's finished, and its rent comes to you.`,
     choices,
   };
 }
@@ -152,11 +150,11 @@ export function developReply(world: WorldState, outcome: DevelopOutcome): string
     case 'taken':
       return 'Something is already going up there.';
     case 'not-open':
-      return "That plot isn't on a street yet.";
+      return "There's no plot there.";
     case 'not-a-base':
       return 'Floors can only go on top of a storefront or a home.';
     case 'room-to-grow':
-      return 'This town still has room to grow out, so nothing is built up yet.';
+      return 'This town still has empty plots, so nothing is built up yet.';
     case 'rising':
       return 'Floors are already going up on this building.';
     case 'wrecked':

@@ -7,7 +7,7 @@ const inside = (b: { x: number; y: number; width: number; height: number }, x: n
 
 describe('a city', () => {
   for (const civic of [true, false]) {
-    it(`is five boroughs, each with homes, shops, a depot and land to grow into (${civic ? 'with' : 'without'} its landmarks)`, () => {
+    it(`is five boroughs, each with homes, shops, a depot and 5 empty plots (${civic ? 'with' : 'without'} its landmarks)`, () => {
       for (let seed = 1; seed <= 25; seed++) {
         const town = buildTown(seed, 'urban', { civic, exits: ['north', 'east', 'south', 'west'] });
         const boroughs = town.boroughs!;
@@ -21,18 +21,11 @@ describe('a city', () => {
           expect(here('home'), what).toBeGreaterThan(0);
           expect(here('storefront'), what).toBeGreaterThan(0);
           expect(here('depot'), what).toBeGreaterThan(0);
-          expect(town.plots!.filter((p) => p.growth && inside(b, p.x + 1, p.y + p.height / 2)).length, what).toBeGreaterThan(0);
+          expect(town.plots!.filter((p) => inside(b, p.x + 1, p.y + p.height / 2)).length, what).toBe(5);
         }
       }
     });
   }
-
-  it('grows north and south by turns', () => {
-    const town = buildTown(1, 'urban', { civic: true, exits: ['north', 'south'] });
-    const downtown = town.boroughs![0];
-    const side = (n: number) => (town.growthRoads![n][0].y < downtown.y ? 'north' : 'south');
-    expect([0, 1, 2, 3].map(side)).toEqual(['north', 'south', 'north', 'south']);
-  });
 
   it('other towns are not split', () => {
     expect(buildTown(1, 'suburban').boroughs).toBeUndefined();

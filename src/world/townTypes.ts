@@ -28,8 +28,8 @@ export const TOWN_TYPE_RULES: Readonly<
   Record<TownType, { minBuildings: number; maxBuildings: number; farmland: 'all-around' | 'some' | 'none'; farms: readonly [number, number]; warehouses: readonly [number, number]; depots: readonly [number, number] }>
 > = {
   rural: { minBuildings: 1, maxBuildings: 9, farmland: 'all-around', farms: [1, 3], warehouses: [0, 0], depots: [0, 0] },
-  suburban: { minBuildings: 10, maxBuildings: 99, farmland: 'some', farms: [1, 2], warehouses: [1, 2], depots: [0, 0] },
-  urban: { minBuildings: 100, maxBuildings: Infinity, farmland: 'none', farms: [0, 0], warehouses: [0, 0], depots: [1, Infinity] },
+  suburban: { minBuildings: 10, maxBuildings: 89, farmland: 'some', farms: [1, 2], warehouses: [1, 2], depots: [0, 0] },
+  urban: { minBuildings: 90, maxBuildings: Infinity, farmland: 'none', farms: [0, 0], warehouses: [0, 0], depots: [1, Infinity] },
 };
 
 export const FARMLAND_RULES = {

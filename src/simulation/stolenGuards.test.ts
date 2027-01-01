@@ -21,9 +21,10 @@ const beast = (level: number, speciesId = 'rhino'): Creature => ({ speciesId, le
 /** The player owns a business a gang squeezes, with these creatures in their party; the gang's members all bring `theirs`. */
 function setUp(party: Creature[], theirs: Creature | null) {
   const world = withPlayer(createWorldState(2));
-  const gangId = Object.keys(world.gangs).sort().find((id) => Object.keys(world.gangs[id].rackets).some((m) => world.markets[m]?.kind !== undefined && !isPlayer(world.markets[m].ownerId)))!;
+  const ownedByShopkeeper = (m: string) => world.people[world.markets[m]?.ownerId]?.role === 'shop-owner' && !isPlayer(world.markets[m].ownerId);
+  const gangId = Object.keys(world.gangs).sort().find((id) => Object.keys(world.gangs[id].rackets).some((m) => ownedByShopkeeper(m)))!;
   const gang = world.gangs[gangId];
-  const marketId = Object.keys(gang.rackets).sort().find((m) => world.markets[m])!;
+  const marketId = Object.keys(gang.rackets).sort().find(ownedByShopkeeper)!;
   const seller = world.markets[marketId].ownerId;
   const people: WorldState['people'] = { ...world.people, [seller]: { ...world.people[seller], role: Object.values(world.markets).some((m) => m.id !== marketId && m.ownerId === seller) ? 'shop-owner' : 'unemployed' }, [PLAYER_ID]: { ...world.people[PLAYER_ID], bank: 1000, creatures: party } };
   for (const id of gang.memberIds) people[id] = { ...people[id], creatures: theirs ? [theirs] : [] };

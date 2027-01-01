@@ -51,11 +51,6 @@ describe('the ranch on the map', () => {
     expect(withRanch(grid, false)).toEqual(grid);
   });
 
-  it('leaves nothing behind where it used to be, in an older save', () => {
-    const old = before.map((row, y) => row.map((t, x) => (x >= 140 && x < 175 && y >= 54 && y < 116 ? TILE.FENCE : t)));
-    expect(withRanch(old, false)).toEqual(grid);
-  });
-
   it('has a garden with rings in it just inside, and nobody can be shut in between them', () => {
     expect(isInRanch(RANCH_RINGS)).toBe(true);
     for (let y = RANCH_AT.y + 61; y < RANCH_EXIT.y; y++) {

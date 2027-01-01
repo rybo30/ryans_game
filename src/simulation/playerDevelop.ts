@@ -7,7 +7,7 @@
  *
  * It runs on the same code as NPC developers (see constructionSimulation.ts
  * and the developers in world.ts): the same building, loads and price a
- * load, the same land price on someone else's street and air rights above
+ * load, and the same air rights above
  * someone else's building, paid when the work is agreed. The building
  * site is an ordinary one, so the day's building work lays it, the player
  * pays for each load as it goes in, and the finished building is theirs,
@@ -19,7 +19,7 @@
  * site doesn't sit half built. No Phaser code.
  */
 
-import { buildingsInWorld, canRise, countyOf, growthStreetsOf, inTown, plotBuildingId, plotIsOpen, plotsIn, readFloorsSiteId, readPlotBuildingId, streetId, streetsLaidIn, floorsOf, floorsSiteId, TOWNS, type PlotBuildingUse } from '../world/worldMap';
+import { buildingsInWorld, canRise, countyOf, inTown, plotBuildingId, plotsIn, readFloorsSiteId, readPlotBuildingId, floorsOf, floorsSiteId, TOWNS, type PlotBuildingUse } from '../world/worldMap';
 import { airRightsPrice, buildingDemand, crewPace, floorLoads, HIGH_RISE_RULES, loadPriceOn, loadsFor, templateFor, workWaiting } from './constructionSimulation';
 import { rentLevels } from './propertySimulation';
 import { savingsOf } from './bankSimulation';
@@ -43,7 +43,7 @@ export interface DevelopPlan {
   perLoad: number;
   /** The building work: every load at today's price. */
   buildCost: number;
-  /** Land on someone else's street, or air rights: paid now, to `sellerId` (null: the council). 0 if there's nothing to pay. */
+  /** Air rights over someone else's building: paid now, to `sellerId` (null: the council). 0 if there's nothing to pay. */
   land: { price: number; sellerId: string | null };
   /** The rent it would bring each day, full. */
   rent: number;
@@ -61,23 +61,21 @@ function plotTaken(world: WorldState, townId: string, plotIndex: number): boolea
   });
 }
 
-/** The empty plot in a town that a tile stands on (open: on a street that's laid), or null. */
+/** The empty plot in a town that a tile stands on or null. */
 export function plotAt(world: WorldState, townId: string, tile: { x: number; y: number }): number | null {
   const plots = plotsIn(townId);
   for (let i = 0; i < plots.length; i++) {
     const plot = plots[i];
     const corner = inTown(townId, plot.x, plot.y);
     if (tile.x < corner.x || tile.y < corner.y || tile.x >= corner.x + plot.width || tile.y >= corner.y + plot.height) continue;
-    return plotIsOpen(townId, i, world.streets ?? {}) && !plotTaken(world, townId, i) ? i : null;
+    return !plotTaken(world, townId, i) ? i : null;
   }
   return null;
 }
 
-/** Whether a town has no plot and no street left, so it can only grow up (the user's "out, then up"). */
+/** Whether a town has no empty plot left, so it can only grow up (the user's "out, then up"). */
 export function canOnlyGrowUp(world: WorldState, townId: string): boolean {
-  const streets = world.streets ?? {};
-  if (streetsLaidIn(townId, streets) < growthStreetsOf(townId)) return false;
-  return plotsIn(townId).every((_, i) => !plotIsOpen(townId, i, streets) || plotTaken(world, townId, i));
+  return plotsIn(townId).every((_, i) => plotTaken(world, townId, i));
 }
 
 const anA = (word: string) => (/^[aeiou]/.test(word) ? `an ${word}` : `a ${word}`);
@@ -92,14 +90,11 @@ export function developPlan(world: WorldState, target: DevelopTarget): { plan: D
 
   if (target.kind === 'plot') {
     const { townId, plotIndex, use } = target;
-    if (!plotsIn(townId)[plotIndex] || !plotIsOpen(townId, plotIndex, world.streets ?? {})) return { refusal: 'not-open' };
+    if (!plotsIn(townId)[plotIndex]) return { refusal: 'not-open' };
     if (plotTaken(world, townId, plotIndex)) return { refusal: 'taken' };
     const template = templateFor(townId, use);
     const loads = loadsFor(template);
-    // Land on a street someone else laid (and is still here to sell): their price for a plot.
-    const growth = plotsIn(townId)[plotIndex].growth;
-    const street = growth ? world.streets?.[streetId(townId, growth)] : undefined;
-    const land = street && street.ownerId !== PLAYER_ID && world.people[street.ownerId] ? { price: street.landPrice, sellerId: street.ownerId } : { price: 0, sellerId: null };
+    const land = { price: 0, sellerId: null };
     const { rent, wanted } = demand(townId, use);
     return { plan: { target, siteId: plotBuildingId(townId, plotIndex, use, template), townId, what: anA(template), loads, perLoad, buildCost: loads * perLoad, land, rent, wanted } };
   }

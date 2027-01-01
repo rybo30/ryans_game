@@ -31,9 +31,9 @@ import type { PlayerCampaign } from '../simulation/playerElection';
 import type { Bargain } from '../simulation/world';
 import { populateTowns } from '../simulation/population';
 import { TUTORIAL_TOWNS } from '../simulation/tutorialWorld';
-import type { BuildingSite, LaidStreet } from '../simulation/constructionSimulation';
+import type { BuildingSite } from '../simulation/constructionSimulation';
 import type { ShippingHub } from '../simulation/shippingSimulation';
-import { buildingById, floorsOf, readFloorsSiteId, readFloorUnitId, readPlotBuildingId, readStreetId, TOWNS } from '../world/worldMap';
+import { buildingById, floorsOf, plotsIn, readFloorsSiteId, readFloorUnitId, readPlotBuildingId, TOWNS } from '../world/worldMap';
 import {
   createTinStreetCrew,
   GANG_RULES,
@@ -92,7 +92,7 @@ import { parseCharacter, parseLook, type MadeCharacter } from '../player/charact
  * The current save format version. Bump it whenever the shape of
  * `SaveData` changes, and add a migration below so older saves still load.
  */
-export const SAVE_VERSION = 33;
+export const SAVE_VERSION = 34;
 
 /**
  * Everything needed to put the world back the way the player left it.
@@ -516,13 +516,13 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
   // rings of fields come out differently. As for v28, a town where someone
   // lived in, or ran a business from, a building that changed is generated afresh.
   29: (old) => {
-    const world = withMovedCities(asObject(old.world, 'world') as unknown as WorldState);
+    const world = withCompactTowns(asObject(old.world, 'world') as unknown as WorldState);
     return { ...old, version: 30, world: withEveryTown(withoutTowns(world, townsWithMovedBuildings(world))) };
   },
   // v31 (2026-12-20) gave each starting pit's owner a house stable, to fight the player when nobody else will.
   // An older game gives one to every storefront pit's owner who has no creatures (not the player; the Colosseum keeps none).
   30: (old) => {
-    const world = withMovedCities(asObject(old.world, 'world') as unknown as WorldState);
+    const world = withCompactTowns(asObject(old.world, 'world') as unknown as WorldState);
     const people = { ...world.people };
     for (const m of Object.values(world.markets)) {
       const owner = people[m.ownerId];
@@ -537,14 +537,18 @@ const MIGRATIONS: Readonly<Record<number, (old: Record<string, unknown>) => Reco
     return { ...old, version: 32, world: { ...world, markets: withNewCrops(asObject(world.markets, 'world.markets') as unknown as Record<string, FoodMarketState>) } };
   },
   // v33 (2026-12-23) split the city into five boroughs: everyone who lived or traded there moves into its new buildings.
-  32: (old) => ({ ...old, version: 33, world: withMovedCities(asObject(old.world, 'world') as unknown as WorldState) }),
+  32: (old) => ({ ...old, version: 33 }),
+  // v34 (2026-12-31) made every generated town compact: everyone who lived or traded in one moves into its new buildings, and
+  // the streets towns grew by are gone (they grow upward now). (v33 moved the city alone, which this does too.)
+  33: (old) => ({ ...old, version: 34, world: withCompactTowns(asObject(old.world, 'world') as unknown as WorldState) }),
 };
 
-/** The world with every city whose buildings have moved since moved into today's (see movedCity.ts). */
-function withMovedCities(world: WorldState): WorldState {
-  return townsWithMovedBuildings(world)
-    .filter((t) => TOWNS[t]?.type === 'urban')
-    .reduce(withTownMoved, world);
+/** The world with everyone in its generated towns moved into the towns as they are today (see movedCity.ts). */
+function withCompactTowns(world: WorldState): WorldState {
+  const { streets: _streets, ...rest } = world as WorldState & { streets?: unknown };
+  // (A world an earlier upgrade has just made, from today's map, is already where it should be.)
+  if (townsWithMovedBuildings(rest).length === 0) return rest;
+  return rest.towns.filter((t) => plotsIn(t).length > 0).reduce(withTownMoved, rest);
 }
 
 /**
@@ -1075,20 +1079,6 @@ function asWorldState(value: unknown): WorldState {
     banks[id] = { vault: asWholeNumber(bank.vault, `${what}.vault`, 0), accounts, income: asWholeNumber(bank.income, `${what}.income`, 0) };
   }
   for (const [id, m] of Object.entries(markets)) if (m.kind === 'bank' && !banks[id]) throw new Error(`world.markets.${id} is a bank with no vault in world.banks`);
-  // Streets towns have grown by (none in worlds from before).
-  const streets: Record<string, LaidStreet> = {};
-  for (const [id, raw] of Object.entries(world.streets === undefined ? {} : asObject(world.streets, 'world.streets'))) {
-    const what = `world.streets.${id}`;
-    const where = readStreetId(id);
-    if (!where) throw new Error(`${what} is not a street a town can grow by`);
-    if (!towns.includes(where.townId)) throw new Error(`${what} is in ${where.townId}, which isn't one of world.towns`);
-    const street = asObject(raw, what);
-    streets[id] = {
-      ownerId: asString(street.ownerId, `${what}.ownerId`),
-      day: asWholeNumber(street.day, `${what}.day`, 0),
-      landPrice: asWholeNumber(street.landPrice, `${what}.landPrice`, 0),
-    };
-  }
   // Loans for businesses (none in worlds from before them).
   const loans: Record<string, BusinessLoan> = {};
   for (const [id, raw] of Object.entries(world.loans === undefined ? {} : asObject(world.loans, 'world.loans'))) {
@@ -1257,10 +1247,9 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(world.sites === undefined ? {} : asObject(world.sites, 'world.sites'))) {
     const what = `world.sites.${id}`;
     const where = readPlotBuildingId(id);
-    const street = readStreetId(id);
     const floors = readFloorsSiteId(id);
-    if (!where && !street && !floors) throw new Error(`${what} is not on one of a town's plots, a street it can grow by, or floors on a high-rise`);
-    const townId = where?.townId ?? street?.townId ?? id.split('/')[0];
+    if (!where && !floors) throw new Error(`${what} is not on one of a town's plots, or floors on a high-rise`);
+    const townId = where?.townId ?? id.split('/')[0];
     if (floors && floors.from !== floorsOf(floors.baseId, built) + 1) throw new Error(`${what} is not the building's next floors`);
     if (!towns.includes(townId)) throw new Error(`${what} is in ${townId}, which isn't one of world.towns`);
     const taken =
@@ -1317,7 +1306,6 @@ function asWorldState(value: unknown): WorldState {
     ...(Object.keys(reasons).length > 0 ? { reasons } : {}),
     ...(Object.keys(built).length > 0 ? { built } : {}),
     ...(Object.keys(sites).length > 0 ? { sites } : {}),
-    ...(Object.keys(streets).length > 0 ? { streets } : {}),
     ...(Object.keys(loans).length > 0 ? { loans } : {}),
     ...(Object.keys(campaigns).length > 0 ? { campaigns } : {}),
     ...(playerCampaign ? { playerCampaign } : {}),
@@ -1946,7 +1934,7 @@ function asWorldEvent(value: unknown, what: string): WorldEvent {
   }
   if (e.type === 'building-started' || e.type === 'building-finished' || e.type === 'building-abandoned') {
     const buildingId = asString(e.buildingId, `${what}.buildingId`);
-    if (!readPlotBuildingId(buildingId) && !readStreetId(buildingId) && !readFloorsSiteId(buildingId)) throw new Error(`${what}.buildingId is not a building on one of a town's plots, a street, or floors on a high-rise`);
+    if (!readPlotBuildingId(buildingId) && !readFloorsSiteId(buildingId)) throw new Error(`${what}.buildingId is not a building on one of a town's plots, or floors on a high-rise`);
     const common = {
       day: asWholeNumber(e.day, `${what}.day`, 1),
       ownerId: asString(e.ownerId, `${what}.ownerId`),

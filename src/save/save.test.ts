@@ -795,7 +795,7 @@ describe('parseSave', () => {
     expect(Object.values(after.people).some((p) => p.townId === mine.id)).toBe(true);
   });
 
-  it('upgrades a v29 save: a farm town whose buildings moved (its ring of fields came out wider) is generated afresh; other towns stay as they were', () => {
+  it('upgrades a v29 save: a farm town whose buildings moved (its ring of fields came out wider) keeps its people, in its buildings as they are now; other towns stay as they were', () => {
     const save = validSave();
     const farmTown = Object.values(TOWNS).find((t) => t.type === 'rural' && !t.industry && t.id !== 'tin-street')!;
     // A v29 home in that town, at a spot the town no longer has a building on.
@@ -807,7 +807,7 @@ describe('parseSave', () => {
     if (!result.ok) throw new Error(result.error);
     const after = result.save.world;
     expect(result.save.version).toBe(SAVE_VERSION);
-    expect(after.people['old-settler']).toBeUndefined();
+    expect(buildingById(after.people['old-settler'].homeId!)).toMatchObject({ kind: 'home', townId: farmTown.id });
     expect(after.people.marta).toEqual(save.world.people.marta);
     expect(after.towns).toContain(farmTown.id);
     expect(Object.values(after.people).some((p) => p.townId === farmTown.id)).toBe(true);

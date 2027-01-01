@@ -1,4 +1,5 @@
 import { savingsOf } from './bankSimulation';
+import { checkMoney } from './healthChecks';
 import { wantsToday } from './spending';
 import { FOOD_INDUSTRY, INDUSTRIES } from '../config/economy';
 import { WEALTH_RULES, wealthTaxDue } from './councilSimulation';
@@ -152,23 +153,16 @@ describe('endDay', () => {
     for (const visit of visits) expect(visit.type === 'protection' ? visit.demand : 0).toBeGreaterThan(0);
   });
 
-  it("keeps money accounted for: everything the gang has came from Marta, less its bribes", () => {
+  it("keeps money accounted for: every coin the gang or anyone else has came from someone", () => {
+    // (The gang has more to live on than Marta's protection money since it began selling joke goods, so every coin is followed.)
     let world = tutorialWorld(5);
-    const events: WorldEvent[] = [];
     for (let i = 0; i < 30; i++) {
       const ended = endDay(world);
+      expect(checkMoney(world, ended.world, ended.money)).toBeNull();
       world = ended.world;
-      events.push(...ended.events);
+      // (It never owes money.)
+      expect(world.gangs['tin-street-crew'].bank).toBeGreaterThanOrEqual(0);
     }
-    const protection = events.filter((e): e is ProtectionEvent => e.type === 'protection' && e.gangId === 'tin-street-crew');
-    const paid = protection.filter((e) => e.paid).reduce((sum, e) => sum + e.demand, 0);
-    const bribes = events
-      .filter((e): e is PoliceVisitEvent => e.type === 'police-visit' && e.gangId === 'tin-street-crew')
-      .filter((e) => e.lookedAway || e.gangReaction === 'bribe-accepted')
-      .reduce((sum, e) => sum + e.bribe, 0);
-    // What it hasn't kept, it has shared out among its members (and it never owes money).
-    expect(world.gangs['tin-street-crew'].bank).toBeLessThanOrEqual(paid - bribes);
-    expect(world.gangs['tin-street-crew'].bank).toBeGreaterThanOrEqual(0);
   });
 
   it('does not change the state it was given', () => {

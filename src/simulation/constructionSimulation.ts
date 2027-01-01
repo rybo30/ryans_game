@@ -33,19 +33,12 @@
  *   owner pays for each load as it goes in, from their own pocket. The
  *   business opens again the morning after the last load. With no firm in
  *   the county the job waits, and the county wants a firm.
- * - **Towns grow outward** (the user's design, 2026-12-02): once a town has
- *   no empty plot left and a building is still wanted, a developer may buy
- *   the meadow kept for its next street and pay builders to lay the road
- *   (a load of paving for every `roadTilesPerLoad` tiles). Its plots are
- *   then theirs: anyone else who builds on one pays them its land price
- *   (the road's cost spread over its plots, with `landMarginPercent` on
- *   top). They lay it when the building they want, plus selling the other
- *   plots, pays for the road. A farm town grows by 4 streets at most, a
- *   suburb 8, a city 12 (2026-12-10; then it grows up, with high-rises).
- * - **Towns grow up** (the user's design, 2026-12-11): a town with no plot
- *   and no street left puts floors on top of its storefront buildings, the
- *   lowest first. Odd floors hold a storefront, even floors two homes, with
- *   no limit. Floors go up in even batches so storefronts grow with homes
+ * - **Towns grow up** (the user's design, 2026-12-11): a town with no
+ *   empty plot left puts floors on top of its storefronts and (since
+ *   2026-12-31) its homes, the lowest first. On a storefront, odd floors hold
+ *   a storefront and even floors two homes; on a home, every floor is two
+ *   homes. There's no limit. Towns no longer grow outward (2026-12-31: no
+ *   more huge patches of empty grass). Floors go up in even batches so storefronts grow with homes
  *   (`HIGH_RISE_RULES.floorsAtOnce`: a farm town 2, a suburb 4, a city 6).
  *   A floor takes the loads of the building's own footprint. The building's
  *   owner builds up for nothing; anyone else first buys the air rights from
@@ -88,10 +81,6 @@ export const BUILD_RULES = {
   buildingsPerSite: 30,
   /** A developer keeps at least this much after paying for the whole building. */
   keepAfterBuilding: 200,
-  /** A new street takes a load of paving for every this many tiles of road. */
-  roadTilesPerLoad: 10,
-  /** What a street's owner asks for a plot on it: its share of the road's cost, plus this much. */
-  landMarginPercent: 50,
 } as const;
 
 export const HIGH_RISE_RULES = {
@@ -109,23 +98,6 @@ export function floorLoads(base: { width: number; height: number }): number {
 /** What the air rights above a building cost someone else: a share of the floors' cost, at least a coin. */
 export function airRightsPrice(floorsCost: number): number {
   return Math.max(1, Math.ceil((floorsCost * HIGH_RISE_RULES.airRightsPercent) / 100));
-}
-
-/** A street a town has grown by: who laid it (and owns its plots), when, and what they ask for a plot. */
-export interface LaidStreet {
-  ownerId: string;
-  day: number;
-  landPrice: number;
-}
-
-/** Loads of paving a new street takes. */
-export function streetLoads(roadTiles: number): number {
-  return Math.ceil(roadTiles / BUILD_RULES.roadTilesPerLoad);
-}
-
-/** What a street's owner asks for each of its plots: the road's cost shared out, with their margin. */
-export function landPrice(roadCost: number, plots: number): number {
-  return Math.ceil((roadCost * (100 + BUILD_RULES.landMarginPercent)) / 100 / Math.max(1, plots));
 }
 
 /** A building going up on a plot, by the id it will have (see plotBuildingId in worldMap.ts). */

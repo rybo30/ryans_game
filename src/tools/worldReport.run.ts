@@ -67,7 +67,6 @@ it(`runs ${seeds} worlds for ${years} years`, () => {
     ['builders', (s) => s.builders, 1],
     ['built', (s) => s.built, 1],
     ['sites', (s) => s.sites, 1],
-    ['streets laid', (s) => s.streets, 1],
     ['high-rise units', (s) => s.floorUnits, 1],
     ['tallest (floors)', (s) => s.tallest, 1],
     ['luxuries sold', (s) => s.luxurySold, 0],

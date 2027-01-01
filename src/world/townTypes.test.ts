@@ -39,12 +39,12 @@ describe('town types', () => {
     expect(TOWNS['crestview'].type).toBe('suburban');
   });
 
-  it('the type follows from the number of buildings: under 10 rural, 10 to 99 suburban, 100 or more urban', () => {
+  it('the type follows from the number of buildings: under 10 rural, 10 to 89 suburban, 90 or more urban', () => {
     expect(typeForBuildings(1)).toBe('rural');
     expect(typeForBuildings(9)).toBe('rural');
     expect(typeForBuildings(10)).toBe('suburban');
-    expect(typeForBuildings(99)).toBe('suburban');
-    expect(typeForBuildings(100)).toBe('urban');
+    expect(typeForBuildings(89)).toBe('suburban');
+    expect(typeForBuildings(90)).toBe('urban');
     expect(typeForBuildings(2000)).toBe('urban');
   });
 
@@ -77,7 +77,7 @@ describe('town types', () => {
       'Bigton is rural, so it needs 1 to 9 buildings, but has 10 (that makes it suburban).',
     );
     expect(townTypeProblems('Smallton', 'suburban', village(3, '.', false))[0]).toBe(
-      'Smallton is suburban, so it needs 10 to 99 buildings, but has 3 (that makes it rural).',
+      'Smallton is suburban, so it needs 10 to 89 buildings, but has 3 (that makes it rural).',
     );
   });
 

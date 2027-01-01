@@ -79,7 +79,7 @@ const CHAMBER = hollow(
   TILE.QUARRY,
 );
 /** Its mouth, in the south-west edge of the forest, with rock round it. */
-const MOUTH: Cell = { x: forest.x + 10, y: forest.y + 49 };
+const MOUTH: Cell = { x: forest.x + 8, y: forest.y + 45 };
 const MOUTH_ROCKS: readonly Cell[] = [[-1, -1], [-1, 0], [-1, 1], [0, 1], [1, 1]].map(([x, y]) => ({ x: MOUTH.x + x, y: MOUTH.y + y }));
 
 /** In and out of the cave, as caves.ts's links. */
@@ -99,7 +99,7 @@ export const HOLLOWS: Readonly<Record<'fire' | 'water' | 'earth' | 'air', Hollow
     tiles: [...CHAMBER.tiles, { ...MOUTH, tile: TILE.PATH }, ...MOUTH_ROCKS.map((c) => ({ ...c, tile: SOLID_ROCK }))],
   },
   // A ring of trees in the forest's north-east, with one way in from below.
-  air: hollow(FOREST, { x: 76, y: 4 }, ['TT...TT', 'T.....T', '..bbb..', '..bbb..', '.......', 'T.....T', 'TT.TTTT', 'TT.TTTT', '=..TTTT']),
+  air: hollow(FOREST, { x: 77, y: 4 }, ['TT...TT', 'T.....T', '..bbb..', '..bbb..', '.......', 'T.....T', 'TT.TTTT', 'TT.TTTT', '=..TTTT']),
 };
 
 /** The map with the hollows cut out. Only trees are touched, so ground already changed in a saved game stays as it is. */

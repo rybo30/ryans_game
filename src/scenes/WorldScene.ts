@@ -172,7 +172,7 @@ import {
 } from '../simulation/world';
 import { directionToward } from '../world/direction';
 import { inflateRect, interactionPoint, rectContains } from '../world/interaction';
-import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, floorsOf, readFloorsSiteId, readFloorUnitId, readStreetId, RESERVE_LAYOUT, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_DOCKS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
+import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, floorsOf, readFloorsSiteId, readFloorUnitId, RESERVE_LAYOUT, TOWNS, WORLD_BUILDINGS, WORLD_DOCKS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { ShipTraffic } from '../entities/ShipTraffic';
 import { RESERVES } from '../world/reserves';
 import { UNDERGROUND } from '../world/worldSquares';
@@ -1145,7 +1145,6 @@ export class WorldScene extends Phaser.Scene {
     if (save?.playerState && !this.world.people[PLAYER_ID].creatures) this.playerState = save.playerState;
     // A fresh copy of the map doesn't have the buildings put up since, or the sites; the saved one already does.
     if (!savedTiles) {
-      for (const id of Object.keys(this.world.streets ?? {})) this.drawOnGrid(this.constructionTiles(id, 'done'));
       for (const id of Object.keys(this.world.built ?? {})) this.drawOnGrid(this.constructionTiles(id, 'done'));
     }
     // Sites are always drawn afresh, so ones in older saves get the gate in their fence (2026-12-12: the player who
@@ -7281,9 +7280,9 @@ export class WorldScene extends Phaser.Scene {
    * back where a site was given up.
    */
   private showConstruction(before: WorldState, after: WorldState): void {
-    const doneBefore = { ...(before.built ?? {}), ...(before.streets ?? {}) };
+    const doneBefore = before.built ?? {};
     const sitesBefore = before.sites ?? {};
-    const doneAfter = { ...(after.built ?? {}), ...(after.streets ?? {}) };
+    const doneAfter = after.built ?? {};
     const sitesAfter = after.sites ?? {};
     for (const id of Object.keys(doneAfter)) if (!doneBefore[id]) this.drawOnMap(this.constructionTiles(id, 'done'));
     for (const id of Object.keys(sitesAfter)) if (!sitesBefore[id]) this.drawOnMap(this.constructionTiles(id, 'site'));
@@ -7291,16 +7290,12 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /**
-   * The tiles of a building on a plot or a street a town grows by, as world
-   * tiles and map characters: finished, going up (a fenced site; a street's
-   * line dug out), or not there (as the map first had it).
+   * The tiles of a building on a plot, as world tiles and map characters:
+   * finished, going up (a fenced site), or not there (as the map first had it).
    */
   private constructionTiles(id: string, state: 'done' | 'site' | 'empty'): { x: number; y: number; ch: string }[] {
     // Floors on a high-rise don't change the ground (how they look comes later).
     if (readFloorsSiteId(id) || readFloorUnitId(id)) return [];
-    if (readStreetId(id)) {
-      return streetTiles(id).map(({ x, y }) => ({ x, y, ch: state === 'done' ? '=' : state === 'site' ? 'q' : WORLD_MAP[y][x] }));
-    }
     const { x, y, rows } = state === 'done' ? plotBuildingTiles(id) : state === 'site' ? plotSiteTiles(id) : emptyPlotTiles(id);
     return rows.flatMap((row, dy) => [...row].map((ch, dx) => ({ x: x + dx, y: y + dy, ch })));
   }
@@ -7700,6 +7695,7 @@ export class WorldScene extends Phaser.Scene {
       case 'door': {
         const highRise = highRiseOf(this.world, choice.buildingId);
         if (highRise) this.openFloorsMenu(highRise, 0);
+        else if (buildingById(choice.buildingId).kind === 'home') this.openHomeMenu(choice.buildingId);
         else if (this.hasBusiness(choice.buildingId)) this.openDoorMenu(choice.buildingId);
         else this.openStorefrontMenu(choice.buildingId);
         return;

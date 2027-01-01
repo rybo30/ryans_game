@@ -46,3 +46,22 @@ describe('how homes look', () => {
     expect(ruinedHomeArt(home)).not.toEqual(homeArt(home));
   });
 });
+
+describe('a home with floors on top (the user, 2026-12-31)', () => {
+  const house = { x: 3, y: 4, width: 7, height: 4, door: { x: 6, y: 7 } };
+  const windows = (floors: number) => homeArt({ ...house, floors }).filter((r) => r.width === 5 && r.height === 4).length;
+
+  it('shows a storey of windows for each floor, as many as fit, and always some roof', () => {
+    expect(windows(2)).toBeGreaterThan(0);
+    expect(windows(3)).toBe(2 * windows(2));
+    expect(windows(5)).toBe(4 * windows(2));
+    expect(windows(500)).toBe(windows(5));
+    for (const floors of [1, 2, 5, 500]) for (const r of homeArt({ ...house, floors })) expect(r.x >= 0 && r.y >= 0 && r.x + r.width <= 7 * 16 && r.y + r.height <= 4 * 16, JSON.stringify(r)).toBe(true);
+  });
+
+  it('is a picture of its own, shared by homes that look the same', () => {
+    expect(homeArtKey({ ...house, floors: 1 })).toBe(homeArtKey(house));
+    expect(homeArtKey({ ...house, floors: 3 })).not.toBe(homeArtKey(house));
+    expect(homeArtKey({ ...house, floors: 500 })).toBe(homeArtKey({ ...house, floors: 5 }));
+  });
+});

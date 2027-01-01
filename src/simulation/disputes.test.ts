@@ -4,6 +4,7 @@ import { DISPUTE_RULES, WORK_RULES } from '../config/economy';
 import { parseSave, SAVE_VERSION } from '../save/saveData';
 import { WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { canDispute, isShut, runDisputes, settleDispute, startDispute } from './disputes';
+import { savingsOf } from './bankSimulation';
 import { checkWorld, totalMoney } from './healthChecks';
 import { isPlayer, PLAYER_ID } from './people';
 import { withPlayer } from './playerActions';
@@ -49,7 +50,7 @@ describe('while it is on', () => {
     const { world } = endDay(on);
     const [hand] = farm.workers;
     const working = endDay(withNerve(base, farm.ownerId, 1)).world;
-    expect(world.people[hand.personId].bank).toBeLessThan(working.people[hand.personId].bank);
+    expect(savingsOf(world, hand.personId)).toBeLessThan(savingsOf(working, hand.personId));
     expect(world.markets[farm.id].workers.length).toBeLessThanOrEqual(farm.workers.length);
     expect(world.markets[farm.id].wageLevel).toBe(farm.wageLevel);
     expect(totalMoney(world)).toBe(totalMoney(on));

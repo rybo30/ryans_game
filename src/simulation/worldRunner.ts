@@ -146,7 +146,6 @@ export interface WorldSnapshot {
   built: number;
   sites: number;
   /** Streets towns have grown by. */
-  streets: number;
   /** Storefronts and homes on high-rises' floors, and the most floors any building has. */
   floorUnits: number;
   tallest: number;
@@ -401,7 +400,6 @@ export function snapshot(world: WorldState): WorldSnapshot {
     builders: Object.values(world.markets).filter((m) => m.kind === 'builder').reduce((sum, m) => sum + m.workers.length, 0),
     built: Object.keys(world.built ?? {}).length,
     sites: Object.keys(world.sites ?? {}).length,
-    streets: Object.keys(world.streets ?? {}).length,
     floorUnits: Object.keys(world.built ?? {}).filter((id) => readFloorUnitId(id)).length,
     tallest: Math.max(1, ...Object.keys(world.built ?? {}).map((id) => readFloorUnitId(id)?.floor ?? 1)),
     ...(() => {

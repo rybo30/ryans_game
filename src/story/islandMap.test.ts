@@ -26,11 +26,6 @@ describe('the island', () => {
     }
   });
 
-  it('leaves nothing behind where it used to be, in a save from before it moved', () => {
-    const old = others.map((row, y) => row.map((t, x) => (x >= 276 && x < 354 && y >= 42 && y < 94 ? TILE.WATER : t)));
-    expect(withIsland(old, false)).toEqual(grid);
-  });
-
   it('can be laid again, saved, and laid as a crater over the top', () => {
     expect(withIsland(grid, false)).toEqual(grid);
     expect(parseAsciiMap(toAsciiMap(grid))).toEqual(grid);

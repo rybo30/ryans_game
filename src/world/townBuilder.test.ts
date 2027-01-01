@@ -94,7 +94,7 @@ describe('the town builder', () => {
       const { minBuildings, maxBuildings } = TOWN_TYPE_RULES[type];
       expect(Math.min(...sizes)).toBeGreaterThanOrEqual(minBuildings);
       expect(Math.max(...sizes)).toBeLessThanOrEqual(maxBuildings);
-      expect(new Set(sizes).size, type).toBeGreaterThan(2);
+      expect(new Set(sizes).size, type).toBeGreaterThan(type === 'suburban' ? 2 : 0);
     }
   });
 

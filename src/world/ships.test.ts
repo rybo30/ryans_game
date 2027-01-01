@@ -32,14 +32,14 @@ describe('the wait between ships', () => {
 });
 
 describe('the docks on the map', () => {
-  const height = WORLD_MAP.length;
   const width = WORLD_MAP[0].length;
 
-  it('there is a dock at each port, and each sails in from off the map', () => {
+  it('there is a dock at each port, and each sails in from out of sight', () => {
     expect(WORLD_DOCKS.map((d) => d.id).sort()).toEqual(['port-east', 'port-south']);
     for (const dock of WORLD_DOCKS) {
-      const off = dock.from.x >= width || dock.from.y >= height || dock.from.x < 0 || dock.from.y < 0;
-      expect(off).toBe(true);
+      // Off the map, or (in the south, where the hidden strip is) far enough out to sea that nobody on the pier can see it.
+      const off = dock.from.x >= width || dock.from.x < 0;
+      expect(off || Math.abs(dock.from.y - dock.at.y) >= 9).toBe(true);
     }
   });
 
@@ -52,7 +52,7 @@ describe('the docks on the map', () => {
       const ys = dock.heading === 'horizontal' ? [dock.at.y - halfW, dock.at.y + halfW] : [dock.at.y - half, dock.at.y + half];
       for (let y = ys[0]; y <= ys[1]; y++) {
         for (let x = xs[0]; x <= xs[1]; x++) {
-          if (y < 0 || x < 0 || y >= height || x >= width) continue; // off the map: nothing to check
+          if (y < 0 || x < 0 || y >= WORLD_MAP.length || x >= width) continue; // off the map: nothing to check
           expect(WORLD_MAP[y][x], `${dock.id} at ${x},${y}`).toBe('~');
         }
       }

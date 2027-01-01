@@ -56,8 +56,8 @@ Every town file says what `type` of town it is, and the tests check that its map
 | Type | Buildings | Farmland (`f`) |
 |---|---|---|
 | `rural` | 1 to 9 | at least 25% of the town, with fields on every side of its buildings (north, south, east and west), and 1 to 3 farms |
-| `suburban` | 10 to 99 | some, but under 25% of the town (small homesteads), and 1 or 2 farms |
-| `urban` | 100 or more | none, and no farms |
+| `suburban` | 10 to 89 | some, but under 25% of the town (small homesteads), and 1 or 2 farms |
+| `urban` | 90 or more | none, and no farms |
 
 The type also gives the town a starting **profile** (how many people share a home, their savings, shop prices, how many shops start with a worker, empty storefronts, starting gangs). The defaults for each type are in `src/world/townTypes.ts` (`DEFAULT_PROFILES`). A town file only lists what's different about it, for example Tin Street is poorer than most farm towns and starts with a gang:
 

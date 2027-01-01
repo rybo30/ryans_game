@@ -16,8 +16,8 @@ describe('high-rises (the user, 2026-12-11)', () => {
     expect(buildingById(floorUnitId(store.id, 7))).toMatchObject({ kind: 'storefront', floor: 7, door: store.door });
   });
 
-  it('only storefront buildings rise, and floor ids must match their floor', () => {
-    expect(readFloorUnitId(`${home.id}/floor-2-a`)).toBeNull();
+  it('storefronts and homes rise, nothing else does, and floor ids must match their floor', () => {
+    for (const kind of ['farm', 'municipal']) expect(readFloorUnitId(`${buildingsIn('tin-street').find((b) => b.kind === kind)!.id}/floor-2-a`), kind).toBeNull();
     expect(readFloorUnitId(`${store.id}/floor-1`)).toBeNull();
     expect(readFloorUnitId(`${store.id}/floor-3-a`)).toBeNull();
     expect(readFloorUnitId(`${store.id}/floor-4`)).toBeNull();
@@ -25,11 +25,18 @@ describe('high-rises (the user, 2026-12-11)', () => {
     expect(readFloorUnitId(`${store.id}/floor-12-b`)).toEqual({ baseId: store.id, floor: 12, home: 'b' });
   });
 
+  it('every floor on top of a home is two homes (the user, 2026-12-31)', () => {
+    expect(floorUnits(home.id, 2)).toEqual([`${home.id}/floor-2-a`, `${home.id}/floor-2-b`]);
+    expect(floorUnits(home.id, 3)).toEqual([`${home.id}/floor-3-a`, `${home.id}/floor-3-b`]);
+    expect(buildingById(`${home.id}/floor-3-b`)).toMatchObject({ kind: 'home', floor: 3, door: home.door });
+    expect(readFloorUnitId(`${home.id}/floor-3`)).toBeNull();
+  });
+
   it('floors go up in even batches from an even floor', () => {
     expect(readFloorsSiteId(floorsSiteId(store.id, 2, 7))).toEqual({ baseId: store.id, from: 2, to: 7 });
     expect(readFloorsSiteId(floorsSiteId(store.id, 2, 4))).toBeNull();
     expect(readFloorsSiteId(floorsSiteId(store.id, 3, 4))).toBeNull();
-    expect(readFloorsSiteId(floorsSiteId(home.id, 2, 3))).toBeNull();
+    expect(readFloorsSiteId(floorsSiteId(home.id, 2, 3))).toEqual({ baseId: home.id, from: 2, to: 3 });
     expect(Object.values(HIGH_RISE_RULES.floorsAtOnce).every((n) => n % 2 === 0)).toBe(true);
   });
 

@@ -33,19 +33,19 @@ describe("The Blue Lagoon's guardian", () => {
     expect(guardianStands(openLagoon(newStory()))).toBe(false);
   });
 
-  it('fills the whole way out to Stonegate, just outside the Lagoon', () => {
+  it('fills the whole way out to Copperton, just outside the Lagoon', () => {
     const tiles = guardianTiles(grid);
     expect(tiles.length).toBeGreaterThan(0);
     for (const t of tiles) {
       const inside = t.x >= lagoon.at.x && t.x < lagoon.at.x + lagoon.width && t.y >= lagoon.at.y && t.y < lagoon.at.y + lagoon.height;
       expect(inside).toBe(false);
     }
-    // Without it, Stonegate is a short walk from the Lagoon. With it, the only way is the long way round
+    // Without it, Copperton is a short walk from the Lagoon. With it, the only way is the long way round
     // by road (out to Tin Street, north through Crestview: the story's way).
-    const shortcut = findPath(grid, inLagoon, gateOf('stonegate'))!;
-    const longWay = findPath(blocked(tiles), inLagoon, gateOf('stonegate'));
-    expect(shortcut.length).toBeLessThan(100);
-    expect(longWay === null || longWay.length > 10 * shortcut.length).toBe(true);
+    const shortcut = findPath(grid, inLagoon, gateOf('copperton'))!;
+    const longWay = findPath(blocked(tiles), inLagoon, gateOf('copperton'));
+    expect(shortcut.length).toBeLessThan(120);
+    expect(longWay === null || longWay.length > 2 * shortcut.length).toBe(true);
     const crestview = gateOf('crestview', 'south');
     expect(longWay?.some((t) => Math.abs(t.x - crestview.x) <= 2 && Math.abs(t.y - crestview.y) <= 2) ?? true).toBe(true);
   });

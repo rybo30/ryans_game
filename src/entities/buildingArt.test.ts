@@ -94,3 +94,16 @@ describe("the Colosseum's arches", () => {
     }
   });
 });
+
+describe('a tall business building (the user, 2026-12-31)', () => {
+  it('shows its upper floors on its front, keeping a row of roof in its colour', () => {
+    const box = { x: 0, y: 0, width: 5, height: 4 };
+    const art = (floors: number) => buildingArt(box, () => true, 0x123456, { floors });
+    const glass = (floors: number) => art(floors).filter((r) => r.colour === WINDOW_COLOUR).length;
+    expect(art(1)).toEqual(buildingArt(box, () => true, 0x123456));
+    expect(glass(3)).toBeGreaterThan(glass(1));
+    expect(glass(5)).toBeGreaterThan(glass(3));
+    expect(glass(99)).toBe(glass(5));
+    for (let x = 0; x < 5; x++) expect(art(99).some((r) => r.x === x * 16 && r.y === 0 && r.width === 16 && r.height === 16 && r.colour === 0x123456)).toBe(true);
+  });
+});

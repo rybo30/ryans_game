@@ -5,7 +5,7 @@ import { PLAYER_ID } from './people';
 import { withPlayer } from './playerActions';
 import { canOnlyGrowUp, developPlan, firmOffers, plotAt, startDevelopment, type DevelopPlan, type DevelopTarget } from './playerDevelop';
 import { createBuilder, loadsFor, templateFor } from './constructionSimulation';
-import { buildingsInWorld, countyOf, TOWNS, floorUnits, inTown, plotIsOpen, plotsIn, readFloorsSiteId } from '../world/worldMap';
+import { buildingsInWorld, countyOf, TOWNS, floorUnits, inTown, plotsIn, readFloorsSiteId } from '../world/worldMap';
 import { createWorldState, endDay, type WorldState } from './world';
 import { townOfBuilding } from './people';
 
@@ -29,7 +29,7 @@ function richPlayer(bank = 100_000): WorldState {
 function freePlot(world: WorldState): { townId: string; plotIndex: number } {
   for (const townId of world.towns) {
     if (!Object.values(world.markets).some((m) => m.kind === 'builder' && countyOf(townOfBuilding(m.buildingId)) === countyOf(townId))) continue;
-    const plotIndex = plotsIn(townId).findIndex((_, i) => plotIsOpen(townId, i, world.streets ?? {}) && !Object.keys(world.sites ?? {}).some((id) => id.startsWith(`${townId}/plot-${i}-`)));
+    const plotIndex = plotsIn(townId).findIndex((_, i) => !Object.keys(world.sites ?? {}).some((id) => id.startsWith(`${townId}/plot-${i}-`)));
     if (plotIndex >= 0) return { townId, plotIndex };
   }
   throw new Error('no free plot in a county with a builder firm');
@@ -53,7 +53,7 @@ describe('the player develops an empty plot', () => {
     expect(plotAt(started.world, townId, inside)).toBeNull();
   });
 
-  it("plans the town's own kind of home or storefront, at the builders' price a load, with no land to pay on the town's own streets", () => {
+  it("plans the town's own kind of home or storefront, at the builders' price a load", () => {
     const world = richPlayer();
     const { townId, plotIndex } = freePlot(world);
     for (const use of ['home', 'shop'] as const) {
@@ -111,21 +111,19 @@ describe('the player develops an empty plot', () => {
 });
 
 describe('the player builds up', () => {
-  /** A storefront building, not the player's, in a town with no room left to grow out (made so by laying every street and filling every plot). */
+  /** A storefront building, not the player's, in a town with no empty plot left (made so by filling every plot). */
   function fullTown(): { world: WorldState; baseId: string } {
     const world = richPlayer();
     const firm = Object.values(world.markets).find((m) => m.kind === 'builder')!;
     const townId = world.towns.find((t) => countyOf(t) === countyOf(townOfBuilding(firm.buildingId)) && buildingsInWorld(t, {}).some((b) => b.kind === 'storefront' && b.id !== firm.buildingId))!;
-    const streets = { ...(world.streets ?? {}) };
-    for (let n = 1; n <= 12; n++) streets[`${townId}/street-${n}`] = { ownerId: 'nobody', day: 0, landPrice: 1 };
     const built = { ...(world.built ?? {}) };
     plotsIn(townId).forEach((_, i) => (built[`${townId}/plot-${i}-home-cottage`] = { day: 0 }));
-    const full = { ...world, streets, built };
+    const full = { ...world, built };
     const baseId = buildingsInWorld(townId, built).find((b) => b.kind === 'storefront' && b.floor === undefined && !Object.values(world.markets).some((m) => m.buildingId === b.id && m.kind === 'builder'))!.id;
     return { world: full, baseId };
   }
 
-  it('only once the town has no plot or street left', () => {
+  it('only once the town has no empty plot left', () => {
     const world = richPlayer();
     const townId = world.towns.find((t) => plotsIn(t).length > 0 && buildingsInWorld(t, {}).some((b) => b.kind === 'storefront'))!;
     const baseId = buildingsInWorld(townId, {}).find((b) => b.kind === 'storefront')!.id;

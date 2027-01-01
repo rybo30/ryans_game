@@ -5,7 +5,7 @@ import { PLAYER_ID, townOfBuilding } from '../simulation/people';
 import { withPlayer } from '../simulation/playerActions';
 import { canOnlyGrowUp, startDevelopment } from '../simulation/playerDevelop';
 import { createWorldState, type WorldState } from '../simulation/world';
-import { buildingsInWorld, countyOf, plotIsOpen, plotsIn, TOWNS } from '../world/worldMap';
+import { buildingsInWorld, countyOf, plotsIn, TOWNS } from '../world/worldMap';
 
 /** A world with the player (with savings), a builder firm someone else runs, and a free plot in its county. */
 function setUp(): { world: WorldState; townId: string; plotIndex: number; firmId: string } {
@@ -20,8 +20,8 @@ function setUp(): { world: WorldState; townId: string; plotIndex: number; firmId
     markets: { ...base.markets, [firmId]: createBuilder(firmId, ownerId, 10, storefront.id) },
     people: { ...base.people, [PLAYER_ID]: { ...base.people[PLAYER_ID], bank: 100_000 } },
   };
-  const townId = world.towns.find((t) => countyOf(t) === countyOf(storefront.townId) && plotsIn(t).some((_, i) => plotIsOpen(t, i, world.streets ?? {})))!;
-  const plotIndex = plotsIn(townId).findIndex((_, i) => plotIsOpen(townId, i, world.streets ?? {}));
+  const townId = world.towns.find((t) => countyOf(t) === countyOf(storefront.townId) && plotsIn(t).length > 0)!;
+  const plotIndex = 0;
   return { world, townId, plotIndex, firmId };
 }
 

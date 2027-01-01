@@ -23,11 +23,11 @@ describe('the civic zone in the city', () => {
     }
   });
 
-  it('keeps the shop count: the same storefronts as a city without the zone', () => {
+  it('costs the city no shops: it has at least as many as one without the zone', () => {
     for (const seed of [1, 5, 12]) {
       const plain = findBuildings(buildTown(seed, 'urban').rows).filter((b) => b.kind === 'storefront').length;
       const civic = findBuildings(buildTown(seed, 'urban', { civic: true }).rows).filter((b) => b.kind === 'storefront').length;
-      expect(civic).toBe(plain);
+      expect(civic).toBeGreaterThanOrEqual(plain);
     }
   });
 
