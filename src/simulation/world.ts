@@ -180,6 +180,7 @@ import { BREEDER_RULES, BREEDER_STAFF, breederHands, breederOffer, createBreeder
 import { catcherEarnings, caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
 import { creaturesWanted, CREATURE_OWNER_RULES, scuffled } from './petSimulation';
 import { ARENA_RULES, arenaTierFor, attendChance, boutTeam, createPit, fighterOf, findFighter, isFightNight, ladderAfterBout, ladderReach, LADDER_RULES, nextStreak, pairBouts, pitSeats, PIT_RULES, PIT_STAFF, pitHands, settlePool, stakeFor, teamBackingChance, type ArenaTier, type Bet, type CardFighter, type Entrant, type PitCard } from './pitSimulation';
+import { createTrainer, learned, learningDay, openTrainers, reviewedTrainingFee, TRAINER_STAFF, trained, trainerHands, TRAINING_RULES, trainingAfforded } from './trainingSimulation';
 import { affordableBoard, arranged, cheapestKennel, createKennel, KENNEL_RULES, KENNEL_STAFF, kennelHands, kennelOpen, openKennels, reviewedFee } from './kennelSimulation';
 import { gangBeast, guardFor, GUARD_RULES, guardReady, hiredMuscle } from './guardSimulation';
 import { gainExperience } from '../creatures/experience';
@@ -2590,6 +2591,10 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   const kennelsToday = openKennels(world.markets);
   const kennelTakings: Record<string, number> = {};
   const boarders: Record<string, number> = {};
+  // Training companies (see trainingSimulation.ts): what each took today, and how many creatures it taught.
+  const trainersToday = openTrainers(world.markets);
+  const trainingTakings: Record<string, number> = {};
+  const creaturesTaught: Record<string, number> = {};
   const pens: Record<string, Creature[]> = {};
   for (const id of Object.keys(world.markets).sort()) {
     if (world.markets[id].kind === 'breeder') pens[id] = [...(world.markets[id].pens ?? []), ...(penned[id] ?? [])];
@@ -2627,6 +2632,26 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       }
       // Their strongest 6 carried, the rest to board.
       ({ carried, boarded } = arranged([...carried, ...boarded]));
+      // Every creature learns a little by itself; on another day, an owner who can afford it sends their strongest to training.
+      const learning = learningDay(id, world.day);
+      if (learning === 'free') {
+        carried = carried.map((c) => learned(c, TRAINING_RULES.freeExperience));
+        boarded = boarded.map((c) => learned(c, TRAINING_RULES.freeExperience));
+      } else if (learning === 'session' && carried.length > 0 && !isJailed(person)) {
+        const trainerId = cheapestKennel(world.markets, trainersToday, reachOf(person.townId), townOfBuilding);
+        if (trainerId) {
+          const fee = world.markets[trainerId].price;
+          const session = trained(carried, trainingAfforded(people[id].bank + inTheBank(id), fee));
+          const bill = session.went * fee;
+          if (people[id].bank < bill) withdrawFor(id, bill - people[id].bank);
+          if (session.went > 0 && people[id].bank >= bill) {
+            people[id] = { ...people[id], bank: people[id].bank - bill };
+            carried = session.carried;
+            trainingTakings[trainerId] = (trainingTakings[trainerId] ?? 0) + bill;
+            creaturesTaught[trainerId] = (creaturesTaught[trainerId] ?? 0) + session.went;
+          }
+        }
+      }
     }
     const { kennel: _was, ...without } = people[id];
     if (boarded.length === 0) {
@@ -2929,20 +2954,23 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   // its rent and staff, and takes on or lets go a hand by how busy it was.
   for (const id of Object.keys(world.markets).sort()) {
     const store = blackMarket.stores[id] ?? world.markets[id];
-    if (store.kind !== 'creatureStore' && store.kind !== 'breeder' && store.kind !== 'kennel' && store.kind !== 'pit') continue;
+    if (store.kind !== 'creatureStore' && store.kind !== 'breeder' && store.kind !== 'kennel' && store.kind !== 'trainer' && store.kind !== 'pit') continue;
     const wages = wageBill(store);
     const bought = blackMarket.storeCosts[id] ?? 0;
-    const takings = (foodTakings[id] ?? 0) + (petTakings[id] ?? 0) + (kennelTakings[id] ?? 0) + (pitTakings[id] ?? 0) + (blackMarket.storeTakings[id] ?? 0);
+    const takings = (foodTakings[id] ?? 0) + (petTakings[id] ?? 0) + (kennelTakings[id] ?? 0) + (trainingTakings[id] ?? 0) + (pitTakings[id] ?? 0) + (blackMarket.storeTakings[id] ?? 0);
     const customers =
       store.kind === 'breeder'
         ? (sellers[id] ?? 0) + (petBuyers[id] ?? 0)
         : store.kind === 'kennel'
           ? (boarders[id] ?? 0)
-          : store.kind === 'pit'
-            ? (pitCrowds[id] ?? 0)
-            : (foodCustomers[id] ?? 0);
-    // A kennel's owner reviews the fee now and then (unless the player has set it).
-    const fee = store.kind === 'kennel' && store.setPrice === undefined && world.day % KENNEL_RULES.priceReviewDays === 0 ? reviewedFee(store.price, customers) : store.price;
+          : store.kind === 'trainer'
+            ? (creaturesTaught[id] ?? 0)
+            : store.kind === 'pit'
+              ? (pitCrowds[id] ?? 0)
+              : (foodCustomers[id] ?? 0);
+    // A kennel's owner, or a training company's, reviews the fee now and then (unless the player has set it).
+    const fee = store.kind === 'kennel' && store.setPrice === undefined && world.day % KENNEL_RULES.priceReviewDays === 0 ? reviewedFee(store.price, customers)
+      : store.kind === 'trainer' && store.setPrice === undefined && world.day % TRAINING_RULES.priceReviewDays === 0 ? reviewedTrainingFee(store.price, customers) : store.price;
     let shop: FoodMarketState = {
       ...store,
       cash: store.cash + takings - bought - (paidFromTill[id] ?? 0) - store.rent - wages,
@@ -2956,7 +2984,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     shop = repairIfWrecked(shop);
     // The day's profit: food sales, or a breeder's margin on the creatures it sold, less rent and wages
     // (creatures bought in are stock, not a loss).
-    const hands = store.kind === 'breeder' ? breederHands(store) : store.kind === 'kennel' ? kennelHands(store) : store.kind === 'pit' ? pitHands(store) : storeHands(store);
+    const hands = store.kind === 'breeder' ? breederHands(store) : store.kind === 'kennel' ? kennelHands(store) : store.kind === 'trainer' ? trainerHands(store) : store.kind === 'pit' ? pitHands(store) : storeHands(store);
     // (Goods bought from smugglers are a cost, not a loss on the day's trade: the store keeps the margin on what it sold.)
     const earned = (store.kind === 'breeder' ? (petMargin[id] ?? 0) : takings) - bought;
     // (A pit is only busy one night a week: it judges its staff by fight nights alone.)
@@ -3061,6 +3089,8 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
           continue;
         }
       }
+      // An NPC's guard learns a little by itself, as any NPC's creature does.
+      else if (market.guard && !isHurt(market.guard) && world.day % TRAINING_RULES.daysApart === 0) markets[marketId] = { ...market, guard: learned(market.guard, TRAINING_RULES.freeExperience) };
       if (market.guard && isHurt(market.guard)) {
         const vetId = inTown('vet', town);
         if (vetId && subsidisedTowns.has(town)) {
@@ -4665,23 +4695,29 @@ function runBusinesses(
     const kennel = !builderFirm && !vetClinic && !breeder && storefront.kind === 'storefront' && noneHere('kennel');
     // A creature store, in a town with none (one in every town, after those).
     const creatureStore = !builderFirm && !vetClinic && !breeder && !kennel && storefront.kind === 'storefront' && noneHere('creatureStore');
+    const creatureOwners = () => Object.values(people).filter((p) => p.townId === storefront.townId && (p.creatures?.length ?? 0) > 0).length;
+    // A training company, in a town with enough creature owners and none in reach (2026-12-31).
+    const trainer =
+      !builderFirm && !vetClinic && !breeder && !kennel && !creatureStore && storefront.kind === 'storefront' && fresh('trainer') &&
+      !openTrainers(markets).some((id) => [storefront.townId, ...nearestTowns(storefront.townId, Object.keys(TOWNS)).slice(0, KENNEL_RULES.nearbyTowns)].includes(townOfBuilding(markets[id].buildingId))) &&
+      creatureOwners() >= TRAINING_RULES.ownersToOpen;
     // A fighting pit, in a town with none and enough creature owners to fill it (not every town gets one).
     const pit =
-      !builderFirm && !vetClinic && !breeder && !kennel && !creatureStore && storefront.kind === 'storefront' && noneHere('pit') &&
-      Object.values(people).filter((p) => p.townId === storefront.townId && (p.creatures?.length ?? 0) > 0).length >= PIT_RULES.ownersToOpen;
-    const mediaCompany = !builderFirm && !vetClinic && !creatureStore && !breeder && !kennel && !pit && storefront.kind === 'storefront' && fresh('media') && wantsMedia(county);
+      !builderFirm && !vetClinic && !breeder && !kennel && !creatureStore && !trainer && storefront.kind === 'storefront' && noneHere('pit') &&
+      creatureOwners() >= PIT_RULES.ownersToOpen;
+    const mediaCompany = !builderFirm && !vetClinic && !creatureStore && !breeder && !kennel && !trainer && !pit && storefront.kind === 'storefront' && fresh('media') && wantsMedia(county);
     // A luxury store needs a working factory making its line in the county (2026-12-10).
     const luxuryLine = lineFor(storefront.townId, Object.values(markets).filter((m) => m.kind === 'luxury'));
     const luxuryStore =
-      !builderFirm && !mediaCompany && !pit && storefront.kind === 'storefront' && fresh('luxury') && wantsLuxury(storefront.townId) && supplyReady('luxury', storefront.townId, markets, luxuryLine);
+      !builderFirm && !mediaCompany && !trainer && !pit && storefront.kind === 'storefront' && fresh('luxury') && wantsLuxury(storefront.townId) && supplyReady('luxury', storefront.townId, markets, luxuryLine);
     // The clothing, tavern and barber chains (2026-12-10), from the bottom up: a mill, workshop or brewery where its supplier
     // works in the county, then a clothing store, tavern or barber, each where there's room (see openingRules.ts).
     const newChain =
-      storefront.kind === 'storefront' && !builderFirm && !vetClinic && !breeder && !kennel && !creatureStore && !pit && !mediaCompany && !luxuryStore
+      storefront.kind === 'storefront' && !builderFirm && !vetClinic && !breeder && !kennel && !creatureStore && !trainer && !pit && !mediaCompany && !luxuryStore
         ? pickNewChain(storefront.townId)
         : undefined;
-    const word = builderFirm ? 'builder' : vetClinic ? 'vet' : creatureStore ? 'creature-store' : breeder ? 'breeder' : kennel ? 'kennel' : pit ? 'pit' : mediaCompany ? 'media' : luxuryStore ? 'luxury' : newChain ? newChain : storefront.kind === 'storefront' ? 'shop' : storefront.kind;
-    const plainShop = storefront.kind === 'storefront' && !builderFirm && !vetClinic && !breeder && !kennel && !creatureStore && !pit && !mediaCompany && !luxuryStore && !newChain;
+    const word = builderFirm ? 'builder' : vetClinic ? 'vet' : creatureStore ? 'creature-store' : breeder ? 'breeder' : kennel ? 'kennel' : trainer ? 'trainer' : pit ? 'pit' : mediaCompany ? 'media' : luxuryStore ? 'luxury' : newChain ? newChain : storefront.kind === 'storefront' ? 'shop' : storefront.kind;
+    const plainShop = storefront.kind === 'storefront' && !builderFirm && !vetClinic && !breeder && !kennel && !creatureStore && !trainer && !pit && !mediaCompany && !luxuryStore && !newChain;
     // A shop only opens where food can reach it from a working depot in its town or warehouse in its county, and where
     // every shop already there is thriving (2026-12-10, see openingRules.ts).
     if (plainShop && (!fresh('shop') || !canOpenHere('shop', storefront.townId, markets))) continue;
@@ -4712,6 +4748,8 @@ function runBusinesses(
                   ? { ...createBreeder(marketId, ownerId, basePrice, storefront.id), cash: cost }
                   : kennel
                   ? { ...createKennel(marketId, ownerId, basePrice, storefront.id), cash: cost }
+                  : trainer
+                  ? { ...createTrainer(marketId, ownerId, basePrice, storefront.id), cash: cost }
                   : pit
                   ? { ...createPit(marketId, ownerId, basePrice, storefront.id), cash: cost }
                   : mediaCompany
@@ -5487,7 +5525,7 @@ function runStaffing(
     ...(duty ? { duty } : {}),
   });
   // (Farms, warehouses, depots, food shops, mines, factories, luxury stores and builders are staffed by the chain engine.)
-  const moving = market.kind === 'media' ? MEDIA_STAFF : market.kind === 'vet' ? VET_STAFF : market.kind === 'creatureStore' ? CREATURE_STORE_STAFF : market.kind === 'breeder' ? BREEDER_STAFF : market.kind === 'kennel' ? KENNEL_STAFF : market.kind === 'pit' ? PIT_STAFF : null;
+  const moving = market.kind === 'media' ? MEDIA_STAFF : market.kind === 'vet' ? VET_STAFF : market.kind === 'creatureStore' ? CREATURE_STORE_STAFF : market.kind === 'breeder' ? BREEDER_STAFF : market.kind === 'kennel' ? KENNEL_STAFF : market.kind === 'trainer' ? TRAINER_STAFF : market.kind === 'pit' ? PIT_STAFF : null;
 
   // Money running out: the newest worker goes. Hands standing idle: one too many.
   // A necessity business keeps its last worker (see necessityStaffing.ts): letting them go would only get them rehired.
@@ -6200,7 +6238,7 @@ export function describeWorldEvent(event: WorldEvent, nameOf: (npcId: string) =>
         worker: `${who} gave up a job on the till and put`,
         unemployed: `${who} put`,
       };
-      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', builder: 'setting up as a builder', 'media company': 'opening a media company', vet: 'opening a vet clinic', 'creature store': 'opening a creature store', breeder: 'setting up as a breeder', kennel: 'opening a kennel', 'fighting pit': 'opening a fighting pit', mill: 'opening a mill', workshop: 'opening a workshop', 'clothing store': 'opening a clothing store', brewery: 'opening a brewery', tavern: 'opening a tavern', barber: 'setting up as a barber', sawmill: 'opening a sawmill', joinery: 'opening a joinery', 'furniture store': 'opening a furniture store', 'paper mill': 'opening a paper mill', 'printing press': 'starting a newspaper', newsstand: 'opening a newsstand', 'coffee roaster': 'opening a coffee roaster', café: 'opening a café', shop: 'opening a shop' }[businessWord(event.marketId)];
+      const what = { farm: 'taking on an empty farm', warehouse: 'taking on an empty warehouse', depot: 'taking on an empty depot', bank: 'opening a bank', 'luxury store': 'opening a luxury store', mine: 'taking on an empty mine', factory: 'taking on an empty factory', builder: 'setting up as a builder', 'media company': 'opening a media company', vet: 'opening a vet clinic', 'creature store': 'opening a creature store', breeder: 'setting up as a breeder', kennel: 'opening a kennel', 'training company': 'opening a training company', 'fighting pit': 'opening a fighting pit', mill: 'opening a mill', workshop: 'opening a workshop', 'clothing store': 'opening a clothing store', brewery: 'opening a brewery', tavern: 'opening a tavern', barber: 'setting up as a barber', sawmill: 'opening a sawmill', joinery: 'opening a joinery', 'furniture store': 'opening a furniture store', 'paper mill': 'opening a paper mill', 'printing press': 'starting a newspaper', newsstand: 'opening a newsstand', 'coffee roaster': 'opening a coffee roaster', café: 'opening a café', shop: 'opening a shop' }[businessWord(event.marketId)];
       return `${before[event.formerRole] ?? `${who} put`} ${coins(event.cost)} of savings into ${what}.`;
     }
     case 'released':
@@ -6296,6 +6334,7 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
         'creature store': `${boss} took on ${worker} at the creature store for ${coins(event.wage)} a day.`,
         breeder: `${boss} took on ${worker} at the breeder's pens for ${coins(event.wage)} a day.`,
         kennel: `${boss} took on ${worker} as a kennel hand for ${coins(event.wage)} a day.`,
+        'training company': `${boss} took on ${worker} at the training yard for ${coins(event.wage)} a day.`,
         'fighting pit': `${boss} took on ${worker} to take bets at the pit for ${coins(event.wage)} a day.`,
         mill: `${boss} took on ${worker} at the mill for ${coins(event.wage)} a day.`,
         workshop: `${boss} took on ${worker} at the sewing bench for ${coins(event.wage)} a day.`,
@@ -6337,6 +6376,7 @@ function describeJob(event: JobEvent, nameOf: (npcId: string) => string): string
         'creature store': `With hardly anyone buying creature food, ${boss} let ${worker} go from the creature store.`,
         breeder: `With too few creatures changing hands, ${boss} let ${worker} go from the pens.`,
         kennel: `With too few creatures boarding, ${boss} let ${worker} go from the kennel.`,
+        'training company': `With too few creatures to teach, ${boss} let ${worker} go from the training yard.`,
         'fighting pit': `With the crowds thinning, ${boss} let ${worker} go from the pit.`,
         mill: `With too little cloth wanted, ${boss} let ${worker} go from the mill.`,
         workshop: `With too few clothes wanted, ${boss} let ${worker} go from the sewing bench.`,

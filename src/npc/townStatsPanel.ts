@@ -30,6 +30,7 @@ export const KIND_LABELS: Record<BusinessKind, string> = {
   creatureStore: 'Creature stores',
   breeder: 'Breeders',
   kennel: 'Kennels',
+  trainer: 'Training companies',
   pit: 'Fighting pits',
   mill: 'Mills',
   workshop: 'Workshops',

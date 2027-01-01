@@ -16,6 +16,7 @@ import { VET_STAFF } from './vetSimulation';
 import { CREATURE_STORE_STAFF } from './creatureStoreSimulation';
 import { BREEDER_STAFF } from './breederSimulation';
 import { KENNEL_STAFF } from './kennelSimulation';
+import { TRAINER_STAFF } from './trainingSimulation';
 import { PIT_STAFF } from './pitSimulation';
 import { chainOf, livingWage, startingWage, tillPrice, wagePaid, workersNeeded } from './chainEngine';
 import { FOOD_INDUSTRY } from '../config/economy';
@@ -111,6 +112,8 @@ export function hiringRules(market: FoodMarketState): { room: number; daysBetwee
       return { room: BREEDER_STAFF.maxStaff, daysBetweenHires: BREEDER_STAFF.daysBetweenChanges, workToDo: true };
     case 'kennel':
       return { room: KENNEL_STAFF.maxStaff, daysBetweenHires: KENNEL_STAFF.daysBetweenChanges, workToDo: true };
+    case 'trainer':
+      return { room: TRAINER_STAFF.maxStaff, daysBetweenHires: TRAINER_STAFF.daysBetweenChanges, workToDo: true };
     case 'pit':
       return { room: PIT_STAFF.maxStaff, daysBetweenHires: PIT_STAFF.daysBetweenChanges, workToDo: true };
     default:

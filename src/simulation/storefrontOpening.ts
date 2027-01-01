@@ -27,6 +27,7 @@ import { createDepot } from './depotSimulation';
 import { MATERIAL_NAMES } from '../world/industry';
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
 import { createKennel } from './kennelSimulation';
+import { createTrainer } from './trainingSimulation';
 import { createMedia } from './mediaSimulation';
 import { createPit } from './pitSimulation';
 import { createVet } from './vetSimulation';
@@ -39,7 +40,7 @@ import { averageProfit } from './workSimulation';
 import type { WorldEvent, WorldState } from './world';
 
 /** The kinds a player can open in a storefront, in the order the menu lists them. */
-export const STOREFRONT_KINDS = ['shop', 'luxury', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'pit', 'builder',
+export const STOREFRONT_KINDS = ['shop', 'luxury', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'trainer', 'pit', 'builder',
   // The wants chains (clothing, taverns, barbers, furniture, newspapers and coffee), every link of them (2026-12-23).
   'mill', 'workshop', 'brewery', 'sawmill', 'joinery', 'papermill', 'press', 'roaster', 'clothing', 'tavern', 'barber', 'furniture', 'newsstand', 'cafe',
 ] as const;
@@ -60,6 +61,7 @@ export const OPENABLE_NAMES: Readonly<Record<OpenableKind, string>> = {
   creatureStore: 'Creature store',
   breeder: 'Breeder',
   kennel: 'Kennel',
+  trainer: 'Training company',
   pit: 'Fighting pit',
   builder: 'Builder firm',
   mill: 'Cloth mill',
@@ -184,6 +186,8 @@ function makeBusiness(kind: OpenableKind, id: string, basePrice: number, buildin
       return { ...createBreeder(id, ownerId, basePrice, buildingId), cash: cost };
     case 'kennel':
       return { ...createKennel(id, ownerId, basePrice, buildingId), cash: cost };
+    case 'trainer':
+      return { ...createTrainer(id, ownerId, basePrice, buildingId), cash: cost };
     case 'pit':
       return { ...createPit(id, ownerId, basePrice, buildingId), cash: cost };
     case 'builder':

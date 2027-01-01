@@ -33,6 +33,7 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
   - **Levelling up** from level L to L + 1 takes **L experience** (50 to go from 50 to 51).
   - **Each level adds 1 to max health and 1 to attack**, so the two keep pace (the user, 2026-12-03; something more dynamic can come later).
   - A veteran beast is scary, and worth more.
+  - **NPCs' creatures also learn without fighting** (the user, 2026-12-31): 1 experience every 3 days by themselves, and 1 more every 3 days at a **training company** if their owner pays. Level 5 to 99 takes about 20 years with training, and an untrained one is about level 70 by then. See `src/simulation/trainingSimulation.ts`.
 - **Losing** knocks a creature out until it's healed or revived (as now).
 - **Theft:** only a **guard creature that loses** its fight with a gang may be stolen. No creature is ever taken from any other fight, whether a wild battle, a street duel or a fighting pit.
 - **Death:** only from black-market medicine (below). A dead creature never recovers and leaves its owner's party. (Maybe much later, the user's idea: a gang-run black-market **séance** to bring a truly dead creature back.)

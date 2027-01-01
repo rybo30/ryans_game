@@ -29,6 +29,7 @@ export const ROOF_COLOURS: Readonly<Record<RoofKind, number>> = {
   creatureStore: 0x7cb342,
   breeder: 0x8d6e63,
   kennel: 0x7e57c2,
+  trainer: 0xef6c00,
   pit: 0xf5f5f5,
   mill: 0xe0d6c3,
   workshop: 0xa1887f,

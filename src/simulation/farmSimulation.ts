@@ -18,7 +18,7 @@ export function isFarmId(marketId: string): boolean {
 }
 
 /** "farm", "warehouse", "depot" or "shop", for news about a business. */
-export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'builder' | 'media company' | 'vet' | 'creature store' | 'breeder' | 'kennel' | 'fighting pit' | 'mill' | 'workshop' | 'clothing store' | 'brewery' | 'tavern' | 'barber' | 'sawmill' | 'joinery' | 'furniture store' | 'paper mill' | 'printing press' | 'newsstand' | 'coffee roaster' | 'café' | 'shop' {
+export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' | 'bank' | 'luxury store' | 'mine' | 'factory' | 'builder' | 'media company' | 'vet' | 'creature store' | 'breeder' | 'kennel' | 'training company' | 'fighting pit' | 'mill' | 'workshop' | 'clothing store' | 'brewery' | 'tavern' | 'barber' | 'sawmill' | 'joinery' | 'furniture store' | 'paper mill' | 'printing press' | 'newsstand' | 'coffee roaster' | 'café' | 'shop' {
   if (isFarmId(marketId)) return 'farm';
   if (isMineId(marketId)) return 'mine';
   if (isFactoryId(marketId)) return 'factory';
@@ -33,6 +33,7 @@ export function businessWord(marketId: string): 'farm' | 'warehouse' | 'depot' |
   if (/-creature-store-\d+$/.test(id)) return 'creature store';
   if (/-breeder-\d+$/.test(id)) return 'breeder';
   if (/-kennel-\d+$/.test(id)) return 'kennel';
+  if (/-trainer-\d+$/.test(id)) return 'training company';
   if (/-pit-\d+$/.test(id)) return 'fighting pit';
   if (/-mill-\d+$/.test(id)) return 'mill';
   if (/-workshop-\d+$/.test(id)) return 'workshop';

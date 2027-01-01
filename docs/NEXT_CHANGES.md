@@ -1,10 +1,10 @@
 # The next big changes (the user's list, 2026-12-31)
 
-Only the nicer houses (part of item 2) are built. Each item says what the user asked for, what the game already has (checked in the code on 2026-12-31), and what's still to decide. Tick items off here as they're done. "Suggested" means Claude's idea, not agreed.
+Item 1 and the nicer houses (part of item 2) are built. Each item says what the user asked for, what the game already has (checked in the code on 2026-12-31), and what's still to decide. Tick items off here as they're done. "Suggested" means Claude's idea, not agreed.
 
 Suggested order: 1, 2, 3, 4, 5, 6. Compact towns come before shop insides because they change the buildings, and before real wages because they change the rents.
 
-## 1. [ ] NPCs train their creatures
+## 1. [x] NPCs train their creatures (built 2026-12-31)
 
 **Asked for:** every NPC creature gains some experience every day. NPCs can pay for more, perhaps at a training company. An NPC creature should reach level 99 on its own after about 20 game years. (The user reckons a player training non-stop from level 5, without Legendaries, would need about 5.)
 
@@ -19,10 +19,14 @@ Suggested order: 1, 2, 3, 4, 5, 6. Compact towns come before shop insides becaus
 
 Creatures that also fight get there sooner.
 
-**To decide:**
-- Is the 20 years for a creature whose owner pays (suggested), or for every creature?
+**Built:** the split above. Training companies are a new kind of business the player can own (`src/simulation/trainingSimulation.ts`).
+
+**Found while checking (2 worlds, 3 years, with and without training):** the economy held: nobody went hungry, wages and gang numbers stayed about the same, and 5 to 7 training companies stood per world. But fighting pits already grow champions far faster than 20 years. They fight almost daily for 15 to 26 experience a win. Before training, the best NPC creature was level 99 in one world by year 3 and 62 in the other; with training, both had one at 99 by year 2. Only 1 or 2 creatures per world were at level 50 or more.
+
+**Still to decide:**
+- Should pits give less experience, so 99 takes champions many years, or stay as the fast way up?
 - The player's guards, at 4 a day, go from 5 to 99 in about 3.3 years. Lower that, or leave it?
-- Can the player own a training company, and send creatures to one? (Suggested: yes, by the same rules.)
+- Should the player be able to send creatures to training? At 1 experience every 3 days it would barely show in a playthrough, so Training Treats (item 4) suit the player better.
 - Gangs, pits and hired muscle get stronger as the years pass. Should anything hold them back near a new player?
 
 **Watch:** a game day is 2 real minutes, so 20 years is about 243 hours of play. Seeing it means a fast run without graphics, longer than the agreed 3-year limit on test runs (ask first).

@@ -44,6 +44,9 @@ export interface WorldSnapshot {
   creatures: number;
   /** Kennels, the creatures boarded in them, and the towns that lack a vet, a breeder or a kennel. */
   kennels: number;
+  /** Training companies, and NPCs' creatures at level 50 or more (see trainingSimulation.ts). */
+  trainers: number;
+  highLevel: number;
   boarded: number;
   townsMissing: number;
   /** Fighting pits; and over the period: fight nights held, the average crowd, coins bet, what the pits took, and pits that closed. */
@@ -319,6 +322,8 @@ export function snapshot(world: WorldState): WorldSnapshot {
     creatureOwners: Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher' && (p.creatures?.length ?? 0) > 0).length,
     creatures: Object.entries(world.people).filter(([id, p]) => !isPlayer(id) && p.role !== 'catcher').reduce((n, [, p]) => n + (p.creatures?.length ?? 0) + (p.kennel?.creatures.length ?? 0), 0),
     kennels: Object.values(world.markets).filter((m) => m.kind === 'kennel').length,
+    trainers: Object.values(world.markets).filter((m) => m.kind === 'trainer').length,
+    highLevel: Object.entries(world.people).filter(([id]) => !isPlayer(id)).reduce((n, [, p]) => n + [...(p.creatures ?? []), ...(p.kennel?.creatures ?? [])].filter((c) => c.level >= 50).length, 0),
     pits: Object.values(world.markets).filter((m) => m.kind === 'pit').length,
     fightNights: 0,
     avgCrowd: 0,

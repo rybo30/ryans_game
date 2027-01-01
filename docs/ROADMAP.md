@@ -4,7 +4,7 @@ What's done, what's next, and what's later, in plain words. Every decision and f
 
 Work on one small, playable step at a time. Tick it off here when it's done and add the details to the history.
 
-**Next (the user's list, 2026-12-31): see `docs/NEXT_CHANGES.md`.** NPC creature training, compact towns that grow upward, tree companies, more items, shops you can walk into, and a "Real America" mode. Only the nicer houses are built so far (2026-12-31).
+**Next (the user's list, 2026-12-31): see `docs/NEXT_CHANGES.md`.** NPC creature training, compact towns that grow upward, tree companies, more items, shops you can walk into, and a "Real America" mode. Built so far: NPC creature training and the nicer houses (2026-12-31).
 
 ## The idea in one paragraph
 

@@ -569,7 +569,7 @@ function townsWithMovedBuildings(world: WorldState): string[] {
   const livable = (id: string | null) => id === null || businesses.has(id) || ['home', 'storefront', 'farm'].includes(kindOf(id) ?? 'gone');
   for (const p of Object.values(world.people)) check(p.homeId, () => livable(p.homeId));
   for (const g of Object.values(world.gangs)) check(g.homeId, () => livable(g.homeId));
-  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront', pit: 'storefront', mill: 'storefront', workshop: 'storefront', clothing: 'storefront', brewery: 'storefront', tavern: 'storefront', barber: 'storefront', sawmill: 'storefront', joinery: 'storefront', furniture: 'storefront', papermill: 'storefront', press: 'storefront', newsstand: 'storefront', roaster: 'storefront', cafe: 'storefront' } as const;
+  const buildingFor = { shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: 'storefront', creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront', trainer: 'storefront', pit: 'storefront', mill: 'storefront', workshop: 'storefront', clothing: 'storefront', brewery: 'storefront', tavern: 'storefront', barber: 'storefront', sawmill: 'storefront', joinery: 'storefront', furniture: 'storefront', papermill: 'storefront', press: 'storefront', newsstand: 'storefront', roaster: 'storefront', cafe: 'storefront' } as const;
   for (const m of Object.values(world.markets)) check(m.buildingId, (kind) => kind === buildingFor[m.kind ?? 'shop'] || (m.kind === 'pit' && kind === 'arena'));
   return [...towns].sort();
 }
@@ -835,13 +835,13 @@ function asWorldState(value: unknown): WorldState {
   for (const [id, raw] of Object.entries(asObject(world.markets, 'world.markets'))) {
     const market = asObject(raw, `world.markets.${id}`);
     const what = `world.markets.${id}`;
-    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'pit', 'mill', 'workshop', 'clothing', 'brewery', 'tavern', 'barber', 'sawmill', 'joinery', 'furniture', 'papermill', 'press', 'newsstand', 'roaster', 'cafe'], `${what}.kind`) as BusinessKind;
+    const kind = asOneOf(market.kind, ['shop', 'farm', 'distributor', 'depot', 'bank', 'luxury', 'mine', 'factory', 'builder', 'media', 'vet', 'creatureStore', 'breeder', 'kennel', 'trainer', 'pit', 'mill', 'workshop', 'clothing', 'brewery', 'tavern', 'barber', 'sawmill', 'joinery', 'furniture', 'papermill', 'press', 'newsstand', 'roaster', 'cafe'], `${what}.kind`) as BusinessKind;
     markets[id] = {
       id,
       kind,
       ownerId: asString(market.ownerId, `${what}.ownerId`),
       // (A council's clinic is a vet in the town hall: clinicSimulation.ts.)
-      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: ['storefront', 'municipal'], creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront', pit: ['storefront', 'arena'], mill: 'storefront', workshop: 'storefront', clothing: 'storefront', brewery: 'storefront', tavern: 'storefront', barber: 'storefront', sawmill: 'storefront', joinery: 'storefront', furniture: 'storefront', papermill: 'storefront', press: 'storefront', newsstand: 'storefront', roaster: 'storefront', cafe: 'storefront' } as const)[kind]),
+      buildingId: asBuildingId(market.buildingId, `${what}.buildingId`, ({ shop: 'storefront', farm: 'farm', distributor: 'warehouse', depot: 'depot', bank: 'storefront', luxury: 'storefront', mine: 'mine', factory: 'factory', builder: 'storefront', media: 'storefront', vet: ['storefront', 'municipal'], creatureStore: 'storefront', breeder: 'storefront', kennel: 'storefront', trainer: 'storefront', pit: ['storefront', 'arena'], mill: 'storefront', workshop: 'storefront', clothing: 'storefront', brewery: 'storefront', tavern: 'storefront', barber: 'storefront', sawmill: 'storefront', joinery: 'storefront', furniture: 'storefront', papermill: 'storefront', press: 'storefront', newsstand: 'storefront', roaster: 'storefront', cafe: 'storefront' } as const)[kind]),
       basePrice: asWholeNumber(market.basePrice, `${what}.basePrice`, 1),
       price: asWholeNumber(market.price, `${what}.price`, 1),
       stock: asWholeNumber(market.stock, `${what}.stock`, 0),

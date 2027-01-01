@@ -30,7 +30,7 @@ export { FOOD_MARKET_RULES };
  * into fine goods for the luxury stores (see industrySimulation.ts).
  */
 export type BusinessKind =
-  | 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury' | 'mine' | 'factory' | 'builder' | 'media' | 'vet' | 'creatureStore' | 'breeder' | 'kennel' | 'pit'
+  | 'shop' | 'farm' | 'distributor' | 'depot' | 'bank' | 'luxury' | 'mine' | 'factory' | 'builder' | 'media' | 'vet' | 'creatureStore' | 'breeder' | 'kennel' | 'trainer' | 'pit'
   // The clothing, tavern and barber chains (2026-12-10, see config/economy.ts).
   | 'mill' | 'workshop' | 'clothing' | 'brewery' | 'tavern' | 'barber'
   // Furniture, newspapers and coffee (2026-12-23).

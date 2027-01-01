@@ -31,7 +31,7 @@ export type SpecialTaxes = Partial<Record<BusinessKind, number>>;
 /** Each kind of business, as the news and the President's menu list them. */
 export const BUSINESS_NAMES: Readonly<Record<BusinessKind, string>> = {
   shop: 'shops', farm: 'farms', distributor: 'warehouses', depot: 'depots', bank: 'banks', luxury: 'luxury stores', mine: 'mines', factory: 'factories',
-  builder: 'builder firms', media: 'media companies', vet: 'vets', creatureStore: 'creature stores', breeder: 'breeders', kennel: 'kennels', pit: 'fighting pits',
+  builder: 'builder firms', media: 'media companies', vet: 'vets', creatureStore: 'creature stores', breeder: 'breeders', kennel: 'kennels', trainer: 'training companies', pit: 'fighting pits',
   mill: 'mills', workshop: 'workshops', clothing: 'clothing stores', brewery: 'breweries', tavern: 'taverns', barber: 'barbers',
   sawmill: 'sawmills', joinery: 'joineries', furniture: 'furniture stores', papermill: 'paper mills', press: 'printing presses', newsstand: 'newsstands', roaster: 'coffee roasters', cafe: 'cafés',
 };

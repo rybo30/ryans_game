@@ -335,6 +335,19 @@ describe('parseSave', () => {
     expect(parseSave({ ...validSave(), story: { chapter: 11, done: [], choices: {} } })).toEqual({ ok: false, error: expect.stringMatching(/story.chapter/) });
   });
 
+  it('keeps a training company, and its guard', () => {
+    const save = structuredClone(validSave());
+    const shop = Object.values(save.world.markets).find((m) => m.kind === 'shop')!;
+    const id = `${shop.buildingId.split('/')[0]}-trainer-1`;
+    save.world.markets[id] = { ...shop, id, kind: 'trainer', price: 3, stock: 0, workers: [], guard: { speciesId: 'rhino', level: 20, attack: 20, health: 20, exp: 7 } };
+    delete save.world.markets[shop.id];
+    for (const gang of Object.values(save.world.gangs)) delete gang.rackets[shop.id];
+    for (const officer of Object.values(save.world.officers)) delete officer.beats[shop.id];
+    const read = parseSave(JSON.parse(JSON.stringify(save)));
+    expect(read.ok ? '' : read.error).toBe('');
+    if (read.ok) expect(read.save.world.markets[id]).toEqual(save.world.markets[id]);
+  });
+
   it('keeps scorched ground still growing back, and loads games from before it without any', () => {
     const ground: [number, number, number, number][] = [[12, 40, 0, 5], [13, 40, 3, 5]];
     const read = parseSave(JSON.parse(JSON.stringify({ ...validSave(), ground })));

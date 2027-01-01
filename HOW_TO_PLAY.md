@@ -177,7 +177,7 @@ Wreck it, then buy it cheap. That's the trick politicians and gangs use too.
 ### Ways to get one
 1. **Buy it.** Walk up to the owner (or the business's door) and choose **Make an offer**: buy it outright, or buy a **25% share** (a quarter of each day's profit). Partners can hold at most 50% between them; the owner keeps the rest.
 2. **Open one** in an empty building. Walk to the door and pick a kind. The list shows what it costs and what that kind of business makes a day across the county, best first.
-   - An empty **storefront** takes a shop, luxury store, builder firm, vet, breeder, kennel, creature store, fighting pit or media company.
+   - An empty **storefront** takes a shop, luxury store, builder firm, vet, breeder, kennel, creature store, training company, fighting pit or media company.
    - An empty **farm, warehouse, depot, mine head or factory** takes that business.
    - **Chains are built from the bottom up.** A business that needs supplies can't open until the link below it is working (not wrecked, and not on a losing week):
      - a warehouse needs a farm in the county;
@@ -301,7 +301,7 @@ Every coin spent at a food shop is shared up the chain. Each link takes its shar
 
 ### Creatures
 - **Catchers** (often people out of work) buy food at creature stores, catch wild creatures and sell them to **breeders**.
-- Breeders sell to owners, who then need **vets** (healing), **creature stores** (food, medicine, revives), **kennels** (anything beyond the 6 you carry) and **fighting pits** (fight nights and betting).
+- Breeders sell to owners, who then need **vets** (healing), **creature stores** (food, medicine, revives), **kennels** (anything beyond the 6 you carry), **training companies** (slow, steady experience) and **fighting pits** (fight nights and betting).
 - Shops buy **guard creatures** from breeders to protect themselves from gangs.
 
 ### Ports and railroads
@@ -322,6 +322,7 @@ The council takes a slice of almost everything: **sales tax** on shop takings, *
 | **Media company** | Cleaning up notorious people's names | No suppliers, so very high margins, but **your customers are criminals**. Little crime means little business. Only buyers with the price saved |
 | **Vet / creature store** | Healing; food, medicine and revives | No suppliers, but demand depends on how many people own creatures and how often they fight. Rent and staff every day |
 | **Breeder** | Buys creatures and sells them for more | Must pay catchers in cash for every creature. Only sells up to level 10. Pens fill up when everyone already has what they want |
+| **Training company** | A fee for each creature's session | Other people's creatures, never yours. Townspeople with savings send their strongest every 3 days |
 | **Kennel** | A daily fee per boarded creature | Owners turn creatures out to the wild when they can't pay the board. Competes on price with nearby kennels |
 | **Fighting pit** | Admission on weekly fight nights, plus a fixed **5% of the betting** | Earns one night a week but pays rent every day. The winner's prize comes out of the till, as far as it goes. Crowds depend on people's spare savings |
 | **The Colosseum** | Tiered tickets (standing, seats, boxes) in the big city | Expensive to buy. Same rhythm as a pit, on a bigger scale |

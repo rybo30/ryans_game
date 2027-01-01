@@ -27,6 +27,7 @@ import { savingsOf } from './bankSimulation';
 import { intoPocket } from './playerActions';
 import { PIT_RULES } from './pitSimulation';
 import { KENNEL_RULES } from './kennelSimulation';
+import { TRAINING_RULES } from './trainingSimulation';
 import type { FoodMarketState } from './foodMarketSimulation';
 import { luxuryPrice } from './luxurySimulation';
 import { isHireable } from './justiceSimulation';
@@ -47,9 +48,9 @@ export const MANAGE_RULES = {
 export const PIT_ADMISSION_CHOICES = [1, 2, 3, 4, 5, 6, 8, 10] as const;
 export const PIT_CUT_CHOICES = [5] as const;
 
-/** Whether the player can set this business's price: shops, luxury stores, media companies, kennels and pits sell at their own; the rest follow the market. */
+/** Whether the player can set this business's price: shops, luxury stores, media companies, kennels, training companies and pits sell at their own; the rest follow the market. */
 export function canSetPrice(market: FoodMarketState): boolean {
-  return market.kind === 'shop' || market.kind === 'luxury' || market.kind === 'media' || market.kind === 'kennel' || market.kind === 'pit';
+  return market.kind === 'shop' || market.kind === 'luxury' || market.kind === 'media' || market.kind === 'kennel' || market.kind === 'trainer' || market.kind === 'pit';
 }
 
 /** Whether the owner can set a pit's cut of its betting pools. Not any more: every pit takes 5% (the user's call, 2026-12-05). */
@@ -61,6 +62,7 @@ export function canSetCut(_market: FoodMarketState): boolean {
 export function usualPrice(market: FoodMarketState): number {
   if (market.kind === 'media') return mediaPrice(market.basePrice);
   if (market.kind === 'kennel') return KENNEL_RULES.usualFee;
+  if (market.kind === 'trainer') return TRAINING_RULES.usualFee;
   if (market.kind === 'pit') return PIT_RULES.admission;
   return market.kind === 'luxury' ? luxuryPrice(market.basePrice) : market.basePrice;
 }
@@ -69,6 +71,8 @@ export function usualPrice(market: FoodMarketState): number {
 export function priceOptions(market: FoodMarketState): number[] {
   // A kennel's fee is a coin or a few, a creature a day.
   if (market.kind === 'kennel') return [1, 2, 3, 4, 5];
+  // A training company's is for one creature's session.
+  if (market.kind === 'trainer') return [1, 2, 3, 4, 5, 6, 8, 10];
   if (market.kind === 'pit') return [...PIT_ADMISSION_CHOICES];
   const usual = usualPrice(market);
   return [...new Set(MANAGE_RULES.pricePercents.map((p) => Math.max(1, Math.round((usual * p) / 100))))];

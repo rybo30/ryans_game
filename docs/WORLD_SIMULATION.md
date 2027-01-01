@@ -534,6 +534,16 @@ The user: "let the world leave clues". Hints, never announcements; everything in
 - **In gang wars** (`wreck` in `gangWars.ts`): a ready guard fights the night's winners, and saves its business if it wins.
 - **Fights:** each side uses a random move of its own, as wild creatures do; who starts is a coin toss; the winner gains experience from the health it took.
 
+## Training companies (2026-12-31)
+
+The user's idea: NPCs' creatures should be able to reach level 99 in about 20 years. Code: `trainingSimulation.ts`; numbers: `TRAINING_RULES`.
+
+- **By themselves:** every NPC's creature (carried, boarded, or guarding a business) learns 1 experience every 3 days. The player's don't: they learn from fights and on guard.
+- **Training:** a training company (kind `trainer`, in a storefront) teaches 1 experience a session, for 3 coins at first. An owner sends their strongest creatures, one for every 100 sessions their savings would buy, once every 3 days, to the cheapest company as near as they'd go for a kennel. People's sessions fall on different days.
+- **The fee** moves as a kennel's does: reviewed every 30 days, up a coin when busier than one pair of hands can teach (15 creatures), down a coin when nearly empty.
+- **Opening:** after a vet, breeder, kennel and creature store, in a town where 20 people own a creature and no company is in reach. The player can open, buy or run one.
+- **A knocked-out creature** learns nothing until it's back on its feet.
+
 ## Media companies (Phase D, 2026-12-03)
 
 The user's idea: instead of fines, a bad name stays (fading a little each day), and "anyone with a bad name (the player, gang members, anyone) can pay a media company to clean up their image, so people will work with them again". The numbers are in `MEDIA_RULES` (`src/simulation/mediaSimulation.ts`).

@@ -1408,6 +1408,34 @@ export const KENNEL_RULES = {
   nearbyTowns: 3,
 } as const;
 
+/** How NPCs' creatures grow without fighting (the user, 2026-12-31): level 99 in about 20 years with training. See trainingSimulation.ts. */
+export const TRAINING_RULES = {
+  /** A creature learns by itself once every this many days, and can have one session as often. */
+  daysApart: 3,
+  /** The experience each NPC's creature picks up by itself every `daysApart` days. */
+  freeExperience: 1,
+  /** The experience a session teaches. */
+  sessionExperience: 1,
+  /** A new training company's fee for one creature's session, in coins. */
+  usualFee: 3,
+  /** An NPC owner never asks more than this a session. */
+  maxFee: 15,
+  /** How often an NPC owner reviews the fee, in days. */
+  priceReviewDays: 30,
+  /** Someone sends one creature for every this many sessions their savings would pay for. */
+  sessionsInHand: 100,
+  /** Creatures one pair of hands teaches in a day before the company wants help. */
+  creaturesPerHand: 15,
+  /** The most people a training company takes on, besides the owner. */
+  maxStaff: 4,
+  /** Days to wait after taking someone on before taking on or letting go another. */
+  daysBetweenChanges: 7,
+  /** It lets someone go when this many creatures' worth of teaching went unused in a day. */
+  idleToLetGo: 20,
+  /** One opens in a town with none in reach (as far as people go for a kennel, KENNEL_RULES.nearbyTowns) once this many people there own a creature. */
+  ownersToOpen: 20,
+} as const;
+
 export const VET_RULES = {
   /** What a visit costs: every creature the customer has, healed fully. */
   fee: 2,
