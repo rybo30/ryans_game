@@ -6,11 +6,12 @@
  *   none opens as one, after a vet.
  * - It sells the 4 creature foods, medicine and revives (see
  *   creatures/items.ts) at fixed prices, as many as anyone wants.
+ * - **Competition** (the user, 2026-12-31): while a town's stores all earn
+ *   very well, another may open there, and the town's stores share its
+ *   customers out evenly (`storeFor`).
  * - **No supplier**: like a vet, its only costs are rent and staff. It takes
  *   someone on when more come in than its hands see to, and lets them go
  *   when it's quiet.
- * - For now only the player buys: NPCs have no creatures until catchers
- *   (step 4), so stores, like vets, mostly carry their rent until then.
  */
 
 import { createFoodMarket, type FoodMarketState } from './foodMarketSimulation';
@@ -30,6 +31,14 @@ export const CREATURE_STORE_STAFF: MovingStaff = {
 /** A new creature store. It keeps no stock: everything's always on the shelf. */
 export function createCreatureStore(id: string, ownerId: string, basePrice: number, buildingId: string): FoodMarketState {
   return { ...createFoodMarket(id, ownerId, basePrice, buildingId, 'creatureStore'), stock: 0 };
+}
+
+/** The store someone shops at, of those open in their town (always the same one, until one opens or closes); null if there are none. */
+export function storeFor(personId: string, storeIds: readonly string[]): string | null {
+  if (storeIds.length === 0) return null;
+  let hash = 0;
+  for (let i = 0; i < personId.length; i++) hash = (hash * 31 + personId.charCodeAt(i)) >>> 0;
+  return storeIds[hash % storeIds.length];
 }
 
 /** Customers a store's people see to in a day before it wants help. */

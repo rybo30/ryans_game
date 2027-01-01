@@ -172,7 +172,7 @@ import {
 import { campaignInputFor, playerSeats, type PlayerCampaign } from './playerElection';
 import { passOnCreatures } from './creatureOwnership';
 import { createVet, healedAll, isHurt, needsVet, rested, VET_RULES, VET_STAFF, vetHands } from './vetSimulation';
-import { createCreatureStore, CREATURE_STORE_STAFF, storeHands } from './creatureStoreSimulation';
+import { createCreatureStore, CREATURE_STORE_RULES, CREATURE_STORE_STAFF, storeFor, storeHands } from './creatureStoreSimulation';
 import { BREEDER_RULES, BREEDER_STAFF, breederHands, breederOffer, createBreeder } from './breederSimulation';
 import { catcherEarnings, caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
 import { creaturesWanted, CREATURE_OWNER_RULES, scuffled } from './petSimulation';
@@ -2456,21 +2456,18 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   // which pays from its till and then its owner's pocket. What doesn't sell
   // they keep, and with their hands full they stay home. A catcher who is
   // nearly broke may give it up.
-  // The first open creature store and breeder in each town (by id), looked up once.
-  const firstOpen = new Map<string, string>();
+  // The open creature stores and breeders in each town (by id), looked up once.
+  const openHere = new Map<string, string[]>();
   for (const id of Object.keys(world.markets).sort()) {
     const m = world.markets[id];
     if ((m.kind !== 'creatureStore' && m.kind !== 'breeder') || m.wrecked) continue;
     const key = `${m.kind}|${townOfBuilding(m.buildingId)}`;
-    if (!firstOpen.has(key)) firstOpen.set(key, id);
+    openHere.set(key, [...(openHere.get(key) ?? []), id]);
   }
-  const openIn = (kind: 'creatureStore' | 'breeder', townId: string): string | null => firstOpen.get(`${kind}|${townId}`) ?? null;
+  const storeOf = (personId: string, townId: string): string | null => storeFor(personId, openHere.get(`creatureStore|${townId}`) ?? []);
   /** Open breeders in a town and its nearest few, nearest first. */
   const breedersWithin = (townId: string): string[] =>
-    [townId, ...nearestTowns(townId, world.towns).slice(0, CATCHER_RULES.nearbyTowns)].flatMap((t) => {
-      const b = openIn('breeder', t);
-      return b ? [b] : [];
-    });
+    [townId, ...nearestTowns(townId, world.towns).slice(0, CATCHER_RULES.nearbyTowns)].flatMap((t) => openHere.get(`breeder|${t}`) ?? []);
   const foodTakings: Record<string, number> = {};
   const foodCustomers: Record<string, number> = {};
   const penned: Record<string, Creature[]> = {};
@@ -2483,7 +2480,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     const owner = people[id];
     if (isPlayer(id) || isJailed(owner)) continue;
     const owned = (owner.creatures?.length ?? 0) + (owner.kennel?.creatures.length ?? 0);
-    const storeId = owned > 0 ? openIn('creatureStore', owner.townId) : null;
+    const storeId = owned > 0 ? storeOf(id, owner.townId) : null;
     if (!storeId) continue;
     let bank = Math.max(0, owner.bank);
     let carried = [...(owner.creatures ?? [])];
@@ -2510,7 +2507,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   for (const id of Object.keys(people).sort()) {
     const person = people[id];
     if (person.role !== 'catcher' || isPlayer(id) || isJailed(person)) continue;
-    const storeId = openIn('creatureStore', person.townId);
+    const storeId = storeOf(id, person.townId);
     let bank = person.bank;
     let kept: Creature[] = [...(person.creatures ?? [])];
     for (let trip = 0; trip < CATCHER_RULES.tripsPerDay && kept.length < CATCHER_RULES.maxKept; trip++) {
@@ -2560,7 +2557,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   // Creatures (see petSimulation.ts and kennelSimulation.ts): now and then
   // someone's creature gets hurt in a scuffle; anyone with spare savings and
   // fewer creatures than they want (the rich want more) may buy the strongest
-  // they can comfortably afford at their town's breeder (gang members are
+  // they can comfortably afford at the nearest breeder with one, in their town or the nearest few (gang members are
   // keener). NPCs carry their strongest 6 and board the rest at the cheapest
   // kennel in reach; everyone, the player too, pays the day's board, and what
   // they can't pay for is turned out. The player arranges their own.
@@ -2600,12 +2597,16 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       // A scuffle in the street.
       if (carried.length > 0 && creatureRoll() * 100 < CREATURE_OWNER_RULES.scuffleChancePercent) carried = [scuffled(carried[0], creatureRoll), ...carried.slice(1)];
       // Buying one more, if they want more than they have.
-      const breederId = openIn('breeder', person.townId);
-      if (person.role !== 'catcher' && !isJailed(person) && breederId && world.markets[breederId].ownerId !== id) {
+      if (person.role !== 'catcher' && !isJailed(person)) {
         const savings = person.bank + inTheBank(id);
         const near = kennelFor(id, world.markets, kennelsToday);
         if (carried.length + boarded.length < creaturesWanted(savings, near ? world.markets[near].price : null, person.traits.ambition)) {
-          const pick = guardFor({ ...world.markets[breederId], pens: pens[breederId] }, savings);
+          const found = breedersWithin(person.townId)
+            .filter((b) => world.markets[b].ownerId !== id && pens[b].length > 0)
+            .map((b) => ({ breederId: b, pick: guardFor({ ...world.markets[b], pens: pens[b] }, savings) }))
+            .find((f) => f.pick);
+          const pick = found?.pick;
+          const breederId = found?.breederId ?? '';
           const keenness = CREATURE_OWNER_RULES.keenness * (person.role === 'gang-member' ? CREATURE_OWNER_RULES.gangKeenness : 1);
           if (pick && creatureRoll() < buyLuxuryChance(savings, pick.price, person.traits) * keenness) {
             if (people[id].bank < pick.price) withdrawFor(id, pick.price - people[id].bank);
@@ -4663,10 +4664,20 @@ function runBusinesses(
     const vetClinic = !builderFirm && storefront.kind === 'storefront' && fresh('vet') && !Object.values(markets).some((m) => m.kind === 'vet' && townOfBuilding(m.buildingId) === storefront.townId);
     // Then a breeder and a kennel, in a town with none (the user: a vet, a breeder and a kennel in every town if possible).
     const noneHere = (kind: BusinessKind) => fresh(kind) && !Object.values(markets).some((m) => m.kind === kind && townOfBuilding(m.buildingId) === storefront.townId);
-    const breeder = !builderFirm && !vetClinic && storefront.kind === 'storefront' && noneHere('breeder');
+    // (A breeder only where none is in reach: buyers and catchers go to the nearest few towns' as well, and there aren't enough of them for one in every town, 2026-12-31.)
+    const breederNear = () => {
+      const near = [storefront.townId, ...nearestTowns(storefront.townId, towns).slice(0, CATCHER_RULES.nearbyTowns)];
+      return Object.values(markets).some((m) => m.kind === 'breeder' && near.includes(townOfBuilding(m.buildingId)));
+    };
+    const breeder = !builderFirm && !vetClinic && storefront.kind === 'storefront' && noneHere('breeder') && !breederNear();
     const kennel = !builderFirm && !vetClinic && !breeder && storefront.kind === 'storefront' && noneHere('kennel');
     // A creature store, in a town with none (one in every town, after those).
-    const creatureStore = !builderFirm && !vetClinic && !breeder && !kennel && storefront.kind === 'storefront' && noneHere('creatureStore');
+    // Or another, while those it has all earn very well (the user, 2026-12-31), though not in every empty storefront.
+    const storesHere = Object.values(markets).filter((m) => m.kind === 'creatureStore' && townOfBuilding(m.buildingId) === storefront.townId);
+    const competitor =
+      storesHere.length > 0 && storesHere.every((m) => averageProfit(m) >= hiringLine() * CREATURE_STORE_RULES.competitorAtProfitMultiple) &&
+      fresh('creatureStore') && roll() * 100 < CREATURE_STORE_RULES.competitorOpensPercent;
+    const creatureStore = !builderFirm && !vetClinic && !breeder && !kennel && storefront.kind === 'storefront' && (noneHere('creatureStore') || competitor);
     const creatureOwners = () => Object.values(people).filter((p) => p.townId === storefront.townId && (p.creatures?.length ?? 0) > 0).length;
     // A training company, in a town with enough creature owners and none in reach (2026-12-31).
     const trainer =

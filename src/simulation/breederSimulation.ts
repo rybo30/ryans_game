@@ -2,9 +2,10 @@
  * Breeders (the user, 2026-12-04; see docs/CREATURES.md): storefront shops
  * that buy and sell creatures, like a pawn shop.
  *
- * - **One in every town**, a private business (kind 'breeder') anyone can
- *   open: an empty storefront in a town with none opens as one, after a vet
- *   and a creature store.
+ * - **One in reach of every town** (2026-12-31; it was one in every town, and
+ *   most went out of business): a private business (kind 'breeder') anyone
+ *   can open. An empty storefront opens as one, after a vet, where neither
+ *   its town nor the nearest few has one. Buyers and catchers go that far too.
  * - **Buys any creature at three quarters of its list price** (see creatures/pricing.ts),
  *   while its pens have room and its till has the money.
  * - **Sells at the full list price**, but only creatures **up to level 10**

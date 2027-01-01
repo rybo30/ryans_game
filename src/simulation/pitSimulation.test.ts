@@ -66,8 +66,9 @@ describe('fighting pits', () => {
     expect(won + pool.house).toBe(100);
   });
 
-  it('keeps the whole pool when nobody backed the winner', () => {
-    expect(settlePool([{ personId: 'x', side: 'a', amount: 20 }], 'b')).toEqual({ payouts: {}, house: 20 });
+  it('gives the stakes back, less the cut, when nobody backed the winner', () => {
+    expect(settlePool([{ personId: 'x', side: 'a', amount: 20 }], 'b')).toEqual({ payouts: { x: 19 }, house: 1 });
+    expect(settlePool([{ personId: 'x', side: 'a', amount: 60 }, { personId: 'y', side: 'a', amount: 40 }], 'b')).toEqual({ payouts: { x: 57, y: 38 }, house: 5 });
     expect(settlePool([], 'a')).toEqual({ payouts: {}, house: 0 });
   });
 });

@@ -8,7 +8,7 @@
 
 import type { ChoiceOption } from '../dialogue/Conversation';
 import { businessWord } from '../simulation/farmSimulation';
-import { BANKRUPTCY_RULES, bankruptcyRefusal, closingRefusal, hasLosingWeek } from '../simulation/bankruptcy';
+import { BANKRUPTCY_RULES, bankruptcyRefusal, closingRefusal, hasLosingWeek, losingDaysFor } from '../simulation/bankruptcy';
 import { savingsOf } from '../simulation/bankSimulation';
 import { canAdvertise, canSetCut, canSetPrice, isLandmark, MANAGE_RULES, PIT_CUT_CHOICES, priceOptions, usualPrice, type ManageOutcome } from '../simulation/management';
 import { campaignCost } from '../simulation/advertisingSimulation';
@@ -197,7 +197,7 @@ export function bankruptMenu(world: WorldState, marketId: string): { line: strin
   const m = world.markets[marketId];
   const savings = savingsOf(world, PLAYER_ID);
   const why = hasLosingWeek(m)
-    ? `${capitalise(nameOf(world, marketId))} hasn't made a coin in ${BANKRUPTCY_RULES.losingDaysToClose} days. `
+    ? `${capitalise(nameOf(world, marketId))} hasn't made a coin in ${losingDaysFor(m.kind)} days. `
     : `${capitalise(nameOf(world, marketId))} owes ${coins(-m.cash)}, and your savings (${coins(savings)}) can't cover it. `;
   const line = why
     + `Declare bankruptcy and the business closes at the end of the day. Your savings go to the creditors, the rest of the debt is written off, `
@@ -310,7 +310,7 @@ export function manageReply(world: WorldState, choice: ManageChoice, outcome: Ma
       case 'landmark':
         return 'The Colosseum never closes. You can sell it, though.';
       case 'not-in-debt':
-        return `It isn't in debt, and it hasn't gone ${BANKRUPTCY_RULES.losingDaysToClose} days without earning. You can still close it.`;
+        return `It isn't in debt, and it hasn't gone long enough without earning. You can still close it.`;
       case 'can-cover':
         return 'Your savings cover what it owes. You can pay it off yourself.';
       case 'already-declared':

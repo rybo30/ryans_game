@@ -3,12 +3,13 @@ import type { Creature } from '../creatures/creature';
 import { countOf, ITEMS, withItem } from '../creatures/items';
 import { buildingsInWorld } from '../world/worldMap';
 import { savingsOf } from './bankSimulation';
-import { createCreatureStore } from './creatureStoreSimulation';
+import { createCreatureStore, CREATURE_STORE_RULES } from './creatureStoreSimulation';
 import { checkMoney, checkWorld, totalMoney } from './healthChecks';
 import { PLAYER_ID, townOfBuilding } from './people';
 import { withPlayer } from './playerActions';
 import { buyItem, medicineTarget, revived, storeIn, usedItem, useOnParty } from './playerStore';
 import { createWorldState, endDay, type WorldEvent, type WorldState } from './world';
+import { averageProfit, hiringLine } from './workSimulation';
 
 const beast = (level: number, health: number): Creature => ({ speciesId: 'rhino', level, attack: level, health });
 
@@ -123,7 +124,7 @@ describe('creature stores in the world', () => {
     expect(ended.world.markets[storeId]).toMatchObject({ kind: 'creatureStore', regulars: 0 });
   });
 
-  it('open in a town that has none, never two in one town', () => {
+  it('open in a town that has none, and a second only once the town's stores earn very well (the user, 2026-12-31)', () => {
     let world = withPlayer(createWorldState(5));
     const without = () => world.towns.filter((t) => !Object.values(world.markets).some((m) => m.kind === 'creatureStore' && townOfBuilding(m.buildingId) === t));
     const before = without().length;
@@ -131,12 +132,18 @@ describe('creature stores in the world', () => {
     // (250 days: stores open slowly in a county with less empty storefront than before, so 60 days is no longer enough. The municipal building's plot, and the new layouts it brings, moved the first opening to day 211.)
     for (let day = 0; day < 250; day++) {
       const ended = endDay(world);
+      for (const e of ended.events) {
+        if (e.type !== 'shop-opened' || !e.marketId?.includes('-creature-store-')) continue;
+        const rivals = Object.values(world.markets).filter((m) => m.kind === 'creatureStore' && townOfBuilding(m.buildingId) === townOfBuilding(ended.world.markets[e.marketId!].buildingId) && ended.world.markets[m.id]);
+        // (As they stood at the end of the day: that's when it opened.)
+        for (const r of rivals) expect(averageProfit(ended.world.markets[r.id])).toBeGreaterThanOrEqual(hiringLine() * CREATURE_STORE_RULES.competitorAtProfitMultiple);
+      }
       events.push(...ended.events);
       world = ended.world;
     }
     expect(events.some((e) => e.type === 'shop-opened' && e.marketId?.includes('-creature-store-'))).toBe(true);
     expect(without().length).toBeLessThan(before);
     const storeTowns = Object.values(world.markets).filter((m) => m.kind === 'creatureStore').map((m) => townOfBuilding(m.buildingId));
-    expect(new Set(storeTowns).size).toBe(storeTowns.length);
+    expect(new Set(storeTowns).size).toBeGreaterThan(20);
   }, 480_000);
 });

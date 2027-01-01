@@ -819,7 +819,7 @@ export const BANKRUPTCY_RULES = {
   /**
    * A business that has earned nothing (zero or a loss) this many days in a row (the user, 2026-12-10): an NPC owner closes it
    * at the end of that day, and the player may declare it bankrupt. A pit, which earns on one fight night a week, is judged on its
-   * total over the same days instead. A business needs this many days on record first, so a new one gets a week's grace.
+   * total over the same days instead, and a breeder on its total over BREEDER_RULES.losingDaysToClose. A business needs this many days on record first, so a new one gets a week's grace.
    */
   losingDaysToClose: 7,
   /** A business must have this many days on record before a losing week counts (a new one is still finding its feet). At most 30, the days an owner remembers. */
@@ -1351,14 +1351,16 @@ export const VISIT_TIMING = { firstAt: 0.25, spacing: 0.06, lastAt: 0.6, members
 // ---------------------------------------------------------------------------
 
 export const BREEDER_RULES = {
-  /** A breeder pays this share of a creature's list price, in percent. */
-  buysAtPercent: 90,
+  /** A breeder pays this share of a creature's list price, in percent (the user's three quarters; it was 90 from 2026-12-08 to 2026-12-31, which left breeders too little to live on). */
+  buysAtPercent: 75,
   /** A breeder asks more for each creature as its pens empty: this many percent extra per empty pen (2026-12-08). */
   emptyPenPercent: 5,
   /** It only sells creatures up to this level (the user: keep it simple for now). */
   maxLevelSold: 10,
   /** The most creatures its pens hold. */
   pens: 9,
+  /** A breeder sells now and then, not daily, so it closes only after making nothing in total over this many days (the user, 2026-12-31). At most 30, the days an owner remembers. */
+  losingDaysToClose: 30,
   /** Customers one pair of hands sees to in a day before it wants help. */
   customersPerHand: 10,
   /** The most people a breeder takes on, besides the owner. */
@@ -1465,6 +1467,13 @@ export const CREATURE_STORE_RULES = {
   daysBetweenChanges: 7,
   /** It lets someone go when this many customers' worth of time went unused in a day. */
   idleToLetGo: 20,
+  /**
+   * Competition (the user, 2026-12-31: creature stores earned 20 times what a food shop did). When every creature store in a
+   * town averages this many times the hiring line in profit each day, an empty storefront there may open as another...
+   */
+  competitorAtProfitMultiple: 20,
+  /** ...with this chance, in percent, so other trades still get storefronts. The town's stores share its customers out evenly. */
+  competitorOpensPercent: 50,
 } as const;
 
 export const CREATURE_OWNER_RULES = {

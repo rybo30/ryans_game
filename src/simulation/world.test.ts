@@ -508,12 +508,12 @@ describe('describing police events', () => {
 
 describe('the politician', () => {
   /** Runs a world day by day, keeping every event and the world as it was before each day. */
-  function history(seed: number, days: number): { before: WorldState; events: WorldEvent[] }[] {
+  function history(seed: number, days: number): { before: WorldState; after: WorldState; events: WorldEvent[] }[] {
     let world = tutorialWorld(seed);
-    const out: { before: WorldState; events: WorldEvent[] }[] = [];
+    const out: { before: WorldState; after: WorldState; events: WorldEvent[] }[] = [];
     for (let i = 0; i < days; i++) {
       const ended = endDay(world);
-      out.push({ before: world, events: ended.events });
+      out.push({ before: world, after: ended.world, events: ended.events });
       world = ended.world;
     }
     return out;
@@ -525,12 +525,13 @@ describe('the politician', () => {
   it("only makes an offer on a day when something bad happened at Marta's shop", () => {
     let offers = 0;
     for (const seed of [1, 2, 3, 4, 5, 6]) {
-      for (const { events } of history(seed, 120)) {
+      for (const { events, after: world } of history(seed, 120)) {
         for (const offer of events.filter((e): e is BuyoutOfferEvent => e.type === 'buyout-offer')) {
           offers++;
           const sameDay = events.filter((e) => e.marketId === offer.marketId);
           const reasonSeen: Record<BuyoutOfferEvent['reason'], boolean> = {
-            wrecked: sameDay.some((e) => e.type === 'protection' && e.punishment === 'wrecked'),
+            // (A gang war wrecks shops too, and a wrecked one can still be wrecked days later.)
+            wrecked: sameDay.some((e) => e.type === 'protection' && e.punishment === 'wrecked') || world.markets[offer.marketId]?.wrecked === true,
             robbed: sameDay.some((e) => e.type === 'protection' && e.punishment !== null),
             betrayed: sameDay.some((e) => e.type === 'police-visit' && e.lookedAway),
             'in-debt': true, // Checked on the market itself, which these events don't show.
@@ -699,12 +700,12 @@ describe('the politician', () => {
 
 describe('jobs and living costs', () => {
   /** Every day of a world's first `days` days: the state before it, and what happened. */
-  function history(seed: number, days: number): { before: WorldState; events: WorldEvent[] }[] {
+  function history(seed: number, days: number): { before: WorldState; after: WorldState; events: WorldEvent[] }[] {
     let world = tutorialWorld(seed);
-    const out: { before: WorldState; events: WorldEvent[] }[] = [];
+    const out: { before: WorldState; after: WorldState; events: WorldEvent[] }[] = [];
     for (let i = 0; i < days; i++) {
       const ended = endDay(world);
-      out.push({ before: world, events: ended.events });
+      out.push({ before: world, after: ended.world, events: ended.events });
       world = ended.world;
     }
     return out;

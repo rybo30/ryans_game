@@ -21,7 +21,7 @@ export const BLACK_MARKET_RULES = {
   importToOwner: 1,
   /** A creature store pays a smuggler this percent of the item's price when it restocks. */
   storeBuyPercent: 50,
-  /** A store restocks an item when it holds fewer than this many. */
+  /** A town's creature stores restock an item when they hold fewer than this many between them (each store its share, rounded up). */
   storeStockTarget: 3,
   /** The chance a smuggler brings goods in on a given day. */
   smugglingChance: 0.05,
@@ -147,7 +147,7 @@ export interface BlackMarketDay {
  *
  * 1. **Imports.** A smuggler on the allowance may bring 1 to 3 goods in through the nearest hub, paying 3 coins an item:
  *    2 to the hub (for its staff) and 1 to the hub's owner. The goods are kept in the smuggler's inventory.
- * 2. **Restocking.** A creature store in the smuggler's town that holds fewer than `storeStockTarget` of an item buys
+ * 2. **Restocking.** A creature store in the smuggler's town that holds fewer than its share of `storeStockTarget` of an item buys
  *    from a smuggler holding it, at `storeBuyPercent` of the price. Smugglers keep the rest until a store wants them.
  * 3. **Buying.** Each matching buyer in the store's town may visit it. A visit takes more the more the buyer has saved
  *    (up to `maxBuyerQuantity`), at the item's full price, and the takings go to the store.
@@ -201,6 +201,9 @@ export function runBlackMarket(input: BlackMarketInput): BlackMarketDay {
     return next;
   };
 
+  /** How many of an item a store keeps: its share of what its town's stores keep between them. */
+  const shelfTarget = (storeId: string) => Math.ceil(BLACK_MARKET_RULES.storeStockTarget / Object.keys(stores).filter((s) => storeTown[s] === storeTown[storeId]).length);
+
   // Protection ends for anyone who has moved away, joined a gang, or given up smuggling with nothing left to sell.
   for (const gangId of Object.keys(gangs).sort()) {
     for (const id of Object.keys(gangs[gangId].clients ?? {})) {
@@ -219,7 +222,7 @@ export function runBlackMarket(input: BlackMarketInput): BlackMarketDay {
     if (!hub) continue;
     const item = BLACK_MARKET_ITEMS[Math.min(Math.floor(roll() * BLACK_MARKET_ITEMS.length), BLACK_MARKET_ITEMS.length - 1)];
     // Import only what the town is short of: the shelves below target, less what its smugglers already hold.
-    const shortOnShelves = Object.keys(stores).filter((s) => storeTown[s] === p.townId).reduce((sum, s) => sum + Math.max(0, BLACK_MARKET_RULES.storeStockTarget - (stores[s].goods?.[item.id] ?? 0)), 0);
+    const shortOnShelves = Object.keys(stores).filter((s) => storeTown[s] === p.townId).reduce((sum, s) => sum + Math.max(0, shelfTarget(s) - (stores[s].goods?.[item.id] ?? 0)), 0);
     const heldInTown = ids.filter((h) => out[h].townId === p.townId).reduce((sum, h) => sum + (out[h].goods?.[item.id] ?? 0), 0);
     const room = shortOnShelves - heldInTown;
     const count = Math.min(room, 1 + Math.min(BLACK_MARKET_RULES.maxImport - 1, Math.floor(roll() * BLACK_MARKET_RULES.maxImport)));
@@ -277,7 +280,7 @@ export function runBlackMarket(input: BlackMarketInput): BlackMarketDay {
     const town = storeTown[storeId];
     for (const item of BLACK_MARKET_ITEMS) {
       const store = stores[storeId];
-      const need = BLACK_MARKET_RULES.storeStockTarget - (store.goods?.[item.id] ?? 0);
+      const need = shelfTarget(storeId) - (store.goods?.[item.id] ?? 0);
       if (need <= 0) continue;
       const seller = ids.find((id) => out[id].townId === town && (out[id].goods?.[item.id] ?? 0) > 0);
       if (!seller) continue;

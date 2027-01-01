@@ -34,7 +34,7 @@ import type { FoodMarketState } from './foodMarketSimulation';
 import type { PersonState } from './people';
 
 // (The bankruptcy settings are in config/economy.ts, as BANKRUPTCY_RULES.)
-import { BANKRUPTCY_RULES } from '../config/economy';
+import { BANKRUPTCY_RULES, BREEDER_RULES } from '../config/economy';
 export { BANKRUPTCY_RULES };
 
 /**
@@ -51,16 +51,22 @@ export function isInsolvent(market: FoodMarketState, savings: number): boolean {
   return market.cash < 0 && savings < -market.cash;
 }
 
+/** How many days without earning it takes to close a business of this kind. */
+export function losingDaysFor(kind: string): number {
+  return kind === 'breeder' ? BREEDER_RULES.losingDaysToClose : BANKRUPTCY_RULES.losingDaysToClose;
+}
+
 /**
  * Whether a business has gone a losing week (the user, 2026-12-10): zero or a loss on each of the last `losingDaysToClose` days.
- * A pit earns on one fight night a week, so it is judged on its total over those days. A business with fewer days on record
+ * A pit earns on one fight night a week, so it is judged on its total over those days; a breeder sells now and then, so on its
+ * total over `BREEDER_RULES.losingDaysToClose` days. A business with fewer days on record
  * than that is too new to judge.
  */
 export function hasLosingWeek(market: FoodMarketState): boolean {
-  const days = BANKRUPTCY_RULES.losingDaysToClose;
+  const days = losingDaysFor(market.kind);
   if (market.profitHistory.length < Math.max(days, BANKRUPTCY_RULES.graceDays)) return false;
   const recent = market.profitHistory.slice(-days);
-  if (market.kind === 'pit') return recent.reduce((sum, p) => sum + p, 0) <= 0;
+  if (market.kind === 'pit' || market.kind === 'breeder') return recent.reduce((sum, p) => sum + p, 0) <= 0;
   return recent.every((p) => p <= 0);
 }
 

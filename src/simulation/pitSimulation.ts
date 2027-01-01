@@ -18,7 +18,9 @@
  * - **A pool, and the pit takes a cut:** every bout's bets go into one pot;
  *   the pit takes `cutPercent`, and those who backed the winner share the
  *   rest in proportion to their stakes (rounded down; the odd coins go to
- *   the pit). If nobody backed the winner, the pit keeps the lot.
+ *   the pit). If nobody backed the winner, everyone gets their stake back,
+ *   less the pit's cut (2026-12-31: the pit kept the lot, and with a few
+ *   bets spread over 40 bouts that was most of what pits earned).
  * - The pit's takings are admissions and its cuts; it takes on hands by the
  *   size of its crowds.
  *
@@ -258,14 +260,16 @@ export interface Bet {
 /**
  * A bout's pool settled: the pit takes its cut; those who backed the winner
  * share the rest in proportion to their stakes, rounded down, and the odd
- * coins go to the pit. Nobody backed the winner: the pit keeps the lot.
+ * coins go to the pit. Nobody backed the winner: there's nobody to pay, so
+ * the stakes go back, less the cut.
  * Every coin bet ends up in `payouts` or `house`.
  */
 export function settlePool(bets: readonly Bet[], winner: 'a' | 'b', cutPercent: number = PIT_RULES.cutPercent): { payouts: Record<string, number>; house: number } {
   const pot = bets.reduce((n, b) => n + b.amount, 0);
-  const backers = bets.filter((b) => b.side === winner);
+  const won = bets.filter((b) => b.side === winner);
+  const backers = won.length > 0 ? won : bets;
   const backed = backers.reduce((n, b) => n + b.amount, 0);
-  if (backed === 0) return { payouts: {}, house: pot };
+  if (backed === 0) return { payouts: {}, house: 0 };
   const prize = pot - Math.floor((pot * cutPercent) / 100);
   const payouts: Record<string, number> = {};
   let paid = 0;
