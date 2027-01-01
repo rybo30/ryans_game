@@ -99,3 +99,31 @@ What it shows:
 - **Newborns are why there's so much money.** Each is given an average share of everything, and the rich pull that average up: 64 million of the 102 million made in America went to them, and 38 million to loans.
 - **Building dries up.** By year 2 a home costs more to build than it sells for, because building prices doubled and rents didn't. 11 buildings went up in year 5, with about 2.6 people to a home.
 - **Businesses end up in few hands:** 178 owners become 49.
+
+## Five years with the $250,000 cash tax (2027-01-01)
+
+One world, the same seed as above, with the newborn, rent, building and wealth tax changes. No money or health problems. Compare with the first five-year run above, remembering that several things changed at once.
+
+| End of year | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| People | 1,014 | 1,193 | 1,393 | 1,576 | 1,810 |
+| Middle wage | 270 | 255 | 418 | 424 | 442 |
+| Middle savings | 28,952 | 41,644 | 62,245 | 58,082 | 67,497 |
+| Savings held by the richest 10% | 42% | 40% | 37% | 36% | 35% |
+| Out of work | 32 | 43 | 27 | 26 | 23 |
+| Homeless | 23 | 32 | 32 | 17 | 30 |
+| Homes | 375 | 408 | 528 | 632 | 720 |
+| People living in a home they own | 82 | 146 | 221 | 304 | 353 |
+| Homes the vampires own | 71% | 60% | 52% | 43% | 39% |
+| Average home's value | 169,990 | 206,390 | 223,130 | 207,733 | 208,711 |
+| Businesses | 266 | 280 | 282 | 294 | 301 |
+| People who own a business | 119 | 113 | 122 | 98 | 106 |
+| Businesses the 10 biggest owners hold | 80 | 119 | 135 | 150 | 156 |
+| People who own no business or building | 748 | 868 | 1,007 | 1,108 | 1,296 |
+| Wealth tax collected that year | 25m | 37m | 84m | 137m | 148m |
+| Gangs | 21 | 17 | 12 | 23 | 25 |
+| Gang members | 74 | 83 | 86 | 102 | 89 |
+| Protection money that year | 1.7m | 2.6m | 2.4m | 1.7m | 2.6m |
+| ...as a share of business profits | 3.3% | 4.5% | 2.3% | 1.1% | 1.4% |
+
+Cash spreads out and homes do too, but businesses don't: the ten biggest owners go from 30% of them to 52%. NPCs pay cash for a business, so only people with a lot put by can buy one.
