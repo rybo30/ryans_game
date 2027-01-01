@@ -177,13 +177,14 @@ import { createCreatureStore, CREATURE_STORE_RULES, CREATURE_STORE_STAFF, storeF
 import { BREEDER_RULES, BREEDER_STAFF, breederHands, breederOffer, createBreeder } from './breederSimulation';
 import { catcherEarnings, caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
 import { creaturesWanted, CREATURE_OWNER_RULES, scuffled } from './petSimulation';
+import { shopForCreatures } from './ownerShopping';
 import { ARENA_RULES, arenaTierFor, attendChance, boutTeam, createPit, fighterOf, findFighter, isFightNight, ladderAfterBout, ladderReach, LADDER_RULES, nextStreak, pairBouts, pitSeats, PIT_RULES, PIT_STAFF, pitHands, settlePool, stakeFor, teamBackingChance, type ArenaTier, type Bet, type CardFighter, type Entrant, type PitCard, staysAfterLosing } from './pitSimulation';
 import { createTrainer, learned, learningDay, openTrainers, reviewedTrainingFee, TRAINER_STAFF, trained, trainerHands, TRAINING_RULES, trainingAfforded } from './trainingSimulation';
 import { affordableBoard, arranged, cheapestKennel, createKennel, KENNEL_RULES, KENNEL_STAFF, kennelHands, kennelOpen, openKennels, reviewedFee } from './kennelSimulation';
 import { gangBeast, guardFor, GUARD_RULES, guardReady, hiredMuscle } from './guardSimulation';
 import { gainExperience } from '../creatures/experience';
 import { fight, teamFight, teamStrength } from '../creatures/fight';
-import { ITEMS, REVIVE_HEALTH_PERCENT } from '../creatures/items';
+import { ITEMS } from '../creatures/items';
 import { campaignsToday, cleaned, createMedia, groupCleaned, groupPriceFor, MEDIA_RULES, MEDIA_STAFF, mediaPrice, nextMediaPrice, wantsCleaning } from './mediaSimulation';
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice } from './luxurySimulation';
 import { advertisingRandom, buyCampaigns, campaignBoost, type AdCampaign } from './advertisingSimulation';
@@ -2521,33 +2522,23 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   const penned: Record<string, Creature[]> = {};
   const paidFromTill: Record<string, number> = {};
   const sellers: Record<string, number> = {};
-  // Creature upkeep (2026-12-08): every owner buys every day, from their town's creature store, as far as their money goes:
-  // a revive for each creature they carry that is knocked out (it comes back at half health), a food and a medicine for each other
-  // creature, carried or boarded. The store takes it like any food sale, so no money is made or lost.
+  // Owners' shopping (2026-12-08; by their ratings since 2026-12-31, see ownerShopping.ts): food, and medicine and revives for
+  // the creatures that need them, from their town's creature store. No money is made or lost.
   for (const id of Object.keys(people).sort()) {
     const owner = people[id];
     if (isPlayer(id) || isJailed(owner)) continue;
-    const owned = (owner.creatures?.length ?? 0) + (owner.kennel?.creatures.length ?? 0);
-    const storeId = owned > 0 ? storeOf(id, owner.townId) : null;
+    const carried = owner.creatures ?? [];
+    const boarded = owner.kennel?.creatures ?? [];
+    const storeId = carried.length + boarded.length > 0 ? storeOf(id, owner.townId) : null;
     if (!storeId) continue;
-    let bank = Math.max(0, owner.bank);
-    let carried = [...(owner.creatures ?? [])];
-    let revives = 0;
-    carried = carried.map((c) => {
-      if (c.health > 0 || bank < ITEMS.revive.price) return c;
-      bank -= ITEMS.revive.price;
-      revives++;
-      return { ...c, health: Math.max(1, Math.floor((c.level * REVIVE_HEALTH_PERCENT) / 100)) };
-    });
-    const knockedOut = (owner.creatures ?? []).filter((c) => c.health <= 0).length;
-    // Each creature that is up eats one food a day (1 coin, of any element), then gets a medicine as far as the money goes.
-    const alive = owned - knockedOut;
-    const foods = Math.min(alive, Math.floor(bank / ITEMS['fire-food'].price));
-    bank -= foods * ITEMS['fire-food'].price;
-    const medicines = Math.min(alive, Math.floor(bank / ITEMS.medicine.price));
-    const paid = revives * ITEMS.revive.price + foods * ITEMS['fire-food'].price + medicines * ITEMS.medicine.price;
+    const { creatures, paid } = shopForCreatures([...carried, ...boarded], owner.traits, owner.bank, creatureRoll);
     if (paid <= 0) continue;
-    people[id] = { ...owner, bank: owner.bank - paid, ...(owner.creatures ? { creatures: carried } : {}) };
+    people[id] = {
+      ...owner,
+      bank: owner.bank - paid,
+      ...(owner.creatures ? { creatures: creatures.slice(0, carried.length) } : {}),
+      ...(owner.kennel ? { kennel: { ...owner.kennel, creatures: creatures.slice(carried.length) } } : {}),
+    };
     foodTakings[storeId] = (foodTakings[storeId] ?? 0) + paid;
     foodCustomers[storeId] = (foodCustomers[storeId] ?? 0) + 1;
   }

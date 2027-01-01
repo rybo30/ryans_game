@@ -1502,6 +1502,11 @@ export const CREATURE_OWNER_RULES = {
   gangKeenness: 2,
   /** Each full 25 points of ambition (0 to 100) wants one more pet on top of what their savings allow. */
   ambitionPerExtraPet: 25,
+  /**
+   * How often the least caring owner buys what a creature could do with on a given day, in percent; the most caring always does. The
+   * ambitious are quickest with food, the cautious with medicine, the kind with revives (see ownerShopping.ts).
+   */
+  leastCarePercent: 30,
   /** The chance, in percent, that someone's creature gets hurt in a scuffle on a given day. */
   scuffleChancePercent: 3,
 } as const;
