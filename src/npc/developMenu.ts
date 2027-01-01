@@ -79,8 +79,7 @@ const whoOf = (world: WorldState, id: string) => (id === PLAYER_ID ? 'you' : wor
 /** Why the town has no call for it, for the warning on a choice. */
 function notWantedText(plan: DevelopPlan): string {
   if (plan.target.kind === 'floors') return "the town has no call for more homes or storefronts now, so they may stand empty";
-  if (plan.target.kind === 'wood') return `the county has ${TOWNS[plan.townId].industry ? 'mines' : 'farms'} enough for now, so it may stand empty unless you work it yourself`;
-  return plan.target.use === 'home' ? 'every home in town has room now, so it may stand empty' : 'the town has no call for another storefront now, so it may stand empty';
+  return plan.target.kind === 'plot' && plan.target.use === 'home' ? 'every home in town has room now, so it may stand empty' : 'the town has no call for another storefront now, so it may stand empty';
 }
 
 /** What the land or air rights cost, in a few words (empty if nothing). */
@@ -155,10 +154,14 @@ export function firmsMenu(world: WorldState, target: DevelopTarget): { line: str
   choices.push({ id: back, label: 'Back' }, { id: developChoiceId({ kind: 'done' }), label: 'Never mind' });
   const warning = plan.wanted ? '' : ` Mind: ${notWantedText(plan)}.`;
   const none = offers.length === 0 ? ' No builder firm in the county yet.' : '';
-  const felling = plan.clearing ? `First ${plan.clearing.trees} trees to fell at ${coins(plan.clearing.pricePerTree)} each (${coins(plan.clearing.trees * plan.clearing.pricePerTree)}), paid as they come down. Then ` : '';
-  const what = felling ? `${felling}${plan.what}` : `${plan.what.charAt(0).toUpperCase()}${plan.what.slice(1)}`;
+  if (plan.clearing) {
+    const { trees, pricePerTree } = plan.clearing;
+    const mind = plan.wanted ? '' : ` There are enough ${TOWNS[plan.townId].industry ? 'mines' : 'farms'} for now: run it yourself, or it may stand empty.`;
+    return { line: `${trees} trees to fell for ${coins(trees * pricePerTree)}, then ${plan.what} to build for ${coins(plan.buildCost)}, paid as it's done. Rent: about ${coins(plan.rent)} a day.${mind} Who builds it?`, choices };
+  }
+  const what = `${plan.what.charAt(0).toUpperCase()}${plan.what.slice(1)}`;
   return {
-    line: `${what}: ${plan.loads} loads of bricks at ${coins(plan.perLoad)} (${coins(plan.buildCost)}), paid as each goes in${landText(world, plan)}. About ${coins(plan.rent)} a day in rent.${warning}${none} Who builds it${plan.clearing ? ', once the trees are down' : ''}?`,
+    line: `${what}: ${plan.loads} loads of bricks at ${coins(plan.perLoad)} (${coins(plan.buildCost)}), paid as each goes in${landText(world, plan)}. About ${coins(plan.rent)} a day in rent.${warning}${none} Who builds it?`,
     choices,
   };
 }
