@@ -42,8 +42,8 @@ export type StorefrontChoice =
  * 2026-12-20: walk up to the vet, the pit, the creature store and the rest and
  * use them). Each opens the same page of the creatures panel (C) as before.
  */
-export type DoorService = 'heal' | 'shop' | 'buy-creature' | 'sell-creature' | 'kennel' | 'fights';
-const DOOR_SERVICES: readonly DoorService[] = ['heal', 'shop', 'buy-creature', 'sell-creature', 'kennel', 'fights'];
+export type DoorService = 'heal' | 'shop' | 'pit-shop' | 'buy-creature' | 'sell-creature' | 'kennel' | 'fights';
+const DOOR_SERVICES: readonly DoorService[] = ['heal', 'shop', 'pit-shop', 'buy-creature', 'sell-creature', 'kennel', 'fights'];
 
 /** The services at a business's door, first in its menu, with their labels. */
 export function doorServices(kind: string): { service: DoorService; label: string }[] {
@@ -52,14 +52,17 @@ export function doorServices(kind: string): { service: DoorService; label: strin
       return [{ service: 'heal', label: 'Heal your creatures' }];
     case 'creatureStore':
       return [
-        { service: 'shop', label: 'Shop for creature food and medicine' },
+        { service: 'shop', label: 'Shop for food, healing and treats' },
         { service: 'buy-creature', label: 'Buy a creature' },
         { service: 'sell-creature', label: 'Sell a creature' },
       ];
     case 'kennel':
       return [{ service: 'kennel', label: 'Board or fetch creatures' }];
     case 'pit':
-      return [{ service: 'fights', label: 'Enter the pit: fight, or bet on tonight\'s bouts' }];
+      return [
+        { service: 'fights', label: 'Enter the pit: fight, or bet on tonight\'s bouts' },
+        { service: 'pit-shop', label: 'Buy something for the next fight' },
+      ];
     default:
       return [];
   }

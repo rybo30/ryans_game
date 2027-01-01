@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mustSwitch, NO_BOOST, startBattle, takeTurn, useMedicine } from '../battle/battle';
+import { mustSwitch, NO_BOOST, startBattle, takeTurn, useItem } from '../battle/battle';
 import { movesOf } from '../creatures/creature';
 import { CREATURES, getSpecies, HYBRIDS, LEGENDARIES } from '../creatures/creatures';
 import { findPath } from '../npc/dailyLife';
@@ -228,7 +228,7 @@ describe('Gerald', () => {
       while (s.outcome === 'ongoing') {
         expect(mustSwitch(s)).toBe(false);
         expect(turns++).toBeLessThan(3);
-        s = i % 5 === 0 && s.player.health < s.player.level ? useMedicine(s, random).state : takeTurn(s, movesOf(s.player)[Math.floor(random() * 4)], i % 2 ? () => 0 : random).state;
+        s = i % 5 === 0 && s.player.health < s.player.level ? useItem(s, 'medicine', random).state : takeTurn(s, movesOf(s.player)[Math.floor(random() * 4)], i % 2 ? () => 0 : random).state;
       }
       expect(s.outcome).toBe('lost');
     }

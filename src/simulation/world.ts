@@ -176,14 +176,14 @@ import { createVet, healedAll, isHurt, needsVet, rested, VET_RULES, VET_STAFF, v
 import { boughtOutright, createCreatureStore, CREATURE_STORE_RULES, CREATURE_STORE_STAFF, displayRoom, penRoom, splitSale, storeFor, storeHands, storeOffer, withConsigned, withoutCreature, withPenned, type CreatureStock, type ForSale } from './creatureStoreSimulation';
 import { catcherEarnings, caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
 import { creaturesWanted, CREATURE_OWNER_RULES, scuffled } from './petSimulation';
-import { shopForCreatures } from './ownerShopping';
+import { pitHelpFor, shopForCreatures } from './ownerShopping';
 import { ARENA_RULES, arenaTierFor, attendChance, boutTeam, createPit, fighterOf, findFighter, isFightNight, ladderAfterBout, ladderReach, LADDER_RULES, nextStreak, pairBouts, pitSeats, PIT_RULES, PIT_STAFF, pitHands, settlePool, stakeFor, teamBackingChance, type ArenaTier, type Bet, type CardFighter, type Entrant, type PitCard, staysAfterLosing } from './pitSimulation';
 import { createTrainer, learned, learningDay, openTrainers, reviewedTrainingFee, TRAINER_STAFF, trained, trainerHands, TRAINING_RULES, trainingAfforded } from './trainingSimulation';
 import { affordableBoard, arranged, cheapestKennel, createKennel, KENNEL_RULES, KENNEL_STAFF, kennelHands, kennelOpen, openKennels, reviewedFee } from './kennelSimulation';
 import { gangBeast, guardFor, GUARD_RULES, guardReady, hiredMuscle } from './guardSimulation';
 import { gainExperience } from '../creatures/experience';
 import { fight, strength, teamFight, teamStrength } from '../creatures/fight';
-import { ITEMS } from '../creatures/items';
+import { ITEMS, type HelpId } from '../creatures/items';
 import { campaignsToday, cleaned, createMedia, groupCleaned, groupPriceFor, MEDIA_RULES, MEDIA_STAFF, mediaPrice, nextMediaPrice, wantsCleaning } from './mediaSimulation';
 import { buyLuxuryChance, LUXURY_RULES, luxuryAppeal, luxuryPrice } from './luxurySimulation';
 import { advertisingRandom, buyCampaigns, campaignBoost, type AdCampaign } from './advertisingSimulation';
@@ -2592,7 +2592,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     const boarded = owner.kennel?.creatures ?? [];
     const storeId = carried.length + boarded.length > 0 ? storeOf(id, owner.townId) : null;
     if (!storeId) continue;
-    const { creatures, paid } = shopForCreatures([...carried, ...boarded], owner.traits, owner.bank, creatureRoll);
+    const { creatures, paid } = shopForCreatures([...carried, ...boarded], owner.traits, owner.bank, creatureRoll, owner.bank + inTheBank(id));
     if (paid <= 0) continue;
     people[id] = {
       ...owner,
@@ -2921,9 +2921,19 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       }
       // The fights, and the money.
       const results: PitBout[] = [];
+      let counter = 0;
       bouts.forEach(([a, b], i) => {
         const [teamA, teamB] = teams[i];
-        const result = teamFight(creaturesAt(a.personId, teamA), creaturesAt(b.personId, teamB), creatureRoll);
+        // Some fighters give their lead something from the pit's counter first (the user, 2026-12-31).
+        const [inA, inB] = [creaturesAt(a.personId, teamA), creaturesAt(b.personId, teamB)];
+        const takes = (id: string, mine: Creature, theirs: Creature): HelpId[] => {
+          const help = isPlayer(id) ? null : pitHelpFor(mine, theirs, people[id].traits, people[id].bank + inTheBank(id), creatureRoll);
+          if (!help || !pay(id, ITEMS[help].price)) return [];
+          counter += ITEMS[help].price;
+          return [help];
+        };
+        const helps = { a: takes(a.personId, inA[0], inB[0]), b: takes(b.personId, inB[0], inA[0]) };
+        const result = teamFight(inA, inB, creatureRoll, helps);
         for (const [entrant, indexes, after] of [[a, teamA, result.a], [b, teamB, result.b]] as const) {
           const fought = (entrant === a ? result.winner === 'a' : result.winner === 'b');
           // The lead's record of defeats moves with the bout, as when one creature fought; the rest just come back hurt.
@@ -2960,7 +2970,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
         const kept = people[id].creatures!.filter(staysAfterLosing);
         if (kept.length !== people[id].creatures!.length) people[id] = { ...people[id], creatures: kept };
       }
-      pitTakings[pitId] = takings;
+      pitTakings[pitId] = takings + counter;
       pitCrowds[pitId] = crowd;
       events.push({
         type: 'pit-night',

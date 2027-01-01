@@ -12,7 +12,7 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
 - **A creature** (`creature.ts`): species, level (also its max health), attack, health, and experience towards the next level (`exp`, since step 1).
 - **Battles** (`src/battle/battle.ts`, `BattleScene`): turn-based against wild creatures. Fight, offer food, or flee. A wild creature eats store food more readily the more hurt it is (10% at full health, up to 90%; double for food of its own element, at most 95%; half for free scraps; always below 3 health; more when the player's creature outlevels it, always at 3 times its level), and if it eats, it joins the party.
 - **Wild creatures** (`src/world/wildCreatures.ts`): appear in grass. Any of the 3 species, level 4.
-- **Items** (`items.ts`, since step 3): 4 element foods, medicine and revives, carried in `PersonState.items`. Bought at creature stores.
+- **Items** (`items.ts`, since step 3; all 16 are listed in `docs/GOODS.md`), carried in `PersonState.items`. Bought at creature stores.
 - **Owners** (since step 1): anyone's creatures are on their `PersonState` (`creatures`, in order); the player's are their party, up to 6 (the party helpers in `src/player/playerState.ts` work on that list). The party heals in full in one place (`healParty`).
 - **NPCs own none yet**: nothing gives them any until catchers and breeders (step 4). A dead gang member's creatures already pass on.
 
@@ -53,8 +53,7 @@ GAME_VISION.md: "prehistoric mutant creatures"; "find, capture, train, breed, co
   - **4 creature foods**, one per element, for winning over wild creatures. **A food of the creature's own element doubles the chance it eats** (at most 95%); another element's food works at the plain chance. **1 coin each.**
   - **Free food scraps stay, but at half the plain chance**, so bought food is clearly better and the player is never stuck.
   - **Intimidation** (the user, 2026-12-31): a wild creature is likelier to eat the further the player's creature in the fight outlevels it. The chance climbs evenly from the usual one at equal levels to 100% at 3 times its level, whatever the food or its health, so a strong player can still catch weak creatures. Legendaries and the Lagoon's guardian aren't intimidated (`intimidation` in `recruit.ts`). NPC catchers don't use this.
-  - **Medicine** heals one creature fully, anywhere (the most hurt one still standing). **3 coins.**
-  - **Revives** bring a knocked-out creature back **at half health**. **5 coins.**
+  - **Healing, revives, treats and battle helps** (ten more goods since 2026-12-31; fighting pits sell some of them): what each does and costs is in `docs/GOODS.md`.
   - **No supplier**: like a vet, a store's only costs are rent and staff. One in every town.
 - **Black-market medicine**, sold by gangs from their stashes, never by creature stores (see `docs/BLACK_MARKET.md`): illegal medicine that claims to raise a creature's stats or level, or teach it a new move. **It fails 25% of the time, and the creature dies**: gone for good, out of the party. The other 75% of the time it works exactly as it claims (the user, 2026-12-03).
 - **Creature stores buy and sell creatures; there are no breeders** (the user, 2026-12-31, replacing the breeders of 2026-12-04, who never bred anything). Every creature comes from the wild: only the secret Council makes creatures in labs, which keeps the hybrids special.

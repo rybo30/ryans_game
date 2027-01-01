@@ -14,7 +14,7 @@ function withItems(world: WorldState, items: Record<string, number>, goods: Reco
 
 describe('the items panel', () => {
   it('every choice reads back as the choice that made it', () => {
-    for (const c of [{ kind: 'use' as const, item: 'medicine' as const }, { kind: 'info' as const, item: 'fire-food' as const }, { kind: 'good' as const, goodId: 'glow-serum' }, { kind: 'back' as const }]) {
+    for (const c of [{ kind: 'use' as const, item: 'medicine' as const }, { kind: 'treat' as const }, { kind: 'treat' as const, index: 2 }, { kind: 'panel' as const }, { kind: 'info' as const, item: 'fire-food' as const }, { kind: 'good' as const, goodId: 'glow-serum' }, { kind: 'back' as const }]) {
       expect(readItemChoice(itemChoiceId(c))).toEqual(c);
     }
     expect(readItemChoice('item:use:fire-food')).toBeNull();
@@ -24,7 +24,7 @@ describe('the items panel', () => {
     const world = withItems(withPlayer(tutorialWorld(1)), { medicine: 2, 'fire-food': 1 }, { 'glow-serum': 1 });
     const menu = itemsPanelMenu(world);
     const labels = menu.choices.map((c) => c.label);
-    expect(labels).toContain('Medicine ×2');
+    expect(labels).toContain('Medicine ×2 (heals fully)');
     expect(labels).toContain('Fire food ×1 (for a fight)');
     expect(labels).toContain('Glow Serum ×1 (black market)');
     expect(readItemChoice(menu.choices.find((c) => c.label.startsWith('Medicine'))!.id)).toEqual({ kind: 'use', item: 'medicine' });

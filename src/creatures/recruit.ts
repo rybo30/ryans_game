@@ -14,6 +14,9 @@ export const NEARLY_BEATEN_EAT_PERCENT = 90;
 /** Food of a creature's own element doubles the chance it eats, up to this (the user, 2026-12-04). */
 export const MATCHING_FOOD_CAP_PERCENT = 95;
 
+/** How many times as tempting as plain store food Mega Food is, to any creature: twice as good as the food made for it. */
+export const MEGA_FOOD_TIMES = 4;
+
 /** Chance, as a percentage, that a Legendary that has been worn down eats the researcher's special food (the user, 2026-12-22: super easy). */
 export const SPECIAL_EAT_PERCENT = 75;
 
@@ -50,7 +53,7 @@ export function intimidation(creature: Creature, facingLevel: number): number {
  * whole-number percentage. Hungry, hurt creatures are easier to win over:
  * for store food the chance rises from 10% at full health toward 90% as
  * health drops. Food of the creature's own element doubles that (at most
- * 95%); free scraps halve it. Below 3 health it eats anything. A creature
+ * 95%); Mega Food doubles it again, for any element; free scraps halve it. Below 3 health it eats anything. A creature
  * with a fixed `catchPercent` (the Lagoon's guardian) eats at that chance.
  *
  * `facingLevel` is the level of the player's creature in the fight.
@@ -69,6 +72,7 @@ function calmEatPercent(creature: Creature, food: Exclude<Food, 'special'>): num
   const missing = Math.max(0, creature.level - creature.health) / creature.level;
   const base = FULL_HEALTH_EAT_PERCENT + (NEARLY_BEATEN_EAT_PERCENT - FULL_HEALTH_EAT_PERCENT) * missing;
   if (food === 'scraps') return Math.round(base / 2);
+  if (food === 'mega-food') return Math.min(MATCHING_FOOD_CAP_PERCENT, Math.round(base * MEGA_FOOD_TIMES));
   if (ITEMS[food].element === getSpecies(creature.speciesId).type) return Math.min(MATCHING_FOOD_CAP_PERCENT, Math.round(base * 2));
   return Math.round(base);
 }

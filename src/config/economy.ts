@@ -1485,6 +1485,33 @@ export const CREATURE_STORE_RULES = {
   displayDays: 30,
 } as const;
 
+/** What the things people buy for their creatures do (the user, 2026-12-31; names and prices are in creatures/items.ts). */
+export const ITEM_RULES = {
+  bandageHealth: 5,
+  patchHealth: 15,
+  /** A Training Treat's experience. It does nothing from the top level up: the rest has to be earned. */
+  treatExperience: 10,
+  treatTopLevel: 50,
+  /** How many of the opponent's turns a Tourniquet holds for. */
+  tourniquetTurns: 2,
+  /** The share of attacks a Shuffle Truffle makes miss, and how much harder Cold Cuts make a creature hit, in percent. */
+  dodgePercent: 25,
+  strongerPercent: 25,
+} as const;
+
+/** What NPCs spend on their creatures beyond food: each thing only if it costs at most this share of their savings, in percent. */
+export const ITEM_SHOPPING_RULES = {
+  healingSharePercent: 20,
+  /** Training Treats and what the pits sell are extras, for people with plenty. */
+  extrasSharePercent: 5,
+  /** The chance a day, in percent, that the most ambitious owner buys a treat; the least ambitious never do. */
+  treatChancePercent: 10,
+  /** The chance, in percent, that the most ambitious fighter takes something before a bout. */
+  pitChancePercent: 50,
+  /** Worth a Full Revive from this level. */
+  fullReviveFromLevel: 20,
+} as const;
+
 export const CREATURE_OWNER_RULES = {
   /** Savings above the comfortable line (see luxurySimulation.ts) it takes to want each creature after the first. */
   savingsPerCreature: 500,

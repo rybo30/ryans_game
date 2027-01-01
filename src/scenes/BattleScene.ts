@@ -8,7 +8,9 @@ import {
   startBattle,
   switchCreature,
   takeTurn,
-  useMedicine,
+  canUseItem,
+  isFreeTurn,
+  useItem,
   type Ally,
   type BattleEvent,
   type BattleState,
@@ -18,7 +20,7 @@ import { isKnockedOut, movesOf, type Creature } from '../creatures/creature';
 import { getSpecies } from '../creatures/creatures';
 import { getMove } from '../creatures/moves';
 import { eatChancePercent, eatsAtHealth, type Food } from '../creatures/recruit';
-import { FOOD_IDS, ITEMS, type FoodId } from '../creatures/items';
+import { countOf, FOOD_IDS, HEAL_IDS, HELP_IDS, ITEMS, withItem, type FoodId, type HealId, type HelpId, type Inventory, type ItemId } from '../creatures/items';
 import { creatureTextureKey, TYPE_COLORS } from '../entities/creatureArt';
 import { createHybridGlow } from '../entities/hybridGlow';
 import { KEY_DIRECTIONS } from '../input/DirectionInput';
@@ -34,12 +36,12 @@ export interface BattleSceneData {
   canRecruit: boolean;
   /** How many of each creature food the player carries. */
   foods: Partial<Record<FoodId, number>>;
-  /** How many doses of medicine the player carries (2026-12-08). */
-  medicine?: number;
+  /** What the player carries: the healing (2026-12-08) and battle helps (2026-12-31) in it can be used. */
+  bag?: Inventory;
   /** A Legendary, which eats only the researcher's special food: it's the one food on offer, and it never runs out. */
   specialFood?: boolean;
-  /** Called once with the final state, the store foods put out, and the doses of medicine given, when the battle is over. */
-  onEnd: (state: BattleState, foodsUsed: FoodId[], medicineUsed: number) => void;
+  /** Called once with the final state, the store foods put out, and the other items used, when the battle is over. */
+  onEnd: (state: BattleState, foodsUsed: FoodId[], itemsUsed: ItemId[]) => void;
   /**
    * When the opponent is someone's creature (they set it on the player for
    * threatening them), their name: there's no food to offer, and running
@@ -51,7 +53,7 @@ export interface BattleSceneData {
   /**
    * A trainer's battle (with `ownerName`): their whole team, `wild` first, up
    * to 6, sent out one at a time. The player can switch creatures and use
-   * medicine, but there's no food: a trainer's creatures can't be won over.
+   * items, but there's no food: a trainer's creatures can't be won over.
    */
   foes?: readonly Creature[];
   trainer?: boolean;
@@ -106,9 +108,12 @@ const BACK = 'back';
 const SWITCH = 'switch';
 const SEND = 'send:';
 /** The actions, which go in the right-hand column of the menu. The moves (and the lists of food and creatures) go on the left. */
-/** Gives the creature fighting a dose of medicine: it costs the turn, and shows only when the player has some and it is hurt. */
-const MEDICINE = 'use-medicine';
-const ACTIONS = new Set([SWITCH, FOOD_MENU, MEDICINE, RUN, BACK]);
+/** Opens the list of things to give the creature fighting: healing if it's hurt, and battle helps it hasn't had. Each one is `USE` plus its id. */
+const ITEM_MENU = 'item-menu';
+const USE = 'use:';
+/** Helps are listed on the left, healing on the right. */
+const BATTLE_ITEMS: readonly (HealId | HelpId)[] = [...HELP_IDS, ...HEAL_IDS];
+const ACTIONS = new Set([SWITCH, FOOD_MENU, ITEM_MENU, RUN, BACK, ...HEAL_IDS.map((h) => `${USE}${h}`)]);
 
 const PANEL_TOP = 240;
 const FONT = GAME_FONT;
@@ -120,15 +125,17 @@ const FONT = GAME_FONT;
  */
 export class BattleScene extends Phaser.Scene {
   private battle!: BattleState;
-  private onEnd!: (state: BattleState, foodsUsed: FoodId[], medicineUsed: number) => void;
-  private medicine = 0;
-  private medicineUsed = 0;
+  private onEnd!: (state: BattleState, foodsUsed: FoodId[], itemsUsed: ItemId[]) => void;
+  private bag: Inventory = {};
+  private itemsUsed: ItemId[] = [];
+  /** Whether the menu shows what the player can give the creature fighting. */
+  private itemMenu = false;
   private canRecruit = true;
   private specialFood = false;
   /** The opponent's owner, when it isn't wild. */
   private ownerName: string | undefined;
   private stake = 0;
-  /** A trainer's battle: switching and medicine, no food (see BattleSceneData.trainer). */
+  /** A trainer's battle: switching and items, no food (see BattleSceneData.trainer). */
   private trainer = false;
   private noRetreat = false;
   /** The pit's name, when the battle is a pit bout: drawn as an arena with a crowd. */
@@ -181,8 +188,9 @@ export class BattleScene extends Phaser.Scene {
     this.glow = null;
     this.foods = { ...data.foods };
     this.foodsUsed = [];
-    this.medicine = data.medicine ?? 0;
-    this.medicineUsed = 0;
+    this.bag = { ...data.bag };
+    this.itemsUsed = [];
+    this.itemMenu = false;
     this.foodMenu = false;
     this.switchMenu = false;
     this.mode = 'messages';
@@ -197,21 +205,23 @@ export class BattleScene extends Phaser.Scene {
     const foods = FOOD_IDS.filter((f) => (this.foods[f] ?? 0) > 0);
     const moves = movesOf(this.battle.player);
     const others = this.standingOthers();
+    const usable = BATTLE_ITEMS.filter((item) => countOf(this.bag, item) > 0 && canUseItem(this.battle, item));
+    const items = usable.length > 0 ? [ITEM_MENU] : [];
     if (this.switchMenu) {
       // After a knockout there's no going back: a creature must be sent out.
       this.options = [...others.map((i) => `${SEND}${i}`), ...(mustSwitch(this.battle) ? [] : [BACK])];
     } else if (this.foodMenu) {
       this.options = this.specialFood ? [SPECIAL, BACK] : [FOOD, ...foods, BACK];
+    } else if (this.itemMenu) {
+      this.options = [...usable.map((item) => `${USE}${item}`), BACK];
     } else if (this.trainer) {
-      const medicine = this.medicine > 0 && this.battle.player.health < this.battle.player.level ? [MEDICINE] : [];
-      this.options = [...moves, ...(others.length > 0 ? [SWITCH] : []), ...medicine, ...(this.noRetreat ? [] : [RUN])];
+      this.options = [...moves, ...(others.length > 0 ? [SWITCH] : []), ...items, ...(this.noRetreat ? [] : [RUN])];
     } else if (this.ownerName !== undefined) {
       this.options = [...moves, RUN];
     } else {
-      const medicine = this.medicine > 0 && this.battle.player.health < this.battle.player.level ? [MEDICINE] : [];
-      this.options = [...moves, ...(others.length > 0 ? [SWITCH] : []), FOOD_MENU, ...medicine, RUN];
+      this.options = [...moves, ...(others.length > 0 ? [SWITCH] : []), FOOD_MENU, ...items, RUN];
     }
-    // The cursor stays on the same choice if it's still there (medicine comes and goes, moving the ones below it).
+    // The cursor stays on the same choice if it's still there (the items come and go, moving the ones below it).
     const at = this.options.indexOf(highlighted);
     this.selected = at >= 0 ? at : Math.min(this.selected, this.options.length - 1);
   }
@@ -327,6 +337,14 @@ export class BattleScene extends Phaser.Scene {
       this.queue(this.toMessages(result.events, incoming, wildBefore));
       return;
     }
+    if (option === ITEM_MENU || (option === BACK && this.itemMenu)) {
+      // Opening or closing the list of items doesn't use up the turn.
+      this.itemMenu = option === ITEM_MENU;
+      this.setOptions();
+      this.selected = this.itemMenu ? 0 : Math.max(0, this.options.indexOf(ITEM_MENU));
+      this.showMenu();
+      return;
+    }
     if (option === FOOD_MENU || option === BACK) {
       // Opening or closing the food list doesn't use up the turn.
       this.foodMenu = option === FOOD_MENU;
@@ -335,12 +353,14 @@ export class BattleScene extends Phaser.Scene {
       this.showMenu();
       return;
     }
-    if (option === MEDICINE) {
-      // Medicine uses up the turn: the creature heals, then the wild one attacks.
-      this.medicine -= 1;
-      this.medicineUsed += 1;
-      const result = useMedicine(this.battle);
+    if (option.startsWith(USE)) {
+      // Most healing uses up the turn: the creature heals, then the wild one attacks.
+      const item = option.slice(USE.length) as HealId | HelpId;
+      this.bag = withItem(this.bag, item, -1);
+      this.itemsUsed.push(item);
+      const result = useItem(this.battle, item);
       this.battle = result.state;
+      this.itemMenu = false;
       this.setOptions();
       this.hideMenu();
       this.queue(this.toMessages(result.events, before, wildBefore));
@@ -414,8 +434,8 @@ export class BattleScene extends Phaser.Scene {
         const target: Side = event.kind === 'ally-attack' || event.side === 'player' ? 'wild' : 'player';
         health[target] = Math.max(0, health[target] - event.damage);
         messages.push({ text: lines[lines.length - 1], health: { ...health }, wildMax });
-      } else if (event.kind === 'medicine') {
-        // The bar fills on the medicine's line.
+      } else if (event.kind === 'heal') {
+        // The bar fills on the healing's line.
         health.player = Math.min(this.battle.player.level, health.player + event.healed);
         lines.forEach((text) => messages.push({ text, health: { ...health }, wildMax }));
       } else if (event.kind === 'switch') {
@@ -447,7 +467,7 @@ export class BattleScene extends Phaser.Scene {
         this.switchMenu = true;
         this.selected = 0;
       }
-      // The turn may have changed what's on offer: medicine shows once the creature is hurt.
+      // The turn may have changed what's on offer: healing shows once the creature is hurt.
       this.setOptions();
       return this.showMenu();
     }
@@ -467,7 +487,7 @@ export class BattleScene extends Phaser.Scene {
 
   private finish(): void {
     this.mode = 'done';
-    this.onEnd(this.battle, this.foodsUsed, this.medicineUsed);
+    this.onEnd(this.battle, this.foodsUsed, this.itemsUsed);
     this.scene.stop();
   }
 
@@ -545,7 +565,8 @@ export class BattleScene extends Phaser.Scene {
       const label =
         option === RUN ? (this.trainer && this.stake === 0 ? 'Give up' : this.ownerName !== undefined ? 'Back down' : 'Run')
         : option === FOOD_MENU ? 'Offer food'
-        : option === MEDICINE ? `Medicine x${this.medicine}`
+        : option === ITEM_MENU ? 'Use an item'
+        : option.startsWith(USE) ? `${ITEMS[option.slice(USE.length) as ItemId].name} x${countOf(this.bag, option.slice(USE.length) as ItemId)}`
         : option === SWITCH ? 'Switch creature'
         : option === BACK ? 'Back'
         : option.startsWith(SEND) ? this.partyLabel(Number(option.slice(SEND.length)))
@@ -595,9 +616,16 @@ export class BattleScene extends Phaser.Scene {
       return this.ownerName !== undefined ? `Back down, and pay up${this.stake > 0 ? ` (${this.stake} coins)` : ''}.` : 'Get away from the battle.';
     }
     if (option === BACK) return 'Back to your moves.';
-    if (option === MEDICINE) {
+    if (option === ITEM_MENU) return 'Give your creature something from your bag: healing if it is hurt, or help for this battle.';
+    if (option.startsWith(USE)) {
+      const item = option.slice(USE.length) as HealId | HelpId;
       const { player } = this.battle;
-      return `Heal your ${getSpecies(player.speciesId).name} to full health (${player.health}/${player.level} now). You carry ${this.medicine}. It costs your turn: ${this.ownerName !== undefined ? 'their' : 'the wild'} creature attacks.`;
+      const does = ITEMS[item].does;
+      return [
+        `${does[0].toUpperCase()}${does.slice(1)}.`,
+        `${getSpecies(player.speciesId).name} has ${player.health}/${player.level} health.`,
+        isFreeTurn(item) ? "It doesn't cost your turn." : `It costs your turn: ${this.ownerName !== undefined ? 'their' : 'the wild'} creature attacks.`,
+      ].join('\n');
     }
     if (option === FOOD_MENU) {
       if (!this.canRecruit) return 'Your party is full.';

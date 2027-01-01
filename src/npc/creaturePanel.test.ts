@@ -65,8 +65,8 @@ describe('the creatures panel', () => {
   });
 
   it('says what happened at the store, and with medicine and revives', () => {
-    expect(buyReply(world, { done: false, item: 'medicine', reason: 'cannot-afford' })).toBe("Medicine costs 3 coins, and you don't have it.");
-    expect(useReply({ done: false, item: 'revive', reason: 'none-left' })).toContain('no revives');
+    expect(buyReply(world, { done: false, item: 'medicine', reason: 'cannot-afford' })).toBe("Medicine costs 20 coins, and you don't have it.");
+    expect(useReply({ done: false, item: 'revive', reason: 'none-left' })).toContain('no Revive');
     expect(useReply({ done: true, item: 'revive', index: 0, creature: { speciesId: 'dragon', level: 6, attack: 6, health: 3 } })).toContain('3/6');
   });
 

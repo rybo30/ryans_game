@@ -2,18 +2,19 @@
  * The player at a creature store, and using what they bought (the user,
  * 2026-12-04; see docs/CREATURES.md):
  *
- * - **Buying**: from the creatures panel (C), only while standing in a town
- *   with a creature store. One item at a time, at its fixed price; the money
- *   goes into the store's till.
- * - **Medicine** (anywhere): heals the most hurt creature that's still
- *   standing, fully.
- * - **A revive** (anywhere): brings the first knocked-out creature back at
- *   half health.
- * - **Foods** are put out in battle; `usedItem` takes one from the bag.
+ * - **Buying**: at the counter (npc/shopMenu.ts), only while standing in a
+ *   town with a creature store, or a fighting pit for what pits sell. One
+ *   item at a time, at its fixed price; the money goes into the shop's till.
+ * - **Healing** (anywhere): for the most hurt creature still standing.
+ * - **Revives** (anywhere): for the first knocked-out creature.
+ * - **Training Treats** (anywhere): for a creature the player picks.
+ * - **Foods** and battle helps are used in battle; `usedItem` takes one from the bag.
  */
 
 import { isKnockedOut, type Creature } from '../creatures/creature';
-import { countOf, ITEMS, REVIVE_HEALTH_PERCENT, withItem, type ItemId } from '../creatures/items';
+import { countOf, healthAfter, healthRevived, isHealId, ITEM_RULES, ITEMS, withItem, type HealId, type ItemId, type ReviveId } from '../creatures/items';
+import { gainExperience } from '../creatures/experience';
+import { pitIn } from './playerPit';
 import { savingsOf } from './bankSimulation';
 import { PLAYER_ID, townOfBuilding } from './people';
 import { gangOf, intoPocket } from './playerActions';
@@ -38,11 +39,14 @@ export type BuyRefusal = 'out-of-town' | 'no-store' | 'cannot-afford';
 
 export type BuyOutcome = { done: true; storeId: string; item: ItemId; price: number } | { done: false; item: ItemId; reason: BuyRefusal };
 
-/** The player buys one of an item at the creature store in the town they're in (null: not in a town). */
+/** The shop in a town that sells an item: its creature store, or its pit. */
+export const shopFor = (world: WorldState, townId: string, item: ItemId): string | null => (ITEMS[item].soldAt === 'pit' ? pitIn(world, townId) : storeIn(world, townId));
+
+/** The player buys one of an item in the town they're in (null: not in a town). */
 export function buyItem(world: WorldState, townId: string | null, item: ItemId): { world: WorldState; outcome: BuyOutcome } {
   const no = (reason: BuyRefusal) => ({ world, outcome: { done: false as const, item, reason } });
   if (townId === null) return no('out-of-town');
-  const storeId = storeIn(world, townId);
+  const storeId = shopFor(world, townId, item);
   if (!storeId) return no('no-store');
   const { price } = ITEMS[item];
   if (savingsOf(world, PLAYER_ID) < price) return no('cannot-afford');
@@ -65,9 +69,12 @@ export function usedItem(world: WorldState, item: ItemId): WorldState {
 
 export type UseRefusal = 'none-left' | 'nobody-needs-it';
 
-export type UseOutcome = { done: true; item: 'medicine' | 'revive'; index: number; creature: Creature } | { done: false; item: 'medicine' | 'revive'; reason: UseRefusal };
+/** What's used on whichever creature needs it most. */
+export type CareId = HealId | ReviveId;
 
-/** Which creature medicine would go to: the most hurt one still standing (-1: none is). */
+export type UseOutcome = { done: true; item: CareId; index: number; creature: Creature } | { done: false; item: CareId; reason: UseRefusal };
+
+/** Which creature healing would go to: the most hurt one still standing (-1: none is). */
 export function medicineTarget(party: readonly Creature[]): number {
   let best = -1;
   party.forEach((c, i) => {
@@ -77,19 +84,15 @@ export function medicineTarget(party: readonly Creature[]): number {
   return best;
 }
 
-/** A knocked-out creature brought back: half its full health, at least 1. */
-export function revived(creature: Creature): Creature {
-  return { ...creature, health: Math.max(1, Math.floor((creature.level * REVIVE_HEALTH_PERCENT) / 100)) };
-}
-
-/** The player gives medicine (to the most hurt creature standing) or a revive (to the first knocked out). */
-export function useOnParty(world: WorldState, item: 'medicine' | 'revive'): { world: WorldState; outcome: UseOutcome } {
+/** The player gives healing (to the most hurt creature standing) or a revive (to the first knocked out). */
+export function useOnParty(world: WorldState, item: CareId): { world: WorldState; outcome: UseOutcome } {
   const player = world.people[PLAYER_ID];
   const party = player.creatures ?? [];
   if (countOf(player.items, item) === 0) return { world, outcome: { done: false, item, reason: 'none-left' } };
-  const index = item === 'medicine' ? medicineTarget(party) : party.findIndex(isKnockedOut);
+  const index = isHealId(item) ? medicineTarget(party) : party.findIndex(isKnockedOut);
   if (index < 0) return { world, outcome: { done: false, item, reason: 'nobody-needs-it' } };
-  const creature = item === 'medicine' ? { ...party[index], health: party[index].level } : revived(party[index]);
+  const target = party[index];
+  const creature = { ...target, health: isHealId(item) ? healthAfter(item, target) : healthRevived(item, target.level) };
   const next: WorldState = {
     ...world,
     people: {
@@ -98,6 +101,24 @@ export function useOnParty(world: WorldState, item: 'medicine' | 'revive'): { wo
     },
   };
   return { world: next, outcome: { done: true, item, index, creature } };
+}
+
+export type TreatOutcome = { done: true; creature: Creature; levelsGained: number } | { done: false; reason: 'none-left' | 'no-creature' | 'too-strong' };
+
+/** The player gives a Training Treat to one of their creatures: experience, up to ITEM_RULES.treatTopLevel. */
+export function giveTreat(world: WorldState, index: number): { world: WorldState; outcome: TreatOutcome } {
+  const no = (reason: 'none-left' | 'no-creature' | 'too-strong') => ({ world, outcome: { done: false as const, reason } });
+  const player = world.people[PLAYER_ID];
+  const creature = player.creatures?.[index];
+  if (countOf(player.items, 'training-treat') === 0) return no('none-left');
+  if (!creature) return no('no-creature');
+  if (creature.level >= ITEM_RULES.treatTopLevel) return no('too-strong');
+  const grown = gainExperience(creature, ITEM_RULES.treatExperience);
+  const creatures = player.creatures!.map((c, i) => (i === index ? grown.creature : c));
+  return {
+    world: { ...world, people: { ...world.people, [PLAYER_ID]: { ...player, items: withItem(player.items, 'training-treat', -1), creatures } } },
+    outcome: { done: true, creature: grown.creature, levelsGained: grown.levelsGained },
+  };
 }
 
 // --- black-market goods (2026-12-08) ---

@@ -2,7 +2,8 @@ import { effectivenessOn, isKnockedOut, movesOf, useMove, type Creature, type Mo
 import { getSpecies } from '../creatures/creatures';
 import { SUPER_EFFECTIVE_PERCENT } from '../creatures/elements';
 import { getMove } from '../creatures/moves';
-import { ITEMS } from '../creatures/items';
+import { healthAfter, isHelpId, ITEM_RULES, ITEMS, type HealId, type HelpId } from '../creatures/items';
+import { helpOptions } from '../creatures/helps';
 import { intimidation, willEat, type Food } from '../creatures/recruit';
 
 /** Which side of the battle: the player's creature or the wild one. */
@@ -66,6 +67,10 @@ export interface BattleState {
   foeActive: number;
   /** Boosts for the player's creature in this battle. */
   boost: BattleBoost;
+  /** What each of the player's creatures (by its place in the party) has taken for this battle. */
+  helps?: Readonly<Record<number, readonly HelpId[]>>;
+  /** How many more of the opponent's turns a Tourniquet holds, for each creature wearing one. */
+  shields?: Readonly<Record<number, number>>;
   ally?: Ally;
 }
 
@@ -81,6 +86,8 @@ export type BattleEvent =
       effectivenessPercent: number;
       /** It landed on a hybrid's glow, which soaked most of it up; `out` if it blew the glow out. */
       glow?: 'lit' | 'out';
+      /** A Tourniquet held: it landed, and did nothing. */
+      blocked?: boolean;
     }
   | { kind: 'knockout'; side: Side }
   /** The ally's creature attacked the opponent's. */
@@ -91,7 +98,8 @@ export type BattleEvent =
   /** The opponent sent out their next creature after one was knocked out. */
   | { kind: 'send-out'; speciesId: string }
   | { kind: 'food'; food: Food; ate: boolean }
-  | { kind: 'medicine'; healed: number }
+  | { kind: 'heal'; item: HealId; healed: number }
+  | { kind: 'help'; item: HelpId }
   | { kind: 'fled' };
 
 export interface TurnResult {
@@ -174,6 +182,7 @@ export function takeTurn(state: BattleState, moveId: string, random: () => numbe
     const playerAttack = attack(state.player, moveId, wild, 'player', random, {
       sure: state.boost.cannotMiss,
       minEffectivenessPercent: state.boost.superEffective ? SUPER_EFFECTIVE_PERCENT : 0,
+      ...helpOptions(helpsOf(state)),
     });
     wild = playerAttack.defender;
     events.push(...playerAttack.events);
@@ -223,18 +232,38 @@ export function switchCreature(state: BattleState, index: number, random: () => 
   return wildResponds(swapped, events, random);
 }
 
+/** What the creature fighting has taken for this battle. */
+export function helpsOf(state: BattleState): readonly HelpId[] {
+  return state.helps?.[state.active] ?? [];
+}
+
+/** Whether the creature fighting could do with this right now: healing if it's hurt, a battle help if it hasn't had one. */
+export function canUseItem(state: BattleState, item: HealId | HelpId): boolean {
+  if (state.outcome !== 'ongoing' || isKnockedOut(state.player)) return false;
+  return isHelpId(item) ? !helpsOf(state).includes(item) : state.player.health < state.player.level;
+}
+
+/** Whether using this leaves the player their turn: battle helps and Big Medicine do. */
+export const isFreeTurn = (item: HealId | HelpId): boolean => isHelpId(item) || item === 'big-medicine';
+
 /**
- * The player gives the creature fighting a dose of medicine instead of attacking (2026-12-08): it heals fully, and the
- * wild creature then gets its turn. Taking the medicine out of the player's bag is the caller's job. Refuses a creature
- * that is knocked out or already at full health.
+ * The player gives the creature fighting something they carry: healing (2026-12-08), which takes the turn unless it's Big
+ * Medicine, or a help for this battle (2026-12-31), which doesn't. Taking it out of the player's bag is the caller's job.
  */
-export function useMedicine(state: BattleState, random: () => number = Math.random): TurnResult {
-  if (state.outcome !== 'ongoing') throw new Error('The battle is already over');
-  if (isKnockedOut(state.player)) throw new Error('That creature is knocked out');
-  if (state.player.health >= state.player.level) throw new Error('That creature is already at full health');
-  const healed = state.player.level - state.player.health;
-  const healedState = withActive(state, { ...state.player, health: state.player.level });
-  return wildResponds(healedState, [{ kind: 'medicine', healed }], random);
+export function useItem(state: BattleState, item: HealId | HelpId, random: () => number = Math.random): TurnResult {
+  if (!canUseItem(state, item)) throw new Error(`The creature fighting can't use ${item} now`);
+  if (isHelpId(item)) {
+    const next: BattleState = {
+      ...state,
+      helps: { ...state.helps, [state.active]: [...helpsOf(state), item] },
+      ...(item === 'tourniquet' ? { shields: { ...state.shields, [state.active]: ITEM_RULES.tourniquetTurns } } : {}),
+    };
+    return { state: next, events: [{ kind: 'help', item }] };
+  }
+  const health = healthAfter(item, state.player);
+  const events: BattleEvent[] = [{ kind: 'heal', item, healed: health - state.player.health }];
+  const healed = withActive(state, { ...state.player, health });
+  return isFreeTurn(item) ? { state: healed, events } : wildResponds(healed, events, random);
 }
 
 /** The ally's creature joins in with a random move. A gentle one holds back once a wild creature is down to half its health. */
@@ -253,10 +282,14 @@ function allyAttack(ally: Ally, wild: Creature, random: () => number): { wild: C
 
 /** The wild creature's half of a round: it attacks with a random move. */
 function wildResponds(state: BattleState, events: BattleEvent[], random: () => number): TurnResult {
+  const shield = state.shields?.[state.active] ?? 0;
   const wildAttack = attack(state.wild, chooseWildMove(state.wild, random), state.player, 'wild', random, {
     sure: state.boost.opponentCannotMiss,
+    blocked: shield > 0,
+    ...helpOptions([], helpsOf(state)),
   });
-  const next = withActive(state, wildAttack.defender);
+  const attacked = withActive(state, wildAttack.defender);
+  const next = shield > 0 ? { ...attacked, shields: { ...state.shields, [state.active]: shield - 1 } } : attacked;
   const all = [...events, ...wildAttack.events];
   if (isKnockedOut(next.player) && state.ally && state.ally.revives > 0) {
     const revived = withActive(next, { ...next.player, health: next.player.level });
@@ -281,14 +314,22 @@ export function chooseWildMove(creature: Creature, random: () => number = Math.r
 
 function attack(attacker: Creature, moveId: string, defender: Creature, side: Side, random: () => number, options: MoveOptions = {}) {
   const result = useMove(attacker, moveId, defender, random, options);
-  const effectivenessPercent = effectivenessOn(getMove(moveId), defender, options.minEffectivenessPercent);
+  const effectivenessPercent = effectivenessOn(getMove(moveId), defender, options.minEffectivenessPercent, options.maxEffectivenessPercent);
   const glow = defender.glow && result.hit ? { glow: result.defender.glow ? ('lit' as const) : ('out' as const) } : {};
   const events: BattleEvent[] = [
-    { kind: 'attack', side, moveId, hit: result.hit, damage: result.damage, effectivenessPercent, ...glow },
+    { kind: 'attack', side, moveId, hit: result.hit, damage: result.damage, effectivenessPercent, ...glow, ...(options.blocked && result.hit ? { blocked: true } : {}) },
   ];
   if (isKnockedOut(result.defender)) events.push({ kind: 'knockout', side: side === 'player' ? 'wild' : 'player' });
   return { defender: result.defender, events };
 }
+
+/** What it looks like when a creature takes something for the battle. */
+const HELP_LINES: Readonly<Record<HelpId, (name: string) => string>> = {
+  tourniquet: (name) => `You strap up your ${name}. Nothing can hurt it for ${ITEM_RULES.tourniquetTurns} turns!`,
+  'shuffle-truffle': (name) => `Your ${name} eats the truffle and starts to dance. It floats like a butterfly!`,
+  'cold-cuts': (name) => `Your ${name} wolfs down the cold cuts. It's sweating. It's ANGRY.`,
+  'special-sauce': (name) => `Your ${name} is glazed from head to tail. Nobody's sure what it's weak to now.`,
+};
 
 /**
  * The lines the battle screen shows for an event, e.g.
@@ -305,6 +346,7 @@ export function describeEvent(event: BattleEvent, state: BattleState, owned = fa
       const target = nameOf(event.side === 'player' ? 'wild' : 'player');
       const lines = [`${nameOf(event.side)} used ${getMove(event.moveId).name}!`];
       if (!event.hit) return [...lines, 'It missed!'];
+      if (event.blocked) return [...lines, `The tourniquet holds! ${target} doesn't feel a thing.`];
       if (event.glow) lines.push(event.glow === 'out' ? `WHOOSH! ${target}'s glow blows out like a candle!` : `${target}'s glow soaks most of it up!`);
       else if (event.effectivenessPercent > 100) lines.push("It's super effective!");
       else if (event.effectivenessPercent < 100) lines.push("It's not very effective...");
@@ -327,10 +369,12 @@ export function describeEvent(event: BattleEvent, state: BattleState, owned = fa
       return [`Come back, ${event.from}!`, `Go, ${event.to}!`];
     case 'send-out':
       return [owned ? `They send out ${getSpecies(event.speciesId).name}!` : `Out comes ${getSpecies(event.speciesId).name}!`];
-    case 'medicine':
-      return [`You gave your ${playerName} some medicine, and it is back to full health.`];
+    case 'heal':
+      return [`You gave your ${playerName} ${event.item === 'bandage' || event.item === 'patch' ? `a ${ITEMS[event.item].name.toLowerCase()}` : 'some medicine'}. It got ${event.healed} health back.`];
+    case 'help':
+      return [HELP_LINES[event.item](playerName)];
     case 'food': {
-      const put = event.food === 'scraps' ? 'You put out some food scraps.' : event.food === 'special' ? 'You put out the special food.' : `You put out some ${ITEMS[event.food].name.toLowerCase()}.`;
+      const put = event.food === 'scraps' ? 'You put out some food scraps.' : event.food === 'special' ? 'You put out the special food.' : `You put out some ${event.food === 'mega-food' ? 'Mega Food' : ITEMS[event.food].name.toLowerCase()}.`;
       if (event.ate && intimidation(state.wild, state.player.level) >= 1) {
         return [put, `${wildName} took one look at your ${playerName}... and ate every bite!`, `${wildName} joined your party!`];
       }

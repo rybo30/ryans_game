@@ -13,7 +13,7 @@ import { savingsOf } from '../simulation/bankSimulation';
 import { boardedCreatures, playerKennel, type KennelOutcome } from '../simulation/playerKennel';
 import { healerFor, MARTA_ID, type Healer, type VetOutcome } from '../simulation/playerVet';
 import { storeIn, type BuyOutcome, type UseOutcome } from '../simulation/playerStore';
-import { countOf, ITEM_IDS, ITEMS, REVIVE_HEALTH_PERCENT, type ItemId } from '../creatures/items';
+import { countOf, ITEM_IDS, isHealId, ITEMS } from '../creatures/items';
 import { businessWord } from '../simulation/farmSimulation';
 import { stolenGuards } from '../simulation/stolenGuards';
 import { TOWNS } from '../world/worldMap';
@@ -26,9 +26,6 @@ import { BET_RULES, isFightNight, maxStake, PIT_RULES, type CardFighter } from '
 
 const coins = (n: number) => `${n} ${n === 1 ? 'coin' : 'coins'}`;
 const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-/** The number key that buys each item at a creature store, in order: 1 for fire food up to 6 for a revive. */
-export const BUY_KEYS: readonly ItemId[] = ITEM_IDS;
 
 /**
  * Which page of the panel shows: the party and inventory, selling to the
@@ -156,12 +153,12 @@ function mainPage(world: WorldState, townId: string | null, vetFrom: string | nu
   const storeLine = !townId
     ? null
     : storeId
-      ? `${knownAs(world.people[world.markets[storeId].ownerId])}'s creature store in ${town} sells: ${BUY_KEYS.map((item, i) => `${i + 1} ${ITEMS[item].name} (${ITEMS[item].price})`).join(' · ')}`
+      ? `${knownAs(world.people[world.markets[storeId].ownerId])}'s creature store in ${town} sells foods, healing and treats (G).`
       : `${town} has no creature store yet.`;
   const carried = ITEM_IDS.filter((item) => countOf(items, item) > 0).map((item) => `${ITEMS[item].name} ×${countOf(items, item)}`);
   const inventoryLines = [
-    carried.length > 0 ? carried.join(' · ') : 'Nothing yet. Creature stores sell foods, medicine and revives.',
-    `Use what you carry with U: medicine heals your most hurt creature, and a revive wakes a knocked-out one to ${REVIVE_HEALTH_PERCENT}%. Foods go out in battle.`,
+    carried.length > 0 ? carried.join(' · ') : 'Nothing yet. Creature stores sell foods, healing and treats; fighting pits sell help for one fight.',
+    'Use what you carry with U: healing goes to your most hurt creature, and a revive to a knocked-out one. Foods and helps are for battle.',
   ];
   const guards = Object.values(world.markets)
     .filter((m) => m.ownerId === PLAYER_ID && m.guard)
@@ -173,7 +170,7 @@ function mainPage(world: WorldState, townId: string | null, vetFrom: string | nu
   });
   const forSaleCount = storeId ? saleList(world.markets[storeId]).length : 0;
   const tradeLine = storeId ? `It also buys creatures at ¾ of list price (S) and has ${forSaleCount === 1 ? '1 creature' : `${forSaleCount} creatures`} for sale (P).` : null;
-  const keys = [...(vet ? ['V vet'] : []), ...(storeId ? ['1-6 buy', 'S sell a creature', 'P buy creatures'] : []), ...(pitIn(world, townId) ? ['F fights'] : []), 'L lead the fight (then a number)', 'K kennel', 'U items', 'C close'];
+  const keys = [...(vet ? ['V vet'] : []), ...(storeId ? ['G shop', 'S sell a creature', 'P buy creatures'] : []), ...(pitIn(world, townId) ? ['F fights'] : []), 'L lead the fight (then a number)', 'K kennel', 'U items', 'C close'];
   return {
     summary: [`Party ${party.length}/${MAX_PARTY_SIZE}`, vetLine, ...(storeLine ? [storeLine] : []), ...(tradeLine ? [tradeLine] : []), kennelLine(world)],
     sections: [
@@ -270,20 +267,18 @@ export function buyReply(world: WorldState, outcome: BuyOutcome): string {
   }
 }
 
-/** What happened when the player used medicine or a revive, as a short notice. */
+/** What happened when the player used healing or a revive, as a short notice. */
 export function useReply(outcome: UseOutcome): string {
-  const name = outcome.item === 'medicine' ? 'medicine' : 'revives';
+  const { name } = ITEMS[outcome.item];
   if (outcome.done) {
-    const who = getSpecies(outcome.creature.speciesId).name;
-    return outcome.item === 'medicine'
-      ? `You gave ${who} some medicine. It's back to full health (${outcome.creature.health}/${outcome.creature.level}).`
-      : `${who} shakes itself awake! It's back on its feet with ${outcome.creature.health}/${outcome.creature.level} health.`;
+    const { creature } = outcome;
+    const who = getSpecies(creature.speciesId).name;
+    const health = `${creature.health}/${creature.level}`;
+    if (!isHealId(outcome.item)) return `${who} shakes itself awake! It's back on its feet with ${health} health.`;
+    return `${name} for ${who}. ${creature.health >= creature.level ? `It's back to full health (${health}).` : `It's feeling better (${health}).`}`;
   }
-  return outcome.reason === 'none-left'
-    ? `You have no ${name}. A creature store sells them.`
-    : outcome.item === 'medicine'
-      ? 'None of your creatures needs medicine. (A knocked-out one needs a revive.)'
-      : "None of your creatures is knocked out.";
+  if (outcome.reason === 'none-left') return `You have no ${name}. A creature store sells it.`;
+  return isHealId(outcome.item) ? 'None of your creatures needs healing. (A knocked-out one needs a revive.)' : 'None of your creatures is knocked out.';
 }
 
 /** Who heals: the vet's owner and town, or Marta. */

@@ -28,7 +28,7 @@
 
 import { createCreature, type Creature } from '../creatures/creature';
 import { CREATURES } from '../creatures/creatures';
-import { FOOD_IDS, ITEMS, type FoodId } from '../creatures/items';
+import { ELEMENT_FOOD_IDS, ITEMS, type FoodId } from '../creatures/items';
 import { storeOffer } from './creatureStoreSimulation';
 
 // (The CATCHER_RULES settings are in config/economy.ts.)
@@ -50,7 +50,7 @@ export function catchingScore(nerve: number): number {
 
 /** The food a catcher buys for a trip: any of the four, since they don't know what they'll meet. */
 export function foodForTrip(roll: () => number): FoodId {
-  return FOOD_IDS[Math.min(FOOD_IDS.length - 1, Math.floor(roll() * FOOD_IDS.length))];
+  return ELEMENT_FOOD_IDS[Math.min(ELEMENT_FOOD_IDS.length - 1, Math.floor(roll() * ELEMENT_FOOD_IDS.length))];
 }
 
 /** Whether a trip into the grass brings back a creature. */

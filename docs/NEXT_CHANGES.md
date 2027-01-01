@@ -1,6 +1,6 @@
 # The next big changes (the user's list, 2026-12-31)
 
-Item 1 and the nicer houses (part of item 2) are built. Each item says what the user asked for, what the game already has (checked in the code on 2026-12-31), and what's still to decide. Tick items off here as they're done. "Suggested" means Claude's idea, not agreed.
+Items 1 to 4 are built. Each item says what the user asked for, what the game already has (checked in the code on 2026-12-31), and what's still to decide. Tick items off here as they're done. "Suggested" means Claude's idea, not agreed.
 
 Suggested order: 1, 2, 3, 4, 5, 6. Compact towns come before shop insides because they change the buildings, and before real wages because they change the rents.
 
@@ -83,13 +83,13 @@ Creature stores made about 290 coins a day and pits about 90, when a food shop m
 - Reserves, Legendary places and the story's own places in the forest are never cleared.
 - Builders don't need wood: the user's rule of 2026-12-10 is that builders are never held up for materials.
 
-## 4. [ ] More items, and more useful ones
+## 4. [x] More items, and more useful ones (built 2026-12-31)
 
-**Asked for:** items beyond medicine and revives that the player and NPCs can both buy. The user added five on 2026-12-31, isn't passionate about this part, and is happy for Claude to take the lead.
+**Asked for:** items beyond medicine and revives that the player and NPCs can both buy. The user added five on 2026-12-31 and is happy for Claude to take the lead.
 
-**Already there:** four creature foods, medicine, revives and nine black-market goods. `docs/GOODS.md` has ten new items, the user's prices, and the plan for building them.
+**Built:** ten new items, at creature stores and fighting pits. The list, prices and rules are in `docs/GOODS.md`. NPCs buy most of them; Mega Food, Big Medicine and the Tourniquet are only bought by the player.
 
-**To decide:** are items made by a supply chain, or just stocked by the store? (Suggested: just stocked at first.)
+**Measured** over 30 days in two saved worlds: a creature store's profit a day went from 35 to 49 and from 26 to 42.
 
 ## 5. [ ] Shops you can walk into
 

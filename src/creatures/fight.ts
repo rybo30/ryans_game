@@ -10,6 +10,8 @@
 import { chooseWildMove } from '../battle/battle';
 import { isKnockedOut, useMove, type Creature } from './creature';
 import { experienceFor, gainExperience } from './experience';
+import { helpOptions } from './helps';
+import type { HelpId } from './items';
 
 /** After this many rounds with nobody down (a long run of misses), the one with more of its health left wins. */
 const MAX_ROUNDS = 200;
@@ -24,15 +26,18 @@ export interface FightResult {
   gained: number;
 }
 
+/** What each side's creature has taken for the fight (helps.ts). Missing: nothing. */
+export type FightHelps = { a?: readonly HelpId[]; b?: readonly HelpId[] };
+
 /** Two creatures fight; neither may be knocked out to begin with. `random` works like Math.random. */
-export function fight(a: Creature, b: Creature, random: () => number): FightResult {
+export function fight(a: Creature, b: Creature, random: () => number, helps: FightHelps = {}): FightResult {
   if (isKnockedOut(a) || isKnockedOut(b)) throw new Error('A knocked-out creature cannot fight');
   const sides = { a, b };
   const dealt = { a: 0, b: 0 };
   let turn: 'a' | 'b' = random() < 0.5 ? 'a' : 'b';
   for (let round = 0; round < MAX_ROUNDS * 2; round++) {
     const other = turn === 'a' ? 'b' : 'a';
-    const result = useMove(sides[turn], chooseWildMove(sides[turn], random), sides[other], random);
+    const result = useMove(sides[turn], chooseWildMove(sides[turn], random), sides[other], random, helpOptions(helps[turn], helps[other]));
     // Experience counts the health taken, as in the player's battles: a blow past the last point teaches nothing.
     dealt[turn] += sides[other].health - result.defender.health;
     sides[other] = result.defender;
@@ -74,9 +79,10 @@ export interface TeamFightResult {
  * side carries): each sends out its first standing creature, they fight
  * (see `fight`), the loser's side sends out its next, and the winner fights
  * on as it is, hurt. The team with a creature left wins. Each team needs one
- * standing creature to begin with.
+ * standing creature to begin with. `helps` is what each side's first creature
+ * out has taken, which lasts until it's beaten.
  */
-export function teamFight(a: readonly Creature[], b: readonly Creature[], random: () => number): TeamFightResult {
+export function teamFight(a: readonly Creature[], b: readonly Creature[], random: () => number, helps: FightHelps = {}): TeamFightResult {
   const sides = { a: [...a], b: [...b] };
   // A creature that has lost is out, even if a long run of misses left it standing.
   const out = { a: new Set<number>(), b: new Set<number>() };
@@ -84,8 +90,9 @@ export function teamFight(a: readonly Creature[], b: readonly Creature[], random
   let i = next('a');
   let j = next('b');
   if (i < 0 || j < 0) throw new Error('Each team needs a creature on its feet');
+  const first = { a: i, b: j };
   while (i >= 0 && j >= 0) {
-    const result = fight(sides.a[i], sides.b[j], random);
+    const result = fight(sides.a[i], sides.b[j], random, { a: i === first.a ? helps.a : undefined, b: j === first.b ? helps.b : undefined });
     sides.a[i] = result.a;
     sides.b[j] = result.b;
     if (result.winner === 'a') {

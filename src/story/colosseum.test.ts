@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mustSwitch, NO_BOOST, startBattle, switchCreature, takeTurn, useMedicine } from '../battle/battle';
+import { mustSwitch, NO_BOOST, startBattle, switchCreature, takeTurn, useItem } from '../battle/battle';
 import { createCreature, movesOf, type Creature } from '../creatures/creature';
 import { CREATURES, getSpecies, LEGENDARIES } from '../creatures/creatures';
 import { findPath } from '../npc/dailyLife';
@@ -43,7 +43,7 @@ describe('the fight at the Colosseum', () => {
         // Half the players always hit, with their best move; the rest roll.
         const roll = i % 4 < 2 ? () => 0 : random;
         if (mustSwitch(s)) s = switchCreature(s, others[0], roll).state;
-        else if (medicine > 0 && s.player.health < s.player.level && random() < 0.4) (medicine--, (s = useMedicine(s, roll).state));
+        else if (medicine > 0 && s.player.health < s.player.level && random() < 0.4) (medicine--, (s = useItem(s, 'medicine', roll).state));
         else if (others.length > 0 && random() < 0.1) s = switchCreature(s, others[0], roll).state;
         else s = takeTurn(s, movesOf(s.player)[Math.floor(random() * 4)], roll).state;
       }

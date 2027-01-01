@@ -1,19 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { Creature } from '../creatures/creature';
-import { countOf, ITEMS, withItem } from '../creatures/items';
+import { countOf, healthRevived, ITEMS, withItem } from '../creatures/items';
 import { buildingsInWorld } from '../world/worldMap';
 import { savingsOf } from './bankSimulation';
 import { createCreatureStore, CREATURE_STORE_RULES } from './creatureStoreSimulation';
 import { checkMoney, checkWorld, totalMoney } from './healthChecks';
 import { PLAYER_ID, townOfBuilding } from './people';
 import { withPlayer } from './playerActions';
-import { buyItem, medicineTarget, revived, storeIn, usedItem, useOnParty } from './playerStore';
+import { buyItem, giveTreat, medicineTarget, storeIn, usedItem, useOnParty } from './playerStore';
 import { createWorldState, endDay, type WorldEvent, type WorldState } from './world';
 import { averageProfit, hiringLine } from './workSimulation';
 
 const beast = (level: number, health: number): Creature => ({ speciesId: 'rhino', level, attack: level, health });
 
-/** A world with a creature store in a town, and the player with 20 coins and two creatures. */
+/** A world with a creature store in a town, and the player with 60 coins and two creatures. */
 function worldWithStore(): { world: WorldState; storeId: string; townId: string } {
   const start = withPlayer(createWorldState(3));
   const used = new Set(Object.values(start.markets).map((m) => m.buildingId));
@@ -27,7 +27,7 @@ function worldWithStore(): { world: WorldState; storeId: string; townId: string 
     const people = {
       ...start.people,
       [ownerId]: { ...start.people[ownerId], role: 'shop-owner' as const },
-      [PLAYER_ID]: { ...start.people[PLAYER_ID], bank: 20, creatures: [beast(6, 2), beast(8, 0)] },
+      [PLAYER_ID]: { ...start.people[PLAYER_ID], bank: 60, creatures: [beast(6, 2), beast(8, 0)] },
     };
     return { world: { ...start, people, markets: { ...start.markets, [storeId]: { ...createCreatureStore(storeId, ownerId, 8, front.id), cash: 100 } } }, storeId, townId };
   }
@@ -52,16 +52,24 @@ describe('the player at a creature store', () => {
     const { world, storeId, townId } = worldWithStore();
     expect(storeIn(world, townId)).toBe(storeId);
     const { world: after, outcome } = buyItem(world, townId, 'revive');
-    expect(outcome).toEqual({ done: true, storeId, item: 'revive', price: 5 });
+    expect(outcome).toEqual({ done: true, storeId, item: 'revive', price: 25 });
     expect(countOf(after.people[PLAYER_ID].items, 'revive')).toBe(1);
-    expect(savingsOf(after, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) - 5);
-    expect(after.markets[storeId].cash).toBe(world.markets[storeId].cash + 5);
+    expect(savingsOf(after, PLAYER_ID)).toBe(savingsOf(world, PLAYER_ID) - 25);
+    expect(after.markets[storeId].cash).toBe(world.markets[storeId].cash + 25);
     expect(totalMoney(after)).toBe(totalMoney(world));
     expect(checkWorld(after)).toEqual([]);
   });
 
-  it('sells at the agreed prices: foods 1, medicine 3, revives 5', () => {
-    expect([ITEMS['fire-food'].price, ITEMS['air-food'].price, ITEMS.medicine.price, ITEMS.revive.price]).toEqual([1, 1, 3, 5]);
+  it('sells at the agreed prices, with weaker healing always cheaper', () => {
+    expect([ITEMS['fire-food'].price, ITEMS['air-food'].price, ITEMS.medicine.price, ITEMS.revive.price]).toEqual([1, 1, 20, 25]);
+    expect(ITEMS.bandage.price).toBeLessThan(ITEMS.patch.price);
+    expect(ITEMS.patch.price).toBeLessThan(ITEMS.medicine.price);
+  });
+
+  it("doesn't sell what pits sell", () => {
+    const { world, townId } = worldWithStore();
+    const noPits = { ...world, markets: Object.fromEntries(Object.entries(world.markets).filter(([, m]) => m.kind !== 'pit')) };
+    expect(buyItem(noPits, townId, 'cold-cuts').outcome).toMatchObject({ done: false, reason: 'no-store' });
   });
 
   it("can't buy out of town, where there's no store, or without the money", () => {
@@ -77,6 +85,27 @@ describe('the player at a creature store', () => {
   });
 });
 
+describe('training treats', () => {
+  const fed = (level: number, exp = 0) => {
+    const { world } = worldWithStore();
+    const bag = withBag(world, { 'training-treat': 1 });
+    const player = { ...bag.people[PLAYER_ID], creatures: [beast(8, 8), { ...beast(level, level), exp }] };
+    return giveTreat({ ...bag, people: { ...bag.people, [PLAYER_ID]: player } }, 1);
+  };
+
+  it('give the creature picked 10 experience', () => {
+    const { world, outcome } = fed(10, 3);
+    expect(outcome).toMatchObject({ done: true, levelsGained: 1, creature: { level: 11, attack: 11, health: 11, exp: 3 } });
+    expect(world.people[PLAYER_ID].items).toEqual({});
+  });
+
+  it('do nothing from level 50, and the treat is kept', () => {
+    const { world, outcome } = fed(50);
+    expect(outcome).toMatchObject({ done: false, reason: 'too-strong' });
+    expect(countOf(world.people[PLAYER_ID].items, 'training-treat')).toBe(1);
+  });
+});
+
 describe('using medicine and revives', () => {
   it('medicine heals the most hurt creature still standing, fully', () => {
     expect(medicineTarget([beast(6, 5), beast(8, 0), beast(9, 3)])).toBe(2);
@@ -89,8 +118,7 @@ describe('using medicine and revives', () => {
   });
 
   it('a revive brings the first knocked-out creature back at half health', () => {
-    expect(revived(beast(8, 0)).health).toBe(4);
-    expect(revived(beast(1, 0)).health).toBe(1);
+    expect([healthRevived('revive', 8), healthRevived('revive', 1), healthRevived('full-revive', 8)]).toEqual([4, 1, 8]);
     const { world } = worldWithStore();
     const { world: after, outcome } = useOnParty(withBag(world, { revive: 1 }), 'revive');
     expect(outcome).toMatchObject({ done: true, index: 1 });

@@ -67,10 +67,10 @@ export function isKnockedOut(creature: Creature): boolean {
 }
 
 /** How much of a move's damage lands on this creature, as a percentage: its glow, or its type. A hybrid has two types, so nothing is strong or weak against it. */
-export function effectivenessOn(move: MoveDefinition, defender: Creature, minEffectivenessPercent = 0): number {
+export function effectivenessOn(move: MoveDefinition, defender: Creature, minEffectivenessPercent = 0, maxEffectivenessPercent = Infinity): number {
   if (defender.glow) return GLOW_PERCENT;
   const { type, secondType } = getSpecies(defender.speciesId);
-  return Math.max(secondType ? 100 : typeEffectivenessPercent(move.type, type), minEffectivenessPercent);
+  return Math.min(maxEffectivenessPercent, Math.max(secondType ? 100 : typeEffectivenessPercent(move.type, type), minEffectivenessPercent));
 }
 
 /** The creature after being hit by this move: a gust blows its glow out for good. */
@@ -87,18 +87,26 @@ function glowAfter(move: MoveDefinition, creature: Creature): Creature {
  * Example: attack 10 using Flamethrower (60%) on a neutral target = 6.
  * The same move on an Earth creature (super effective, 150%) = 9.
  */
-export function moveDamage(attacker: Creature, move: MoveDefinition, defender: Creature, minEffectivenessPercent = 0): number {
-  const effectiveness = effectivenessOn(move, defender, minEffectivenessPercent);
+export function moveDamage(attacker: Creature, move: MoveDefinition, defender: Creature, options: MoveOptions = {}): number {
+  const effectiveness = effectivenessOn(move, defender, options.minEffectivenessPercent, options.maxEffectivenessPercent);
   // All whole numbers until the single division, so rounding is exact.
-  return Math.ceil((attacker.attack * move.damagePercent * effectiveness) / 10_000);
+  return Math.ceil((attacker.attack * move.damagePercent * effectiveness * (100 + (options.strongerPercent ?? 0))) / 1_000_000);
 }
 
-/** Boosts for one move (black-market effects, see battle.ts). */
+/** What changes one move: black-market effects (battle.ts), and battle helps (helps.ts). */
 export interface MoveOptions {
   /** Never misses: it doesn't roll for the hit. */
   sure?: boolean;
   /** Damage is at least this type effectiveness, in percent (150 = super effective). */
   minEffectivenessPercent?: number;
+  /** Damage is at most this type effectiveness, in percent (100: never super effective). */
+  maxEffectivenessPercent?: number;
+  /** It does this much more damage, in percent. */
+  strongerPercent?: number;
+  /** The defender dodges this share of the attacks that would have hit, in percent (even sure ones). */
+  dodgePercent?: number;
+  /** The defender can't be hurt by it. */
+  blocked?: boolean;
 }
 
 export interface MoveResult {
@@ -133,10 +141,11 @@ export function useMove(
     throw new Error(`${attacker.speciesId} doesn't know ${moveId}`);
   }
   const move = getMove(moveId);
-  const hit = options.sure || random() * 100 < hitChancePercent(move.accuracyPercent, getSpecies(defender.speciesId).type);
+  const aimed = options.sure || random() * 100 < hitChancePercent(move.accuracyPercent, getSpecies(defender.speciesId).type);
+  const hit = aimed && !(options.dodgePercent && random() * 100 < options.dodgePercent);
   if (!hit) return { hit, damage: 0, defender };
 
-  const damage = moveDamage(attacker, move, defender, options.minEffectivenessPercent);
+  const damage = options.blocked ? 0 : moveDamage(attacker, move, defender, options);
   return {
     hit,
     damage,

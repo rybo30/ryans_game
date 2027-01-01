@@ -110,17 +110,18 @@ import { keepSeat, playerSeats, setAds, setBribe, setStanding, type CampaignProb
 import { mediaMenu, mediaReply, readMediaChoice } from '../npc/mediaMenu';
 import { cleanPlayerName } from '../simulation/playerMedia';
 import { withCreatures } from '../simulation/creatureOwnership';
-import { BUY_KEYS, betReply, buyCreatureReply, buyReply, creaturePanel, FETCH_PAGE_SIZE, fighterForKey, kennelReply, pitReply, sellReply, useReply, vetReply, type CreaturePanelView } from '../npc/creaturePanel';
+import { betReply, buyCreatureReply, buyReply, creaturePanel, FETCH_PAGE_SIZE, fighterForKey, kennelReply, pitReply, sellReply, useReply, vetReply, type CreaturePanelView } from '../npc/creaturePanel';
 import { adjustStake, challengeFor, pitIn, placeBet, settleChallenge } from '../simulation/playerPit';
 import { BET_RULES } from '../simulation/pitSimulation';
 import { buyFromStore, sellToStore } from '../simulation/playerCreatureTrade';
 import { healAtVet } from '../simulation/playerVet';
-import { buyBlackMarketGood, buyItem, storeIn, usedItem, useOnParty } from '../simulation/playerStore';
+import { buyBlackMarketGood, buyItem, giveTreat, storeIn, usedItem, useOnParty, type CareId } from '../simulation/playerStore';
 import { goodsForSaleMenu, goodsReplyLines } from '../npc/playerTalk';
-import { itemInfoLine, itemsPanelMenu, readItemChoice, type ItemChoice } from '../npc/itemsPanel';
+import { itemInfoLine, itemsPanelMenu, readItemChoice, treatMenu, treatReply, type ItemChoice } from '../npc/itemsPanel';
+import { readShopChoice, shopMenu, type Counter } from '../npc/shopMenu';
 import { isFull, readPickerChoice, teachCreatureMenu, teachForgetMenu, teachMoveMenu, teachRefusalLine, type PickerChoice } from '../npc/goodsPicker';
 import { TEACHING_GOODS, useTeachingGood, type TeachPick } from '../simulation/playerStore';
-import { countOf, FOOD_IDS, type FoodId } from '../creatures/items';
+import { countOf, FOOD_IDS, HEAL_IDS, type FoodId, type ItemId } from '../creatures/items';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
 import { isOpenableBuilding, openBusiness } from '../simulation/storefrontOpening';
@@ -700,10 +701,10 @@ const STAKE_UP_KEYS = new Set(['Equal', 'NumpadAdd']);
 const STAKE_DOWN_KEYS = new Set(['Minus', 'NumpadSubtract']);
 const NEXT_PAGE_KEYS = new Set(['KeyN']);
 const BUY_CREATURE_KEYS = new Set(['KeyP']);
-/** In the creatures panel: give medicine to the most hurt creature. */
+/** In the creatures panel: what the creature store sells. */
+const GOODS_KEYS = new Set(['KeyG']);
 /** The items panel: what the player carries, regular and black-market (2026-12-08; replaces the old H and R keys). */
 const ITEMS_KEYS = new Set(['KeyU']);
-/** In the creatures panel: revive a knocked-out creature. */
 /** In the businesses panel: pay a media company to clean up the player's image. */
 const IMAGE_KEYS = new Set(['KeyI']);
 
@@ -852,7 +853,7 @@ const NEARBY_MOVE_TILES = 6;
  * "start a new game?" confirmation.
  */
 interface ConversationState {
-  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop' | 'media' | 'council' | 'orders' | 'items' | 'teach' | 'story-choice';
+  kind: 'talk' | 'power' | 'menu' | 'confirm-new-game' | 'sell' | 'run' | 'prop' | 'media' | 'council' | 'orders' | 'items' | 'shop' | 'pit-shop' | 'teach' | 'story-choice';
   /** The NPC being talked to; null for menus. */
   npc: NpcSprite | null;
   speaker: string;
@@ -2984,16 +2985,16 @@ export class WorldScene extends Phaser.Scene {
       specialFood: true,
       ally: companionAlly(this.story, true),
       foods: {},
-      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
-      onEnd: (state, _foodsUsed, medicineUsed) => this.endLegendaryBattle(state, opponent.health, medicineUsed),
+      bag: this.world.people[PLAYER_ID].items,
+      onEnd: (state, _foodsUsed, itemsUsed) => this.endLegendaryBattle(state, opponent.health, itemsUsed),
     };
     this.scene.pause();
     this.scene.launch('BattleScene', data);
   }
 
   /** After a battle with the Legendary: caught, it's the player's and there's no other. Otherwise it goes back to sleep. */
-  private endLegendaryBattle(state: BattleState, healthAtStart: number, medicineUsed: number): void {
-    for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+  private endLegendaryBattle(state: BattleState, healthAtStart: number, itemsUsed: readonly ItemId[]): void {
+    for (const item of itemsUsed) this.world = usedItem(this.world, item);
     this.playerState = { ...this.playerState, party: [...state.party] };
     this.learnFromBattle(state.active, state, healthAtStart - state.wild.health);
     const name = getSpecies(state.wild.speciesId).name;
@@ -3195,19 +3196,20 @@ export class WorldScene extends Phaser.Scene {
       ownerName: rivalName(this.story),
       canRecruit: false,
       foods: {},
-      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      // (Healing only: this fight is for losing, and nothing from a pit's counter gets past the door.)
+      bag: Object.fromEntries(HEAL_IDS.map((h) => [h, countOf(this.world.people[PLAYER_ID].items, h)])),
       arena: 'The Colosseum',
       sureHits: true,
       juice: { foe: foes.length - 1, levelBefore: honestLevel(party), lines: juicingLines(this.story, this.character) },
-      onEnd: (state, _foods, medicineUsed) => this.endColosseumFight(state, medicineUsed),
+      onEnd: (state, _foods, itemsUsed) => this.endColosseumFight(state, itemsUsed),
     };
     this.scene.pause();
     this.scene.launch('BattleScene', data);
   }
 
   /** After the fight: lost, and the rival has plenty to say. Backed down, and they wait for the player to come back. */
-  private endColosseumFight(state: BattleState, medicineUsed: number): void {
-    for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+  private endColosseumFight(state: BattleState, itemsUsed: readonly ItemId[]): void {
+    for (const item of itemsUsed) this.world = usedItem(this.world, item);
     this.playerState = { ...this.playerState, party: [...state.party] };
     if (state.outcome === 'fled') {
       this.colosseumBackedDown = true;
@@ -3467,7 +3469,6 @@ export class WorldScene extends Phaser.Scene {
       canRecruit: false,
       noRetreat: true,
       foods: {},
-      medicine: 0,
       sureHits: true,
       juice: { foe: 0, levelBefore: Ranch.GERALD.levelBefore, lines: [...Ranch.GERALD_JUICED] },
       onEnd: () => {
@@ -3675,11 +3676,11 @@ export class WorldScene extends Phaser.Scene {
       canRecruit: false,
       noRetreat: true,
       foods: {},
-      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      bag: this.world.people[PLAYER_ID].items,
       arena: 'The Colosseum',
       juice: { foe: foes.length - 1, levelBefore: fiveLevel(party), lines: lastCrateLines(this.story, this.character) },
-      onEnd: (state, _foods, medicineUsed) => {
-        for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+      onEnd: (state, _foods, itemsUsed) => {
+        for (const item of itemsUsed) this.world = usedItem(this.world, item);
         this.playerState = { ...this.playerState, party: [...state.party] };
         this.learnFromBattle(state.active, state, teamHealth - state.foes.reduce((sum, c) => sum + Math.max(0, c.health), 0));
         this.playerState = healParty(this.playerState);
@@ -4458,9 +4459,9 @@ export class WorldScene extends Phaser.Scene {
       opening: [...(ally ? [OUT_OF_PLASTERS.replace('{researcher}', ally.name)] : []), ...(taken && foes.some((c) => c.speciesId === taken.hybridId) ? [takenWords(FAMILIAR_EYES, taken)] : [])],
       canRecruit: false,
       foods: {},
-      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
-      onEnd: (state, _foods, medicineUsed) => {
-        for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+      bag: this.world.people[PLAYER_ID].items,
+      onEnd: (state, _foods, itemsUsed) => {
+        for (const item of itemsUsed) this.world = usedItem(this.world, item);
         this.playerState = { ...this.playerState, party: [...state.party] };
         this.learnFromBattle(state.active, state, teamHealth - state.foes.reduce((sum, c) => sum + Math.max(0, c.health), 0));
         this.playerState = healParty(this.playerState);
@@ -4825,9 +4826,9 @@ export class WorldScene extends Phaser.Scene {
       canRecruit: false,
       noRetreat: true,
       foods: {},
-      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
-      onEnd: (state, _foods, medicineUsed) => {
-        for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+      bag: this.world.people[PLAYER_ID].items,
+      onEnd: (state, _foods, itemsUsed) => {
+        for (const item of itemsUsed) this.world = usedItem(this.world, item);
         this.playerState = { ...this.playerState, party: [...state.party] };
         this.learnFromBattle(state.active, state, teamHealth - state.foes.reduce((sum, c) => sum + Math.max(0, c.health), 0));
         this.playerState = healParty(this.playerState);
@@ -5000,17 +5001,17 @@ export class WorldScene extends Phaser.Scene {
       ally: companionAlly(this.story, true),
       canRecruit: !isPartyFull(this.playerState) || playerKennel(this.world) !== null,
       foods: Object.fromEntries(FOOD_IDS.map((f) => [f, countOf(this.world.people[PLAYER_ID].items, f)])),
-      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
-      onEnd: (state, foodsUsed, medicineUsed) => this.endGuardianBattle(state, opponent.health, foodsUsed, medicineUsed),
+      bag: this.world.people[PLAYER_ID].items,
+      onEnd: (state, foodsUsed, itemsUsed) => this.endGuardianBattle(state, opponent.health, foodsUsed, itemsUsed),
     };
     this.scene.pause();
     this.scene.launch('BattleScene', data);
   }
 
   /** After a battle with the guardian: caught, it joins the player and the way opens; otherwise it stays put. */
-  private endGuardianBattle(state: BattleState, healthAtStart: number, foodsUsed: readonly FoodId[], medicineUsed: number): void {
+  private endGuardianBattle(state: BattleState, healthAtStart: number, foodsUsed: readonly FoodId[], itemsUsed: readonly ItemId[]): void {
     for (const food of foodsUsed) this.world = usedItem(this.world, food);
-    for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+    for (const item of itemsUsed) this.world = usedItem(this.world, item);
     this.playerState = { ...this.playerState, party: [...state.party] };
     this.learnFromBattle(state.active, state, healthAtStart - state.wild.health);
     const name = getSpecies(GUARDIAN.speciesId).name;
@@ -5873,8 +5874,8 @@ export class WorldScene extends Phaser.Scene {
   }
 
   /**
-   * A key in the creatures panel. On the main page: V vet, 1-6 buy at the
-   * creature store, H medicine, R revive, S and P the store's pages for creatures. On
+   * A key in the creatures panel. On the main page: V vet, G the
+   * creature store's goods, S and P the store's pages for creatures. On
    * those pages the number keys sell or buy a creature, and S or P goes back.
    */
   private onCreatureKey(code: string): void {
@@ -5933,7 +5934,12 @@ export class WorldScene extends Phaser.Scene {
         return this.showCreatures();
       }
       if (VET_KEYS.has(code)) this.goToVet();
-      else if (slot >= 0 && slot < BUY_KEYS.length) this.buyAtStore(slot);
+      else if (GOODS_KEYS.has(code)) {
+        const town = this.townHere();
+        if (!town || !storeIn(this.world, town)) return this.showCreatures(town ? 'This town has no creature store yet.' : 'There is no creature store out here.');
+        this.ui.hidePopup();
+        this.openShop('store');
+      }
       else if (SELL_CREATURE_KEYS.has(code) || BUY_CREATURE_KEYS.has(code)) {
         const town = this.townHere();
         if (!town || !storeIn(this.world, town)) return this.showCreatures(town ? 'This town has no creature store yet.' : 'There is no creature store out here.');
@@ -5975,7 +5981,9 @@ export class WorldScene extends Phaser.Scene {
       this.goToVet();
       return;
     }
-    const views: Record<Exclude<DoorService, 'heal'>, CreaturePanelView> = { shop: 'main', 'buy-creature': 'buy', 'sell-creature': 'sell', kennel: 'kennel', fights: 'fights' };
+    if (service === 'shop') return this.openShop('store');
+    if (service === 'pit-shop') return this.openShop('pit');
+    const views: Record<Exclude<DoorService, 'heal' | 'shop' | 'pit-shop'>, CreaturePanelView> = { 'buy-creature': 'buy', 'sell-creature': 'sell', kennel: 'kennel', fights: 'fights' };
     this.creatureView = views[service];
     this.fetchPage = 0;
     this.showCreatures();
@@ -6037,12 +6045,12 @@ export class WorldScene extends Phaser.Scene {
       trainer: true,
       canRecruit: false,
       foods: {},
-      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      bag: this.world.people[PLAYER_ID].items,
       ownerName: challengerName,
       stake: challenge.fee * 2,
       arena: this.pitName(pitId),
-      onEnd: (state, _foods, medicineUsed) => {
-        for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+      onEnd: (state, _foods, itemsUsed) => {
+        for (const item of itemsUsed) this.world = usedItem(this.world, item);
         // Chapter 2: the first win in Crestview's pit brings the rival (story/rockBottom.ts).
         this.story = notePitWin(this.story, this.townHere(), state.outcome, pitBuildingId);
         const foesAfter = state.foes.map((c, i) => (i === state.foeActive ? state.wild : c));
@@ -6087,24 +6095,28 @@ export class WorldScene extends Phaser.Scene {
     this.showCreatures(reply);
   }
 
-  /** Buys one of the item on number key `slot` (0 to 5) at this town's creature store. */
-  private buyAtStore(slot: number): void {
-    const result = buyItem(this.world, this.townHere(), BUY_KEYS[slot]);
+  /** The counter at this town's creature store or pit: pick things one at a time, until leaving. */
+  private openShop(counter: Counter, note?: string, last?: ItemId): void {
+    const menu = shopMenu(this.world, counter, note, last);
+    this.openMenu(counter === 'pit' ? 'pit-shop' : 'shop', menu.speaker, menu.line, menu.choices);
+  }
+
+  private buyAtShop(counter: Counter, item: ItemId): void {
+    const result = buyItem(this.world, this.townHere(), item);
     if (result.outcome.done) {
       this.world = result.world;
       this.afterPlayerAction();
     }
-    this.showCreatures(buyReply(this.world, result.outcome));
+    this.openShop(counter, buyReply(this.world, result.outcome), item);
   }
 
-  /** Gives medicine or a revive to the creature that needs it. */
   /** The items panel (U): everything the player carries, regular items and black-market goods. */
   private openItemsPanel(note?: string): void {
     const menu = itemsPanelMenu(this.world, note);
     this.openMenu('items', 'Your things', menu.line, menu.choices);
   }
 
-  /** The player picked something in the items panel. Medicine and revives are used on the party; the rest explains itself. */
+  /** The player picked something in the items panel. Healing and revives are used on the party, and a treat on one of them; the rest explains itself. */
   private onItemChoice(choice: ItemChoice): void {
     if (choice.kind === 'back') return;
     if (choice.kind === 'good' && TEACHING_GOODS.includes(choice.goodId)) {
@@ -6112,9 +6124,24 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     if (choice.kind === 'use') {
-      this.useOnParty(choice.item as 'medicine' | 'revive');
+      this.useOnParty(choice.item);
       return;
     }
+    if (choice.kind === 'treat' && choice.index === undefined) {
+      const menu = treatMenu(this.world);
+      this.openMenu('items', 'Training Treat', menu.line, menu.choices);
+      return;
+    }
+    if (choice.kind === 'treat') {
+      const result = giveTreat(this.world, choice.index!);
+      if (result.outcome.done) {
+        this.world = result.world;
+        this.saveNow();
+      }
+      this.openItemsPanel(treatReply(result.outcome));
+      return;
+    }
+    if (choice.kind === 'panel') return this.openItemsPanel();
     this.openItemsPanel(itemInfoLine(choice));
   }
 
@@ -6169,7 +6196,8 @@ export class WorldScene extends Phaser.Scene {
     this.openItemsPanel(text);
   }
 
-  private useOnParty(item: 'medicine' | 'revive'): void {
+  /** Gives healing or a revive to the creature that needs it. */
+  private useOnParty(item: CareId): void {
     const result = useOnParty(this.world, item);
     if (result.outcome.done) {
       this.world = result.world;
@@ -6295,9 +6323,9 @@ export class WorldScene extends Phaser.Scene {
       ownerName,
       canRecruit: false,
       foods: {},
-      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
-      onEnd: (state, _foods, medicineUsed) => {
-        for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+      bag: this.world.people[PLAYER_ID].items,
+      onEnd: (state, _foods, itemsUsed) => {
+        for (const item of itemsUsed) this.world = usedItem(this.world, item);
         this.playerState = { ...this.playerState, party: [...state.party] };
         this.learnFromBattle(state.active, state, teamHealth - state.foes.reduce((sum, c) => sum + Math.max(0, c.health), 0));
         this.directionInput.clear();
@@ -6692,6 +6720,13 @@ export class WorldScene extends Phaser.Scene {
       this.conversation = null;
       this.ui.hideDialogue();
       if (pick) this.onPickerChoice(pick);
+      return;
+    }
+    if (kind === 'shop' || kind === 'pit-shop') {
+      const item = readShopChoice(choice.id);
+      this.conversation = null;
+      this.ui.hideDialogue();
+      if (item) this.buyAtShop(kind === 'shop' ? 'store' : 'pit', item);
       return;
     }
     if (kind === 'items') {
@@ -8290,18 +8325,18 @@ export class WorldScene extends Phaser.Scene {
       wild: opponent,
       canRecruit: !isPartyFull(this.playerState) || playerKennel(this.world) !== null,
       foods: Object.fromEntries(FOOD_IDS.map((f) => [f, countOf(this.world.people[PLAYER_ID].items, f)])),
-      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
-      onEnd: (state, foodsUsed, medicineUsed) => this.endBattle(wild, state, opponent.health, foodsUsed, medicineUsed),
+      bag: this.world.people[PLAYER_ID].items,
+      onEnd: (state, foodsUsed, itemsUsed) => this.endBattle(wild, state, opponent.health, foodsUsed, itemsUsed),
     };
     this.scene.pause();
     this.scene.launch('BattleScene', data);
   }
 
-  private endBattle(wild: WildCreatureSprite, state: BattleState, wildHealthAtStart: number, foodsUsed: readonly FoodId[], medicineUsed = 0): void {
+  private endBattle(wild: WildCreatureSprite, state: BattleState, wildHealthAtStart: number, foodsUsed: readonly FoodId[], itemsUsed: readonly ItemId[] = []): void {
     // Store foods put out are gone, eaten or not.
     for (const food of foodsUsed) this.world = usedItem(this.world, food);
-    // Medicine given in the fight is used up too (2026-12-08).
-    for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+    // Anything given in the fight is used up too.
+    for (const item of itemsUsed) this.world = usedItem(this.world, item);
     // Every creature comes back as it ended the fight (any that were sent out took their knocks).
     this.playerState = { ...this.playerState, party: [...state.party] };
     this.learnFromBattle(state.active, state, wildHealthAtStart - state.wild.health);
@@ -8441,10 +8476,10 @@ export class WorldScene extends Phaser.Scene {
       ...(fight.foes ? { foes: team, trainer: true, ownerName: against } : {}),
       canRecruit: canCatch,
       foods: canCatch ? Object.fromEntries(FOOD_IDS.map((f) => [f, countOf(this.world.people[PLAYER_ID].items, f)])) : {},
-      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
-      onEnd: (state, foodsUsed, medicineUsed) => {
+      bag: this.world.people[PLAYER_ID].items,
+      onEnd: (state, foodsUsed, itemsUsed) => {
         for (const food of foodsUsed) this.world = usedItem(this.world, food);
-        for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+        for (const item of itemsUsed) this.world = usedItem(this.world, item);
         this.playerState = { ...this.playerState, party: [...state.party] };
         this.learnFromBattle(state.active, state, teamHealth - state.foes.reduce((sum, c) => sum + Math.max(0, c.health), 0));
         const caught = state.outcome === 'recruited';
@@ -8563,10 +8598,10 @@ export class WorldScene extends Phaser.Scene {
       ...(isTournamentFighter(trainerId) ? { arena: 'The Colosseum' } : isRanchHand(trainerId) ? {} : { ally: companionAlly(this.story, false) }),
       canRecruit: false,
       foods: {},
-      medicine: countOf(this.world.people[PLAYER_ID].items, 'medicine'),
+      bag: this.world.people[PLAYER_ID].items,
       // Granny Poppy juices her last creature as it comes out.
       ...(trainerId === GRANNY_ID ? { juice: { foe: team.length - 1, levelBefore: DUMPLING.levelBefore, lines: dumplingLines(this.story, this.character) } } : {}),
-      onEnd: (state, _foods, medicineUsed) => this.endTrainerBattle(met.trainer, state, teamHealth, medicineUsed),
+      onEnd: (state, _foods, itemsUsed) => this.endTrainerBattle(met.trainer, state, teamHealth, itemsUsed),
     };
     this.scene.pause();
     this.scene.launch('BattleScene', data);
@@ -8578,8 +8613,8 @@ export class WorldScene extends Phaser.Scene {
    * the player won, the trainer heals their creatures, pays up, and says a
    * last few lines before leaving the road for good.
    */
-  private endTrainerBattle(trainer: RoadTrainer, state: BattleState, teamHealthAtStart: number, medicineUsed: number): void {
-    for (let i = 0; i < medicineUsed; i++) this.world = usedItem(this.world, 'medicine');
+  private endTrainerBattle(trainer: RoadTrainer, state: BattleState, teamHealthAtStart: number, itemsUsed: readonly ItemId[]): void {
+    for (const item of itemsUsed) this.world = usedItem(this.world, item);
     this.playerState = { ...this.playerState, party: [...state.party] };
     this.learnFromBattle(state.active, state, teamHealthAtStart - state.foes.reduce((sum, c) => sum + Math.max(0, c.health), 0));
     this.directionInput.clear();
