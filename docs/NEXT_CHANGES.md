@@ -32,34 +32,29 @@ Creatures that also fight get there sooner.
 
 **Watch:** a game day is 2 real minutes, so 20 years is about 243 hours of play. Seeing it means a fast run without graphics, longer than the agreed 3-year limit on test runs (ask first).
 
-## 2. [ ] Compact towns that grow upward
+## 2. [x] Compact towns that grow upward (built 2026-12-31)
 
 **Asked for:** shrink every town to fit its buildings, with about 5 empty plots each. Every building can have endless floors, each owned and rented out on its own. Real estate grows up; resources grow out (item 3). Far less walking.
 
-**Already there:** floors with no limit, each unit with its own owner and rent, and a floor list at the door. But only storefront buildings can rise, and only once a town has used all its streets. Towns are laid out with room for 4, 8 or 12 more streets, which is most of the empty green:
+**What changed:**
 
-| | Average size (tiles) | Covered by buildings | Grass | Empty plots now | Plots on streets not yet laid |
+| | Size before (tiles) | Size now | Grass before | Grass now | Empty plots |
 |---|---|---|---|---|---|
-| Farm town (16) | 42 × 84 | 4% | 54% | 0 | 22 |
-| Suburb (8) | 81 × 166 | 6% | 80% | 4 | 100 |
-| City (1) | 248 × 364 | 9% | 81% | 19 | 336 |
+| Farm town | 42 × 84 | 66 × 24 | 54% | about 40% | 5 |
+| Suburb | 81 × 166 | 50 × 54 to 116 × 54 | 80% | about 52% | 5 |
+| City | 248 × 364 | 204 × 136 | 81% | 53% | 25 (5 a borough) |
 
-Walking the city from top to bottom takes about 65 seconds, and a suburb about 30.
+(Averages before. Crestview and Tin Street are drawn by hand and keep their shape, with no empty plots.)
 
-**This changes earlier decisions:** "out, then up" (2026-12-10), floors on storefronts only (2026-12-11), and the city's green belts and growing room (2026-12-23).
+- No streets to grow by, and no green belts. The roads between towns are shorter too.
+- A town builds on its empty plots first. Then it grows upward: homes rise as well as storefronts, and every floor on top of a home is 2 homes. Farms, mines and factories stay on one floor.
+- Tall buildings look taller: a storey of windows for each floor, as many as fit, with the true number on the sign.
+- The rooms and islands that are somewhere else (the ranch, the mine's levels, the cave and so on) lie in a hidden strip south of the sea, which the world map doesn't show.
+- Older saves (v33 and before) move into the new towns: nobody loses a home, a business or a coin. If a town has more homes or shops than buildings, the rest go up on its empty plots, then as floors. Building work under way is dropped.
 
-**Decided (the user, 2026-12-31):**
-- Homes grow upward too.
-- 5 empty plots in each farm town and each suburb, and 5 in each of the city's five boroughs (25). Above all, no more huge patches of empty grass.
-- [x] Houses look nicer than stacked bricks: pitched roofs, painted walls, windows, doors and chimneys; brick tenements in the city (`src/entities/homeArt.ts`, built 2026-12-31).
+**Decided (the user, 2026-12-31):** homes grow upward too; 5 empty plots in each farm town, suburb and city borough; above all, no more huge patches of empty grass. Houses look nicer than stacked bricks (`src/entities/homeArt.ts`).
 
-**To decide:**
-- What goes on the floors of a building that starts as a home? (Suggested: homes only.)
-- Do the roads between towns get shorter too? (Suggested: yes, or the walk between towns stays long.)
-- Should a tall building look taller, not only say so on its sign? (Suggested: yes, a storey of windows for each floor, up to a few.)
-- Do farms, mines and factories stay on one floor? (Suggested: yes.)
-
-**Watch:** the biggest and riskiest item. It redraws the whole map, so story places, reserves, roads, ports and saved games are all affected. Suggested: new games only, with old saves kept on a copy of the old version.
+**This replaced earlier decisions:** "out, then up" (2026-12-10), floors on storefronts only (2026-12-11), and the city's green belts and growing room (2026-12-23).
 
 ## 3. [ ] Tree companies
 

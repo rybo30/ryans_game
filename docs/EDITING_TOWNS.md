@@ -68,7 +68,7 @@ profile: townProfile('rural', { savings: [0, 60], startingGangs: 1 }),
 
 ## Generated towns and building templates
 
-Besides the towns drawn by hand, the game can build towns by itself: `src/world/townBuilder.ts` lays out a town of any type from a seed number (the same seed always gives the same town). Every generated town has a main avenue coming down from the road in, crossed by streets, with plots along them holding buildings, fields or gardens. How many streets and plots each type gets, and which buildings, is in `TOWN_PLANS` in the same file.
+Besides the towns drawn by hand, the game can build towns by itself: `src/world/townBuilder.ts` lays out a town of any type from a seed number (the same seed always gives the same town). Every generated town has a main avenue coming down from the road in, crossed by streets, with plots along them holding buildings, fields or gardens. How many streets and plots each type gets, how many are left empty (`emptyPlots`), and which buildings, is in `TOWN_PLANS` in the same file.
 
 The buildings come from **`src/world/templates/buildingTemplates.ts`**, drawn in the same characters as a town: `#` for walls and one door letter (`h` home, `s` storefront) on the bottom row. You can change their shapes or add your own, then name a new one in a plan's `homes` or `shops` list. The builder turns buildings on the far side of a street upside down so their doors face the street.
 

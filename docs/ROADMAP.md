@@ -49,7 +49,7 @@ The simulation is the game. A world of towns and people runs by itself and never
 
 **The economy** (on the chain engine since 2026-12-10, see above)
 - Food: farms → warehouses → depots → shops. Luxuries: mines (gold, silver, gems) → factories → jewellery stores. Building: quarries → brickworks → builder firms. Clothing, taverns, barbers, furniture, newspapers and coffee. Housing pays builders for upkeep.
-- Developers put up homes and shops on empty plots, and lay new streets when a town fills.
+- Developers put up homes and shops on empty plots, and floors on top of homes and storefronts when a town fills (compact towns, 2026-12-31).
 - Private banks (15% interest, nothing paid on savings, repossession after 7 missed payments), a property market, mortgages, landlords, and the rich buying going businesses.
 - Councils: sales tax, public jobs, an allowance for the poor.
 - Repairs: a wrecked business's owner pays a private builder firm for the whole job, load by load (2026-12-03); with no firm in the county, someone opens one.

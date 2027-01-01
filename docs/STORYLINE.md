@@ -82,7 +82,7 @@ Chapter 1 replaces the current Marta / Tin Street tutorial. The game opens with 
 
 **Inciting incident:** The player loses everything.
 
-**The Blue Lagoon's guardian (decided 2026-12-20):** a giant level 75 Sharky blocks the Lagoon's way out to Stonegate, so players can't skip the early story through the reserve (they can still go in from Tin Street to catch creatures). It's a real battle; food wins it over only 1 time in 100. If caught, it joins the player at level 75 and the way opens. Somewhere later in the story it leaves and the whole map opens (which chapter: not decided yet).
+**The Blue Lagoon's guardian (decided 2026-12-20):** a giant level 75 Sharky blocks the Lagoon's way out to Copperton (Stonegate until the map was made compact, 2026-12-31), so players can't skip the early story through the reserve (they can still go in from Tin Street to catch creatures). It's a real battle; food wins it over only 1 time in 100. If caught, it joins the player at level 75 and the way opens. Somewhere later in the story it leaves and the whole map opens (which chapter: not decided yet).
 
 ### Chapter 2: Rock Bottom
 - Player arrives in the next town broke.
@@ -201,7 +201,7 @@ The rival's connections to the conspiracy become increasingly apparent.
 *The ranch, built 2026-12-27* (`src/story/ranch.ts`, lines in `src/story/ranchLines.ts`, the map in `src/world/ranchMap.ts`, its look in `src/scenes/RanchStage.ts`; replaces the above where they differ). **The user's design:** Granny Poppy only sells the juice. Beaten, she tells the player about a secret ranch outside a rural town, open only to politicians and the insanely wealthy, where a few people live for good and where the hybrids and the black-market goods are made. She asks for her life, and the player chooses. Nobody knows the place exists, because it's hidden and looks like something else. The player fights a great many guards their way through the **inside** of it, learns there are more ranches and a private island, and the unfinished hybrids die when it falls. Then people in suits declare it government property, beat the player with a creature nobody could beat, and warn them that snooping means death. Later the player can destroy the place with one of their out-of-battle powers, but not Baby Nuke, which is for the island.
 
 **Claude's choices to fill the gaps:**
-- From outside it is the **Hollowford Sewage Museum**, which has never been open, down a path in the trees west of Hollowford. Anyone can read its sign at any time. Granny Poppy's juice van drives between it and the juice bar in seconds.
+- From outside it is the **Hollowford Sewage Museum**, which has never been open, down a path in the trees north of Hollowford. Anyone can read its sign at any time. Granny Poppy's juice van drives between it and the juice bar in seconds.
 - **Sparing her** makes the Squeeze's votes the normal price in Chapter 10; **finishing her** makes them four times the price. (They cost double in games that never had the choice.)
 - The researcher joins the player here rather than in Chapter 7. On the ranch they only heal, after every fight: with their help each one was a walkover.
 - **Thirteen fights** in a fixed order: ten guards, two to a gate (levels 35 to 48), then the three who live there: Colonel Tallow, Auntie Treacle and Dr Philippa Splice (up to 53). Anyone beaten stays beaten, and losing costs nothing. A Legendary alone usually can't finish it.
