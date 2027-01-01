@@ -163,7 +163,7 @@ export const flattenRanch = (story: StoryState) => (ranchState(story) === 'open'
 
 export function ranchObjective(story: StoryState, here: { inside: boolean }): Objective | null {
   if (ranchState(story) !== 'raid') return null;
-  if (!here.inside) return { text: `Goal: find the secret ranch. It hides behind ${MUSEUM}, down a path in the trees west of Hollowford. Granny Poppy's van is by the juice bar.`, targets: [{ tile: MUSEUM_DOOR }] };
+  if (!here.inside) return { text: `Goal: find the secret ranch. It hides behind ${MUSEUM}, down a path in the trees north of Hollowford. Granny Poppy's van is by the juice bar.`, targets: [{ tile: MUSEUM_DOOR }] };
   const left = handsOnRanch(story);
   if (left.length > 0) return { text: `Goal: fight your way to the back of the ranch (${RANCH_HANDS.length - left.length}/${RANCH_HANDS.length}). ${left[0].guard.name} is next.`, targets: [{ tile: left[0].tile }] };
   if (papersWait(story)) return { text: "Goal: read the papers on the doctor's desk.", targets: [{ tile: RANCH_DESK }] };

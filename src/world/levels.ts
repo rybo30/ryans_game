@@ -7,7 +7,7 @@
 
 import type { CaveLink } from './caves';
 import { RESERVES } from './reserves';
-import { onSquare } from './worldSquares';
+import { underground } from './worldSquares';
 
 interface Cell {
   x: number;
@@ -33,7 +33,7 @@ export interface Ledge {
 
 const LOWER: Ledge = {
   id: 'volcano-ledge-1',
-  at: onSquare(3, 0, -22, 26),
+  at: underground(364),
   width: 12,
   height: 9,
   stairs: { down: { x: 10, y: 4 }, up: { x: 1, y: 4 } },
@@ -41,7 +41,7 @@ const LOWER: Ledge = {
 
 const UPPER: Ledge = {
   id: 'volcano-ledge-2',
-  at: onSquare(3, 0, -22, 12),
+  at: underground(392),
   width: 12,
   height: 9,
   stairs: { down: { x: 1, y: 4 } },

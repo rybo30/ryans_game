@@ -9,6 +9,7 @@
 
 import type { Direction } from './direction';
 import { parseAsciiMap, SOLID_TILES, TILE, type TileId } from './tiles';
+import { underground } from './worldSquares';
 
 interface Cell {
   x: number;
@@ -72,7 +73,7 @@ const WIDTH = ISLAND[0].length + 2 * SEA.x;
 
 /** The whole patch, sea and island, and its top-left corner in world tiles. */
 export const ISLAND_PATCH: { at: Cell; rows: readonly string[] } = {
-  at: { x: 282, y: 40 },
+  at: underground(0),
   rows: [
     ...Array.from({ length: SEA.y }, () => '~'.repeat(WIDTH)),
     ...ISLAND.map((row) => '~'.repeat(SEA.x) + row + '~'.repeat(SEA.x)),
@@ -132,13 +133,9 @@ export function islandTiles(gone: boolean): (Cell & { tile: TileId })[] {
   );
 }
 
-/** Where the island was until 2026-12-30. An older save still has a strip of its sea there, which goes back to being forest. */
-const OLD_PATCH = { x: 276, y: 42, width: 78, height: 52 } as const;
-
 /** The world's tiles with the island laid in. Laying it again changes nothing. */
 export function withIsland(grid: readonly (readonly TileId[])[], gone: boolean): TileId[][] {
   const next = grid.map((row) => [...row]);
-  for (let y = OLD_PATCH.y; y < OLD_PATCH.y + OLD_PATCH.height; y++) for (let x = OLD_PATCH.x; x < OLD_PATCH.x + OLD_PATCH.width; x++) next[y][x] = TILE.TREE;
   for (const { x, y, tile } of islandTiles(gone)) next[y][x] = tile;
   return next;
 }

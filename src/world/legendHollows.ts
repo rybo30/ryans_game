@@ -13,6 +13,7 @@
 import type { CaveLink } from './caves';
 import { RESERVES } from './reserves';
 import { TILE, type TileId } from './tiles';
+import { underground } from './worldSquares';
 
 interface Cell {
   x: number;
@@ -59,10 +60,10 @@ function hollow(reserveId: string, corner: Cell, shape: readonly string[], groun
 const FOREST = 'reserve-big';
 const forest = RESERVES.find((r) => r.id === FOREST)!.at;
 
-/** The earth Legendary's cave: a chamber deep in the trees south of the Great Forest, out of sight of everything. */
+/** The earth Legendary's cave: a chamber deep underground, out of sight of everything. */
 const CHAMBER = hollow(
   FOREST,
-  { x: 37, y: 68 },
+  (({ x, y }) => ({ x: x - forest.x, y: y - forest.y }))(underground(501)),
   [
     'CCCCCCCCCCCCC',
     'CCCCCC=CCCCCC',
@@ -98,7 +99,7 @@ export const HOLLOWS: Readonly<Record<'fire' | 'water' | 'earth' | 'air', Hollow
     tiles: [...CHAMBER.tiles, { ...MOUTH, tile: TILE.PATH }, ...MOUTH_ROCKS.map((c) => ({ ...c, tile: SOLID_ROCK }))],
   },
   // A ring of trees in the forest's north-east, with one way in from below.
-  air: hollow(FOREST, { x: 82, y: 4 }, ['TT...TT', 'T.....T', '..bbb..', '..bbb..', '.......', 'T.....T', 'TT.TTTT', 'TT.TTTT', '=..TTTT']),
+  air: hollow(FOREST, { x: 76, y: 4 }, ['TT...TT', 'T.....T', '..bbb..', '..bbb..', '.......', 'T.....T', 'TT.TTTT', 'TT.TTTT', '=..TTTT']),
 };
 
 /** The map with the hollows cut out. Only trees are touched, so ground already changed in a saved game stays as it is. */

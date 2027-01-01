@@ -9,6 +9,7 @@
  */
 
 import { RESERVES } from './reserves';
+import { underground } from './worldSquares';
 import { parseAsciiMap, type TileId } from './tiles';
 
 interface Cell {
@@ -35,7 +36,7 @@ const WIDTH = ROOM[0].length;
 
 /** The whole patch, darkness and rooms, and its top-left corner in world tiles. */
 export const SUBMARINE_PATCH: { at: Cell; rows: readonly string[] } = {
-  at: { x: 182, y: 12 },
+  at: underground(261),
   rows: [
     ...Array.from({ length: MARGIN.y }, () => 'X'.repeat(WIDTH + 2 * MARGIN.x)),
     ...ROOM.map((row) => 'X'.repeat(MARGIN.x) + row + 'X'.repeat(MARGIN.x)),

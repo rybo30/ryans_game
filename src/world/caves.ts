@@ -11,7 +11,7 @@
 
 import type { MapPiece } from './worldMap';
 import { RESERVES } from './reserves';
-import { onSquare, pastSquare } from './worldSquares';
+import { underground } from './worldSquares';
 
 interface Cell {
   x: number;
@@ -34,7 +34,7 @@ const MOUTH: Cell = { x: LAGOON.at.x + LAGOON_MOUTH_LOCAL.x, y: LAGOON.at.y + LA
 const OUTSIDE: Cell = { x: MOUTH.x, y: MOUTH.y + 1 };
 
 /** The chamber's top-left corner and size, in world tiles (inside solid forest). */
-const CAVE_AT: Cell = { x: pastSquare(0, 4).x - 8, y: onSquare(0, 4).y };
+const CAVE_AT: Cell = underground(332);
 const CAVE_WIDTH = 13;
 const CAVE_HEIGHT = 11;
 /** The chamber's exit (a path in its north wall) and the floor tile just inside it. */

@@ -1,6 +1,6 @@
 /**
  * The Blue Lagoon's guardian (the user, 2026-12-20): a giant level 75
- * Sharky blocking the Lagoon's way out to Stonegate, so the early story
+ * Sharky blocking the Lagoon's way out to Copperton, so the early story
  * can't be skipped by walking through the reserve. The player can still
  * go in and catch creatures from the Tin Street side.
  *
@@ -28,7 +28,7 @@ export const GUARDIAN = { speciesId: 'sharky', level: 75, catchPercent: 1 } as c
 
 /** The reserve it guards, and the town on the far side. */
 const LAGOON_ID = 'reserve-blue-lagoon';
-const FAR_TOWN = 'stonegate';
+const FAR_TOWN = 'copperton';
 
 /** The story's record of the day the player caught the guardian. */
 const CAUGHT = 'lagoon-guardian-caught';
@@ -74,7 +74,7 @@ type Cell = { x: number; y: number };
 
 /**
  * The tiles the guardian fills: right outside the Lagoon on the way to
- * Stonegate, every open tile across the way there (the gap between the
+ * Copperton, every open tile across the way there (the gap between the
  * trees), so nobody can slip past. Found from the map, so it follows the
  * Lagoon if the map changes. Empty if there's no way through at all.
  */
@@ -86,7 +86,7 @@ export function guardianTiles(grid: readonly (readonly TileId[])[]): Cell[] {
     const tile = grid[c.y]?.[c.x];
     return tile !== undefined && !SOLID_TILES.includes(tile);
   };
-  // From the Lagoon's middle-most open tile to Stonegate's road: the first step out of the Lagoon is the way out.
+  // From the Lagoon's middle-most open tile to Copperton's road: the first step out of the Lagoon is the way out.
   const middle = { x: lagoon.at.x + Math.floor(lagoon.width / 2), y: lagoon.at.y + Math.floor(lagoon.height / 2) };
   let start: Cell | null = null;
   for (let r = 0; r < lagoon.width && !start; r++) {

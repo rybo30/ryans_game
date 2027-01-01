@@ -8,7 +8,7 @@
 
 import type { CaveLink } from './caves';
 import { RESERVES } from './reserves';
-import { onSquare } from './worldSquares';
+import { underground } from './worldSquares';
 
 interface Cell {
   x: number;
@@ -39,9 +39,9 @@ export interface MineLevel {
 }
 
 export const MINE_LEVELS: readonly MineLevel[] = [
-  { id: 'mine-level-1', at: onSquare(2, 4, 162, -2), deepest: false },
-  { id: 'mine-level-2', at: onSquare(2, 4, 178, -2), deepest: false },
-  { id: 'mine-level-3', at: onSquare(2, 4, 194, -2), deepest: true },
+  { id: 'mine-level-1', at: underground(420), deepest: false },
+  { id: 'mine-level-2', at: underground(447), deepest: false },
+  { id: 'mine-level-3', at: underground(474), deepest: true },
 ];
 
 const inLevel = (level: MineLevel, c: Cell): Cell => ({ x: level.at.x + c.x, y: level.at.y + c.y });

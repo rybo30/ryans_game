@@ -32,6 +32,20 @@ export function onSquare(col: number, row: number, dx = 0, dy = 0): { x: number;
   return { x: WORLD_BOARD.colStart[col] + dx, y: WORLD_BOARD.rowStart[row] + dy };
 }
 
+/** Rows of sea below the land (see ports.ts), and of forest between the land and it. */
+export const SOUTH_SEA = { gap: 4, height: 26 } as const;
+/**
+ * The hidden strip under the south sea: every place that's only reached through a door, a stair or a cave's mouth (the secret
+ * rooms, the ranch, the island, the caves and the mine) is here, side by side, so none of them needs land between the towns
+ * (2026-12-31, when the towns became compact). It isn't shown on the player's map.
+ */
+export const UNDERGROUND = { y: WORLD_BOARD.rowStart.at(-1)! + WORLD_BOARD.rowHeight.at(-1)! + SOUTH_SEA.gap + SOUTH_SEA.height + 14, height: 90 } as const;
+
+/** A tile of the hidden strip: x across the world, y down from the strip's top. */
+export function underground(x: number, y = 0): { x: number; y: number } {
+  return { x, y: UNDERGROUND.y + y };
+}
+
 /** A square's far corner (just past its right and bottom edges), in world tiles, moved by (dx, dy). */
 export function pastSquare(col: number, row: number, dx = 0, dy = 0): { x: number; y: number } {
   return { x: WORLD_BOARD.colStart[col] + WORLD_BOARD.colWidth[col] + dx, y: WORLD_BOARD.rowStart[row] + WORLD_BOARD.rowHeight[row] + dy };

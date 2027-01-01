@@ -7,6 +7,7 @@
  */
 
 import { parseAsciiMap, type TileId } from './tiles';
+import { underground } from './worldSquares';
 
 interface Cell {
   x: number;
@@ -45,7 +46,7 @@ const WIDTH = ROOM[0].length;
 
 /** The whole patch, darkness and room, and its top-left corner in world tiles. */
 export const COUNCIL_PATCH: { at: Cell; rows: readonly string[] } = {
-  at: { x: 329, y: 218 },
+  at: underground(145),
   rows: [
     ...Array.from({ length: MARGIN.y }, () => 'X'.repeat(WIDTH + 2 * MARGIN.x)),
     ...ROOM.map((row) => 'X'.repeat(MARGIN.x) + row + 'X'.repeat(MARGIN.x)),

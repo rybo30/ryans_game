@@ -14,6 +14,7 @@
  */
 
 import { parseAsciiMap, TILE, type TileId } from './tiles';
+import { underground, WORLD_BOARD } from './worldSquares';
 
 interface Cell {
   x: number;
@@ -99,7 +100,7 @@ const RANCH: readonly string[] = [
   '#################=#################',
 ];
 
-export const RANCH_AT: Cell = { x: 140, y: 133 };
+export const RANCH_AT: Cell = underground(94);
 export const RANCH_SIZE = { width: RANCH[0].length, height: RANCH.length } as const;
 /** A tile of the ranch in world tiles. */
 export const onRanch = (x: number, y: number): Cell => ({ x: RANCH_AT.x + x, y: RANCH_AT.y + y });
@@ -138,7 +139,8 @@ export function ranchTiles(gone: boolean): (Cell & { tile: TileId })[] {
 
 // --- outside, behind Hollowford ---
 
-const LANE_AT: Cell = { x: 2, y: 456 };
+/** Above Hollowford, its last row in the town's edge. */
+const LANE_AT: Cell = (({ at }) => ({ x: at.x + 18, y: at.y - 6 }))(WORLD_BOARD.pieces.find((p) => p.id === 'hollowford')!);
 /** `m` trees with the museum drawn over them, `d` its door, `.` cleared, `T` trees left standing. */
 const LANE: readonly string[] = [
   'TTTTTTTTT',
@@ -146,8 +148,8 @@ const LANE: readonly string[] = [
   'TmmmmTTTT',
   'TT.d..TTT',
   'TT.....TT',
-  'TTTTT..TT',
-  'TTTTTT...',
+  'TTTT..TTT',
+  'TTTT..TTT',
 ];
 const lane = LANE.flatMap((row, y) => [...row].map((char, x) => ({ char, x: LANE_AT.x + x, y: LANE_AT.y + y })));
 
@@ -155,15 +157,11 @@ const lane = LANE.flatMap((row, y) => [...row].map((char, x) => ({ char, x: LANE
 export const MUSEUM_AT: Cell = { x: LANE_AT.x + 1, y: LANE_AT.y + 1 };
 export const MUSEUM_DOOR: Cell = (({ x, y }) => ({ x, y }))(lane.find((c) => c.char === 'd')!);
 /** Where the juice van parks: the edge of Hollowford's fields, by the start of the path. */
-export const MUSEUM_PARKING: Cell = { x: LANE_AT.x + 10, y: LANE_AT.y + 6 };
-
-/** Where the ranch was until 2026-12-30. An older save still has it there, and it goes back to being forest. */
-const OLD_RANCH = { x: 140, y: 54, width: 35, height: 62 } as const;
+export const MUSEUM_PARKING: Cell = { x: LANE_AT.x + 5, y: LANE_AT.y + 8 };
 
 /** The world's tiles with the ranch, and the path to it, laid in. Laying them again changes nothing. */
 export function withRanch(grid: readonly (readonly TileId[])[], gone: boolean): TileId[][] {
   const next = grid.map((row) => [...row]);
-  for (let y = OLD_RANCH.y; y < OLD_RANCH.y + OLD_RANCH.height; y++) for (let x = OLD_RANCH.x; x < OLD_RANCH.x + OLD_RANCH.width; x++) next[y][x] = TILE.TREE;
   for (const { x, y, tile } of ranchTiles(gone)) next[y][x] = tile;
   for (const { char, x, y } of lane) if ((char === '.' || char === 'd') && next[y][x] === TILE.TREE) next[y][x] = char === 'd' ? TILE.PATH : TILE.GRASS;
   return next;

@@ -12,6 +12,7 @@
  */
 
 import { COAST_EAST } from './reserves';
+import { SOUTH_SEA } from './worldSquares';
 import type { MapPiece } from './worldMap';
 
 type Cell = { x: number; y: number };
@@ -22,7 +23,7 @@ const DIRECTIONS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 const CROSSABLE = new Set(['T', '.', ',', '=']);
 
 /** The south coast: a strip of sea this many tiles tall, below the lowest town, with a gap of forest for the road. */
-export const SOUTH_COAST = { id: 'coast-south', gap: 4, height: 14 } as const;
+export const SOUTH_COAST = { id: 'coast-south', gap: SOUTH_SEA.gap, height: SOUTH_SEA.height } as const;
 
 /** Where a ship docks at a port: its centre in tiles, the off-map point it sails from, and which way it's laid (ships are 9 tiles long). */
 export interface Dock {
@@ -190,8 +191,8 @@ export function placeShipping(
     },
     {
       id: 'port-south',
-      at: { x: pierX + 3, y: south.at.y + SOUTH_COAST.height - 2 },
-      from: { x: pierX + 3, y: south.at.y + SOUTH_COAST.height + 3 },
+      at: { x: pierX + 3, y: south.at.y + 12 },
+      from: { x: pierX + 3, y: south.at.y + SOUTH_COAST.height - 5 },
       heading: 'vertical',
     },
   ];

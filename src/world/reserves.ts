@@ -113,15 +113,19 @@ function isLagoonGrass(x: number, y: number): boolean {
   return lagoonTile(x, y, LAGOON_SIZE.width, LAGOON_SIZE.height) === '.';
 }
 
+/** The coast east of the Skyreach Cliffs: sea from the cliffs to the county's east edge. */
+export const COAST_EAST = { id: 'coast-east', at: { x: pastSquare(4, 2).x - 13, y: onSquare(4, 2).y - 16 }, width: 13, height: 66 };
+
 export const RESERVES: readonly ReserveDef[] = [
   {
     id: 'reserve-volcano',
     name: 'The Volcano',
     element: 'fire',
-    at: onSquare(3, 0, 0, 15),
+    // North-west of the city, in the forest between Blackwell and Harwick.
+    at: onSquare(2, 0, 16, 10),
     width: 40,
     height: 36,
-    links: ['harwick', 'willowford'],
+    links: ['harwick', 'blackwell'],
     spawnPoints: 6,
     tile: (x, y, w, h) => {
       // The foot stair of the volcano's climb (levels.ts).
@@ -136,8 +140,8 @@ export const RESERVES: readonly ReserveDef[] = [
     id: 'reserve-skyreach-cliffs',
     name: 'The Skyreach Cliffs',
     element: 'air',
-    // Against the coast, at the top of the city's row.
-    at: { x: pastSquare(4, 2).x - 13 - 44, y: onSquare(4, 2).y + 1 },
+    // Against the coast, between the two farm towns there.
+    at: { x: COAST_EAST.at.x - 44, y: COAST_EAST.at.y },
     width: 44,
     height: 66,
     links: ['blackley', 'colddale'],
@@ -151,10 +155,10 @@ export const RESERVES: readonly ReserveDef[] = [
     id: 'reserve-blue-lagoon',
     name: 'The Blue Lagoon',
     element: 'water',
-    // Just above the south row of farm towns.
-    at: { x: onSquare(0, 4).x + 36, y: onSquare(0, 4).y - 32 },
+    // Just east of Tin Street.
+    at: { x: pastSquare(1, 4).x + 12, y: onSquare(1, 4).y },
     ...LAGOON_SIZE,
-    links: ['stonegate', 'tin-street'],
+    links: ['copperton', 'tin-street'],
     // The user's 2026-12-09 choice: a quick lagoon to train in (40 creatures, halved to 20 on 2026-12-11).
     spawnPoints: 20,
     respawnSeconds: 3,
@@ -176,7 +180,8 @@ export const RESERVES: readonly ReserveDef[] = [
     id: 'reserve-abandoned-mine',
     name: 'The Abandoned Mine',
     element: 'earth',
-    at: onSquare(2, 4, 202, 12),
+    // Between the two towns on the south side.
+    at: { x: pastSquare(2, 4).x - 54, y: onSquare(2, 4).y },
     width: 36,
     height: 26,
     links: ['copperton', 'westbury'],
@@ -194,9 +199,9 @@ export const RESERVES: readonly ReserveDef[] = [
     id: 'reserve-big',
     name: 'The Great Forest Reserve',
     element: 'all',
-    at: onSquare(2, 1, 159, 32),
-    width: 90,
-    height: 60,
+    at: onSquare(2, 0, 138, 1),
+    width: 84,
+    height: 56,
     links: ['stonefield', 'larkford'],
     // Raised from 10 to 30 (the user, 2026-12-11).
     spawnPoints: 30,
@@ -214,9 +219,6 @@ export const RESERVES: readonly ReserveDef[] = [
     },
   },
 ];
-
-/** The coast east of the Skyreach Cliffs: sea from the cliffs to the county's east edge. */
-export const COAST_EAST = { id: 'coast-east', at: { x: pastSquare(4, 2).x - 13, y: onSquare(4, 2).y + 1 }, width: 13, height: 66 };
 
 const CARVE_DEPTH = (def: ReserveDef) => Math.round(Math.min(def.width, def.height) / 3);
 

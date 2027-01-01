@@ -7,7 +7,7 @@
  * the scene draws over the home's wall tiles (WorldScene.refreshBuildingArt).
  */
 import { TILE_SIZE } from '../world/tiles';
-import { darken, WRECK_COLOURS, type ArtRect, type TileBox } from './buildingArt';
+import { darken, storeysShown, STOREY_PX, WRECK_COLOURS, type ArtRect, type TileBox } from './buildingArt';
 
 const S = TILE_SIZE;
 
@@ -48,6 +48,8 @@ const TENEMENT_HEIGHT = 6;
 /** A home: its box and its door, in tiles. */
 export interface HomeBox extends TileBox {
   door: { x: number; y: number };
+  /** How many floors it has (1 if not said). One with floors on top is a block of flats, a storey of windows for each floor. */
+  floors?: number;
 }
 
 export function isTenement(home: TileBox): boolean {
@@ -62,11 +64,12 @@ export function homeVariant(home: TileBox): number {
 
 /** What a home's picture depends on: two homes with the same key look exactly alike, so they can share one. */
 export function homeArtKey(home: HomeBox): string {
-  return `home-${home.width}x${home.height}-${home.door.x - home.x}-${home.door.y - home.y}-${homeVariant(home)}`;
+  return `home-${home.width}x${home.height}-${home.door.x - home.x}-${home.door.y - home.y}-${homeVariant(home)}${(home.floors ?? 1) > 1 ? `-${storeysShown(home.height, home.floors!)}up` : ''}`;
 }
 
 /** A home's picture, in pixels from its own top-left corner, back to front. */
 export function homeArt(home: HomeBox): ArtRect[] {
+  if ((home.floors ?? 1) > 1) return flatsArt(home);
   const tenement = isTenement(home);
   const variant = homeVariant(home);
   const { roof, wall, trim } = (tenement ? TENEMENT_COLOURS : HOME_COLOURS)[variant];
@@ -172,6 +175,58 @@ export function homeArt(home: HomeBox): ArtRect[] {
     draw(dx, dy, 2, S, edge);
     draw(dx + S - 2, dy, 2, S, edge);
     draw(dx + 4, dy + 5, 8, 6, trim);
+  }
+  return rects;
+}
+
+/** A home with floors on top: a block of flats in the house's own paint, as many storeys as there's room to show, under a flat roof. */
+function flatsArt(home: HomeBox): ArtRect[] {
+  const variant = homeVariant(home);
+  const { roof, wall, trim } = (isTenement(home) ? TENEMENT_COLOURS : HOME_COLOURS)[variant];
+  const width = home.width * S;
+  const height = home.height * S;
+  const ground = height - S;
+  const storeys = storeysShown(home.height, home.floors ?? 1);
+  const top = ground - storeys * STOREY_PX;
+  const rects: ArtRect[] = [];
+  const draw = (x: number, y: number, w: number, h: number, colour: number) => rects.push({ x, y, width: w, height: h, colour });
+  const door = { x: home.door.x - home.x, y: home.door.y - home.y };
+  const doorInFront = door.y === home.height - 1;
+
+  // The roof: flat, with a low wall round it and a water tank.
+  draw(0, 0, width, top, darken(roof, 0.15));
+  draw(0, 0, width, 3, darken(wall, 0.2));
+  draw(0, 0, 3, top, darken(wall, 0.2));
+  draw(width - 3, 0, 3, top, darken(wall, 0.2));
+  draw(width - 18, 5, 11, 8, 0x8a6a42);
+  draw(width - 18, 5, 11, 2, 0xa98556);
+
+  // The storeys, each under a ledge, a light on here and there.
+  draw(0, top, width, height - top, wall);
+  for (let storey = 0; storey < storeys; storey++) {
+    const y = top + storey * STOREY_PX;
+    draw(0, y, width, 1, darken(wall, 0.3));
+    for (let x = 3; x + 5 <= width - 2; x += 8) draw(x, y + 2, 5, 4, (x + storey * 5 + variant) % 4 === 0 ? LAMPLIT : GLASS);
+  }
+  draw(0, ground, width, 2, trim);
+  draw(0, top, 1, height - top, darken(wall, 0.25));
+  draw(width - 1, top, 1, height - top, darken(wall, 0.25));
+  draw(0, height - 3, width, 3, STONE);
+  for (let tx = 0; tx < home.width; tx++) {
+    if ((doorInFront && tx === door.x) || (tx - door.x) % 2 === 0) continue;
+    draw(tx * S + 3, ground + 4, 10, 8, FRAME);
+    draw(tx * S + 4, ground + 5, 8, 6, GLASS);
+  }
+
+  const dx = door.x * S;
+  if (doorInFront) {
+    draw(dx + 1, ground + 1, 14, 15, FRAME);
+    draw(dx + 2, ground + 3, 6, 12, trim);
+    draw(dx + 9, ground + 3, 5, 12, trim);
+    draw(dx + 1, ground + 14, 14, 2, STONE);
+  } else {
+    draw(dx, 0, S, S, STONE);
+    draw(dx + 4, 5, 8, 6, trim);
   }
   return rects;
 }

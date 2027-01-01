@@ -93,6 +93,16 @@ export interface RoofLook {
   edgePx?: number;
   /** The front row's brick (default: FACADE_COLOUR). */
   facade?: number;
+  /** How many floors it has (1 if not said): a taller building shows more of its front, a storey for each floor, and less of its roof. */
+  floors?: number;
+}
+
+/** How tall each upper storey is drawn, in pixels: two to a tile. */
+export const STOREY_PX = TILE_SIZE / 2;
+
+/** How many of a building's upper floors there's room to show on its front, always leaving a row of roof. */
+export function storeysShown(heightInTiles: number, floors: number): number {
+  return Math.max(0, Math.min(floors - 1, (heightInTiles - 2) * (TILE_SIZE / STOREY_PX)));
 }
 
 /** The look of a roof kind: the municipal building's white brick and thick gold outline, else the usual. */
@@ -112,7 +122,10 @@ export function buildingArt(box: TileBox, isWall: (x: number, y: number) => bool
   const rects: ArtRect[] = [];
   const S = TILE_SIZE;
   const front = box.y + box.height - 1;
-  const inBox = (x: number, y: number) => x >= box.x && x < box.x + box.width && y >= box.y && y < front;
+  const storeys = storeysShown(box.height, look.floors ?? 1);
+  /** Where the roof ends and the upper storeys begin. */
+  const upper = front - Math.ceil((storeys * STOREY_PX) / S);
+  const inBox = (x: number, y: number) => x >= box.x && x < box.x + box.width && y >= box.y && y < upper;
   const inRoof = (x: number, y: number) => inBox(x, y) && isWall(x, y);
   const edge = look.edge ?? darken(roof, ROOF_EDGE_DARKEN);
   const edgePx = look.edgePx ?? ROOF_EDGE_PX;
@@ -125,6 +138,23 @@ export function buildingArt(box: TileBox, isWall: (x: number, y: number) => bool
       if (cy === front) {
         rects.push({ x: px, y: py, width: S, height: S, colour: facade });
         if ((cx - box.x) % WINDOW_EVERY === 1) rects.push({ x: px + 5, y: py + 4, width: 6, height: 7, colour: WINDOW_COLOUR });
+        continue;
+      }
+      if (cy >= upper) {
+        // The upper storeys: wide shop windows under an awning on odd floors, small home windows on even ones.
+        rects.push({ x: px, y: py, width: S, height: S, colour: facade });
+        for (let half = 1; half >= 0; half--) {
+          const floor = (front - cy) * 2 + 1 - half;
+          const y = py + half * STOREY_PX;
+          if (floor - 1 > storeys) continue;
+          rects.push({ x: px, y: y + STOREY_PX - 1, width: S, height: 1, colour: darken(facade, 0.3) });
+          if (floor % 2 === 1) {
+            rects.push({ x: px, y, width: S, height: 2, colour: roof });
+            rects.push({ x: px + 1, y: y + 3, width: 14, height: 3, colour: WINDOW_COLOUR });
+          } else {
+            for (const wx of [3, 10]) rects.push({ x: px + wx, y: y + 2, width: 3, height: 4, colour: WINDOW_COLOUR });
+          }
+        }
         continue;
       }
       // The roof is one solid shape: each roof tile is whole, and only the outer edge is drawn darker.

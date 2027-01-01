@@ -19,7 +19,7 @@
  * site doesn't sit half built. No Phaser code.
  */
 
-import { buildingsInWorld, countyOf, growthStreetsOf, inTown, plotBuildingId, plotIsOpen, plotsIn, readFloorsSiteId, readPlotBuildingId, streetId, streetsLaidIn, floorsOf, floorsSiteId, TOWNS, type PlotBuildingUse } from '../world/worldMap';
+import { buildingsInWorld, canRise, countyOf, growthStreetsOf, inTown, plotBuildingId, plotIsOpen, plotsIn, readFloorsSiteId, readPlotBuildingId, streetId, streetsLaidIn, floorsOf, floorsSiteId, TOWNS, type PlotBuildingUse } from '../world/worldMap';
 import { airRightsPrice, buildingDemand, crewPace, floorLoads, HIGH_RISE_RULES, loadPriceOn, loadsFor, templateFor, workWaiting } from './constructionSimulation';
 import { rentLevels } from './propertySimulation';
 import { savingsOf } from './bankSimulation';
@@ -107,7 +107,7 @@ export function developPlan(world: WorldState, target: DevelopTarget): { plan: D
   const { baseId } = target;
   const townId = townOfBuilding(baseId);
   const base = TOWNS[townId] ? buildingsInWorld(townId, built).find((b) => b.id === baseId) : undefined;
-  if (!base || base.kind !== 'storefront' || base.floor !== undefined) return { refusal: 'not-a-base' };
+  if (!base || base.floor !== undefined || !canRise(baseId)) return { refusal: 'not-a-base' };
   if (Object.values(world.markets).some((m) => m.buildingId === baseId && m.wrecked)) return { refusal: 'wrecked' };
   if (!canOnlyGrowUp(world, townId)) return { refusal: 'room-to-grow' };
   if (Object.keys(world.sites ?? {}).some((id) => readFloorsSiteId(id)?.baseId === baseId)) return { refusal: 'rising' };
@@ -120,19 +120,20 @@ export function developPlan(world: WorldState, target: DevelopTarget): { plan: D
   const land = { price: air, sellerId: ownerId && ownerId !== PLAYER_ID && world.people[ownerId] ? ownerId : null };
   const shop = demand(townId, 'shop');
   const home = demand(townId, 'home');
-  const stores = floors / 2;
+  const stores = base.kind === 'home' ? 0 : floors / 2;
+  const homes = 2 * (floors - stores);
   return {
     plan: {
       target,
       siteId: floorsSiteId(baseId, top + 1, top + floors),
       townId,
-      what: `${floors} floors (${stores} storefront${stores === 1 ? '' : 's'}, ${floors} homes)`,
+      what: `${floors} floors (${stores === 0 ? '' : `${stores} storefront${stores === 1 ? '' : 's'}, `}${homes} homes)`,
       loads,
       perLoad,
       buildCost: loads * perLoad,
       land,
-      rent: stores * (shop.rent + 2 * home.rent),
-      wanted: shop.wanted || home.wanted,
+      rent: stores * shop.rent + homes * home.rent,
+      wanted: (stores > 0 && shop.wanted) || home.wanted,
     },
   };
 }

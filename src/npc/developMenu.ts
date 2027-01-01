@@ -154,7 +154,7 @@ export function developReply(world: WorldState, outcome: DevelopOutcome): string
     case 'not-open':
       return "That plot isn't on a street yet.";
     case 'not-a-base':
-      return 'Floors can only go on top of a storefront building.';
+      return 'Floors can only go on top of a storefront or a home.';
     case 'room-to-grow':
       return 'This town still has room to grow out, so nothing is built up yet.';
     case 'rising':

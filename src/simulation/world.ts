@@ -3392,17 +3392,19 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     const demand = buildingDemand(townId, use, people, markets, built, rents.get(townId) ?? 100, missing);
     return demand.wanted ? demand.rent : 0;
   };
-  /** A town's storefront buildings that can rise, the lowest first (none wrecked). Worked out once a day. */
+  /** A town's storefronts or homes that can rise, the lowest first (none wrecked, none rising already). Worked out once a day. */
   const wreckedAt = new Set(Object.values(markets).filter((m) => m.wrecked).map((m) => m.buildingId));
   const risersIn = new Map<string, WorldBuilding[]>();
-  const risers = (townId: string): WorldBuilding[] => {
-    if (!risersIn.has(townId)) {
+  const rising = new Set(Object.keys(sites).flatMap((id) => readFloorsSiteId(id)?.baseId ?? []));
+  const lowestRiser = (townId: string, kind: 'storefront' | 'home'): WorldBuilding | undefined => {
+    const key = `${townId}:${kind}`;
+    if (!risersIn.has(key)) {
       const floors = new Map<string, number>();
-      const list = buildingsInWorld(townId, built).filter((b) => b.kind === 'storefront' && b.floor === undefined && !wreckedAt.has(b.id));
+      const list = buildingsInWorld(townId, built).filter((b) => b.kind === kind && b.floor === undefined && !wreckedAt.has(b.id));
       for (const b of list) floors.set(b.id, floorsOf(b.id, built));
-      risersIn.set(townId, list.sort((a, b) => floors.get(a.id)! - floors.get(b.id)! || a.id.localeCompare(b.id)));
+      risersIn.set(key, list.sort((a, b) => floors.get(a.id)! - floors.get(b.id)! || a.id.localeCompare(b.id)));
     }
-    return risersIn.get(townId)!;
+    return risersIn.get(key)!.find((b) => !rising.has(b.id));
   };
   for (const developerId of richestFirst()) {
     if (isPlayer(developerId)) continue;
@@ -3424,21 +3426,24 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       // (With no builder in the county yet, what one would charge there.)
       const perLoad = loadPrice;
       if (free < 0 && !canGrow) {
-        // No room left to grow out (every street laid, every plot taken): the town grows up, on its lowest storefront building.
-        if (next <= growthStreetsOf(townId) || goingUp.has(`${townId}:floors`)) continue;
-        const perPair = rentIfWanted(townId, 'shop') + 2 * rentIfWanted(townId, 'home');
-        if (perPair <= 0) continue;
-        const base = risers(townId)[0];
-        if (!base) continue;
-        const floors = HIGH_RISE_RULES.floorsAtOnce[TOWNS[townId].type];
-        const loads = floors * floorLoads(base);
-        const ownerId = property[base.id]?.ownerId;
-        const air = ownerId === developerId ? 0 : airRightsPrice(loads * perLoad);
-        const price = loads * perLoad + air;
-        const gain = buildingWorth((perPair * floors) / 2, required) - price;
-        if (gain <= 0 || savings < price + BUILD_RULES.keepAfterBuilding || (best && gain <= best.gain)) continue;
-        const top = floorsOf(base.id, built);
-        best = { siteId: floorsSiteId(base.id, top + 1, top + floors), townId, loads, perLoad, gain, land: { price: air, sellerId: ownerId && ownerId !== developerId && people[ownerId] ? ownerId : null } };
+        // No room left to grow out (every street laid, every plot taken): the town grows up, on its lowest storefront building or its lowest home.
+        if (next <= growthStreetsOf(townId) || (goingUp.get(`${townId}:floors`) ?? 0) >= siteLimit(townId, 'home')) continue;
+        for (const kind of ['storefront', 'home'] as const) {
+          // What two more floors bring a day: a storefront and two homes, or four homes.
+          const perPair = kind === 'home' ? 4 * rentIfWanted(townId, 'home') : rentIfWanted(townId, 'shop') + 2 * rentIfWanted(townId, 'home');
+          if (perPair <= 0) continue;
+          const base = lowestRiser(townId, kind);
+          if (!base) continue;
+          const floors = HIGH_RISE_RULES.floorsAtOnce[TOWNS[townId].type];
+          const loads = floors * floorLoads(base);
+          const ownerId = property[base.id]?.ownerId;
+          const air = ownerId === developerId ? 0 : airRightsPrice(loads * perLoad);
+          const price = loads * perLoad + air;
+          const gain = buildingWorth((perPair * floors) / 2, required) - price;
+          if (gain <= 0 || savings < price + BUILD_RULES.keepAfterBuilding || (best && gain <= best.gain)) continue;
+          const top = floorsOf(base.id, built);
+          best = { siteId: floorsSiteId(base.id, top + 1, top + floors), townId, loads, perLoad, gain, land: { price: air, sellerId: ownerId && ownerId !== developerId && people[ownerId] ? ownerId : null } };
+        }
         continue;
       }
       for (const use of ['home', 'shop'] as const) {

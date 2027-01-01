@@ -126,7 +126,7 @@ import { experienceFor, experienceToLevel, gainExperience } from '../creatures/e
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
 import { isOpenableBuilding, openBusiness } from '../simulation/storefrontOpening';
 import { firmsMenu, developReply, plotMenu, readDevelopChoice, type DevelopChoice } from '../npc/developMenu';
-import { plotAt, startDevelopment } from '../simulation/playerDevelop';
+import { canOnlyGrowUp, plotAt, startDevelopment } from '../simulation/playerDevelop';
 import { businessPayMenu, businessTermMenu, doorMenu, emptyBuildingName, floorsMenu, highRiseOf, homeMenu, openingMenu, openingReply, readStorefrontChoice, storefrontMenu, storefrontPayMenu, type DoorService, type StorefrontChoice } from '../npc/storefrontMenu';
 import type { WorldBuilding } from '../world/worldMap';
 import { bankruptMenu, businessMenu, closeMenu, cutMenu, manageReply, priceMenu, readManageChoice, runMenu, wageMenu, type ManageChoice } from '../npc/manageMenu';
@@ -175,6 +175,7 @@ import { inflateRect, interactionPoint, rectContains } from '../world/interactio
 import { buildingById, buildingsInWorld, emptyPlotTiles, gateOf, PLAYER_SPAWN, plotBuildingTiles, plotSiteTiles, floorsOf, readFloorsSiteId, readFloorUnitId, readStreetId, RESERVE_LAYOUT, streetTiles, TOWNS, WORLD_BUILDINGS, WORLD_DOCKS, WORLD_LAYOUT, WORLD_MAP, WORLD_MAP_ID } from '../world/worldMap';
 import { ShipTraffic } from '../entities/ShipTraffic';
 import { RESERVES } from '../world/reserves';
+import { UNDERGROUND } from '../world/worldSquares';
 import { BUSINESS_KINDS, buildingColour, buildingSign, isPlayersBuilding, signWithFloors, MAP_FAMILIES, mapLegend, type MapFamily } from '../npc/buildingLabels';
 import { townPanel } from '../npc/mapTownList';
 import { townStatsPanel } from '../npc/townStatsPanel';
@@ -970,7 +971,7 @@ export class WorldScene extends Phaser.Scene {
   private noticeAfterTalk: string | null = null;
   /** The researcher has spoken up, and won't again until the player has walked away and come back. */
   private researcherJustSpoke = false;
-  /** The Blue Lagoon's guardian while it blocks the way to Stonegate (story/lagoonGuardian.ts): its picture and the wall it makes. */
+  /** The Blue Lagoon's guardian while it blocks the way to Copperton (story/lagoonGuardian.ts): its picture and the wall it makes. */
   private guardian: { image: Phaser.GameObjects.Image; zone: Phaser.GameObjects.Zone; collider: Phaser.Physics.Arcade.Collider } | null = null;
   /** The roadblocks that keep the player out of towns (story/roadblocks.ts), worked out from the map (again after a blast changes it). */
   private closedRoadblocks: Roadblock[] = [];
@@ -4943,7 +4944,7 @@ export class WorldScene extends Phaser.Scene {
 
   // --- the Blue Lagoon's guardian (story/lagoonGuardian.ts) ---
 
-  /** Puts the giant Sharky in the Lagoon's way out to Stonegate, filling it, while the story says it stands there. */
+  /** Puts the giant Sharky in the Lagoon's way out to Copperton, filling it, while the story says it stands there. */
   private placeGuardian(): void {
     if (!guardianStands(this.story)) return;
     const tiles = guardianTiles(this.grid);
@@ -4979,12 +4980,12 @@ export class WorldScene extends Phaser.Scene {
     if (this.directionInput.current === null) return;
     const name = getSpecies(GUARDIAN.speciesId).name;
     if (!hasStarter(this.playerState)) {
-      this.warn(`A gigantic ${name} blocks the way to Stonegate. It doesn't even look at you.`);
+      this.warn(`A gigantic ${name} blocks the way to Copperton. It doesn't even look at you.`);
       return;
     }
     const index = fighterIndex(this.playerState);
     if (index < 0) {
-      this.warn(`A gigantic ${name} (level ${GUARDIAN.level}) blocks the way to Stonegate. Your creatures are in no state to try.`);
+      this.warn(`A gigantic ${name} (level ${GUARDIAN.level}) blocks the way to Copperton. Your creatures are in no state to try.`);
       return;
     }
     this.inBattle = true;
@@ -5021,7 +5022,7 @@ export class WorldScene extends Phaser.Scene {
       this.removeGuardian();
       this.ui.showNotice(
         isMapOpen(this.story)
-          ? `Unbelievable! The giant ${name} ate it and joined you. The way to Stonegate is open.`
+          ? `Unbelievable! The giant ${name} ate it and joined you. The way to Copperton is open.`
           : `Unbelievable! The giant ${name} ate it and joined you. The way out of the Lagoon is clear, though the roads beyond are still closed.`,
         8000,
       );
@@ -5455,7 +5456,7 @@ export class WorldScene extends Phaser.Scene {
         if (building.kind === 'council' || building.floor !== undefined) continue;
         if (building.kind === 'home') {
           seen.add(building.id);
-          this.drawHome(building, isWall, this.wreckedToday.has(building.id) || inCloudRuins(this.story, building, this.world.day));
+          this.drawHome({ ...building, floors: floorsOf(building.id, this.world.built ?? {}) }, isWall, this.wreckedToday.has(building.id) || inCloudRuins(this.story, building, this.world.day));
           continue;
         }
         const market = marketAt.get(building.id);
@@ -5463,9 +5464,10 @@ export class WorldScene extends Phaser.Scene {
         if (!roof) continue;
         seen.add(building.id);
         const wrecked = !!market?.wrecked || this.wreckedToday.has(building.id) || building.id === ruinedHall || (!market && inCloudRuins(this.story, building, this.world.day));
+        const floors = floorsOf(building.id, this.world.built ?? {});
         if (roof === 'arena' && !wrecked && this.drawColosseum(building, isWall)) continue;
-        const rects = (wrecked ? wreckedBuildingArt : buildingArt)(building, isWall, ROOF_COLOURS[roof], roofLook(roof));
-        const key = rects.length === 0 ? 'gone' : `${roof}${wrecked ? ':wrecked' : ''}`;
+        const rects = (wrecked ? wreckedBuildingArt : buildingArt)(building, isWall, ROOF_COLOURS[roof], { ...roofLook(roof), floors });
+        const key = rects.length === 0 ? 'gone' : `${roof}:${floors}${wrecked ? ':wrecked' : ''}`;
         const previous = this.buildingArt.get(building.id);
         if (previous?.key === key) continue;
         previous?.graphics.destroy();
@@ -5485,7 +5487,7 @@ export class WorldScene extends Phaser.Scene {
    * A home's roof, walls and door (see entities/homeArt.ts). Homes that look alike share one picture, drawn the first
    * time it's needed; one that's damaged or ruined is drawn by itself, without the walls it has lost.
    */
-  private drawHome(building: (typeof WORLD_BUILDINGS)[number], isWall: (x: number, y: number) => boolean, ruined: boolean): void {
+  private drawHome(building: (typeof WORLD_BUILDINGS)[number] & { floors: number }, isWall: (x: number, y: number) => boolean, ruined: boolean): void {
     const { x, y, width, height, door } = building;
     const isDoor = (tx: number, ty: number) => tx === door.x && ty === door.y;
     let gaps = '';
@@ -5497,7 +5499,7 @@ export class WorldScene extends Phaser.Scene {
       }
     }
     const whole = !gaps && !ruined;
-    const key = !standing ? 'gone' : whole ? homeArtKey(building) : `${ruined ? 'ruined' : 'damaged'}:${gaps}`;
+    const key = !standing ? 'gone' : whole ? homeArtKey(building) : `${ruined ? 'ruined' : 'damaged'}:${building.floors}:${gaps}`;
     const previous = this.buildingArt.get(building.id);
     if (previous?.key === key) return;
     previous?.graphics.destroy();
@@ -5620,13 +5622,14 @@ export class WorldScene extends Phaser.Scene {
         // (Only the ground floor of a high-rise has a sign for now.)
         if (building.floor !== undefined) continue;
         const market = marketAt.get(building.id);
-        const sign = buildingSign(building, market);
+        const floors = floorsOf(building.id, this.world.built ?? {});
+        const sign = buildingSign(building, market) ?? (building.kind === 'home' && floors > 1 ? { sign: 'HOMES' } : null);
         if (!sign) continue;
         seen.add(building.id);
         let label = this.buildingLabels.get(building.id);
         if (!label) {
           label = this.add
-            .text(building.door.x * TILE_SIZE + TILE_SIZE / 2, building.door.y * TILE_SIZE - 2, signWithFloors(sign.sign, floorsOf(building.id, this.world.built ?? {})), {
+            .text(building.door.x * TILE_SIZE + TILE_SIZE / 2, building.door.y * TILE_SIZE - 2, signWithFloors(sign.sign, floors), {
               fontFamily: GAME_FONT,
               fontSize: '8px',
               fontStyle: 'bold',
@@ -5638,7 +5641,7 @@ export class WorldScene extends Phaser.Scene {
           this.buildingLabels.set(building.id, label);
         }
         const wrecked = !!market?.wrecked || this.wreckedToday.has(building.id);
-        const text = `${signWithFloors(sign.sign, floorsOf(building.id, this.world.built ?? {}))}${wrecked ? ' · WRECKED' : market?.dispute ? ` · ${market.dispute.kind.toUpperCase()}` : ''}`;
+        const text = `${signWithFloors(sign.sign, floors)}${wrecked ? ' · WRECKED' : market?.dispute ? ` · ${market.dispute.kind.toUpperCase()}` : ''}`;
         if (label.text !== text) label.setText(text);
         label.setColor(wrecked || market?.dispute ? '#ff6b5e' : isPlayersBuilding(market) ? '#f2c94c' : '#ffffff');
       }
@@ -5778,7 +5781,8 @@ export class WorldScene extends Phaser.Scene {
 
   /** Draws the world as it is now (blast damage, new streets and all), one pixel a tile, and shows it with the player on it. */
   private showWorldMap(): void {
-    const height = this.grid.length;
+    // (Nothing in the hidden strip under the south sea is on any map.)
+    const height = UNDERGROUND.y - 14;
     const width = this.grid[0].length;
     const key = 'world-map';
     if (this.textures.exists(key)) this.textures.remove(key);
@@ -5787,8 +5791,7 @@ export class WorldScene extends Phaser.Scene {
     const image = canvas.context.createImageData(width, height);
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
-        // (The island isn't on any map.)
-        const color = MAP_COLORS[isIslandPatch({ x, y }) || isInRanch({ x, y }) ? TILE.TREE : this.grid[y][x]] ?? 0x000000;
+        const color = MAP_COLORS[this.grid[y][x]] ?? 0x000000;
         const i = (y * width + x) * 4;
         image.data[i] = (color >> 16) & 0xff;
         image.data[i + 1] = (color >> 8) & 0xff;
@@ -6525,6 +6528,7 @@ export class WorldScene extends Phaser.Scene {
       // A high-rise: the list of its floors first, every storefront and home in it.
       const highRise = highRiseOf(this.world, door.id);
       if (highRise) this.openFloorsMenu(highRise, 0);
+      else if (door.kind === 'home') this.openHomeMenu(door.id);
       else if (this.hasBusiness(door.id)) this.openDoorMenu(door.id);
       else this.openStorefrontMenu(door.id);
       return;
@@ -7662,7 +7666,11 @@ export class WorldScene extends Phaser.Scene {
     const here = this.playerTile();
     return (
       buildingsInWorld(town, this.world.built ?? {}).find(
-        (b) => b.kind !== 'home' && Math.abs(b.door.x - here.x) <= 1 && Math.abs(b.door.y - here.y) <= 1 && (isOpenableBuilding(b.kind) || this.hasBusiness(b.id)),
+        (b) =>
+          Math.abs(b.door.x - here.x) <= 1 &&
+          Math.abs(b.door.y - here.y) <= 1 &&
+          // (A home's door only matters once it has floors on top, or could: nobody knocks for nothing.)
+          (b.kind === 'home' ? b.floor === undefined && !this.traceHere() && (highRiseOf(this.world, b.id) !== null || canOnlyGrowUp(this.world, town)) : isOpenableBuilding(b.kind) || this.hasBusiness(b.id)),
       ) ?? null
     );
   }
@@ -7729,6 +7737,7 @@ export class WorldScene extends Phaser.Scene {
   private doorPrompt(building: WorldBuilding): string {
     const floors = floorsOf(building.id, this.world.built ?? {});
     if (floors > 1) return `Space  Visit the building (${floors} floors)`;
+    if (building.kind === 'home') return 'Space  Look over this home';
     const market = Object.values(this.world.markets).find((m) => m.buildingId === building.id);
     return market ? `Space  Visit the ${BUSINESS_KINDS[market.kind].name}` : `Space  Open or buy this empty ${emptyBuildingName(building.id)}`;
   }

@@ -15,7 +15,7 @@ import type { Gate, Side } from './gates';
 import type { TownProfile, TownType } from './townTypes';
 import type { Material } from './industry';
 import { COUNTY } from './worldBoard';
-import { WORLD_BOARD } from './worldSquares';
+import { underground, UNDERGROUND, WORLD_BOARD } from './worldSquares';
 import type { Borough } from './townBuilder';
 import { plotWithBuilding, type BuildPlot, type PlotUse } from './townBuilder';
 import { BUILDING_TEMPLATES, type BuildingTemplateName } from './templates/buildingTemplates';
@@ -177,9 +177,12 @@ export const WORLD_SHIPPERS: readonly Shipper[] = SHIPPING.shippers;
 /** Where a ship docks at each port, and the off-map point it sails from (see ports.ts). */
 export const WORLD_DOCKS: readonly Dock[] = SHIPPING.docks;
 
+/** The last row of the hidden strip, which keeps the map tall enough for the rooms laid over it as the game loads. */
+const UNDERGROUND_FLOOR: MapPiece = { id: 'underground', at: underground(0, UNDERGROUND.height), rows: [FOREST] };
+
 /** The whole world as text. */
 export const WORLD_MAP: readonly string[] = composeWorld(
-  [...WORLD_LAYOUT, ...RESERVE_LAYOUT, CAVE_PIECE, ...LEVEL_PIECES, ...MINE_PIECES],
+  [...WORLD_LAYOUT, ...RESERVE_LAYOUT, CAVE_PIECE, ...LEVEL_PIECES, ...MINE_PIECES, UNDERGROUND_FLOOR],
   [...WORLD_BOARD.roadTiles, ...RESERVED.roadTiles, ...SHIPPING.roadTiles],
 );
 
@@ -377,9 +380,10 @@ function plotBuilding(id: string): WorldBuilding | undefined {
   return building;
 }
 
-// --- high-rises: floors put up on top of storefront buildings (the user's design, 2026-12-11) ---
+// --- high-rises: floors put up on top of buildings (the user's design, 2026-12-11; homes too since 2026-12-31) ---
 //
-// Odd floors hold one storefront each, even floors two homes ("a" and "b").
+// On a storefront building, odd floors hold one storefront each, even floors two homes ("a" and "b"). On a home, every
+// floor is two homes, so nobody opens a shop up a stranger's stairs.
 // The ground floor is floor 1: the building itself. A floor's id is its
 // building's id plus the floor, e.g. "ashford/building-26-8/floor-3" (a
 // storefront) or "ashford/building-26-8/floor-2-a" (a home), so like a plot
@@ -387,21 +391,28 @@ function plotBuilding(id: string): WorldBuilding | undefined {
 // batches, so storefronts grow with homes; a batch going up is a site whose
 // id says which floors, e.g. "ashford/building-26-8/floors-2-5".
 
-/** The id of a unit on a floor of a high-rise: the storefront on an odd floor, or home "a" or "b" on an even one. */
+/** The building at the bottom of a high-rise: on the map or on a plot. */
+const baseBuilding = (baseId: string): WorldBuilding | undefined => (baseId.includes('/floor') ? undefined : (BUILDINGS_BY_ID.get(baseId) ?? plotBuilding(baseId)));
+
+/** Whether a floor of a building is two homes: every floor on top of a home, and the even ones on top of a storefront. */
+function isHomeFloor(baseId: string, floor: number): boolean {
+  return floor % 2 === 0 || baseBuilding(baseId)?.kind === 'home';
+}
+
+/** The id of a unit on a floor of a high-rise: a storefront, or home "a" or "b" on a floor of homes. */
 export function floorUnitId(baseId: string, floor: number, home?: 'a' | 'b'): string {
-  return floor % 2 === 0 ? `${baseId}/floor-${floor}-${home ?? 'a'}` : `${baseId}/floor-${floor}`;
+  return isHomeFloor(baseId, floor) ? `${baseId}/floor-${floor}-${home ?? 'a'}` : `${baseId}/floor-${floor}`;
 }
 
-/** Every unit on a floor: one storefront on an odd floor, two homes on an even one. */
+/** Every unit on a floor: one storefront, or two homes. */
 export function floorUnits(baseId: string, floor: number): string[] {
-  return floor % 2 === 0 ? [floorUnitId(baseId, floor, 'a'), floorUnitId(baseId, floor, 'b')] : [floorUnitId(baseId, floor)];
+  return isHomeFloor(baseId, floor) ? [floorUnitId(baseId, floor, 'a'), floorUnitId(baseId, floor, 'b')] : [floorUnitId(baseId, floor)];
 }
 
-/** Whether a building can have floors put on top: a storefront on the map or on a plot (not itself a floor). */
-function canRise(baseId: string): boolean {
-  if (baseId.includes('/floor')) return false;
-  const base = BUILDINGS_BY_ID.get(baseId) ?? plotBuilding(baseId);
-  return base?.kind === 'storefront';
+/** Whether a building can have floors put on top: a storefront or a home, on the map or on a plot (not itself a floor). */
+export function canRise(baseId: string): boolean {
+  const kind = baseBuilding(baseId)?.kind;
+  return kind === 'storefront' || kind === 'home';
 }
 
 /** The building and floor a floor unit's id names, or null if it isn't one (floor 2 or higher, on a building that can rise). */
@@ -410,7 +421,7 @@ export function readFloorUnitId(id: string): { baseId: string; floor: number; ho
   if (!match) return null;
   const floor = Number(match[2]);
   const home = (match[3] as 'a' | 'b' | undefined) ?? null;
-  if (floor < 2 || (floor % 2 === 0) !== (home !== null) || !canRise(match[1])) return null;
+  if (floor < 2 || !canRise(match[1]) || isHomeFloor(match[1], floor) !== (home !== null)) return null;
   return { baseId: match[1], floor, home };
 }
 

@@ -9,7 +9,7 @@
  * whoever stands in a gap can't be walked round.
  */
 
-import { onSquare } from './worldSquares';
+import { underground } from './worldSquares';
 import { parseAsciiMap, type TileId } from './tiles';
 
 interface Cell {
@@ -47,7 +47,7 @@ const WIDTH = ROOM[0].length;
 
 /** The whole patch, darkness and room, and its top-left corner in world tiles. */
 export const TOWN_HALL_PATCH: { at: Cell; rows: readonly string[] } = {
-  at: onSquare(2, 0, 8, 12),
+  at: underground(206),
   rows: [
     ...Array.from({ length: MARGIN.y }, () => 'X'.repeat(WIDTH + 2 * MARGIN.x)),
     ...ROOM.map((row) => 'X'.repeat(MARGIN.x) + row + 'X'.repeat(MARGIN.x)),

@@ -168,7 +168,7 @@ export function storefrontPayMenu(world: WorldState, buildingId: string): { line
 }
 
 /**
- * "Build floors on top" at a storefront building with no floors yet, once its town can only grow up (see
+ * "Build floors on top" at a storefront or a home with no floors yet, once its town can only grow up (see
  * developMenu.ts). A high-rise offers it in its list of floors instead.
  */
 function buildUp(world: WorldState, buildingId: string): ChoiceOption[] {
@@ -346,10 +346,12 @@ function residentsText(world: WorldState, buildingId: string): string {
   return more === 0 ? first : `${first} and ${more} ${more === 1 ? 'other' : 'others'}`;
 }
 
+const isHome = (buildingId: string) => buildingById(buildingId).kind === 'home';
+
 /** One line in the list of a high-rise's floors: what's there, and who runs it or lives in it. */
 function unitLabel(world: WorldState, unit: { buildingId: string; floor: number; home: 'a' | 'b' | null }): string {
   const where = unit.home ? `Floor ${unit.floor}, home ${unit.home.toUpperCase()}` : `Floor ${unit.floor}`;
-  if (unit.home) return `${where}: ${residentsText(world, unit.buildingId) === 'nobody' ? 'empty' : `home of ${residentsText(world, unit.buildingId)}`}`;
+  if (isHome(unit.buildingId)) return `${where}: ${residentsText(world, unit.buildingId) === 'nobody' ? 'empty' : `home of ${residentsText(world, unit.buildingId)}`}`;
   const market = Object.values(world.markets).find((m) => m.buildingId === unit.buildingId);
   if (!market) return `${where}: empty storefront`;
   const runner = market.ownerId === PLAYER_ID ? 'yours' : `run by ${knownAs(world.people[market.ownerId])}`;
@@ -363,11 +365,11 @@ export function floorsMenu(world: WorldState, baseId: string, page = 0): { line:
   const pages = Math.max(1, Math.ceil(units.length / FLOORS_PER_PAGE));
   const at = Math.min(Math.max(0, page), pages - 1);
   const shown = units.slice(at * FLOORS_PER_PAGE, (at + 1) * FLOORS_PER_PAGE);
-  const stores = units.filter((u) => !u.home).length;
+  const stores = units.filter((u) => !isHome(u.buildingId)).length;
   const homes = units.length - stores;
   const town = TOWNS[townOfBuilding(baseId)]?.name ?? townOfBuilding(baseId);
   const choices: ChoiceOption[] = shown.map((u) => ({
-    id: choiceId(u.home ? { kind: 'home', buildingId: u.buildingId } : { kind: 'menu', buildingId: u.buildingId }),
+    id: choiceId(isHome(u.buildingId) ? { kind: 'home', buildingId: u.buildingId } : { kind: 'menu', buildingId: u.buildingId }),
     label: unitLabel(world, u),
   }));
   if (at + 1 < pages) choices.push({ id: choiceId({ kind: 'floors', buildingId: baseId, page: at + 1 }), label: 'Higher floors' });
@@ -377,12 +379,12 @@ export function floorsMenu(world: WorldState, baseId: string, page = 0): { line:
   choices.push({ id: choiceId({ kind: 'done' }), label: 'Never mind' });
   const pageNote = pages > 1 ? ` (page ${at + 1} of ${pages})` : '';
   return {
-    line: `A ${floors}-floor building in ${town}: ${stores} storefront${stores === 1 ? '' : 's'} and ${homes} home${homes === 1 ? '' : 's'}${pageNote}. Which one?`,
+    line: `A ${floors}-floor building in ${town}: ${stores === 0 ? '' : `${stores} storefront${stores === 1 ? '' : 's'} and `}${homes} home${homes === 1 ? '' : 's'}${pageNote}. Which one?`,
     choices,
   };
 }
 
-/** A home in a high-rise: who lives there, who owns it, and buying it. */
+/** A home, in a high-rise or by itself: who lives there, who owns it, buying it, and building on top of it. */
 export function homeMenu(world: WorldState, buildingId: string): { line: string; choices: ChoiceOption[] } {
   const unit = readFloorUnitId(buildingId);
   const info = buildingInfo(world, buildingId);
@@ -392,12 +394,13 @@ export function homeMenu(world: WorldState, buildingId: string): { line: string;
   const living = residentsText(world, buildingId);
   const choices: ChoiceOption[] = [];
   if (info.price !== null) choices.push({ id: choiceId({ kind: 'pay', buildingId }), label: `Buy this home (${coins(info.price)})` });
+  choices.push(...buildUp(world, buildingId));
   const base = highRiseOf(world, buildingId);
   if (base) choices.push({ id: choiceId({ kind: 'floors', buildingId: base, page: 0 }), label: 'Back to the floors' });
   choices.push({ id: choiceId({ kind: 'done' }), label: 'Never mind' });
   const rent = info.rent > 0 ? ` Its rent comes to ${coins(info.rent)} a day.` : '';
   return {
-    line: `${where} of a building in ${town}. ${living === 'nobody' ? 'Nobody lives here.' : `${capitalise(living)} ${living.includes(' and ') ? 'live' : living === 'you' ? 'live' : 'lives'} here.`} Owned by ${owner}.${rent}`,
+    line: `${where}${unit ? ' of a building' : ''} in ${town}. ${living === 'nobody' ? 'Nobody lives here.' : `${capitalise(living)} ${living.includes(' and ') ? 'live' : living === 'you' ? 'live' : 'lives'} here.`} Owned by ${owner}.${rent}`,
     choices,
   };
 }
