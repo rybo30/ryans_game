@@ -135,3 +135,35 @@ One world, the same seed as above, with the newborn, rent, building and wealth t
 | ...as a share of business profits | 3.3% | 4.5% | 2.3% | 1.1% | 1.4% |
 
 Cash spreads out and homes do too, but businesses don't: the ten biggest owners go from 30% of them to 52%. NPCs pay cash for a business, so only people with a lot put by can buy one.
+
+## Three years of the closed loop (2027-01-01)
+
+Two worlds, seeds 1 and 2, with everything above. Each cell is world 1 / world 2. In both, all the money less what newborns brought was the same to the dollar on the last day as on the first.
+
+| End of year | 1 | 2 | 3 |
+|---|---|---|---|
+| People | 1,006 / 1,001 | 1,184 / 1,151 | 1,308 / 1,286 |
+| Middle wage | 293 / 292 | 402 / 443 | 475 / 452 |
+| Middle savings | 42,236 / 39,511 | 66,167 / 71,433 | 89,807 / 83,976 |
+| Savings held by the richest 10% | 44% / 44% | 41% / 38% | 40% / 40% |
+| ...counting buildings, businesses and debts | 85% / 83% | 81% / 80% | 86% / 82% |
+| People with under $250 | 0 / 0 | 4 / 1 | 2 / 8 |
+| Out of work | 23 / 12 | 28 / 18 | 27 / 31 |
+| Homeless | 19 / 33 | 36 / 52 | 28 / 50 |
+| Homes | 393 / 368 | 506 / 483 | 612 / 553 |
+| People living in a home they own | 69 / 69 | 202 / 180 | 282 / 275 |
+| Homes the vampires own | 69% / 71% | 48% / 51% | 38% / 37% |
+| Businesses | 279 / 262 | 304 / 286 | 320 / 301 |
+| People who own a business | 258 / 246 | 278 / 269 | 285 / 277 |
+| Businesses the 10 biggest owners hold | 23 / 23 | 29 / 24 | 35 / 31 |
+| Gang members | 94 / 87 | 104 / 109 | 143 / 128 |
+| Protection money that year | 5.6m / 5.3m | 15.1m / 15.7m | 20.4m / 20.7m |
+| Banks' own money left, of 225m | 174m / 180m | 112m / 125m | 60m / 82m |
+
+To look at next:
+
+- **Banks are running down.** At this pace they'd have nothing left to lend in the fourth or fifth year.
+- **Every job pays the same** within a year: wages all rise to one going rate, so the differences between jobs are lost.
+- **Nearly all the homeless are gang members with plenty of money**: the rule that finds people a room leaves them out.
+- **Shop rents sit at their 200% limit** in nearly every town from year 2, with almost no shop standing empty.
+- **Businesses change hands** about 1,500 times a year, more than four times each.

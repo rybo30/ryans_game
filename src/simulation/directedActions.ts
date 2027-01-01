@@ -312,6 +312,9 @@ export function takeEverything(world: WorldState, victimId: string, takerIds: re
     taken.buildings[buildingId] = toId;
   }
 
+  // What they're still owed for a business they sold, to the next taker.
+  for (const [id, loan] of Object.entries(loans)) if (loan.sellerId === victimId) loans[id] = { ...loan, sellerId: nextTaker() };
+
   // What they were having built, and any port or railroad, to the next taker.
   const sites = world.sites && Object.fromEntries(Object.entries(world.sites).map(([id, site]) => [id, site.developerId === victimId ? { ...site, developerId: nextTaker() } : site]));
   const shipping = world.shipping && Object.fromEntries(Object.entries(world.shipping).map(([id, hub]) => [id, hub.ownerId === victimId ? { ...hub, ownerId: nextTaker() } : hub]));
@@ -385,6 +388,8 @@ export function buildingFallsOn(world: WorldState, victimIds: readonly string[],
     const order = heirs.map((_, i) => heirs[(turn + i) % heirs.length]);
     const inherited = takeEverything(next, id, order);
     if (inherited) next = inherited.world;
+    // (Somebody with nothing else may still be owed for a business they sold.)
+    if (next.loans) next = { ...next, loans: Object.fromEntries(Object.entries(next.loans).map(([l, loan]) => [l, loan.sellerId === id ? { ...loan, sellerId: order[0] } : loan])) };
     const { [id]: dead, ...people } = next.people;
     // A debt goes to the heir too: money owed can't be buried.
     if (dead.bank !== 0) people[order[0]] = { ...people[order[0]], bank: people[order[0]].bank + dead.bank };

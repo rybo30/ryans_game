@@ -3142,7 +3142,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   const loans: Record<string, BusinessLoan> = { ...(world.loans ?? {}) };
   for (const id of Object.keys(loans).sort()) {
     const loan = loans[id];
-    if (!people[loan.borrowerId] || !banks[loan.lenderId] || (loan.sellerId && !people[loan.sellerId])) {
+    if (!people[loan.borrowerId] || !banks[loan.lenderId] || (loan.sellerId && (!people[loan.sellerId] || loan.sellerId === loan.borrowerId))) {
       delete loans[id];
       continue;
     }

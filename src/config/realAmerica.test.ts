@@ -8,6 +8,7 @@ import { wealthTaxDue } from '../simulation/councilSimulation';
 import { checkMoney, checkWorld } from '../simulation/healthChecks';
 import { homeValue, peoplePerHome, roofRent } from '../simulation/propertySimulation';
 import { cheaperTown, MIGRATION_RULES, shiftRents } from '../simulation/migrationSimulation';
+import { buildingFallsOn } from '../simulation/directedActions';
 import { nextCut } from '../simulation/gangSimulation';
 import { payAsSavings, wantsToday } from '../simulation/spending';
 import { countyOf } from '../world/worldMap';
@@ -189,6 +190,16 @@ describe('Real America', () => {
     const borrowers = Object.values(world.loans ?? {}).map((l) => l.borrowerId);
     expect(new Set(borrowers).size).toBe(borrowers.length);
     expect(checkWorld(world)).toEqual([]);
+  });
+
+  it("pays a dead seller's heir for the business they sold", () => {
+    const world = createWorldState(5, { economy: 'real-america' });
+    const [sellerId, borrowerId, heirId] = Object.keys(world.people).filter((id) => id !== 'player' && world.people[id].role === 'unemployed');
+    const marketId = Object.keys(world.markets)[0];
+    const loan = { borrowerId, marketId, share: false, lenderId: Object.keys(world.banks)[0], owed: 1000, interest: 0, payment: 10, missed: 0, sellerId };
+    const after = buildingFallsOn({ ...world, loans: { x: loan } }, [sellerId], [heirId], { id: 'g', name: 'G' }, true);
+    expect(after.people[sellerId]).toBeUndefined();
+    expect(after.loans!.x.sellerId).toBe(heirId);
   });
 
   it('has gangs bid against what jobs really pay, full or not', () => {
