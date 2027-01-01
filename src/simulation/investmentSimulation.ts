@@ -29,6 +29,7 @@
  *   to the owner, but still worth it to them.
  */
 
+import { firstBusinessLoan } from './bankSimulation';
 import { BANK_RULES } from './bankSimulation';
 import { FOOD_MARKET_RULES, repairBill, type FoodMarketState } from './foodMarketSimulation';
 import type { PersonState, Traits } from './people';
@@ -112,12 +113,39 @@ export function bestBuy(
     const owner = ownerOf(market);
     if (!owner) continue;
     const price = askingPrice(market, owner, risk, buyerId, relationships);
-    if (price <= 0 || savings - price < INVEST_RULES.keepAfterBuying) continue;
+    if (price <= 0) continue;
     const gain = businessWorth(market, mine) - price;
-    if (gain <= 0) continue;
+    if (gain <= 0 || savings - price < INVEST_RULES.keepAfterBuying) continue;
     if (!best || gain > best.gain || (gain === best.gain && market.id < best.marketId)) best = { marketId: market.id, price, gain };
   }
   return best ? { marketId: best.marketId, price: best.price } : null;
+}
+
+/**
+ * The first business somebody would borrow for (the user, 2027-01-01; see firstBusinessLoan): not an investor's bargain, but a
+ * living. At its owner's asking price, the one that leaves them the most over its loan payment, as long as that's more than
+ * the `pay` they'd give up. Null if none is, or no bank would lend for it.
+ */
+export function bestFirstBusiness(
+  buyerId: string,
+  savings: number,
+  pay: number,
+  markets: readonly FoodMarketState[],
+  ownerOf: (market: FoodMarketState) => PersonState | undefined,
+  risk: number,
+  relationships: Relationships = {},
+): { marketId: string; price: number; loan: NonNullable<ReturnType<typeof firstBusinessLoan>> } | null {
+  let best: { marketId: string; price: number; loan: NonNullable<ReturnType<typeof firstBusinessLoan>>; left: number } | null = null;
+  for (const market of markets) {
+    const owner = ownerOf(market);
+    if (!owner || market.ownerId === buyerId || market.wrecked || !hasTrackRecord(market)) continue;
+    const price = askingPrice(market, owner, risk, buyerId, relationships);
+    const loan = price > 0 ? firstBusinessLoan(savings, price, averageProfit(market)) : null;
+    if (!loan) continue;
+    const left = averageProfit(market) - loan.terms.payment - pay;
+    if (left > 0 && (!best || left > best.left || (left === best.left && market.id < best.marketId))) best = { marketId: market.id, price, loan, left };
+  }
+  return best ? { marketId: best.marketId, price: best.price, loan: best.loan } : null;
 }
 
 /**

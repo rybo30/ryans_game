@@ -234,6 +234,7 @@ export function checkWorld(world: WorldState): string[] {
   for (const [id, loan] of Object.entries(world.loans ?? {})) {
     if (!isPerson(loan.borrowerId)) problem(`loan ${id} is owed by ${loan.borrowerId}, who doesn't exist`);
     if (!world.banks[loan.lenderId]) problem(`loan ${id} was lent by ${loan.lenderId}, which isn't a bank`);
+    if (loan.sellerId && !isPerson(loan.sellerId)) problem(`loan ${id} is owed to ${loan.sellerId}, who doesn't exist`);
     if (loan.owed <= 0 || loan.payment <= 0) problem(`loan ${id} owes ${loan.owed}, paying ${loan.payment} a day`);
     if (loan.interest < 0 || loan.interest > loan.owed) problem(`loan ${id} has ${loan.interest} interest of ${loan.owed} owed`);
   }

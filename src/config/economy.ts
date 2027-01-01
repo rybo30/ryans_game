@@ -821,6 +821,14 @@ export const INVEST_RULES = {
   lookChancePercent: 5,
   /** An investor keeps at least this many coins after buying. */
   keepAfterBuying: 50,
+  /**
+   * An NPC who owns no business can buy their first by putting down this share of its price (the user, 2027-01-01), in
+   * percent, and paying its seller the rest over `firstLoanDays`, if the payment is no more than `firstLoanProfitPercent` of what
+   * the business makes a day. Null: NPCs pay cash.
+   */
+  firstLoanDownPercent: null as number | null,
+  firstLoanDays: 3650,
+  firstLoanProfitPercent: 80,
   /** A bidder offers this much under what a business is worth to them, in percent, to get a bargain. */
   bidMarginPercent: 10,
 } as const;

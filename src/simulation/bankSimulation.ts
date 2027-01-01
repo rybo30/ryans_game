@@ -31,7 +31,7 @@
  */
 
 import type { PropertyState } from './propertySimulation';
-import { BANK_RULES, LOAN_RULES } from '../config/economy';
+import { BANK_RULES, INVEST_RULES, LOAN_RULES } from '../config/economy';
 export { BANK_RULES, LOAN_RULES };
 
 /** A bank's vault and the accounts its depositors hold (the business side is its FoodMarketState). */
@@ -135,6 +135,12 @@ export interface BusinessLoan {
   payment: number;
   /** Payments missed in a row. */
   missed: number;
+  /**
+   * An NPC's first business (see firstBusinessLoan): the payments go to whoever sold it, not a bank, and they get it back if
+   * the buyer falls behind. Nobody is handed the whole price, so no money is made. (Banks lending it set off a runaway
+   * bubble, 2027-01-01: sellers' cash raised profits, and profits raised prices and loans.) `lenderId` only keeps the papers.
+   */
+  sellerId?: string;
 }
 
 /** A loan's id: one borrower's loan for one business. */
@@ -175,6 +181,22 @@ export function financingFor(buyerId: string, buyer: { savings: number; jobless:
     if (buyer.savings >= down + keep) return { down, borrowed: price - down, loan: { ownerId: buyerId, owed, payment, missed: 0, lenderId, ratePercent } };
   }
   return null;
+}
+
+/**
+ * How an NPC buys their first business (see INVEST_RULES.firstLoanDownPercent): some down, and the rest to its seller over the
+ * years (`BusinessLoan.sellerId`). The seller only looks at whether they've the down payment, with `keepPayments` payments left over, and whether the business makes enough to pay it
+ * off (`profit`, a day). Null if not, or if NPCs pay cash.
+ */
+export function firstBusinessLoan(savings: number, price: number, profit: number): { down: number; borrowed: number; terms: ReturnType<typeof loanTerms> } | null {
+  // (Somebody who can pay cash does.)
+  if (INVEST_RULES.firstLoanDownPercent === null || savings >= price) return null;
+  const down = Math.ceil((price * INVEST_RULES.firstLoanDownPercent) / 100);
+  const borrowed = price - down;
+  if (borrowed <= 0) return null;
+  const terms = loanTerms(borrowed, INVEST_RULES.firstLoanDays);
+  if (savings < down + terms.payment * LOAN_RULES.keepPayments || terms.payment * 100 > profit * INVEST_RULES.firstLoanProfitPercent) return null;
+  return { down, borrowed, terms };
 }
 
 /** A building the bank has taken back: it owns it outright, and lets it. */

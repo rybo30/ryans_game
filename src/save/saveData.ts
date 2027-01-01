@@ -1142,6 +1142,7 @@ function asWorldState(value: unknown): WorldState {
       payment: asWholeNumber(loan.payment, `${what}.payment`, 1),
       missed: asWholeNumber(loan.missed, `${what}.missed`, 0),
       ...(loan.ratePercent !== undefined ? { ratePercent: asRate(loan.ratePercent, `${what}.ratePercent`) } : {}),
+      ...(loan.sellerId !== undefined ? { sellerId: asString(loan.sellerId, `${what}.sellerId`) } : {}),
     };
     if (!banks[loans[id].lenderId]) throw new Error(`${what} was lent by ${loans[id].lenderId}, which isn't a bank`);
   }

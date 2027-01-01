@@ -128,7 +128,7 @@ import { addNotoriety, arrestChance, fadeNotoriety, isHireable, isJailed, isRele
 import { averageShare } from './healthChecks';
 import { cheaperTown, homeWithRoom, MIGRATION_RULES, shiftRents, nearestTowns, newcomersToday, rememberDeparture, townOfNewcomer, townToMoveTo, type DepartedPerson } from './migrationSimulation';
 import { countyOf } from '../world/worldMap';
-import { bestBuy, bidFor, businessReturnPercent, businessWorth, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
+import { bestBuy, bestFirstBusiness, bidFor, businessReturnPercent, businessWorth, INVEST_RULES, lookChance, marketRisk, requiredReturnPercent } from './investmentSimulation';
 import { inventPerson } from './population';
 import { councilClinics } from './clinicSimulation';
 import { highestBid, looksChance, mustSell, settleBids, spareCash } from './buildingBids';
@@ -154,7 +154,7 @@ import {
   roofRent,
   type PropertyState,
 } from './propertySimulation';
-import { BANK_RULES, createVault, dueToday, financingFor, heldByBank, lendFrom, loanTerms, LOAN_RULES, owedAfter, savingsOf, splitPayment, splitPayoff, type BankVault, type BusinessLoan } from './bankSimulation';
+import { BANK_RULES, createVault, dueToday, financingFor, heldByBank, interestToday, lendFrom, loanId, loanTerms, LOAN_RULES, owedAfter, savingsOf, splitPayment, splitPayoff, type BankVault, type BusinessLoan } from './bankSimulation';
 import { businessValue } from './politicsSimulation';
 import { electionsOn } from './elections';
 import { electionSeed, runCouncilElection } from './councilElections';
@@ -3138,36 +3138,44 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   const loans: Record<string, BusinessLoan> = { ...(world.loans ?? {}) };
   for (const id of Object.keys(loans).sort()) {
     const loan = loans[id];
-    if (!people[loan.borrowerId] || !banks[loan.lenderId]) {
+    if (!people[loan.borrowerId] || !banks[loan.lenderId] || (loan.sellerId && !people[loan.sellerId])) {
       delete loans[id];
       continue;
     }
-    const due = dueToday(loan);
+    // Somebody who no longer has the business they borrowed for pays the rest off at once, as far as their savings go.
+    const gone = !isPlayer(loan.borrowerId) && !loan.share && markets[loan.marketId]?.ownerId !== loan.borrowerId;
+    const savings = people[loan.borrowerId].bank + inTheBank(loan.borrowerId);
+    const due = gone && savings >= loan.owed + interestToday(loan) ? loan.owed + interestToday(loan) : dueToday(loan);
+    /** An NPC's payments aren't news. */
+    const quiet = !isPlayer(loan.borrowerId);
     const base = { type: 'business-loan' as const, day: world.day, marketId: loan.marketId, ownerId: loan.borrowerId, lenderId: loan.lenderId, share: loan.share };
     if (people[loan.borrowerId].bank < due) withdrawFor(loan.borrowerId, due - Math.max(0, people[loan.borrowerId].bank));
     if (people[loan.borrowerId].bank >= due) {
       const split = splitPayment(loan, due);
       people[loan.borrowerId] = { ...people[loan.borrowerId], bank: people[loan.borrowerId].bank - due };
-      banks[loan.lenderId] = { ...banks[loan.lenderId], vault: banks[loan.lenderId].vault + split.principal };
-      bankIncome(loan.lenderId, split.interest);
+      if (loan.sellerId) people[loan.sellerId] = { ...people[loan.sellerId], bank: people[loan.sellerId].bank + due };
+      else {
+        banks[loan.lenderId] = { ...banks[loan.lenderId], vault: banks[loan.lenderId].vault + split.principal };
+        bankIncome(loan.lenderId, split.interest);
+      }
       const left = { ...loan, owed: owedAfter(loan, due), interest: loan.ratePercent === undefined ? loan.interest - split.interest : 0, missed: 0 };
       if (left.owed <= 0) {
         delete loans[id];
-        events.push({ ...base, act: 'repaid', amount: due });
+        if (!quiet) events.push({ ...base, act: 'repaid', amount: due });
       } else {
         loans[id] = left;
-        events.push({ ...base, act: 'paid', amount: due });
+        if (!quiet) events.push({ ...base, act: 'paid', amount: due });
       }
       continue;
     }
     if (loan.missed + 1 < LOAN_RULES.missedPaymentsToLose) {
       loans[id] = { ...loan, missed: loan.missed + 1 };
-      events.push({ ...base, act: 'missed', amount: loan.owed });
+      if (!quiet) events.push({ ...base, act: 'missed', amount: loan.owed });
       continue;
     }
     // The bank takes it back; what's still owed is written off.
     delete loans[id];
-    events.push({ ...base, act: 'repossessed', amount: loan.owed });
+    if (!quiet) events.push({ ...base, act: 'repossessed', amount: loan.owed });
     const market = markets[loan.marketId];
     if (!market) continue;
     if (loan.share) {
@@ -3177,7 +3185,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
         markets[loan.marketId] = Object.keys(others).length > 0 ? { ...rest, partners: others } : rest;
       }
     } else if (market.ownerId === loan.borrowerId) {
-      const bankOwner = markets[loan.lenderId]?.ownerId;
+      const bankOwner = loan.sellerId ?? markets[loan.lenderId]?.ownerId;
       if (bankOwner && people[bankOwner] && bankOwner !== loan.borrowerId) {
         events.push(...handOverBusiness({ people, markets, gangs, officers, councils }, loan.marketId, bankOwner, 0, world.day));
       }
@@ -3441,15 +3449,34 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     const has = new Map(Object.keys(people).map((id) => [id, people[id].bank + inTheBank(id)]));
     return [...has.keys()].sort((a, b) => has.get(b)! - has.get(a)! || a.localeCompare(b));
   };
+  const hasBusiness = new Set(Object.values(markets).map((m) => m.ownerId));
+  const payOf = new Map([...Object.values(markets).flatMap((m) => m.workers), ...Object.values(councils).flatMap((c) => c.staff)].map((w) => [w.personId, w.wage]));
   for (const buyerId of richestFirst()) {
     if (isPlayer(buyerId)) continue;
     const chance = lookChance(people[buyerId], people[buyerId].bank + inTheBank(buyerId));
     if (chance <= 0 || roll() >= chance) continue;
     const county = countyOf(people[buyerId].townId);
     // (The player's businesses are theirs to sell, never bought out from under them.)
-    const near = (businessesIn.get(county) ?? []).filter((id) => !changedHands.has(id) && !isPlayer(markets[id].ownerId)).map((id) => markets[id]);
+    // (Nor is a first business while its owner is still paying the bank for it: they'd only be passed around on borrowed money.)
+    const near = (businessesIn.get(county) ?? []).filter((id) => !changedHands.has(id) && !isPlayer(markets[id].ownerId) && !loans[loanId(markets[id].ownerId, id)]).map((id) => markets[id]);
     const savings = people[buyerId].bank + inTheBank(buyerId);
+    // Somebody with no business can borrow for their first.
+    const lenderId = INVEST_RULES.firstLoanDownPercent !== null && !hasBusiness.has(buyerId) && !Object.values(loans).some((l) => l.borrowerId === buyerId) ? bankFor(people[buyerId].townId) : null;
     const deal = bestBuy(buyerId, people[buyerId], savings, near, (m) => people[m.ownerId], risk, world.relationships ?? {});
+    // (They buy from people with others to live on, so there's one more owner each time.)
+    const spare = lenderId ? near.filter((m) => Object.values(markets).some((o) => o.ownerId === m.ownerId && o.id !== m.id)) : [];
+    const first = !deal && lenderId ? bestFirstBusiness(buyerId, savings, payOf.get(buyerId) ?? 0, spare, (m) => people[m.ownerId], risk, world.relationships ?? {}) : null;
+    if (first && lenderId) {
+      const { marketId, price, loan } = first;
+      if (people[buyerId].bank < loan.down) withdrawFor(buyerId, loan.down - people[buyerId].bank);
+      if (people[buyerId].bank < loan.down) continue;
+      loans[loanId(buyerId, marketId)] = { borrowerId: buyerId, marketId, share: false, lenderId, missed: 0, ...loan.terms, sellerId: markets[marketId].ownerId };
+      hasBusiness.add(buyerId);
+      changedHands.add(marketId);
+      // (The down payment changes hands today; the news gives the whole price.)
+      events.push(...handOverBusiness({ people, markets, gangs, officers, councils }, marketId, buyerId, loan.down, world.day).map((e) => (e.type === 'business-bought' ? { ...e, price } : e)));
+      continue;
+    }
     if (!deal) {
       // Nothing to buy outright, but the player's businesses are theirs to sell: make them an offer, if one's worth it.
       offerForPlayers(buyerId, savings, county);
@@ -3457,6 +3484,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     }
     if (people[buyerId].bank < deal.price) withdrawFor(buyerId, deal.price - people[buyerId].bank);
     if (people[buyerId].bank < deal.price) continue;
+    hasBusiness.add(buyerId);
     changedHands.add(deal.marketId);
     events.push(...handOverBusiness({ people, markets, gangs, officers, councils }, deal.marketId, buyerId, deal.price, world.day));
   }
@@ -4477,6 +4505,8 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   officers = promoted.officers;
   events.push(...promoted.events);
   gangs = replaceLostLeaders(gangs, people, markets);
+  // A business being paid for is its buyer's outright if the one they bought it from has died today.
+  const owing = Object.fromEntries(Object.entries(loans).filter(([, l]) => !l.sellerId || (people[l.sellerId] && people[l.borrowerId])));
   // A repair whose builder firm has closed or changed kind goes unclaimed, so another builder firm can take it on (2026-12-08).
   for (const [id, job] of Object.entries(repairs)) {
     if (job.builderId !== null && markets[job.builderId]?.kind !== 'builder') repairs[id] = { ...job, builderId: null };
@@ -4514,7 +4544,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       ...((world.bankMoney ?? 0) + bankMoneyToday > 0 ? { bankMoney: (world.bankMoney ?? 0) + bankMoneyToday } : {}),
       ...(Object.keys(built).length > 0 ? { built } : {}),
       ...(Object.keys(sites).length > 0 ? { sites } : {}),
-      ...(Object.keys(loans).length > 0 ? { loans } : {}),
+      ...(Object.keys(owing).length > 0 ? { loans: owing } : {}),
       ...(Object.keys(offers).length > 0 ? { offers } : {}),
       ...(Object.keys(buildingOffers).length > 0 ? { buildingOffers } : {}),
       ...(Object.keys(repairs).length > 0 ? { repairs } : {}),

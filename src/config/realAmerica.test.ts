@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { listPrice } from '../creatures/pricing';
 import { ITEMS } from '../creatures/items';
-import { dueToday, financingFor, loanTerms, owedAfter, savingsOf, splitPayment, splitPayoff } from '../simulation/bankSimulation';
+import { dueToday, financingFor, firstBusinessLoan, loanTerms, owedAfter, savingsOf, splitPayment, splitPayoff } from '../simulation/bankSimulation';
 import { livingWage, startingWage, tillPrice } from '../simulation/chainEngine';
 import { BUILD_RULES, loadsFor } from '../simulation/constructionSimulation';
 import { wealthTaxDue } from '../simulation/councilSimulation';
@@ -148,6 +148,38 @@ describe('Real America', () => {
       }
     }
     expect(moves.length).toBeGreaterThan(0);
+    expect(checkWorld(world)).toEqual([]);
+  });
+
+  it('lends for a first business with 10% down, if the business pays for it', () => {
+    const loan = firstBusinessLoan(50_000, 400_000, 500)!;
+    expect(loan).toMatchObject({ down: 40_000, borrowed: 360_000, terms: { owed: 360_000, ratePercent: 6.3 } });
+    expect(loan.terms.payment).toBe(133);
+    expect(firstBusinessLoan(43_000, 400_000, 500)).toBeNull(); // Nothing left over for the payments.
+    expect(firstBusinessLoan(50_000, 400_000, 160)).toBeNull(); // The business doesn't make enough.
+    expect(firstBusinessLoan(400_000, 400_000, 500)).toBeNull(); // They can pay cash.
+    useEconomy(undefined);
+    expect(firstBusinessLoan(50_000, 400_000, 500)).toBeNull();
+  });
+
+  it('has people with no business buy their first from its owner over time, one each, with the money adding up', () => {
+    let world = createWorldState(5, { economy: 'real-america' });
+    let taken = 0;
+    for (let day = 0; day < 40; day++) {
+      const next = endDay(world);
+      expect(checkMoney(world, next.world, next.money)).toBeNull();
+      for (const [id, loan] of Object.entries(next.world.loans ?? {})) {
+        if (world.loans?.[id]) continue;
+        taken++;
+        // It's their only one, whoever sold it has others, and the bank lent nothing.
+        expect(Object.values(next.world.markets).filter((m) => m.ownerId === loan.borrowerId).map((m) => m.id)).toEqual([loan.marketId]);
+        expect(Object.values(next.world.markets).some((m) => m.ownerId === loan.sellerId)).toBe(true);
+      }
+      world = next.world;
+    }
+    expect(taken).toBeGreaterThan(0);
+    const borrowers = Object.values(world.loans ?? {}).map((l) => l.borrowerId);
+    expect(new Set(borrowers).size).toBe(borrowers.length);
     expect(checkWorld(world)).toEqual([]);
   });
 

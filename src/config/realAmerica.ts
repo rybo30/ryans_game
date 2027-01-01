@@ -177,7 +177,7 @@ inAmerica(E.MARKET_RULES, { valueDaysOfRent: DAYS_OF_RENT });
 inAmerica(E.LOAN_RULES, { downPaymentPercents: [5, 10, 20], termDays: [3650, 7300, 10950], yearlyPercents: [6.3, 6.8, 7.21], buildDownPercent: 20 });
 // A building has to promise what home prices are worked out from, and a business a few times that.
 const BUILDING_RETURN = 100 / DAYS_OF_RENT;
-inAmerica(E.INVEST_RULES, { buildingReturnPercent: BUILDING_RETURN, riskPremiumPercent: BUILDING_RETURN * 1.5, businessRiskMultiple: 4 });
+inAmerica(E.INVEST_RULES, { buildingReturnPercent: BUILDING_RETURN, riskPremiumPercent: BUILDING_RETURN * 1.5, businessRiskMultiple: 4, firstLoanDownPercent: 10 });
 tenTimes(E.INVEST_RULES, 'minInvestorSavings', 'keepAfterBuying');
 tenTimes(E.BUILDING_BID_RULES, 'from', 'cushion', 'sellBelow');
 // (At three times what it's worth, nothing here pays for itself in three months.)
