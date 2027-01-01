@@ -7,6 +7,7 @@ import { PLAYER_ID } from '../simulation/people';
 import { EXPERIENCE_RULES, experienceToLevel } from '../creatures/experience';
 import { withMoves, type Creature } from '../creatures/creature';
 import { blackMarketItem } from '../simulation/blackMarket';
+import { isEconomyId, type EconomyId } from '../config/realAmerica';
 import { isItemId, type Inventory } from '../creatures/items';
 import { MATERIALS, type Material } from '../world/industry';
 import { withLines } from '../simulation/industrySimulation';
@@ -1338,6 +1339,7 @@ function asWorldState(value: unknown): WorldState {
       : { upkeep: Object.fromEntries(Object.entries(asObject(world.upkeep, 'world.upkeep')).map(([c, n]) => [c, asWholeNumber(n, `world.upkeep.${c}`, 0)])) }),
     ...(world.debtsForgiven === undefined ? {} : { debtsForgiven: asWholeNumber(world.debtsForgiven, 'world.debtsForgiven', 0) }),
     ...(world.moneyPrinted === undefined ? {} : { moneyPrinted: asWholeNumber(world.moneyPrinted, 'world.moneyPrinted', 0) }),
+    ...(world.economy === undefined ? {} : { economy: asEconomy(world.economy) }),
     // Each industry's drifting price (2026-12-10, see chainEngine.ts).
     ...(world.prices === undefined ? {} : { prices: asPrices(world.prices) }),
     councils,
@@ -2432,6 +2434,12 @@ function asNonNegative(value: unknown, what: string): number {
   const n = asFiniteNumber(value, what);
   if (n < 0) throw new Error(`${what} must not be below 0`);
   return n;
+}
+
+/** The economy a world was made with (config/realAmerica.ts). */
+function asEconomy(raw: unknown): EconomyId {
+  if (!isEconomyId(raw)) throw new Error(`world.economy is not one this game knows`);
+  return raw;
 }
 
 function asPrices(value: unknown): Record<string, number> {

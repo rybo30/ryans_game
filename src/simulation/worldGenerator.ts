@@ -27,6 +27,7 @@ import type { OfficerState } from './policeSimulation';
 import { POLITICS_RULES, type PoliticianState } from './politicsSimulation';
 import { SeededRandom } from './random';
 import { hire, WORK_RULES } from './workSimulation';
+import { STARTING_SAVINGS } from '../config/economy';
 import { LUXURY_RULES, luxuryPrice } from './luxurySimulation';
 import { createFactory, createMine, withLines } from './industrySimulation';
 
@@ -77,6 +78,15 @@ function townRandom(seed: number, townId: string): SeededRandom {
   let h = 2166136261 ^ seed;
   for (let i = 0; i < townId.length; i++) h = Math.imul(h ^ townId.charCodeAt(i), 16777619);
   return new SeededRandom(h >>> 0);
+}
+
+/** What someone starts with, where savings follow the country's and not the town's (STARTING_SAVINGS): most have little, a few a great deal (a log-normal spread). Otherwise null. */
+function startingSavings(townId: string, roll: () => number): number | null {
+  const { median, mean, exceptTowns } = STARTING_SAVINGS;
+  if (median === null || mean === null || exceptTowns.includes(townId)) return null;
+  const spread = Math.sqrt(2 * Math.log(mean / median));
+  const normal = Math.sqrt(-2 * Math.log(1 - roll())) * Math.cos(2 * Math.PI * roll());
+  return Math.round(median * Math.exp(spread * normal));
 }
 
 /** Names and ids already in use, which newly generated people and gangs must not take. */
@@ -139,6 +149,7 @@ function generateTown(
   const random = townRandom(seed, townId);
   const roll = () => random.next();
   const between = ([min, max]: readonly [number, number]) => min + Math.floor(roll() * (max - min + 1));
+  const savings = (range: readonly [number, number]) => startingSavings(townId, roll) ?? between(range);
   // The municipal building is the council's hall, not housing or a business, so it doesn't count toward police or council seats.
   const buildings = buildingsIn(townId).filter((b) => b.kind !== 'municipal');
   const byDoor = (a: WorldBuilding, b: WorldBuilding) => a.door.y - b.door.y || a.door.x - b.door.x;
@@ -238,7 +249,7 @@ function generateTown(
   const officers = Math.ceil(buildings.length / GENERATION_RULES.buildingsPerOfficer);
   for (let n = 0; n < officers; n++) {
     const home = [...homes].sort((a, b) => fromGate(a) - fromGate(b)).find((h) => !reserved.has(h.id));
-    const id = person(`officer:${townId}:${n}`, 'officer', between(profile.savings), home?.id ?? null);
+    const id = person(`officer:${townId}:${n}`, 'officer', savings(profile.savings), home?.id ?? null);
     world.officers[id] = { id, beats: {} };
   }
 
@@ -247,12 +258,12 @@ function generateTown(
   for (const home of homes) {
     if (reserved.has(home.id)) continue;
     const count = between(profile.residentsPerHome);
-    for (let n = 0; n < count; n++) residents.push(person(`resident:${home.id}:${n}`, 'unemployed', between(profile.savings), home.id));
+    for (let n = 0; n < count; n++) residents.push(person(`resident:${home.id}:${n}`, 'unemployed', savings(profile.savings), home.id));
   }
 
   // Shops: owned by a councillor, or by someone living above them. Some start with a worker.
   open.forEach((storefront, i) => {
-    const ownerId = councillorShops.get(storefront.id) ?? person(`owner:${storefront.id}`, 'shop-owner', between(profile.ownerSavings), storefront.id);
+    const ownerId = councillorShops.get(storefront.id) ?? person(`owner:${storefront.id}`, 'shop-owner', savings(profile.ownerSavings), storefront.id);
     const written = story?.markets[`market:${storefront.id}`];
     const basePrice = written?.basePrice ?? between(profile.basePrice);
     let market = createFoodMarket(written?.id ?? `${townId}-shop-${i + 1}`, ownerId, basePrice, storefront.id);
@@ -274,14 +285,14 @@ function generateTown(
 
   // The bank: run by someone who lives above it, with its vault empty until the town's savings come in tonight.
   if (bankFront) {
-    const ownerId = person(`owner:${bankFront.id}`, 'shop-owner', between(profile.ownerSavings), bankFront.id);
+    const ownerId = person(`owner:${bankFront.id}`, 'shop-owner', savings(profile.ownerSavings), bankFront.id);
     const bank = createFoodMarket(`${townId}-bank-1`, ownerId, middlemanPrice(profile.basePrice), bankFront.id, 'bank');
     world.markets[bank.id] = { ...bank, stock: 0 };
   }
 
   // Luxury stores: each run by someone who lives above it (each takes up a line once every town is made).
   luxuryFronts.forEach((front, i) => {
-    const ownerId = person(`owner:${front.id}`, 'shop-owner', between(profile.ownerSavings), front.id);
+    const ownerId = person(`owner:${front.id}`, 'shop-owner', savings(profile.ownerSavings), front.id);
     const foodPrice = middlemanPrice(profile.basePrice);
     const store = createFoodMarket(`${townId}-luxury-${i + 1}`, ownerId, foodPrice, front.id, 'luxury');
     world.markets[store.id] = { ...store, price: luxuryPrice(foodPrice) };
@@ -294,7 +305,7 @@ function generateTown(
       .filter((b) => b.kind === 'mine')
       .sort(byDoor)
       .forEach((building, i) => {
-        const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
+        const ownerId = person(`owner:${building.id}`, 'shop-owner', savings(profile.ownerSavings), building.id);
         const mine = createMine(`${townId}-mine-${i + 1}`, ownerId, between(profile.basePrice), building.id, material);
         world.markets[mine.id] = mine;
       });
@@ -302,7 +313,7 @@ function generateTown(
       .filter((b) => b.kind === 'factory')
       .sort(byDoor)
       .forEach((building, i) => {
-        const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
+        const ownerId = person(`owner:${building.id}`, 'shop-owner', savings(profile.ownerSavings), building.id);
         const factory = createFactory(`${townId}-factory-${i + 1}`, ownerId, middlemanPrice(profile.basePrice), building.id, material);
         world.markets[factory.id] = factory;
       });
@@ -312,7 +323,7 @@ function generateTown(
   buildings
     .filter((b) => b.kind === 'arena')
     .forEach((building) => {
-      const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
+      const ownerId = person(`owner:${building.id}`, 'shop-owner', savings(profile.ownerSavings), building.id);
       const colosseum = createPit(`${townId}-colosseum-1`, ownerId, between(profile.basePrice), building.id);
       world.markets[colosseum.id] = colosseum;
     });
@@ -322,7 +333,7 @@ function generateTown(
     .slice(storefronts.length - profile.emptyStorefronts)
     .slice(0, profile.startingPits ?? 0)
     .forEach((front, i) => {
-      const ownerId = person(`owner:${front.id}`, 'shop-owner', between(profile.ownerSavings), front.id);
+      const ownerId = person(`owner:${front.id}`, 'shop-owner', savings(profile.ownerSavings), front.id);
       const written = story?.markets[`market:${front.id}`];
       const pit = createPit(written?.id ?? `${townId}-pit-${i + 1}`, ownerId, between(profile.basePrice), front.id);
       world.markets[pit.id] = pit;
@@ -336,7 +347,7 @@ function generateTown(
     .filter((b) => b.kind === 'farm')
     .sort(byDoor)
     .forEach((building, i) => {
-      const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
+      const ownerId = person(`owner:${building.id}`, 'shop-owner', savings(profile.ownerSavings), building.id);
       const farm = createFarm(`${townId}-farm-${i + 1}`, ownerId, between(profile.basePrice), building.id);
       world.markets[farm.id] = farm;
     });
@@ -346,7 +357,7 @@ function generateTown(
     .filter((b) => b.kind === 'warehouse')
     .sort(byDoor)
     .forEach((building, i) => {
-      const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
+      const ownerId = person(`owner:${building.id}`, 'shop-owner', savings(profile.ownerSavings), building.id);
       const warehouse = createDistributor(`${townId}-warehouse-${i + 1}`, ownerId, middlemanPrice(profile.basePrice), building.id);
       world.markets[warehouse.id] = warehouse;
     });
@@ -356,7 +367,7 @@ function generateTown(
     .filter((b) => b.kind === 'depot')
     .sort(byDoor)
     .forEach((building, i) => {
-      const ownerId = person(`owner:${building.id}`, 'shop-owner', between(profile.ownerSavings), building.id);
+      const ownerId = person(`owner:${building.id}`, 'shop-owner', savings(profile.ownerSavings), building.id);
       const depot = createDepot(`${townId}-depot-${i + 1}`, ownerId, middlemanPrice(profile.basePrice), building.id);
       world.markets[depot.id] = depot;
     });

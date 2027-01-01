@@ -143,7 +143,7 @@ export function jobAnswer(world: WorldState, marketId: string, personId: string 
   if (chain) {
     const needed = market.kind === 'builder' ? buildersWanted(market.id, world.sites ?? {}, world.repairs ?? {}) : workersNeeded(chain.link, market.handled ?? 0);
     if (market.workers.length >= needed) return no('no-work');
-    return { hired: true, wage: market.setWage ?? wagePaid(market.wageLevel ?? startingWage(), livingWage(tillPrice(FOOD_INDUSTRY, world.prices?.food))) };
+    return { hired: true, wage: market.setWage ?? wagePaid(market.wageLevel ?? startingWage(market.kind), livingWage(tillPrice(FOOD_INDUSTRY, world.prices?.food))) };
   }
   const rules = hiringRules(market);
   if (market.workers.length >= rules.room) return no('no-room');
@@ -396,7 +396,7 @@ export function demandJob(world: WorldState, marketId: string): { world: WorldSt
   if (market.workers.some((w) => w.personId === PLAYER_ID)) return no('works-here');
   if (player.role !== 'unemployed' && player.role !== 'worker') return no('not-free');
   // (A food-chain business pays its going wage; see chainEngine.ts.)
-  const wage = chainOf(market) ? market.setWage ?? wagePaid(market.wageLevel ?? startingWage(), livingWage(tillPrice(FOOD_INDUSTRY, world.prices?.food))) : wageToOffer(market);
+  const wage = chainOf(market) ? market.setWage ?? wagePaid(market.wageLevel ?? startingWage(market.kind), livingWage(tillPrice(FOOD_INDUSTRY, world.prices?.food))) : wageToOffer(market);
   const left = leaveJob(world);
   const hiredAt = left.world.markets[marketId];
   const job: JobEvent = { type: 'job', day: world.day, marketId, ownerId: market.ownerId, workerId: PLAYER_ID, change: 'hired', wage };

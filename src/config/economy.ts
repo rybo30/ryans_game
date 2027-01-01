@@ -298,6 +298,19 @@ export const WORK_RULES = {
   fireWhenWagesLastDays: 10,
 } as const;
 
+/**
+ * What a chain business starts paying, by its kind, in coins a day. A kind that isn't here (none are, in the ordinary
+ * game) starts at the minimum wage. Real America fills it in (realAmerica.ts).
+ */
+export const JOB_PAY: Readonly<Partial<Record<ChainLinkRule['kind'], number>>> = {};
+
+/**
+ * What people start with in the bank, if not their town's range (townTypes.ts): the middle person's savings and the
+ * average, which between them say how unequal people are. Real America sets them. `exceptTowns` always keep their ranges:
+ * Tin Street's people are poor whatever the country.
+ */
+export const STARTING_SAVINGS: { readonly median: number | null; readonly mean: number | null; readonly exceptTowns: readonly string[] } = { median: null, mean: null, exceptTowns: ['tin-street'] };
+
 /** Extra coins a truck driver is paid each day on top of their wage, for the long hauls. */
 export const DRIVER_BONUS = 2;
 

@@ -121,6 +121,7 @@ import { itemInfoLine, itemsPanelMenu, readItemChoice, treatMenu, treatReply, ty
 import { readShopChoice, shopMenu, type Counter } from '../npc/shopMenu';
 import { isFull, readPickerChoice, teachCreatureMenu, teachForgetMenu, teachMoveMenu, teachRefusalLine, type PickerChoice } from '../npc/goodsPicker';
 import { TEACHING_GOODS, useTeachingGood, type TeachPick } from '../simulation/playerStore';
+import { useEconomy, type EconomyId } from '../config/realAmerica';
 import { countOf, FOOD_IDS, HEAL_IDS, type FoodId, type ItemId } from '../creatures/items';
 import { experienceFor, experienceToLevel, gainExperience } from '../creatures/experience';
 import { buyBuilding, sellBuildingTo, setRent, takeBuildingOffer } from '../simulation/landlord';
@@ -1113,7 +1114,7 @@ export class WorldScene extends Phaser.Scene {
     super('WorldScene');
   }
 
-  create(data?: { character?: MadeCharacter }): void {
+  create(data?: { character?: MadeCharacter; economy?: EconomyId }): void {
     this.store = gameStore();
     if (this.store) this.store.onWriteFailed = () => this.warnSaveFailed();
     const loaded = this.store ? loadGame(this.store) : null;
@@ -1131,7 +1132,8 @@ export class WorldScene extends Phaser.Scene {
       this.scars = [...kept, ...unrememberedScars(savedTiles, freshGrid, kept, save?.world.day ?? 1)].filter((scar) => !isIslandPatch(scar) && !isInRanch(scar));
     }
     // The player lives in the world as one more person (added to saves from before they did).
-    this.world = withPlayer(save?.world ?? createWorldState(newSeed(), { vampires: true }));
+    this.world = withPlayer(save?.world ?? createWorldState(newSeed(), { vampires: true, economy: data?.economy }));
+    useEconomy(this.world.economy);
     this.story = save?.story ?? newStory();
     this.badges = withPastHits(save?.badges ?? NO_BADGES, this.world);
     // The player's life savings, once: a new game, or an older one from before Chapter 1 gave them.
@@ -8130,7 +8132,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private openGameMenu(): void {
-    this.openMenu('menu', 'Game menu', 'Your game saves automatically. What would you like to do?', [
+    this.openMenu('menu', 'Game menu', `${this.world.economy === 'real-america' ? 'Real America: a coin is $5. ' : ''}Your game saves automatically. What would you like to do?`, [
       { id: 'save-copy', label: 'Keep a copy of this game' },
       { id: 'load-menu', label: 'Load a saved game' },
       { id: 'delete-menu', label: 'Delete a saved game' },

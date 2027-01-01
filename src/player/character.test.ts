@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   backspace,
   cycle,
+  economyOf,
   DEFAULT_PLAYER,
   finish,
   FORM_ROWS,
@@ -33,6 +34,14 @@ describe('the character screen', () => {
   it('moves between rows, wrapping round', () => {
     expect(rowOf(moveRow(newForm(), 1))).toBe('gender');
     expect(rowOf(moveRow(newForm(), -1))).toBe('done');
+  });
+
+  it('picks the economy of a new game, ordinary unless changed, but not while making somebody else', () => {
+    expect(economyOf(newForm())).toBeUndefined();
+    expect(economyOf(cycle(onRow('economy'), 1))).toBe('real-america');
+    expect(rowOf(moveRow(onRow('hat'), 1))).toBe('economy');
+    expect(rowOf(moveRow(onRow('hat', { ...newForm(), someoneElse: true }), 1))).toBe('done');
+    expect(rowOf(moveRow(onRow('done', { ...newForm(), someoneElse: true }), -1))).toBe('hat');
   });
 
   it('types a name of letters, up to the most allowed, and deletes', () => {

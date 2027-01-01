@@ -1,6 +1,6 @@
 # The next big changes (the user's list, 2026-12-31)
 
-Items 1 to 4 are built. Each item says what the user asked for, what the game already has (checked in the code on 2026-12-31), and what's still to decide. Tick items off here as they're done. "Suggested" means Claude's idea, not agreed.
+Items 1 to 4 and 6 are built. Each item says what the user asked for, what the game already has (checked in the code on 2026-12-31), and what's still to decide. Tick items off here as they're done. "Suggested" means Claude's idea, not agreed.
 
 Suggested order: 1, 2, 3, 4, 5, 6. Compact towns come before shop insides because they change the buildings, and before real wages because they change the rents.
 
@@ -103,18 +103,10 @@ Creature stores made about 290 coins a day and pits about 90, when a food shop m
 - Who serves when the worker is off, and do shops close at night?
 - Does the person at the counter treat you by how they feel about you (prices, refusing to serve)?
 
-## 6. [ ] "Real America" mode
+## 6. [x] "Real America" mode (built 2027-01-01)
 
 **Asked for:** a version that starts with realistic wages and rents, scaled from real American averages for each job and company. For fun and testing; it stays in the game if it works.
 
-**Already there:** a minimum wage of 8 a day, food at 3, a room at 4, and one file of settings (`src/config/economy.ts`).
+**Built:** an Economy choice on the new-game screen. The numbers, their sources, what was measured and what was left alone are in `docs/REAL_AMERICA.md`.
 
-**Decided (the user, 2026-12-31):** a choice when starting a new game, once the exact prices are worked out. If it breaks the simulation, that's part of the fun.
-
-**Suggested:** use real published figures with their sources, looked up when it's built.
-
-**To decide:**
-- Only the starting numbers, or held there for good? Wages and rents move with the market, so they'd drift. (Suggested: starting numbers only, then watch where they go.)
-- Food, prices, savings and debt too? Real rents with game food prices wouldn't mean much. (Suggested: food and prices yes; debt later.)
-
-**Watch:** money is in whole coins and there's a fixed amount of it, so the whole scale has to move together.
+**To decide:** real home prices (about 82,000 coins each), which would need long mortgages.

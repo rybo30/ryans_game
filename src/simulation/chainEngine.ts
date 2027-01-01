@@ -17,7 +17,7 @@
  * Pure functions only: world.ts moves the money and the people. No Phaser code.
  */
 
-import { CHAIN_RULES, COFFEE_RULES, HOME_RULES, INDUSTRIES, WORK_RULES, type ChainLinkRule, type IndustryRule } from '../config/economy';
+import { CHAIN_RULES, COFFEE_RULES, HOME_RULES, INDUSTRIES, JOB_PAY, WORK_RULES, type ChainLinkRule, type IndustryRule } from '../config/economy';
 import { countyOf } from '../world/worldMap';
 import { townOfBuilding } from './people';
 import type { FoodMarketState } from './foodMarketSimulation';
@@ -183,9 +183,9 @@ export function coffeeBoost(cups: number, people: number): number {
   return (Math.min(1, cups / Math.max(1, people)) * COFFEE_RULES.mostExtraWorkPercent) / 100;
 }
 
-/** A business's wage before it has one of its own: the minimum wage. */
-export function startingWage(): number {
-  return WORK_RULES.minimumWage;
+/** A business's wage before it has one of its own: what its kind usually pays, or the minimum wage. */
+export function startingWage(kind?: string): number {
+  return JOB_PAY[kind as ChainLinkRule['kind']] ?? WORK_RULES.minimumWage;
 }
 
 /** What a worker is paid for a drifting wage: whole coins, never below the minimum wage. */

@@ -1,3 +1,4 @@
+import type { EconomyId } from '../config/realAmerica';
 import { HAIR_STYLES, HAT_STYLES, type CharacterAppearance, type HairStyle, type HatStyle } from '../world/appearance';
 
 /**
@@ -81,8 +82,14 @@ export const HATS: readonly Option<HatStyle | null>[] = [
   { label: 'Straw hat', value: 'straw-hat' },
 ];
 
-/** The rows of the character screen, top to bottom. */
-export const FORM_ROWS = ['name', 'gender', 'skin', 'hair', 'shirt', 'pants', 'hat', 'done'] as const;
+/** The economies a new game can have (the user, 2026-12-31; config/realAmerica.ts). */
+export const ECONOMIES: readonly Option<EconomyId | undefined>[] = [
+  { label: 'Classic', value: undefined },
+  { label: 'Real America', value: 'real-america' },
+];
+
+/** The rows of the character screen, top to bottom. (The economy's is for a new game only: see `someoneElse`.) */
+export const FORM_ROWS = ['name', 'gender', 'skin', 'hair', 'shirt', 'pants', 'hat', 'economy', 'done'] as const;
 export type FormRow = (typeof FORM_ROWS)[number];
 type PickRow = Exclude<FormRow, 'name' | 'done'>;
 
@@ -93,6 +100,7 @@ const OPTIONS: { [row in PickRow]: readonly Option<unknown>[] } = {
   shirt: SHIRT_COLOURS,
   pants: PANTS_COLOURS,
   hat: HATS,
+  economy: ECONOMIES,
 };
 
 /** The longest name, in letters. */
@@ -103,11 +111,13 @@ export interface CharacterForm {
   row: number;
   name: string;
   picks: { [row in PickRow]: number };
+  /** The screen is making somebody other than the player, so there's no economy to choose. */
+  someoneElse?: boolean;
 }
 
 /** A blank form: no name yet, the first option of each list. */
 export function newForm(): CharacterForm {
-  return { row: 0, name: '', picks: { gender: 0, skin: 1, hair: 0, shirt: 0, pants: 0, hat: 0 } };
+  return { row: 0, name: '', picks: { gender: 0, skin: 1, hair: 0, shirt: 0, pants: 0, hat: 0, economy: 0 } };
 }
 
 /** The row the form is on. */
@@ -117,7 +127,8 @@ export function rowOf(form: CharacterForm): FormRow {
 
 /** Moves up (-1) or down (+1) a row, wrapping round. */
 export function moveRow(form: CharacterForm, step: -1 | 1): CharacterForm {
-  return { ...form, row: (form.row + step + FORM_ROWS.length) % FORM_ROWS.length };
+  const next = { ...form, row: (form.row + step + FORM_ROWS.length) % FORM_ROWS.length };
+  return form.someoneElse && rowOf(next) === 'economy' ? moveRow(next, step) : next;
 }
 
 /** Changes the pick on the current row to the previous (-1) or next (+1) option, wrapping round. Nothing on the name or done rows. */
@@ -156,6 +167,9 @@ export function nameProblem(name: string): string | null {
 export function pickLabel(form: CharacterForm, row: PickRow): string {
   return OPTIONS[row][form.picks[row]].label;
 }
+
+/** The economy picked for the new game (undefined: the ordinary one). */
+export const economyOf = (form: CharacterForm): EconomyId | undefined => ECONOMIES[form.picks.economy].value;
 
 /** The look the form describes, for the preview. */
 export function lookOf(form: CharacterForm): CharacterAppearance {

@@ -4,6 +4,7 @@ import { characterTextureKey, redrawCharacterTextures } from '../entities/charac
 import {
   backspace,
   cycle,
+  economyOf,
   finish,
   FORM_ROWS,
   lookOf,
@@ -28,6 +29,7 @@ const ROW_LABELS: Record<FormRow, string> = {
   shirt: 'Shirt',
   pants: 'Pants',
   hat: 'Hat',
+  economy: 'Economy',
   done: 'Start the game',
 };
 
@@ -78,6 +80,7 @@ export class CharacterScene extends Phaser.Scene {
     if (data?.title) this.form = { ...this.form, picks: { ...this.form.picks, hair: 2, shirt: 2, pants: 3 } };
     this.problem = null;
     this.rival = data?.rival ?? null;
+    if (this.rival) this.form = { ...this.form, someoneElse: true };
     this.rows = [];
     const { width, height } = this.scale;
     // Over the world, a dark backdrop so the screen reads the same as at the start.
@@ -100,7 +103,7 @@ export class CharacterScene extends Phaser.Scene {
     });
 
     this.rows = FORM_ROWS.map((row, i) => {
-      const y = ROW_TOP + i * ROW_HEIGHT + (row === 'done' ? 10 : 0);
+      const y = ROW_TOP + (row === 'done' && this.rival ? i - 1 : i) * ROW_HEIGHT + (row === 'done' ? 6 : 0);
       const style = { fontFamily: GAME_FONT, fontSize: '13px', color: '#e8f5d0', stroke: '#000000', strokeThickness: 3 };
       return { label: this.add.text(LABEL_X, y, '', style), value: this.add.text(VALUE_X, y, '', style) };
     });
@@ -127,7 +130,7 @@ export class CharacterScene extends Phaser.Scene {
         const result = finish(this.form);
         if (result.ok) {
           if (this.rival) this.rival(result.character);
-          else this.scene.start('WorldScene', { character: result.character });
+          else this.scene.start('WorldScene', { character: result.character, economy: economyOf(this.form) });
           return;
         }
         this.problem = result.problem;
@@ -147,12 +150,13 @@ export class CharacterScene extends Phaser.Scene {
     FORM_ROWS.forEach((row, i) => {
       const chosen = row === current;
       const { label, value } = this.rows[i];
+      if (row === 'economy' && this.rival) return;
       label.setText(`${chosen ? '> ' : '  '}${row === 'done' && this.rival ? "That's them" : ROW_LABELS[row]}`).setColor(chosen ? '#f2e35c' : '#e8f5d0');
       if (row === 'done') value.setText('');
       else if (row === 'name') value.setText(`   ${this.form.name}${chosen && this.form.name.length < NAME_MAX ? '_' : ''}`);
       else value.setText(chosen ? `<  ${pickLabel(this.form, row)}  >` : `   ${pickLabel(this.form, row)}`);
       value.setColor(chosen ? '#ffffff' : '#c8d8b8');
     });
-    this.problemText.setText(this.problem ?? '');
+    this.problemText.setColor(this.problem ? '#ff8a7a' : '#f2e35c').setText(this.problem ?? (current === 'economy' && economyOf(this.form) ? 'American pay, rent and savings. A coin is $5. It might all fall apart.' : ''));
   }
 }

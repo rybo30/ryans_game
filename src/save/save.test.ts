@@ -265,6 +265,13 @@ class MemoryStore implements KeyValueStore {
 }
 
 describe('parseSave', () => {
+  it('keeps the economy the world was made with, and refuses one it does not know', () => {
+    const save = validSave();
+    const american = { ...save, world: { ...save.world, economy: 'real-america' as const } };
+    expect(parseSave(JSON.parse(JSON.stringify(american)))).toEqual({ ok: true, save: american });
+    expect(parseSave(JSON.parse(JSON.stringify({ ...save, world: { ...save.world, economy: 'mars' } }))).ok).toBe(false);
+  });
+
   it('accepts a valid save unchanged', () => {
     expect(parseSave(validSave())).toEqual({ ok: true, save: validSave() });
   });

@@ -176,6 +176,7 @@ import { createVet, healedAll, isHurt, needsVet, rested, VET_RULES, VET_STAFF, v
 import { boughtOutright, createCreatureStore, CREATURE_STORE_RULES, CREATURE_STORE_STAFF, displayRoom, penRoom, splitSale, storeFor, storeHands, storeOffer, withConsigned, withoutCreature, withPenned, type CreatureStock, type ForSale } from './creatureStoreSimulation';
 import { catcherEarnings, caughtCreature, catchesSomething, CATCHER_RULES, foodForTrip } from './catcherSimulation';
 import { creaturesWanted, CREATURE_OWNER_RULES, scuffled } from './petSimulation';
+import { useEconomy, type EconomyId } from '../config/realAmerica';
 import { pitHelpFor, shopForCreatures } from './ownerShopping';
 import { ARENA_RULES, arenaTierFor, attendChance, boutTeam, createPit, fighterOf, findFighter, isFightNight, ladderAfterBout, ladderReach, LADDER_RULES, nextStreak, pairBouts, pitSeats, PIT_RULES, PIT_STAFF, pitHands, settlePool, stakeFor, teamBackingChance, type ArenaTier, type Bet, type CardFighter, type Entrant, type PitCard, staysAfterLosing } from './pitSimulation';
 import { createTrainer, learned, learningDay, openTrainers, reviewedTrainingFee, TRAINER_STAFF, trained, trainerHands, TRAINING_RULES, trainingAfforded } from './trainingSimulation';
@@ -326,6 +327,8 @@ export interface WorldState {
    * rounded to a whole coin. Missing: the industry's starting price.
    */
   prices?: Record<string, number>;
+  /** The economy this world was made with (config/realAmerica.ts). Missing: the ordinary one. */
+  economy?: EconomyId;
   /** People who have left town, by their old id, remembered so old news can still name them. */
   departed: Record<string, DepartedPerson>;
   /**
@@ -1536,8 +1539,9 @@ export type WorldEvent =
  */
 export function createWorldState(
   seed: number,
-  options: { story?: StorySeed | null; towns?: readonly string[]; guaranteed?: boolean; vampires?: boolean } = {},
+  options: { story?: StorySeed | null; towns?: readonly string[]; guaranteed?: boolean; vampires?: boolean; economy?: EconomyId } = {},
 ): WorldState {
+  useEconomy(options.economy);
   const towns = [...(options.towns ?? Object.keys(TOWNS))].sort();
   for (const id of towns) if (!TOWNS[id]) throw new Error(`Unknown town: ${id}`);
   const generated = generateWorld(seed >>> 0, options.story === undefined ? TIN_STREET_STORY : options.story, towns);
@@ -1562,6 +1566,7 @@ export function createWorldState(
     // A port on the east coast, owned by someone who isn't rich (2026-12-08). None if the coast's town isn't in this world.
     ...(Object.keys(shipping).length > 0 ? { shipping } : {}),
     events: [],
+    ...(options.economy ? { economy: options.economy } : {}),
   };
   // The game's own new worlds: a few dozen people own nearly every building (the user, 2026-12-30).
   return options.vampires ? withVampires(world) : world;
@@ -1691,6 +1696,7 @@ export function handOverBusiness(
  * moves on.
  */
 export function endDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]; money: MoneyFlows; food: FoodFlows } {
+  useEconomy(dawn.economy);
   const ended = playOutDay(dawn);
   // Gang wars are fought once everything else is done, on the world as the day left it (gangWars.ts).
   const night = runWars(ended.world);
@@ -2033,7 +2039,7 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       const booked = business.wrecked ? undefined : options.neededAt?.(business, handled);
       const needed = business.wrecked ? 0 : business.dispute ? business.workers.length : (booked ?? workersNeeded(link, handled, boostIn(town)));
       let staffed: FoodMarketState = { ...rememberProfit(settled.market, profit), handled };
-      const level = business.wageLevel ?? startingWage();
+      const level = business.wageLevel ?? startingWage(business.kind);
       const payToday = staffed.setWage ?? wagePaid(level, livingWageIn(townOfBuilding(business.buildingId)));
       if (!staffed.staffByHand) {
         while (staffed.workers.length > needed) {
