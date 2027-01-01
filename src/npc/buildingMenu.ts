@@ -190,6 +190,8 @@ export function buildingReply(world: WorldState, buildingId: string, outcome: Bu
       return "You haven't got the money for that. Maybe lean on someone first.";
     case 'no-bank':
       return "There's no bank near enough to lend you the money.";
+    case 'bank-short':
+      return "No bank has that much to lend right now.";
     case 'not-covered':
       return "The bank says no: the rent wouldn't cover the payments. Put more down, or take longer.";
   }

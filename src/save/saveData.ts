@@ -1344,7 +1344,9 @@ function asWorldState(value: unknown): WorldState {
       : { upkeep: Object.fromEntries(Object.entries(asObject(world.upkeep, 'world.upkeep')).map(([c, n]) => [c, asWholeNumber(n, `world.upkeep.${c}`, 0)])) }),
     ...(world.debtsForgiven === undefined ? {} : { debtsForgiven: asWholeNumber(world.debtsForgiven, 'world.debtsForgiven', 0) }),
     ...(world.moneyPrinted === undefined ? {} : { moneyPrinted: asWholeNumber(world.moneyPrinted, 'world.moneyPrinted', 0) }),
-    ...(world.bankMoney === undefined ? {} : { bankMoney: asWholeNumber(world.bankMoney, 'world.bankMoney', 0) }),
+    ...(world.shopRents === undefined
+      ? {}
+      : { shopRents: Object.fromEntries(Object.entries(asObject(world.shopRents, 'world.shopRents')).map(([t, percent]) => [asTown(t, 'world.shopRents'), asWholeNumber(percent, `world.shopRents.${t}`, 1)])) }),
     ...(world.economy === undefined ? {} : { economy: asEconomy(world.economy) }),
     // Each industry's drifting price (2026-12-10, see chainEngine.ts).
     ...(world.prices === undefined ? {} : { prices: asPrices(world.prices) }),

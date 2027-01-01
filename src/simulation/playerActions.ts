@@ -23,7 +23,7 @@ import { FOOD_INDUSTRY } from '../config/economy';
 import { FOOD_MARKET_RULES, repairBill, type FoodMarketState } from './foodMarketSimulation';
 import { buildersWanted, crewPace } from './constructionSimulation';
 import { addNotoriety, isHireable, isJailed } from './justiceSimulation';
-import { lendInWorld, LOAN_RULES, loanId, loanTerms, savingsOf, withdraw, type BusinessLoan } from './bankSimulation';
+import { canLend, lendInWorld, LOAN_RULES, loanId, loanTerms, savingsOf, withdraw, type BusinessLoan } from './bankSimulation';
 import { askingPrice, bidFor, businessReturnPercent, businessWorth, hasTrackRecord, marketRisk } from './investmentSimulation';
 import { SeededRandom } from './random';
 import { formGang, gangIdFor, isStruggling, joinGang, newGangName } from './careerSimulation';
@@ -809,31 +809,27 @@ export function forceSale(world: WorldState, marketId: string, beaten = false): 
 
 // --- buying on a loan ---
 
-/** The bank that lends to people in a town: the one in town, or else the nearest by road (as in endDay). */
-export function lenderFor(world: WorldState, townId: string): string | null {
+/** The bank that lends to people in a town: the one in town, or else the nearest by road (as in endDay). With `amount`, the nearest with that much to lend, if any has. */
+export function lenderFor(world: WorldState, townId: string, amount = 0): string | null {
   const bankIn = (town: string) =>
     Object.keys(world.markets)
       .sort()
       .find((id) => world.markets[id].kind === 'bank' && townOfBuilding(world.markets[id].buildingId) === town) ?? null;
-  const here = bankIn(townId);
-  if (here) return here;
-  for (const town of nearestTowns(townId, world.towns)) {
-    const bank = bankIn(town);
-    if (bank) return bank;
-  }
-  return null;
+  const banks = [townId, ...nearestTowns(townId, world.towns)].map(bankIn).filter((b): b is string => b !== null);
+  return banks.find((b) => world.banks[b] && canLend(world.banks[b], amount)) ?? banks[0] ?? null;
 }
 
 /**
  * Why the bank won't lend (on top of the reasons a business can't be
  * bought at all):
  * - `no-bank`: there's no bank within reach.
+ * - `bank-short`: no bank has that much to lend.
  * - `not-covered`: what the player would earn from it each day (its
  *   profit, or their share of it) wouldn't cover the daily payment: the
  *   business isn't "cash flowing" enough.
  * - `has-loan`: the player already has a loan on this business.
  */
-export type LoanRefusal = BuyRefusal | 'no-bank' | 'not-covered' | 'has-loan';
+export type LoanRefusal = BuyRefusal | 'no-bank' | 'bank-short' | 'not-covered' | 'has-loan';
 
 /** A loan the bank would offer: the price, the down payment, what's borrowed, and the daily payment against what the player would earn a day. */
 export interface LoanOffer {
@@ -861,7 +857,7 @@ export function loanOffer(world: WorldState, marketId: string, share: boolean, d
   const down = Math.ceil((price * downPercent) / 100);
   const borrowed = price - down;
   const terms = loanTerms(borrowed, termDays);
-  return { price, down, borrowed, owed: terms.owed, payment: terms.payment, termDays, earns: earningsOf(world, marketId, share), lenderId: lenderFor(world, playerOf(world).townId) };
+  return { price, down, borrowed, owed: terms.owed, payment: terms.payment, termDays, earns: earningsOf(world, marketId, share), lenderId: lenderFor(world, playerOf(world).townId, borrowed) };
 }
 
 /** Why the bank won't lend on these terms, or null if it will. */
@@ -872,6 +868,7 @@ export function loanRefusal(world: WorldState, marketId: string, share: boolean,
   if (!offer.lenderId || !world.banks[offer.lenderId]) return 'no-bank';
   if (savingsOf(world, PLAYER_ID) < offer.down) return 'cannot-afford';
   if (offer.earns < offer.payment) return 'not-covered';
+  if (!canLend(world.banks[offer.lenderId], offer.borrowed)) return 'bank-short';
   return null;
 }
 

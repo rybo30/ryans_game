@@ -184,7 +184,9 @@ tenTimes(E.BUILDING_BID_RULES, 'from', 'cushion', 'sellBelow');
 inAmerica(E.BUILDING_BID_RULES, { mostPercent: 120 });
 inAmerica(E.UTILITY_RULES, { homeCoinsPerDay: 5 });
 // The average savings account pays 0.39% a year (FDIC figures, December 2026).
-inAmerica(E.BANK_RULES, { depositInterestBasisPointsPerDay: 39 / 365 });
+// Banks start with enough between them to buy every building and business there is, and a half more (about 170 million, two
+// months in; the nine have 225 million, and people 26). They lend that and nothing else, so the only new money is newborns'.
+inAmerica(E.BANK_RULES, { depositInterestBasisPointsPerDay: 39 / 365, startingMoney: 25_000_000, reservePercent: 100 });
 tenTimes(E.BANK_RULES, 'cashOnHand');
 inAmerica(E.STARTING_SAVINGS, SAVINGS);
 // People spend most of their pay (Americans save about one dollar in twenty), and some of what they've got: at the average,
@@ -208,6 +210,8 @@ tenTimes(E.VOTING_RULES, 'appealCapThousands');
 
 tenTimes(E.JUSTICE_RULES, 'fine');
 tenTimes(E.GANG_RULES, 'minDemand');
+inAmerica(E.GANG_RULES, { bidsWithWages: true });
+inAmerica(E.SHOP_RENT_RULES, { stepPercent: 1 });
 tenTimes(E.CAREER_RULES, 'minSharePerDay', 'reserve');
 tenTimes(E.LUXURY_RULES, 'comfortableSavings');
 tenTimes(E.LEADER_RULES, 'coinsPerPoint');

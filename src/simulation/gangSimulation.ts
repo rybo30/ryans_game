@@ -285,7 +285,8 @@ export function nextCut(gang: GangState, wageToBeat: number): number {
   const step = 1 + GANG_RULES.cutStepPercent / 100;
   // The members it can use: enough to work the businesses it squeezes, and one more to take on others, up to a full gang.
   const wanted = Math.min(GANG_RULES.maxMembers, Math.floor(Object.keys(gang.rackets).length / CAREER_RULES.racketsPerMember) + 1);
-  const full = gang.memberIds.length >= wanted;
+  // (Bidding with wages, a full gang takes what it can get.)
+  const full = !GANG_RULES.bidsWithWages && gang.memberIds.length >= wanted;
   const share = gang.recentShare ?? 0;
   // It pays no more than it must: well over the wage to beat, it lowers its cut too.
   const overpaying = share > (wageToBeat * (100 + GANG_RULES.overWageToBeatPercent)) / 100;

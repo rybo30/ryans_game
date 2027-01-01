@@ -23,7 +23,7 @@
  */
 
 import { buildingById, buildingsInWorld, countyOf } from '../world/worldMap';
-import { financingFor, lendInWorld, loanTerms, LOAN_RULES, savingsOf, withdraw, type Financing } from './bankSimulation';
+import { canLend, financingFor, lendInWorld, loanTerms, LOAN_RULES, savingsOf, withdraw, type Financing } from './bankSimulation';
 import { usualRent } from './foodMarketSimulation';
 import { businessWord } from './farmSimulation';
 import { storefrontIndustryOf } from './openingRules';
@@ -108,7 +108,7 @@ export function buildingsOwned(world: WorldState, personId: string = PLAYER_ID):
 }
 
 /** Why the player can't buy a building (or not on these terms). */
-export type BuildingRefusal = 'not-for-sale' | 'cannot-afford' | 'no-bank' | 'not-covered';
+export type BuildingRefusal = 'not-for-sale' | 'cannot-afford' | 'no-bank' | 'bank-short' | 'not-covered';
 
 /** The terms of buying a building: cash (`downPercent` 100), or a bank loan with the rest. */
 export interface BuildingTerms {
@@ -135,7 +135,7 @@ export function buildingTerms(world: WorldState, buildingId: string, downPercent
   const down = Math.ceil((info.price * Math.min(100, downPercent)) / 100);
   const borrowed = info.price - down;
   const terms = borrowed > 0 ? loanTerms(borrowed, termDays) : { owed: 0, interest: 0, payment: 0 };
-  return { price: info.price, down, borrowed, ...terms, termDays, rent: info.rent, lenderId: borrowed > 0 ? lenderFor(world, playerOf(world).townId) : null };
+  return { price: info.price, down, borrowed, ...terms, termDays, rent: info.rent, lenderId: borrowed > 0 ? lenderFor(world, playerOf(world).townId, borrowed) : null };
 }
 
 /** Why the player can't buy on these terms, or null if they can. */
@@ -145,6 +145,7 @@ export function buildingRefusal(world: WorldState, terms: BuildingTerms | null):
   if (terms.borrowed === 0) return null;
   if (!terms.lenderId || !world.banks[terms.lenderId]) return 'no-bank';
   if (terms.rent < terms.payment) return 'not-covered';
+  if (!canLend(world.banks[terms.lenderId], terms.borrowed)) return 'bank-short';
   return null;
 }
 
@@ -273,10 +274,10 @@ function couldBuy(world: WorldState, buyerId: string, price: number, value: numb
   const buyer = world.people[buyerId];
   if (!buyer || isPlayer(buyerId) || buyer.role === 'officer') return null;
   if (!canInvest(buyer, savingsOf(world, buyerId), price, dailyPayment(value))) return null;
-  const lender = lenderFor(world, buyer.townId);
+  const lender = lenderFor(world, buyer.townId, price);
   if (!lender || !world.banks[lender]) return null;
   const financing = financingFor(buyerId, { savings: savingsOf(world, buyerId), jobless: buyer.role === 'unemployed' }, price, dailyPayment(value), lender);
-  return financing ? { ...financing, lenderId: lender } : null;
+  return financing && canLend(world.banks[lender], financing.borrowed) ? { ...financing, lenderId: lender } : null;
 }
 
 /** The best few bids for one of the player's buildings, highest first. */

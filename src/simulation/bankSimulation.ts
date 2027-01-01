@@ -18,9 +18,9 @@
  *   `interestPercent` on top, paid off a little each day. Each payment is
  *   part principal (back into the vault, to lend again) and part interest
  *   (into the bank's till: its income).
- * - **Never short.** A bank can always make a loan (the user, 2027-01-01). If lending would take its vault below a reserve
- *   of `reservePercent` of its deposits, the difference is new money, made for it there and then, as real banks do. It's
- *   counted in `WorldState.bankMoney` and `moneyPrinted`, and lent again as loans are paid back.
+ * - **A closed loop.** A bank lends only money it has (the user, 2027-01-01): what's in its vault above a reserve of
+ *   `reservePercent` of its deposits. Nothing is made, and it's lent again as loans are paid back. In Real America banks
+ *   start with money of their own (`startingMoney`) and never lend out deposits, so the only new money is newborns'.
  * - **Mortgages.** In Real America (`LOAN_RULES.yearlyPercents`) a loan charges interest on what's still owed, every day,
  *   so selling up early costs only the balance. Its `owed` is that balance, and `ratePercent` is set.
  * - **Falling behind.** Seven missed payments and the bank takes the
@@ -44,8 +44,9 @@ export interface BankVault {
   income: number;
 }
 
-export function createVault(): BankVault {
-  return { vault: 0, accounts: {}, income: 0 };
+/** A bank's vault, with `money` of its own in it. */
+export function createVault(money = 0): BankVault {
+  return { vault: money, accounts: {}, income: 0 };
 }
 
 /** Everything a bank's depositors have in it. */
@@ -55,17 +56,15 @@ export function totalDeposits(bank: BankVault): number {
   return total;
 }
 
-/** Takes a loan of `amount` out of a bank's vault, topping it up first with new money (`made`) if it would fall below its reserve. */
-export function lendFrom(bank: BankVault, amount: number): { bank: BankVault; made: number } {
-  const reserve = Math.ceil((totalDeposits(bank) * BANK_RULES.reservePercent) / 100);
-  const made = Math.max(0, amount + reserve - bank.vault);
-  return { bank: { ...bank, vault: bank.vault + made - amount }, made };
+/** Whether a bank has `amount` to lend and still hold its reserve. */
+export function canLend(bank: BankVault, amount: number): boolean {
+  return bank.vault - amount >= Math.ceil((totalDeposits(bank) * BANK_RULES.reservePercent) / 100);
 }
 
-/** `lendFrom` for a whole world, counting any new money. */
-export function lendInWorld<W extends { banks: Record<string, BankVault>; moneyPrinted?: number; bankMoney?: number }>(world: W, bankId: string, amount: number): W {
-  const { bank, made } = lendFrom(world.banks[bankId], amount);
-  return { ...world, banks: { ...world.banks, [bankId]: bank }, ...(made > 0 ? { moneyPrinted: (world.moneyPrinted ?? 0) + made, bankMoney: (world.bankMoney ?? 0) + made } : {}) };
+/** A world with a loan of `amount` taken out of a bank's vault (check `canLend` first). */
+export function lendInWorld<W extends { banks: Record<string, BankVault> }>(world: W, bankId: string, amount: number): W {
+  const bank = world.banks[bankId];
+  return { ...world, banks: { ...world.banks, [bankId]: { ...bank, vault: bank.vault - amount } } };
 }
 
 /** The interest on a loan of this price. */

@@ -26,9 +26,17 @@ A choice on the new-game screen: modern American pay, rent, home prices, mortgag
 
 **Savings:** $8,200 a family in the middle and $62,900 on average ([Federal Reserve, 2025](https://www.federalreserve.gov/publications/october-2026-changes-in-us-family-finances-from-2022-to-2025.htm)), halved for each adult. Tin Street keeps its own, much lower. **Taxes:** 8% sales tax, and 75% of any cash over $250,000 every 30 days (see below). **Savings interest:** 0.39% a year.
 
-## Banks never run out (both versions)
+## A closed loop of money (both versions)
 
-The user's call, 2027-01-01. When a loan would take a bank below its reserve, the bank makes the missing money there and then, as real banks do. It's counted in `WorldState.bankMoney` (part of `moneyPrinted`, so the money check still balances), and lent again as loans are paid back.
+The user's call, 2027-01-01, replacing banks that made money when they were short: the only new money is newborns'. Banks lend what they have and it comes back as loans are paid off. A town's nearest bank with enough lends; if none has enough, there's no loan.
+
+In Real America everything there is to buy is worth about $169 million two months in, and people start with $26 million, so each of the nine banks starts with $25 million of its own ($225 million). They never lend out deposits, so savings can't multiply. The amount is fixed, so a world that grows a lot can outgrow it. Classic already had more money than everything in it is worth, so it got none.
+
+## First businesses, gangs and shop rents (the user, 2027-01-01)
+
+- **A first business** can be bought by somebody who owns none with 10% down, the rest going to its *seller* over ten years. They buy when it would leave them more than their job pays, and only from somebody with another business. It isn't for sale until it's paid off, and if it closes, the plan ends. Banks lending the price instead was tried and ran away: by year 2 they'd made $4.7 billion, because sellers' cash raised profits, and profits raised prices and loans.
+- **Gangs** aim to pay members what jobs really pay, not the legal minimum, and don't ease off for being full. Their cut still stops at 59%, past which refusals cost more than it brings in.
+- **Shop rents** rise 1% a day (to 200% at most) where every storefront is taken and somebody would open another, and fall where more than one in ten stands empty.
 
 ## Newborns, rent, building and the wealth tax (the user, 2027-01-01)
 

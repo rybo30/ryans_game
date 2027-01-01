@@ -112,7 +112,7 @@ import { assassinsMoveOn } from './hitmenCareers';
 import { runWars, type GangWar, type WarSide } from './gangWars';
 import { buildingFallsOn } from './directedActions';
 import { coupSucceeds, holdGangVote, nextGangVote, plotterTonight, politicsRoll, throwOut, type GangScene } from './gangElections';
-import { BUILDING_INDUSTRY, FOOD_INDUSTRY, GANG_RULES, LUXURY_INDUSTRY, SPENDING_RULES, STOREFRONT_INDUSTRIES, type IndustryRule } from '../config/economy';
+import { BUILDING_INDUSTRY, FOOD_INDUSTRY, GANG_RULES, LUXURY_INDUSTRY, SHOP_RENT_RULES, SPENDING_RULES, STOREFRONT_INDUSTRIES, type IndustryRule } from '../config/economy';
 
 /** Days of rent and wages a food-chain business keeps in its till; the owner takes the rest each day. */
 const FOOD_CHAIN_RESERVE_DAYS = 3;
@@ -154,7 +154,7 @@ import {
   roofRent,
   type PropertyState,
 } from './propertySimulation';
-import { BANK_RULES, createVault, dueToday, financingFor, heldByBank, interestToday, lendFrom, loanId, loanTerms, LOAN_RULES, owedAfter, savingsOf, splitPayment, splitPayoff, type BankVault, type BusinessLoan } from './bankSimulation';
+import { BANK_RULES, createVault, dueToday, financingFor, heldByBank, canLend, loanId, loanTerms, LOAN_RULES, owedAfter, savingsOf, splitPayment, splitPayoff, type BankVault, type BusinessLoan } from './bankSimulation';
 import { businessValue } from './politicsSimulation';
 import { electionsOn } from './elections';
 import { electionSeed, runCouncilElection } from './councilElections';
@@ -322,8 +322,8 @@ export interface WorldState {
   debtsForgiven?: number;
   /** Money printed by councils for their food chains, quantitative easing (2026-12-08). Subtracted in totalMoney. Missing: none. */
   moneyPrinted?: number;
-  /** Of `moneyPrinted`, what the banks made to lend when they were short (see lendFrom in bankSimulation.ts). */
-  bankMoney?: number;
+  /** Each town's shop rents, in percent of the usual (see SHOP_RENT_RULES). Missing: the usual. */
+  shopRents?: Record<string, number>;
   /**
    * Each industry's price, by industry id, where it has drifted to (2026-12-10, see chainEngine.ts): the till charges it
    * rounded to a whole coin. Missing: the industry's starting price.
@@ -1564,7 +1564,7 @@ export function createWorldState(
     politicians: generated.politicians,
     councils: Object.fromEntries(towns.map((t) => [t, createCouncil()])),
     property: {},
-    banks: Object.fromEntries(Object.values(generated.markets).flatMap((m) => (m.kind === 'bank' ? [[m.id, createVault()]] : []))),
+    banks: Object.fromEntries(Object.values(generated.markets).flatMap((m) => (m.kind === 'bank' ? [[m.id, createVault(BANK_RULES.startingMoney)]] : []))),
     // A port on the east coast, owned by someone who isn't rich (2026-12-08). None if the coast's town isn't in this world.
     ...(Object.keys(shipping).length > 0 ? { shipping } : {}),
     events: [],
@@ -1819,12 +1819,8 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   };
   /** What someone has in the bank. */
   const inTheBank = (personId: string) => (accountsOf.get(personId) ?? []).reduce((sum, b) => sum + (banks[b].accounts[personId] ?? 0), 0);
-  /** New money the banks made to lend today. */
-  let bankMoneyToday = 0;
   const lend = (bankId: string, amount: number): void => {
-    const { bank, made } = lendFrom(banks[bankId], amount);
-    banks[bankId] = bank;
-    bankMoneyToday += made;
+    banks[bankId] = { ...banks[bankId], vault: banks[bankId].vault - amount };
   };
   /** Takes up to `want` coins out of someone's accounts, as far as the banks' vaults allow; returns what came out (for the caller to put in their pocket). */
   const takeOut = (personId: string, want: number): number => {
@@ -1876,6 +1872,13 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       nearestBank.set(townId, town ? bankInTown.get(town)! : null);
     }
     return nearestBank.get(townId)!;
+  };
+
+  /** The nearest bank with this much to lend someone in a town, or null if none has. */
+  const lenderWith = (townId: string, amount: number): string | null => {
+    const nearest = bankFor(townId);
+    if (!nearest || canLend(banks[nearest], amount)) return nearest;
+    return nearestTowns(townId, world.towns).map((t) => bankInTown.get(t)).find((b): b is string => b !== undefined && canLend(banks[b], amount)) ?? null;
   };
 
   /** Rent to a building's owner: a person, a bank, or (if nobody has bought it) the town's council. */
@@ -2319,7 +2322,8 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       if (loads <= 0 || !people[developerId]) continue;
       // With mortgages, the bank pays most of each load as it's laid, and is owed it on the finished building.
       const lender = LOAN_RULES.buildDownPercent === null || isPlayer(developerId) ? null : (site.lenderId ?? bankFor(people[developerId].townId));
-      const lentPerLoad = lender && banks[lender] ? Math.floor((site.pricePerLoad * (100 - (LOAN_RULES.buildDownPercent ?? 100))) / 100) : 0;
+      // (A bank with nothing left to lend leaves the developer to pay for it all, or wait.)
+      const lentPerLoad = lender && banks[lender] && canLend(banks[lender], loads * site.pricePerLoad) ? Math.floor((site.pricePerLoad * (100 - (LOAN_RULES.buildDownPercent ?? 100))) / 100) : 0;
       const ownPerLoad = site.pricePerLoad - lentPerLoad;
       const due = loads * ownPerLoad;
       if (people[developerId].bank < due) withdrawFor(developerId, due - Math.max(0, people[developerId].bank));
@@ -3142,10 +3146,18 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       delete loans[id];
       continue;
     }
-    // Somebody who no longer has the business they borrowed for pays the rest off at once, as far as their savings go.
-    const gone = !isPlayer(loan.borrowerId) && !loan.share && markets[loan.marketId]?.ownerId !== loan.borrowerId;
-    const savings = people[loan.borrowerId].bank + inTheBank(loan.borrowerId);
-    const due = gone && savings >= loan.owed + interestToday(loan) ? loan.owed + interestToday(loan) : dueToday(loan);
+    // A business still being paid for that's gone ends the plan: if it closed, its seller has lost the rest, so nobody is left
+    // paying for a shop that isn't there; if somebody else has it now, the seller is paid as far as the buyer's savings go.
+    if (loan.sellerId && markets[loan.marketId]?.ownerId !== loan.borrowerId) {
+      const settles = markets[loan.marketId] ? Math.max(0, Math.min(loan.owed, people[loan.borrowerId].bank + inTheBank(loan.borrowerId))) : 0;
+      if (people[loan.borrowerId].bank < settles) withdrawFor(loan.borrowerId, settles - Math.max(0, people[loan.borrowerId].bank));
+      const paid = Math.max(0, Math.min(settles, people[loan.borrowerId].bank));
+      people[loan.borrowerId] = { ...people[loan.borrowerId], bank: people[loan.borrowerId].bank - paid };
+      people[loan.sellerId] = { ...people[loan.sellerId], bank: people[loan.sellerId].bank + paid };
+      delete loans[id];
+      continue;
+    }
+    const due = dueToday(loan);
     /** An NPC's payments aren't news. */
     const quiet = !isPlayer(loan.borrowerId);
     const base = { type: 'business-loan' as const, day: world.day, marketId: loan.marketId, ownerId: loan.borrowerId, lenderId: loan.lenderId, share: loan.share };
@@ -3526,11 +3538,36 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     if (!wantedRent.has(key)) wantedRent.set(key, rentWanted(townId, use));
     return wantedRent.get(key)!;
   };
+  const shopRents: Record<string, number> = { ...(world.shopRents ?? {}) };
+  const shopRentAt = (usual: number, townId: string) => Math.round((usual * (shopRents[townId] ?? 100)) / 100);
+  const marketAt = new Map(Object.values(markets).map((m) => [m.buildingId, m.id]));
   const rentWanted = (townId: string, use: PlotBuildingUse): number => {
-    const missing = use === 'shop' && missingTills(townId, Object.keys(people).filter((id) => people[id].townId === townId).map((id) => people[id].bank + inTheBank(id)), markets, world.prices).length > 0;
+    const missing = use === 'shop' && missingTills(townId, Object.keys(people).filter((id) => people[id].townId === townId).map((id) => people[id].bank + inTheBank(id) + (fromPay.get(id) ?? 0)), markets, world.prices).length > 0;
     const demand = buildingDemand(townId, use, people, markets, built, rents.get(townId) ?? 100, missing);
-    return demand.wanted ? demand.rent : 0;
+    return demand.wanted ? (use === 'shop' ? shopRentAt(demand.rent, townId) : demand.rent) : 0;
   };
+  // Shop rents follow how wanted each town's storefronts are (see SHOP_RENT_RULES).
+  if (SHOP_RENT_RULES.stepPercent > 0) {
+    const { stepPercent, emptyPercent, minPercent, maxPercent } = SHOP_RENT_RULES;
+    const taken = new Set(Object.values(markets).map((m) => m.buildingId));
+    for (const townId of world.towns) {
+      const storefronts = buildingsInWorld(townId, built).filter((b) => b.kind === 'storefront');
+      const empty = storefronts.filter((b) => !taken.has(b.id)).length;
+      const was = shopRents[townId] ?? 100;
+      const aim = empty === 0 && rentWanted(townId, 'shop') > 0 ? maxPercent : empty * 100 > storefronts.length * emptyPercent ? minPercent : 100;
+      const now = was < aim ? Math.min(aim, was + stepPercent) : Math.max(aim, was - stepPercent);
+      for (const b of storefronts) {
+        const id = marketAt.get(b.id);
+        const market = id ? markets[id] : undefined;
+        // (A landlord who set the rent by hand keeps it.)
+        if (!market || market.usualRent !== undefined) continue;
+        const usual = storefrontRent(market.basePrice);
+        if (market.rent === usual || market.rent === Math.round((usual * was) / 100)) markets[market.id] = { ...market, rent: Math.round((usual * now) / 100) };
+      }
+      if (now === 100) delete shopRents[townId];
+      else shopRents[townId] = now;
+    }
+  }
   /** A town's storefronts or homes that can rise, the lowest first (none wrecked, none rising already). Worked out once a day. */
   const wreckedAt = new Set(Object.values(markets).filter((m) => m.wrecked).map((m) => m.buildingId));
   const risersIn = new Map<string, WorldBuilding[]>();
@@ -4111,10 +4148,12 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
     if (fromPerson && !acceptsOffer(base * acceptanceBoost(rel, sellerId, buyerId), value, owned.owed, sellsAbove(people[sellerId]))) return false;
     // Nobody sells to another landlord unless they have to (see buildingBids.ts); a tenant or a shopkeeper may still talk them round.
     if (fromPerson && !toPlayer && purpose === 'let' && !mustSell(people[sellerId].bank + inTheBank(sellerId))) return false;
-    const lender = bankFor(buyer.townId);
-    if (!lender) return false;
-    const financing = financingFor(buyerId, { savings: buyer.bank + inTheBank(buyerId), jobless: buyer.role === 'unemployed' }, price, payment, lender);
-    if (!financing) return false;
+    const nearest = bankFor(buyer.townId);
+    if (!nearest) return false;
+    const terms = financingFor(buyerId, { savings: buyer.bank + inTheBank(buyerId), jobless: buyer.role === 'unemployed' }, price, payment, nearest);
+    const lender = terms && lenderWith(buyer.townId, terms.borrowed);
+    if (!terms || !lender) return false;
+    const financing = { ...terms, loan: { ...terms.loan, lenderId: lender } };
     // The player's buildings are sold only when they choose to: the buyer
     // makes an offer instead, good for two days, if it beats any standing.
     if (toPlayer) {
@@ -4506,6 +4545,15 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
   events.push(...promoted.events);
   gangs = replaceLostLeaders(gangs, people, markets);
   // A business being paid for is its buyer's outright if the one they bought it from has died today.
+  // (One that changed trade today has a new id.)
+  for (const e of events) {
+    if (e.type !== 'changed-trade') continue;
+    for (const [id, loan] of Object.entries(loans)) {
+      if (loan.marketId !== e.formerId) continue;
+      delete loans[id];
+      loans[loanId(loan.borrowerId, e.marketId)] = { ...loan, marketId: e.marketId };
+    }
+  }
   const owing = Object.fromEntries(Object.entries(loans).filter(([, l]) => !l.sellerId || (people[l.sellerId] && people[l.borrowerId])));
   // A repair whose builder firm has closed or changed kind goes unclaimed, so another builder firm can take it on (2026-12-08).
   for (const [id, job] of Object.entries(repairs)) {
@@ -4540,8 +4588,8 @@ function playOutDay(dawn: WorldState): { world: WorldState; events: WorldEvent[]
       upkeep,
       departed,
       debtsForgiven: (world.debtsForgiven ?? 0) + debtsForgivenToday + business.forgiven,
-      moneyPrinted: (world.moneyPrinted ?? 0) + moneyPrintedToday + bankMoneyToday,
-      ...((world.bankMoney ?? 0) + bankMoneyToday > 0 ? { bankMoney: (world.bankMoney ?? 0) + bankMoneyToday } : {}),
+      moneyPrinted: (world.moneyPrinted ?? 0) + moneyPrintedToday,
+      ...(Object.keys(shopRents).length > 0 ? { shopRents } : {}),
       ...(Object.keys(built).length > 0 ? { built } : {}),
       ...(Object.keys(sites).length > 0 ? { sites } : {}),
       ...(Object.keys(owing).length > 0 ? { loans: owing } : {}),
@@ -5490,11 +5538,13 @@ function runCareers(
 
   // The wage a gang has to beat to win recruits (the user, 2026-12-10): the living wage where it's based. Gangs prey on the
   // lowest earners, paying just enough to beat the least a job pays.
+  const wages = GANG_RULES.bidsWithWages ? Object.values(markets).flatMap((m) => m.workers.map((w) => w.wage)) : [];
+  const usualPay = wages.length === 0 ? 0 : wages.reduce((a, b) => a + b, 0) / wages.length;
   const baseOf = (gang: GangState) => (gang.homeId ? townOfBuilding(gang.homeId) : (people[gang.memberIds[0]]?.townId ?? towns[0] ?? ''));
   for (const gangId of Object.keys(gangs).sort()) {
     const shared = shareTakings(gangs[gangId]);
     // The gang bids for members (the user, 2026-12-10): its cut moves toward what beats the living wage.
-    gangs[gangId] = { ...shared.gang, cutPercent: nextCut(shared.gang, payAimedAt(shared.gang, livingWageIn(baseOf(shared.gang)))) };
+    gangs[gangId] = { ...shared.gang, cutPercent: nextCut(shared.gang, payAimedAt(shared.gang, Math.max(usualPay, livingWageIn(baseOf(shared.gang))))) };
     if (shared.each === 0) continue;
     for (const memberId of shared.gang.memberIds) {
       const extra = memberId === shared.gang.leaderId ? shared.skimmed : 0;

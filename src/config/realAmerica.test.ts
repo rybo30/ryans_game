@@ -8,6 +8,7 @@ import { wealthTaxDue } from '../simulation/councilSimulation';
 import { checkMoney, checkWorld } from '../simulation/healthChecks';
 import { homeValue, peoplePerHome, roofRent } from '../simulation/propertySimulation';
 import { cheaperTown, MIGRATION_RULES, shiftRents } from '../simulation/migrationSimulation';
+import { nextCut } from '../simulation/gangSimulation';
 import { payAsSavings, wantsToday } from '../simulation/spending';
 import { countyOf } from '../world/worldMap';
 import { createWorldState, endDay, type MovedEvent } from '../simulation/world';
@@ -133,13 +134,16 @@ describe('Real America', () => {
     expect(cheaperTown(from, [from], rents, none)).toBeNull();
   });
 
-  it('moves people for the rent day by day, with the money adding up', () => {
+  it('moves people for the rent day by day, with no new money but newborns\'', () => {
     let world = createWorldState(5, { economy: 'real-america' });
     const moves: MovedEvent[] = [];
+    let arrived = 0;
+    expect(Object.values(world.banks).every((b) => b.vault === 25_000_000)).toBe(true);
     for (let day = 0; day < 25; day++) {
       const next = endDay(world);
       expect(checkMoney(world, next.world, next.money)).toBeNull();
       world = next.world;
+      arrived += next.events.filter((e) => e.type === 'born' || e.type === 'came-of-age').length;
       for (const e of next.events) {
         if (e.type === 'moved' && e.reason === 'rent') {
           moves.push(e);
@@ -148,6 +152,7 @@ describe('Real America', () => {
       }
     }
     expect(moves.length).toBeGreaterThan(0);
+    expect(world.moneyPrinted).toBe(2000 * arrived);
     expect(checkWorld(world)).toEqual([]);
   });
 
@@ -178,9 +183,20 @@ describe('Real America', () => {
       world = next.world;
     }
     expect(taken).toBeGreaterThan(0);
+    // Nobody is still paying for a business they've lost, a day after losing it.
+    const day = endDay(world).world;
+    for (const loan of Object.values(day.loans ?? {})) if (world.markets[loan.marketId]?.ownerId !== loan.borrowerId) expect(day.markets[loan.marketId]?.ownerId).toBe(loan.borrowerId);
     const borrowers = Object.values(world.loans ?? {}).map((l) => l.borrowerId);
     expect(new Set(borrowers).size).toBe(borrowers.length);
     expect(checkWorld(world)).toEqual([]);
+  });
+
+  it('has gangs bid against what jobs really pay, full or not', () => {
+    const full = { id: 'g', name: 'G', bank: 0, memberIds: Array.from({ length: 25 }, (_, i) => `m${i}`), homeId: null, lastProvided: {}, rackets: {}, recentShare: 150, cutPercent: 10 };
+    expect(nextCut(full, 250)).toBeGreaterThan(10);
+    expect(nextCut({ ...full, recentShare: 400 }, 250)).toBeLessThan(10);
+    useEconomy(undefined);
+    expect(nextCut(full, 250)).toBeLessThan(10);
   });
 
   it('a world remembers its economy, whatever was played in between', () => {

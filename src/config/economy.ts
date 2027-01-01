@@ -542,6 +542,8 @@ export const BANK_RULES = {
   interestPercent: 15,
   /** A bank keeps at least this percentage of its deposits in its vault. It only lends the rest. */
   reservePercent: 20,
+  /** What each bank has of its own when the world is made, to lend. */
+  startingMoney: 0,
   /** Everyone keeps this many coins to hand. The rest goes into the bank. (2026-12-08: was 100.) */
   cashOnHand: 300,
   /** Interest a bank pays its depositors each day, in basis points (2 = 0.02%, about 7% a year). Paid from the bank's income, so it can't pay more than it takes in. (2026-12-08.) */
@@ -571,6 +573,13 @@ export const LOAN_RULES = {
 // ---------------------------------------------------------------------------
 // HOMES, PROPERTY AND THE PROPERTY MARKET
 // ---------------------------------------------------------------------------
+
+/**
+ * Shop rents (the user, 2027-01-01): like homes', they go by how wanted the town's storefronts are. Up `stepPercent` of the
+ * usual a day where every one is taken and somebody would open another; down a step where more than `emptyPercent` stand
+ * empty; otherwise back toward the usual. Kept in `WorldState.shopRents`. (Steady in the ordinary game: no step.)
+ */
+export const SHOP_RENT_RULES = { stepPercent: 0, emptyPercent: 10, minPercent: 50, maxPercent: 200 } as const;
 
 export const HOME_RULES = {
   /** What each person living in a home pays for their roof each day, in coins, at the town's usual rent. Living cost minus food cost. */
@@ -695,6 +704,8 @@ export const GANG_RULES = {
   startingCutPercent: 10,
   /** A gang whose members get more than this percentage over the wage to beat lowers its cut: it pays no more than it must. */
   overWageToBeatPercent: 25,
+  /** Whether gangs bid against what jobs really pay, rather than the least one pays, and never ease off for being full (Real America). */
+  bidsWithWages: false,
   /** How far a gang's cut moves in a day, in percent of itself (like a wage step). */
   cutStepPercent: 5,
   /** The least and most a gang's cut can be, in percent of earnings (the most is all of them). */

@@ -408,6 +408,7 @@ export function panicLines(outcome: ThreatOutcome): string[] {
 
 const LOAN_REFUSALS: Record<Exclude<LoanRefusal, BuyRefusal>, string> = {
   'no-bank': "There's no bank anywhere near here to lend you a coin.",
+  'bank-short': "The banks have lent out all they can spare right now. Try again in a few days.",
   'not-covered': "The bank won't do it: what you'd make each day wouldn't cover the payments. Put more down, or take longer.",
   'has-loan': "You're still paying the bank for your last stake in this place.",
 };
